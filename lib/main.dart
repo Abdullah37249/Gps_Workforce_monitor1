@@ -23,6 +23,7 @@ import 'ViewModels/travel_session_view_model.dart';
 import 'ViewModels/attendance_view_model.dart';
 import 'ViewModels/attendance_out_view_model.dart';
 import 'ViewModels/location_view_model.dart';
+import 'ViewModels/location_tracker_bulk_viewmodel.dart'; // ✅ NEW: cold-start bulk drain
 import 'Models/LoginModels/login_models.dart';
 import 'Services/remote_config_service.dart';
 import 'Services/play_integrity_service.dart';
@@ -144,6 +145,12 @@ void main() {
 
     // Sync any records that were saved during offline session
     await FakeGpsLog.syncPending();
+
+    // ✅ NEW: Unconditional cold-start drain of the bulk-location SQLite queue.
+    // Level-triggered replacement for the old edge-triggered path (which only
+    // fired on an offline→online transition — the reason a reboot "fixed" it).
+    // Runs regardless of clock-in; no-ops if offline or the queue is empty.
+    unawaited(LocationBulkTracker.instance.syncPendingRecords());
 
     debugPrint("Running the app...");
     runApp(const MyApp());

@@ -615,6 +615,11 @@ class LocationBulkTracker {
         'distanceFilter=DISABLED | '
         'serialCounter=$_locationSerialCounter');
 
+    // ✅ NEW: Immediately drain any leftover pending rows from a previous
+    // session (killed/offline). Previously the first upload only happened after
+    // 5 NEW points accumulated, so old rows could sit unsynced for a long time.
+    unawaited(_syncFromDb(reason: 'tracker-start'));
+
     _timer = Timer.periodic(_captureInterval, (_) {
       unawaited(_tick());
     });
