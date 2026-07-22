@@ -23,14 +23,15 @@ import 'ViewModels/travel_session_view_model.dart';
 import 'ViewModels/attendance_view_model.dart';
 import 'ViewModels/attendance_out_view_model.dart';
 import 'ViewModels/location_view_model.dart';
-import 'ViewModels/location_tracker_bulk_viewmodel.dart'; // ✅ NEW: cold-start bulk drain
+import 'ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'Models/LoginModels/login_models.dart';
 import 'Services/remote_config_service.dart';
 import 'Services/play_integrity_service.dart';
 import 'Services/power_off_service.dart';
 import 'Services/exit_reason_service.dart';
 import 'Services/battery_sync.dart';
-import 'Services/crash_log_service.dart'; // ✅ NEW
+import 'Services/crash_log_service.dart';
+import 'Services/device_info_service.dart'; // ✅ NEW
 import 'constants.dart';
 
 // ✅ FIX: void main (not async) + runZonedGuarded wraps everything
@@ -129,6 +130,9 @@ void main() {
 
       // ✅ START BATTERY WATCHER - User is logged in
       _startBatteryWatcher(prefs);
+
+      // ✅ NEW: Sync device storage info (7-day interval, online only)
+      unawaited(DeviceInfoService.syncDeviceInfoIfNeeded());
     }
 
     // ✅ FORCE-STOP DETECTION: read how the process died last time and, if it was

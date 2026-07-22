@@ -3,7 +3,10 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+// ⚠️  Adjust this import path to match your project structure
+import '../Database/db_helper.dart';
+
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // sync_status_card.dart  —  SyncController + SyncStatusCard (ek hi file)
@@ -65,6 +68,10 @@ class SyncController extends GetxController {
   final RxInt    pendingCount = 0.obs;
   final RxBool   isSyncing    = false.obs;
 
+  /// Per-table breakdown: label → unsynced count (only non-zero entries).
+  /// Populated from real SQLite DB on every _refreshPending() call.
+  final Rx<Map<String, int>> pendingBreakdown = Rx<Map<String, int>>({});
+
   // ── Internal ─────────────────────────────────────────────────────────────────
   final Connectivity _connectivity = Connectivity();
   StreamSubscription<List<ConnectivityResult>>? _connSub;
@@ -113,7 +120,7 @@ class SyncController extends GetxController {
     _refreshPending();
   }
 
-  // ── Pending items: check SharedPreferences every 30s ─────────────────────────
+  // ── Pending items: read from real SQLite DB every 30s ────────────────────────
   void _startPendingCheck() {
     _refreshPending();
     _pendingTimer = Timer.periodic(const Duration(seconds: 30), (_) => _refreshPending());
@@ -121,13 +128,9 @@ class SyncController extends GetxController {
 
   Future<void> _refreshPending() async {
     try {
-      final p = await SharedPreferences.getInstance();
-      int c = 0;
-      if (p.getBool('clockOutPending')        == true) c++;
-      if (p.getBool('hasFastClockOutData')    == true) c++;
-      if (p.getBool('hasPendingGpxData')      == true) c++;
-      if (p.getBool('hasPendingClockOutData') == true) c++;
-      pendingCount.value = c;
+      final counts = await DBHelper().getUnpostedCountsFromDB();
+      pendingBreakdown.value = counts;
+      pendingCount.value     = counts.values.fold(0, (sum, v) => sum + v);
     } catch (_) {}
   }
 
@@ -211,6 +214,7 @@ class _SyncStatusCardState extends State<SyncStatusCard>
       final offline   = !ctrl.isOnline.value;
       final syncing   = ctrl.isSyncing.value;
       final pending   = ctrl.pendingCount.value;
+      final breakdown = ctrl.pendingBreakdown.value;
       final lastSync  = ctrl.lastSyncAt.value.isEmpty ? 'Just now' : ctrl.lastSyncAt.value;
       final connLabel = offline ? 'Disconnected' : 'Connected';
 
@@ -254,6 +258,8 @@ class _SyncStatusCardState extends State<SyncStatusCard>
               const SizedBox(height: 2),
               _row('Last Sync',          lastSync),
               _row('Pending Sync Items', '$pending'),
+              // ── Real DB breakdown chips (only shown when there's something pending)
+              if (pending > 0) _pendingBreakdown(breakdown),
               _row('Server Connection',  connLabel, isLast: true),
               const SizedBox(height: 12),
               _bottomRow(pending: pending, syncing: syncing),
@@ -371,6 +377,108 @@ class _SyncStatusCardState extends State<SyncStatusCard>
     );
   }
 
+  // ── Per-table breakdown chips (shown when pending > 0) ────────────────────────
+  Widget _pendingBreakdown(Map<String, int> items) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.only(top: 5, bottom: 7),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: _border)),
+      ),
+      child: Wrap(
+        spacing: 5,
+        runSpacing: 5,
+        children: items.entries.map((e) {
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: _softWarn,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: _warning.withOpacity(0.35)),
+            ),
+            child: Text(
+              '${e.key}  ${e.value}',
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: _offlineTxt,
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  // ── Offline tap feedback (no sync, no success message) ──────────────────────
+  void _showOfflineMessage() {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        elevation: 0,
+        backgroundColor: Colors.transparent,
+        duration: const Duration(seconds: 3),
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: EdgeInsets.zero,
+        content: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFFBEB),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: _warning.withOpacity(0.4)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.08),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: _softWarn,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.wifi_off_rounded,
+                    size: 14, color: _offlineTxt),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'No Internet Connection',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: _offlineTxt,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Please reconnect and try syncing again.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: _textSec,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   // ── Sync Now button ──────────────────────────────────────────────────────────
   Widget _bottomRow({required int pending, required bool syncing}) {
     if (pending == 0 && !syncing) return const SizedBox.shrink();
@@ -381,6 +489,10 @@ class _SyncStatusCardState extends State<SyncStatusCard>
         onTap: syncing
             ? null
             : () {
+          if (!SyncController.to.isOnline.value) {
+            _showOfflineMessage();
+            return;
+          }
           SyncController.maybeStart();
           widget.onSyncNow?.call();
         },

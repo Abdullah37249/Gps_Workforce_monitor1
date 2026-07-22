@@ -506,6 +506,21 @@ class LoginRepository extends GetxService {
   // SPANS_MIDNIGHT "Yes"/"No" → used by _applyTodayScheduleToCache() to set
   // cached_shift_type without recalculating.
   // ─────────────────────────────────────────────────────────────────────────
+  /// BreakViewModel calls this to silently refresh cached_shift_schedule
+  /// for already-logged-in users who have old cache without break fields.
+  Future<void> refreshShiftSchedule(String empId, String companyCode) =>
+      _fetchAndCacheShiftSchedule(empId, companyCode);
+
+  // ── Break field extractor helper ─────────────────────────────────────────
+  // map ke andar multiple possible column names mein se pehla non-empty value dhundta hai
+  String _extractFirstNonEmpty(Map<String, dynamic> map, List<String> keys) {
+    for (final k in keys) {
+      final v = map[k]?.toString().trim() ?? '';
+      if (v.isNotEmpty && v != 'null') return v;
+    }
+    return '';
+  }
+
   Future<void> _fetchAndCacheShiftSchedule(
       String empId, String companyCode) async {
     try {
@@ -543,8 +558,12 @@ class LoginRepository extends GetxService {
         'SUN': 'Sunday',
       };
 
-      // Build keyed map: { "Monday": { working, start_time, end_time, spans_midnight } }
+      // Build keyed map: { "Monday": { working, start_time, end_time, spans_midnight, break_start, break_end } }
       final Map<String, dynamic> scheduleMap = {};
+
+      debugPrint('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      debugPrint('[SHIFT SCHEDULE] 🔍 Raw API keys (first row): ${items.isNotEmpty ? (items[0] as Map).keys.toList() : "N/A"}');
+
       for (final item in items) {
         final map        = item as Map<String, dynamic>;
         final String raw = (map['DAY_OF_WEEK']  ?? map['day_of_week']  ?? '')
@@ -552,17 +571,38 @@ class LoginRepository extends GetxService {
         final String day = dayMap[raw] ?? raw;
         if (day.isEmpty) continue;
 
+        // shift_day_detail columns: break_start, break_end
+        // ORDS lowercases Oracle column names → 'break_start' / 'break_end'
+        // UPPERCASE fallback in case ORDS config differs
+        final String bStart = _extractFirstNonEmpty(map, const [
+          'break_start', 'BREAK_START',
+        ]);
+        final String bEnd = _extractFirstNonEmpty(map, const [
+          'break_end', 'BREAK_END',
+        ]);
+
         scheduleMap[day] = {
           'working':        (map['IS_WORKING_DAY'] ?? map['is_working_day'] ?? 'Yes').toString(),
           'start_time':     (map['START_TIME']      ?? map['start_time']     ?? '').toString(),
           'end_time':       (map['END_TIME']        ?? map['end_time']       ?? '').toString(),
           'spans_midnight': (map['SPANS_MIDNIGHT']  ?? map['spans_midnight'] ?? 'No').toString(),
+          // ── Break window per day ────────────────────────────────────────
+          'break_start': bStart,
+          'break_end':   bEnd,
+          // ────────────────────────────────────────────────────────────────
         };
+
+        debugPrint('[SHIFT SCHEDULE] 📅 $day'
+            ' | shift: ${scheduleMap[day]!['start_time']}–${scheduleMap[day]!['end_time']}'
+            ' | break: ${bStart.isNotEmpty ? bStart : "N/A"}–${bEnd.isNotEmpty ? bEnd : "N/A"}'
+            ' | working: ${scheduleMap[day]!['working']}');
       }
+      debugPrint('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(prefCachedShiftSchedule, jsonEncode(scheduleMap));
       debugPrint('✅ [SHIFT SCHEDULE] Cached ${scheduleMap.length} days for emp=$empId');
+      debugPrint('[SHIFT SCHEDULE] 🗓️ Full cached schedule: ${jsonEncode(scheduleMap)}');
     } catch (e) {
       debugPrint('⚠️ [SHIFT SCHEDULE] Failed (offline?): $e');
     }

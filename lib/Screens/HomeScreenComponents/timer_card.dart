@@ -26,6 +26,7 @@ import '../../Services/developer_options_check_service.dart';
 import '../../Services/location_accuracy_indicator_service.dart';
 import '../../Services/selfie_notification_policy_service.dart';
 import '../../Services/interval_selfie_service.dart';
+import '../../Services/sync_report_service.dart';
 import '../../ViewModels/attendance_out_view_model.dart';
 import '../../ViewModels/attendance_view_model.dart';
 import '../../ViewModels/geofancing_violation.dart';
@@ -1669,6 +1670,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     if (_isSyncing) return;
     _isSyncing = true;
     debugPrint('🔒 [AUTO-SYNC] Starting...');
+    final syncSnapshot = await SyncReportService.captureSnapshot();
 
     try {
       SharedPreferences prefs = await SharedPreferences.getInstance();
@@ -1686,16 +1688,16 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         }
       }
 
-      Get.snackbar(
-        'Syncing Data',
-        hasPendingGpx
-            ? 'Syncing attendance & GPS data...'
-            : 'Syncing attendance data...',
-        snackPosition: SnackPosition.TOP,
-        backgroundColor: const Color(0xFF1A2B6D),
-        colorText: Colors.white,
-        duration: const Duration(seconds: 3),
-      );
+      // Get.snackbar(
+      //   'Syncing Data',
+      //   hasPendingGpx
+      //       ? 'Syncing attendance & GPS data...'
+      //       : 'Syncing attendance data...',
+      //   snackPosition: SnackPosition.TOP,
+      //   backgroundColor: const Color(0xFF1A2B6D),
+      //   colorText: Colors.white,
+      //   duration: const Duration(seconds: 3),
+      // );
 
       // NOTE: GPX consolidation is intentionally removed from here.
       // locationViewModel.onClockOut() now handles GPX finalization and
@@ -1751,14 +1753,14 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
       if (mounted) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          Get.snackbar(
-            'Sync Complete',
-            'All data synchronized to server',
-            snackPosition: SnackPosition.BOTTOM,
-            backgroundColor: Colors.green,
-            colorText: Colors.white,
-            duration: const Duration(seconds: 2),
-          );
+          // Get.snackbar(
+          //   'Sync Complete',
+          //   'All data synchronized to server',
+          //   snackPosition: SnackPosition.BOTTOM,
+          //   backgroundColor: Colors.green,
+          //   colorText: Colors.white,
+          //   duration: const Duration(seconds: 2),
+          // );
         });
       }
     } catch (e) {
@@ -1767,6 +1769,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       _isSyncing = false;
       debugPrint('🔓 [AUTO-SYNC] Unlocked');
       SyncController.maybeComplete();
+      unawaited(SyncReportService.postReport(
+        syncType: 'Auto',
+        beforeCounts: syncSnapshot,
+      ));
     }
   }
 
