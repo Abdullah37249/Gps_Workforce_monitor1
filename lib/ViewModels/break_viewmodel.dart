@@ -296,7 +296,7 @@ class BreakViewModel extends GetxController {
   // ══════════════════════════════════════════════════════════════════════════
   void _startBreakScheduleRefreshTimer() {
     _breakScheduleRefreshTimer?.cancel();
-    _breakScheduleRefreshTimer = Timer.periodic(const Duration(seconds: 10), (_) async {
+    _breakScheduleRefreshTimer = Timer.periodic(const Duration(minutes: 10), (_) async {
       await fetchScheduledBreakTime();
     });
     debugPrint('[BreakSchedule] 🔄 10-second refresh timer started');

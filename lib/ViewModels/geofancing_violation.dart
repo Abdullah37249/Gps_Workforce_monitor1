@@ -572,7 +572,7 @@ class GeofenceViolationViewModel extends GetxController {
 
   void _startOutsideCounter() {
     _outsideCounterTimer?.cancel();
-    _outsideCounterTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+    _outsideCounterTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (!isOutside.value) {
         _outsideCounterTimer?.cancel();
         outsideSeconds.value = 0;

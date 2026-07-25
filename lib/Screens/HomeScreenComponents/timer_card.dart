@@ -1619,10 +1619,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   void _startEmployeeDataRefresh() {
     _employeeDataRefreshTimer?.cancel();
     _employeeDataRefreshTimer =
-        Timer.periodic(const Duration(seconds: 5), (_) {
+        Timer.periodic(const Duration(minutes: 10), (_) {  // ✅ 5 sec → 10 min
           _refreshEmployeeDataFromApi();
         });
-    debugPrint('✅ [EMP REFRESH] 5-second refresh timer started');
+    debugPrint('✅ [EMP REFRESH] 10-minute refresh timer started');
   }
 
   Future<void> _refreshEmployeeDataFromApi() async {
@@ -1645,7 +1645,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final loginRepo = Get.find<LoginRepository>();
       await loginRepo.refreshEmployeeDataIfOnline(userId, companyCode);
       await loginRepo.checkServerLogout(userId, companyCode);
-      await _applyTodayScheduleToCache(); // ✅ Day-wise: update today's times after refresh
+      // ✅ Shift/shift-schedule ab sirf LOGIN pe apply hoti hai — is periodic (duration-based)
+      // refresh se _applyTodayScheduleToCache() ka call hata diya taake shift baar baar
+      // overwrite na ho. cached_entry_time / cached_end_time / cached_shift_type login
+      // ke waqt jo set hue wahi rehte hain.
 
       // ✅ FIX: If backend changed end_time while user is clocked in, we must:
       //   1. Restart _scheduleShiftEndClockOut() so the Flutter timer uses the new time

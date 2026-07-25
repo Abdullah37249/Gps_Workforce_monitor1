@@ -11,6 +11,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../Models/LoginModels/login_models.dart';
 import '../../Services/biometric_service.dart';
 import '../../Services/remote_config_service.dart';
+import '../../ViewModels/attendance_out_view_model.dart';
 import '../../constants.dart';
 import '../../Screens/code_screen.dart'; // ← NAYA IMPORT
 
@@ -675,9 +676,10 @@ class LoginRepository extends GetxService {
         debugPrint('📦 [EMP REFRESH] entry_time: ${user.entry_time}');
 
         // ── Night / Day Shift Detection ───────────────────────────────────
-        final String shiftType = _detectShiftType(user.entry_time, user.end_time);
-        await prefs.setString(prefCachedShiftType, shiftType);
-        debugPrint('🌙 [EMP REFRESH] Shift type cached: $shiftType');
+        // ✅ Shift type ab sirf LOGIN pe detect + save hoti hai (upar getUserByCredentials
+        // mein). Ye periodic (har 5s) refresh function hai isliye yahan se shift type
+        // recalculate/overwrite karna hata diya — duration-based (timer) trigger na ho.
+        // cached_shift_type login ke waqt jo save hua wahi rehta hai.
         // ─────────────────────────────────────────────────────────────────
 
         debugPrint('✅ [EMP REFRESH] All fields updated for emp=$userId');
@@ -805,6 +807,8 @@ class LoginRepository extends GetxService {
         debugPrint('🔒 [LOGOUT CHECK] Latest STATUS=Requested — logging out emp=$empId');
         // PUT API call — latest record ki STATUS aur ACTUAL_TIMESTAMP update karo
         await _updateLogoutRecord(latestRecord);
+        // Auto clock-out if user is currently clocked in (admin-requested logout only)
+        await _autoClockOutForAdminLogout();
         await _performForcedLogout();
       } else {
         debugPrint('📡 [LOGOUT CHECK] Latest STATUS is not Requested — no logout');
@@ -857,6 +861,59 @@ class LoginRepository extends GetxService {
       }
     } catch (e) {
       debugPrint('⚠️ [LOGOUT UPDATE] Exception: $e');
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // ADMIN-REQUESTED LOGOUT — Auto Clock-Out
+  // Called ONLY when status = "Requested" from server logout check.
+  // If user is currently clocked in, performs auto clock-out (trigger = 0)
+  // and posts clock-out data exactly as the normal auto clock-out flow does,
+  // BEFORE the forced logout clears SharedPreferences.
+  // ─────────────────────────────────────────────────────────────────────────
+  Future<void> _autoClockOutForAdminLogout() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final bool isClockedIn = prefs.getBool('isClockedIn') ?? false;
+
+      if (!isClockedIn) {
+        debugPrint('🔒 [ADMIN LOGOUT] User not clocked in — skipping auto clock-out');
+        return;
+      }
+
+      debugPrint('🔒 [ADMIN LOGOUT] User is clocked in — performing auto clock-out before forced logout');
+
+      // Read empId — stored as int by login_view_model, so use get() for dynamic access
+      final String empId = prefs.get('emp_id')?.toString() ?? '';
+      final DateTime clockOutTime = DateTime.now();
+      const String reason = 'auto clockout admin logout';
+
+      // Set trigger = 0 (mark as clocked out in SharedPreferences)
+      await prefs.setBool('isClockedIn', false);
+
+      // Save clock-out data exactly as the normal auto clock-out flow does
+      await prefs.setString('fastClockOutTime', clockOutTime.toIso8601String());
+      await prefs.setDouble('fastClockOutDistance', 0.0);
+      await prefs.setString('fastClockOutReason', reason);
+      await prefs.setBool('hasFastClockOutData', true);
+      await prefs.setBool('clockOutPending', true);
+
+      // Post via AttendanceOutViewModel — same call as timer_card._handleAutoClockOut
+      try {
+        final attendanceOutVM = Get.find<AttendanceOutViewModel>();
+        await attendanceOutVM.fastSaveAttendanceOut(
+          empId:         empId,
+          clockOutTime:  clockOutTime,
+          totalDistance: 0.0,
+          isAuto:        true,
+          reason:        reason,
+        );
+        debugPrint('✅ [ADMIN LOGOUT] Auto clock-out posted successfully for emp=$empId');
+      } catch (e) {
+        debugPrint('⚠️ [ADMIN LOGOUT] Could not post clock-out via ViewModel: $e');
+      }
+    } catch (e) {
+      debugPrint('⚠️ [ADMIN LOGOUT] Auto clock-out exception: $e');
     }
   }
 
