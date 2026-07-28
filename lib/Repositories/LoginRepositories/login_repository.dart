@@ -683,7 +683,7 @@ class LoginRepository extends GetxService {
         // ─────────────────────────────────────────────────────────────────
 
         debugPrint('✅ [EMP REFRESH] All fields updated for emp=$userId');
-        await _fetchAndCacheShiftSchedule(userId, companyCode); // ✅ Day-wise shift schedule
+        // await _fetchAndCacheShiftSchedule(userId, companyCode); // ✅ Day-wise shift schedule
         return;
       }
 
