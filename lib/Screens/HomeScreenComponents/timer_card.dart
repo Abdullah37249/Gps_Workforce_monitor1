@@ -1617,12 +1617,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // ══════════════════════════════════════════════════════════════════════════
 
   void _startEmployeeDataRefresh() {
-    _employeeDataRefreshTimer?.cancel();
-    _employeeDataRefreshTimer =
-        Timer.periodic(const Duration(minutes: 10), (_) {  // ✅ 5 sec → 10 min
-          _refreshEmployeeDataFromApi();
+
+        Timer.periodic(const Duration(minutes: 60), (_) {  // ✅ 5 sec → 10 min
+
         });
-    debugPrint('✅ [EMP REFRESH] 10-minute refresh timer started');
+    debugPrint('✅ [EMP REFRESH] 60-minute refresh timer started');
   }
 
   Future<void> _refreshEmployeeDataFromApi() async {

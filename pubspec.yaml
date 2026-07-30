@@ -21,7 +21,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 #version: 1.0.0+2
 #version: 27.1.2+6
 
-version: 8.0.0+8
+version: 8.0.0+18
 
 environment:
   sdk: ^3.5.4
@@ -138,6 +138,7 @@ dependencies:
   record: ^6.2.1
   open_file: ^3.5.11
   firebase_crashlytics: ^4.3.10
+  system_info2: ^4.1.0
 
 
 
