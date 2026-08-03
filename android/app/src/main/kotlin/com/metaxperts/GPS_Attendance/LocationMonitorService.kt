@@ -1251,6 +1251,14 @@ class LocationMonitorService : Service() {
 
     private fun checkBreakEndNotification(prefs: android.content.SharedPreferences) {
         try {
+            // ✅ FIX: Sirf tab fire karo jab user ACTUALLY break par ho
+            // Covers: not clocked in, weekly off, aur clocked in but not on break
+            val isOnBreak = prefs.getBoolean("flutter.break_is_on_break", false)
+            if (!isOnBreak) {
+                android.util.Log.d("LocationMonitor", "⏭ [BREAK END] Skipped — user is not on break")
+                return
+            }
+
             val breakEndStr = prefString(prefs, "flutter.break_scheduled_end")
             if (breakEndStr.isEmpty()) return
             if (breakEndStr == lastBreakEndNotifiedTime) return

@@ -162,7 +162,7 @@ class SelfieNotificationPolicyService extends GetxService {
   // ── Policy category live refresh (every ~1 minute) ────────────────────────
   void _startPolicyRefreshTimer() {
     _policyRefreshTimer?.cancel();
-    _policyRefreshTimer = Timer.periodic(const Duration(minutes: 60), (_) async {
+    _policyRefreshTimer = Timer.periodic(const Duration(seconds: 60), (_) async {
       if (_lastEmpId.isEmpty || _lastCompanyCode.isEmpty) return;
       debugPrint('🔄 [$_TAG] [POLICY REFRESH] Fetching live policy at ${DateTime.now()}');
       await _fetchAndStorePolicyCategory(_lastEmpId, _lastCompanyCode);
