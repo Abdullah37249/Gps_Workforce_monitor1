@@ -91,6 +91,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   Timer? _distanceUpdateTimer;
   Timer? _employeeDataRefreshTimer; // ✅ Live employee data refresh (every 5 s)
   Timer? _clockInWatchdogTimer;     // ✅ FIX: force-closes stuck "Clock In" loading dialog (iOS hang fix)
+  Timer? _autoLogoutTimer;
 
   // ── ✅ OVERTIME Auto Clock-Out Service ─────────────────────────────────────
   // Jab overtime=yes user shift end ke baad clock-in kare to yeh service
@@ -153,6 +154,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _applyTodayScheduleToCache();  // ✅ Day-wise shift schedule
     _startNativeMonitoringService();
     _startEmployeeDataRefresh();   // ✅ Live employee data refresh every 5 s
+    _startAutoLogoutPolling();
 
     // ✅ Initialize MQTT Tracker
     _mqttTracker.initialize().then((_) {
@@ -185,6 +187,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _shiftEndClockOutTimer?.cancel();   // ✅ NEW: Shift end auto clock-out
     _permissionCheckTimer?.cancel();
     _employeeDataRefreshTimer?.cancel(); // ✅ Live employee data refresh
+    _autoLogoutTimer?.cancel();
     _clockInWatchdogTimer?.cancel();     // ✅ FIX: cancel watchdog timer
     // ✅ OVERTIME: Cancel overtime auto clock-out timers
     unawaited(_overtimeService.cancel());
@@ -1314,16 +1317,16 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       debugPrint('══════════════════════════════════════════════════════');
       debugPrint('');
 
+      // ✅ FIX: platform.invokeMethod('startOvertimeMonitor') yahan se hata diya —
+      // _overtimeService.start() apne andar hi Kotlin service start karta hai
+      // (_startKotlinOvertimeService()). Dono jagah se call karne se
+      // startForegroundService() do dafa near-simultaneously fire hoti thi,
+      // jis se Android "ForegroundServiceDidNotStartInTimeException" crash
+      // deta tha.
       await _overtimeService.start(
         onOvertimeExpired   : _triggerOvertimeClockOut,
         restoredClockInTime : savedTime,
       );
-      try {
-        await platform.invokeMethod('startOvertimeMonitor');
-        debugPrint('✅ [OT RESTORE] OvertimeMonitorService restarted (Kotlin)');
-      } catch (e) {
-        debugPrint('⚠️ [OT RESTORE] Could not restart OvertimeMonitorService: $e');
-      }
     } catch (e) {
       debugPrint('❌ [OT RESTORE] Error: $e');
     }
@@ -1618,9 +1621,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
   void _startEmployeeDataRefresh() {
 
-        Timer.periodic(const Duration(minutes: 60), (_) {  // ✅ 5 sec → 10 min
+    Timer.periodic(const Duration(minutes: 60), (_) {  // ✅ 5 sec → 10 min
 
-        });
+    });
     debugPrint('✅ [EMP REFRESH] 60-minute refresh timer started');
   }
 
@@ -3118,15 +3121,15 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         debugPrint('⏰ [CLOCK-IN] Starting OvertimeClockOutService...');
         debugPrint('══════════════════════════════════════════════════════');
         debugPrint('');
+        // ✅ FIX: platform.invokeMethod('startOvertimeMonitor') yahan se hata diya —
+        // _overtimeService.start() apne andar hi Kotlin service start karta hai
+        // (_startKotlinOvertimeService()). Dono jagah se call karne se
+        // startForegroundService() do dafa near-simultaneously fire hoti thi,
+        // jis se Android "ForegroundServiceDidNotStartInTimeException" crash
+        // deta tha.
         unawaited(_overtimeService.start(
           onOvertimeExpired: _triggerOvertimeClockOut,
         ));
-        try {
-          await platform.invokeMethod('startOvertimeMonitor');
-          debugPrint('✅ [OT] OvertimeMonitorService started (Kotlin)');
-        } catch (e) {
-          debugPrint('⚠️ [OT] Could not start OvertimeMonitorService: $e');
-        }
       } else {
         debugPrint('⏰ [CLOCK-IN] Not an overtime session — OvertimeClockOutService not started');
       }
@@ -3809,6 +3812,33 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     } catch (e) {
       debugPrint('❌ [BATTERY] Error reading battery: $e');
     }
+  }
+  // ══════════════════════════════════════════════════════════════════════════
+// AUTO LOGOUT POLLING — Auto logout API check (every 30 seconds, clocked-in ya na ho)
+// ══════════════════════════════════════════════════════════════════════════
+
+  void _startAutoLogoutPolling() {
+    _autoLogoutTimer?.cancel();
+
+    _autoLogoutTimer = Timer.periodic(const Duration(seconds: 30), (timer) async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final String userId = _safePrefsString(prefs, 'emp_id');
+        final String companyCode = prefs.getString(prefCompanyCode) ?? '';
+
+        if (userId.isEmpty || companyCode.isEmpty) {
+          return;
+        }
+
+        final loginRepo = Get.find<LoginRepository>();
+        await loginRepo.checkServerLogout(userId, companyCode);
+
+      } catch (e) {
+        debugPrint('⚠️ [AUTO LOGOUT] Error: $e');
+      }
+    });
+
+    debugPrint('✅ [AUTO LOGOUT] Polling started (every 30 seconds)');
   }
 
   // ══════════════════════════════════════════════════════════════════════════
