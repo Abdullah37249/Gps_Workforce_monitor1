@@ -328,34 +328,31 @@ class AppLifecycleObserver extends NavigatorObserver {
       final prefs = await SharedPreferences.getInstance();
       final alreadyAcknowledged =
           prefs.getBool(AppSetupDialog.prefSetupDialogAcknowledged) ?? false;
-      if (alreadyAcknowledged) {
-        debugPrint('✅ [Observer] Setup dialog already acknowledged, skipping...');
+      final alreadyShownOnce =
+          prefs.getBool('setup_dialog_shown_once') ?? false; // ✅ NEW
+
+      if (alreadyAcknowledged || alreadyShownOnce) { // ✅ CHANGED
+        debugPrint('✅ [Observer] Setup dialog already shown/acknowledged, skipping...');
         return;
       }
 
       Future.delayed(const Duration(milliseconds: 500), () {
         final context = navigator?.context;
         if (context != null && context.mounted) {
-          if (Get.isDialogOpen == true) {
-            debugPrint('⚠️ [Observer] Dialog already open, skipping...');
-            return;
-          }
-
-          if (_isDialogShowing) {
-            debugPrint('⚠️ [Observer] Already showing dialog, skipping...');
-            return;
-          }
+          if (Get.isDialogOpen == true) return;
+          if (_isDialogShowing) return;
 
           if (_lastDialogClosedTime != null) {
             final elapsed = DateTime.now().difference(_lastDialogClosedTime!);
-            if (elapsed.inSeconds < 2) {
-              debugPrint('⏳ [Observer] Cooldown active (${elapsed.inMilliseconds}ms), skipping dialog...');
-              return;
-            }
+            if (elapsed.inSeconds < 2) return;
           }
 
           debugPrint('📋 [Observer] Showing setup dialog from NavigatorObserver');
           _isDialogShowing = true;
+
+          // ✅ Mark as shown IMMEDIATELY — before user even responds
+          prefs.setBool('setup_dialog_shown_once', true);
+
           showDialog(
             context: context,
             barrierDismissible: false,
@@ -363,10 +360,11 @@ class AppLifecycleObserver extends NavigatorObserver {
           ).then((_) {
             _isDialogShowing = false;
             _lastDialogClosedTime = DateTime.now();
-            debugPrint('📋 [Observer] Setup dialog closed at ${_lastDialogClosedTime}');
+            debugPrint('📋 [Observer] Setup dialog closed at $_lastDialogClosedTime');
           });
         }
       });
     }
   }
+
 }
