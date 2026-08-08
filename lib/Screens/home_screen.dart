@@ -1,5 +1,3 @@
-
-
 import 'package:GPS_Workforce_Monitor/Screens/schedule_hub_screen.dart';
 import 'package:GPS_Workforce_Monitor/Screens/schedule_screen.dart';
 import 'package:GPS_Workforce_Monitor/Screens/sync_status_card_screen.dart';
@@ -618,6 +616,13 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                     child: TextButton.icon(
                       onPressed: () async {
+                        // ✅ Oracle APEX ko update action POST karo (fire-and-forget)
+                        final prefs = await SharedPreferences.getInstance();
+                        UpdateCheckService.postUpdateAction(
+                          empId       : _empId,
+                          empName     : _empName,
+                          companyCode : prefs.getString('company_code') ?? '',
+                        );
                         final uri = Uri.parse(UpdateCheckService.playStoreUrl);
                         if (await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication);
                       },
