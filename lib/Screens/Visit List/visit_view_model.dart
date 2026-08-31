@@ -401,6 +401,132 @@ class VisitViewModel extends GetxController {
 
   // ── UPDATE Visit (PUT) ──────────────────────────────────────────────
   /// ✅ Update existing visit on server using PUT
+  // Future<bool> updateVisit(VisitModel v) async {
+  //   try {
+  //     final DateFormat oracleDateFormat = DateFormat('dd-MMM-yyyy');
+  //     final DateFormat isoDateFormat = DateFormat('yyyy-MM-dd');
+  //
+  //     DateTime? visitDate;
+  //     try {
+  //       visitDate = isoDateFormat.parse(v.date);
+  //     } catch (e) {
+  //       try {
+  //         visitDate = DateTime.parse(v.date);
+  //       } catch (e2) {
+  //         debugPrint('❌ [VisitVM] Could not parse date: ${v.date}');
+  //         return false;
+  //       }
+  //     }
+  //
+  //     final String formattedDate = oracleDateFormat.format(visitDate!);
+  //
+  //     String? formattedFuDate;
+  //     if (v.fuDate.isNotEmpty) {
+  //       try {
+  //         final fuDateTime = isoDateFormat.parse(v.fuDate);
+  //         formattedFuDate = oracleDateFormat.format(fuDateTime);
+  //       } catch (e) {
+  //         formattedFuDate = v.fuDate;
+  //       }
+  //     }
+  //
+  //     final Map<String, dynamic> requestBody = {
+  //       'visit_id': v.dbVisitId ?? v.id,
+  //       'visit_date': formattedDate,
+  //       'visit_time': v.time,
+  //       'customer_name': v.customer,
+  //       'mobile': v.mobile,
+  //       'email': v.email,
+  //       'address': v.address,
+  //       'emp_id': v.empId,
+  //       'emp_name': v.empName,
+  //       'company_code': v.companyCode ?? '',
+  //       'visit_type': v.visitType,
+  //       'status': v.status,
+  //       'customer_id': v.customerId.isEmpty ? null : v.customerId,
+  //       'cnic': v.cnic.isEmpty ? null : v.cnic,
+  //       'project_name': v.project,
+  //       'property_type': v.propType,
+  //       'pref_location': v.location.isEmpty ? null : v.location,
+  //       'property_size': v.propSize.isEmpty ? null : v.propSize,
+  //       'budget_from': v.budgetFrom > 0 ? v.budgetFrom : null,
+  //       'budget_to': v.budgetTo > 0 ? v.budgetTo : null,
+  //       'timeline': v.timeline.isEmpty ? null : v.timeline,
+  //       'gps_status': v.gpsStatus,
+  //       'gps_lat': v.gpsLat,
+  //       'gps_lng': v.gpsLng,
+  //       'gps_accuracy_m': v.gpsAcc,
+  //       'response': v.response.isEmpty ? null : v.response,
+  //       'interest_level': v.interest,
+  //       'outcome': v.outcome.isEmpty ? null : v.outcome,
+  //       'next_action': v.nextAction.isEmpty ? null : v.nextAction,
+  //       'next_fu_date': formattedFuDate,
+  //       'next_fu_time': v.fuTime.isEmpty ? null : v.fuTime,
+  //       'remarks': v.remarks.isEmpty ? null : v.remarks,
+  //       'has_photo': v.photoBase64 != null ? 1 : 0,
+  //       'has_signature': v.hasSignature ? 1 : 0,
+  //       'is_converted': v.converted ? 1 : 0,
+  //       'is_deleted': 0,
+  //     };
+  //
+  //     requestBody.removeWhere((key, value) =>
+  //     value == null ||
+  //         (value is String && value.isEmpty) ||
+  //         (value is double && value == 0));
+  //
+  //     debugPrint('📤 [VisitVM] UPDATE (PUT) to APEX: $requestBody');
+  //
+  //     final response = await http
+  //         .put(
+  //       Uri.parse(_visitsUpdateEndpoint),
+  //       headers: {
+  //         'Content-Type': 'application/json',
+  //         'Accept': 'application/json',
+  //       },
+  //       body: jsonEncode(requestBody),
+  //     )
+  //         .timeout(const Duration(seconds: 15));
+  //
+  //     debugPrint('📥 [VisitVM] UPDATE Response (${response.statusCode}): ${response.body}');
+  //
+  //     if (response.statusCode >= 200 && response.statusCode < 300) {
+  //       try {
+  //         final responseData = jsonDecode(response.body);
+  //         if (responseData is Map<String, dynamic>) {
+  //           if (responseData['status'] == 'success') {
+  //             final data = responseData['data'] as Map<String, dynamic>?;
+  //             if (data != null) {
+  //               if (data['visit_no'] != null) {
+  //                 v.visitNo = data['visit_no']?.toString() ?? v.visitNo;
+  //               }
+  //               if (data['visit_id'] != null) {
+  //                 v.dbVisitId = data['visit_id']?.toString();
+  //                 v.id = data['visit_id']?.toString() ?? v.id;
+  //               }
+  //             }
+  //             return true;
+  //           }
+  //         }
+  //       } catch (e) {
+  //         debugPrint('⚠️ [VisitVM] Could not parse response: $e');
+  //         return true;
+  //       }
+  //       return true;
+  //     } else {
+  //       debugPrint('⚠️ [VisitVM] UPDATE failed (${response.statusCode}): ${response.body}');
+  //       return false;
+  //     }
+  //   } on TimeoutException {
+  //     debugPrint('⌛ [VisitVM] UPDATE timed out');
+  //     return false;
+  //   } catch (e) {
+  //     debugPrint('❌ [VisitVM] UPDATE error: $e');
+  //     return false;
+  //   }
+  // }
+
+  // ── UPDATE Visit (PUT) ──────────────────────────────────────────────
+  /// ✅ Update existing visit on server using PUT
   Future<bool> updateVisit(VisitModel v) async {
     try {
       final DateFormat oracleDateFormat = DateFormat('dd-MMM-yyyy');
@@ -418,6 +544,7 @@ class VisitViewModel extends GetxController {
         }
       }
 
+      // ✅ Format date as DD-MON-YYYY (e.g., 31-AUG-2026)
       final String formattedDate = oracleDateFormat.format(visitDate!);
 
       String? formattedFuDate;
@@ -430,49 +557,48 @@ class VisitViewModel extends GetxController {
         }
       }
 
+      // ✅ Build request body matching your Oracle procedure parameters
       final Map<String, dynamic> requestBody = {
-        'visit_id': v.dbVisitId ?? v.id,
+        'visit_id': int.tryParse(v.dbVisitId ?? v.id) ?? 0,
         'visit_date': formattedDate,
         'visit_time': v.time,
         'customer_name': v.customer,
         'mobile': v.mobile,
         'email': v.email,
         'address': v.address,
-        'emp_id': v.empId,
+        'emp_id': int.tryParse(v.empId) ?? 0,
         'emp_name': v.empName,
         'company_code': v.companyCode ?? '',
         'visit_type': v.visitType,
         'status': v.status,
-        'customer_id': v.customerId.isEmpty ? null : v.customerId,
-        'cnic': v.cnic.isEmpty ? null : v.cnic,
+        'customer_id': v.customerId.isNotEmpty ? int.tryParse(v.customerId) : null,
+        'cnic': v.cnic.isNotEmpty ? v.cnic : null,
         'project_name': v.project,
         'property_type': v.propType,
-        'pref_location': v.location.isEmpty ? null : v.location,
-        'property_size': v.propSize.isEmpty ? null : v.propSize,
+        'pref_location': v.location.isNotEmpty ? v.location : null,
+        'property_size': v.propSize.isNotEmpty ? v.propSize : null,
         'budget_from': v.budgetFrom > 0 ? v.budgetFrom : null,
         'budget_to': v.budgetTo > 0 ? v.budgetTo : null,
-        'timeline': v.timeline.isEmpty ? null : v.timeline,
+        'timeline': v.timeline.isNotEmpty ? v.timeline : null,
         'gps_status': v.gpsStatus,
         'gps_lat': v.gpsLat,
         'gps_lng': v.gpsLng,
         'gps_accuracy_m': v.gpsAcc,
-        'response': v.response.isEmpty ? null : v.response,
+        'response': v.response.isNotEmpty ? v.response : null,
         'interest_level': v.interest,
-        'outcome': v.outcome.isEmpty ? null : v.outcome,
-        'next_action': v.nextAction.isEmpty ? null : v.nextAction,
+        'outcome': v.outcome.isNotEmpty ? v.outcome : null,
+        'next_action': v.nextAction.isNotEmpty ? v.nextAction : null,
         'next_fu_date': formattedFuDate,
-        'next_fu_time': v.fuTime.isEmpty ? null : v.fuTime,
-        'remarks': v.remarks.isEmpty ? null : v.remarks,
+        'next_fu_time': v.fuTime.isNotEmpty ? v.fuTime : null,
+        'remarks': v.remarks.isNotEmpty ? v.remarks : null,
         'has_photo': v.photoBase64 != null ? 1 : 0,
         'has_signature': v.hasSignature ? 1 : 0,
         'is_converted': v.converted ? 1 : 0,
         'is_deleted': 0,
       };
 
-      requestBody.removeWhere((key, value) =>
-      value == null ||
-          (value is String && value.isEmpty) ||
-          (value is double && value == 0));
+      // Remove null values
+      requestBody.removeWhere((key, value) => value == null);
 
       debugPrint('📤 [VisitVM] UPDATE (PUT) to APEX: $requestBody');
 
@@ -492,7 +618,11 @@ class VisitViewModel extends GetxController {
       if (response.statusCode >= 200 && response.statusCode < 300) {
         try {
           final responseData = jsonDecode(response.body);
+          debugPrint('📥 [VisitVM] Parsed response: $responseData');
+
+          // ✅ Check your API response format
           if (responseData is Map<String, dynamic>) {
+            // Your API returns: { "status": "success", "data": { "visit_id": 123, "visit_no": "CV-2026-0001" } }
             if (responseData['status'] == 'success') {
               final data = responseData['data'] as Map<String, dynamic>?;
               if (data != null) {
@@ -505,13 +635,18 @@ class VisitViewModel extends GetxController {
                 }
               }
               return true;
+            } else {
+              // Error from your API
+              debugPrint('⚠️ [VisitVM] API Error: ${responseData['message']}');
+              return false;
             }
           }
+          return true;
         } catch (e) {
           debugPrint('⚠️ [VisitVM] Could not parse response: $e');
+          // If response is valid but parsing fails, assume success
           return true;
         }
-        return true;
       } else {
         debugPrint('⚠️ [VisitVM] UPDATE failed (${response.statusCode}): ${response.body}');
         return false;
@@ -524,6 +659,7 @@ class VisitViewModel extends GetxController {
       return false;
     }
   }
+
 
   // ── Save (offline-first) ────────────────────────────────────────────
   Future<void> saveVisit(VisitModel v, {required bool isNew}) async {
