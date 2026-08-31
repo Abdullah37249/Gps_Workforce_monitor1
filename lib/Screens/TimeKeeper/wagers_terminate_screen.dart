@@ -1,3 +1,4 @@
+//
 // import 'dart:convert';
 // import 'package:flutter/material.dart';
 // import 'package:get/get.dart';
@@ -7,8 +8,6 @@
 // import 'dart:io';
 //
 // import '../../ViewModels/login_view_model.dart';
-// import '../HomeScreenComponents/navbar.dart';
-// import '../HomeScreenComponents/sidebar_drawer.dart';
 //
 // // ═══════════════════════════════════════════════════════════════════════════════
 // // wagers_terminate_screen.dart
@@ -22,10 +21,9 @@
 // }
 //
 // class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
-//   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 //
-//   // ── Palette (same as other screens) ────────────────────────────────────────
-//   static const _bg        = Color(0xFFF4F6FB);
+//   // ── Palette ─────────────────────────────────────────────────────────────────
+//   static const _bg        = Color(0xFFE8F5F3);   // same as register screen
 //   static const _teal      = Color(0xFF0C6B64);
 //   static const _tealLight = Color(0xFFE0F5F3);
 //   static const _red       = Color(0xFFDC2626);
@@ -35,7 +33,7 @@
 //   static const _border    = Color(0xFFE5E7EB);
 //
 //   // ── State ───────────────────────────────────────────────────────────────────
-//   List<Map<String, dynamic>> _wagers       = [];
+//   List<Map<String, dynamic>> _wagers        = [];
 //   bool                       _loadingWagers = true;
 //   String                     _fetchError   = '';
 //
@@ -46,7 +44,6 @@
 //   bool  _submitting  = false;
 //   DateTime? _terminationDate;
 //
-//   // Termination reason options
 //   static const List<String> _reasonOptions = [
 //     'Misconduct',
 //     'Poor Performance',
@@ -72,7 +69,7 @@
 //     super.dispose();
 //   }
 //
-//   // ── Fetch active wagers (same API as WagersDetailScreen) ───────────────────
+//   // ── Fetch active wagers ─────────────────────────────────────────────────────
 //   Future<void> _fetchWagers() async {
 //     setState(() { _loadingWagers = true; _fetchError = ''; });
 //
@@ -156,6 +153,85 @@
 //   }
 //
 //   // ── Submit ──────────────────────────────────────────────────────────────────
+//   // Future<void> _submitTermination() async {
+//   //   if (_selectedWager == null) {
+//   //     _showSnack('Pehle employee select karein', isError: true);
+//   //     return;
+//   //   }
+//   //   if (_selectedReason == null || _selectedReason!.isEmpty) {
+//   //     _showSnack('Termination reason select karein', isError: true);
+//   //     return;
+//   //   }
+//   //   if (_terminationDate == null) {
+//   //     _showSnack('Termination date select karein', isError: true);
+//   //     return;
+//   //   }
+//   //   if (_remarksCtrl.text.trim().isEmpty) {
+//   //     _showSnack('Remarks likhna zaroori hai', isError: true);
+//   //     return;
+//   //   }
+//   //
+//   //   final confirmed = await showDialog<bool>(
+//   //     context: context,
+//   //     builder: (_) => AlertDialog(
+//   //       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+//   //       title: const Row(
+//   //         children: [
+//   //           Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626), size: 22),
+//   //           SizedBox(width: 8),
+//   //           Text(
+//   //             'Confirm Termination',
+//   //             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+//   //           ),
+//   //         ],
+//   //       ),
+//   //       content: Text(
+//   //         'Kya aap "$_selectedName" ko terminate karna chahte hain?\n\nYeh action undo nahi ho sakti.',
+//   //         style: const TextStyle(fontSize: 14, color: Color(0xFF4B5563)),
+//   //       ),
+//   //       actions: [
+//   //         TextButton(
+//   //           onPressed: () => Navigator.pop(context, false),
+//   //           child: const Text('Cancel', style: TextStyle(color: Color(0xFF6B7280))),
+//   //         ),
+//   //         ElevatedButton(
+//   //           onPressed: () => Navigator.pop(context, true),
+//   //           style: ElevatedButton.styleFrom(
+//   //             backgroundColor: _red,
+//   //             foregroundColor: Colors.white,
+//   //             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+//   //           ),
+//   //           child: const Text('Terminate', style: TextStyle(fontWeight: FontWeight.w700)),
+//   //         ),
+//   //       ],
+//   //     ),
+//   //   );
+//   //
+//   //   if (confirmed != true) return;
+//   //
+//   //   setState(() => _submitting = true);
+//   //
+//   //   debugPrint('╔══ TERMINATE SUBMIT ═══════════════════════════');
+//   //   debugPrint('║ Wager ID  : $_selectedId');
+//   //   debugPrint('║ Wager Name: $_selectedName');
+//   //   debugPrint('║ Reason    : $_selectedReason');
+//   //   debugPrint('║ Date      : $_terminationDate');
+//   //   debugPrint('║ Remarks   : ${_remarksCtrl.text.trim()}');
+//   //   debugPrint('╚═══════════════════════════════════════════════');
+//   //
+//   //   await Future.delayed(const Duration(seconds: 2));
+//   //
+//   //   setState(() => _submitting = false);
+//   //   _showSnack('Wager "$_selectedName" successfully terminate ho gaya', isError: false);
+//   //
+//   //   setState(() {
+//   //     _selectedWager  = null;
+//   //     _selectedReason = null;
+//   //     _terminationDate = null;
+//   //     _remarksCtrl.clear();
+//   //   });
+//   // }
+//   // ── Submit Termination to API ──────────────────────────────────────────────────
 //   Future<void> _submitTermination() async {
 //     if (_selectedWager == null) {
 //       _showSnack('Pehle employee select karein', isError: true);
@@ -215,28 +291,116 @@
 //
 //     setState(() => _submitting = true);
 //
-//     // TODO: Replace with actual terminate API endpoint when available
-//     debugPrint('╔══ TERMINATE SUBMIT ═══════════════════════════');
-//     debugPrint('║ Wager ID  : $_selectedId');
-//     debugPrint('║ Wager Name: $_selectedName');
-//     debugPrint('║ Reason    : $_selectedReason');
-//     debugPrint('║ Date      : $_terminationDate');
-//     debugPrint('║ Remarks   : ${_remarksCtrl.text.trim()}');
-//     debugPrint('╚═══════════════════════════════════════════════');
+//     // Get user info
+//     final loginVM = Get.find<LoginViewModel>();
+//     final user = loginVM.currentUser.value;
+//     final prefs = await SharedPreferences.getInstance();
 //
-//     // Simulate API call (replace with real endpoint)
-//     await Future.delayed(const Duration(seconds: 2));
+//     // Get terminated_by_id (logged in user ID)
+//     final terminatedById = user?.emp_id?.toString()
+//         ?? prefs.get('emp_id')?.toString()
+//         ?? prefs.getString('userId')
+//         ?? '';
 //
-//     setState(() => _submitting = false);
-//     _showSnack('Wager "$_selectedName" successfully terminate ho gaya', isError: false);
+//     final companyCode = user?.company_code?.toString()
+//         ?? prefs.getString('company_code')
+//         ?? prefs.getString('companyCode')
+//         ?? '';
 //
-//     // Reset form
-//     setState(() {
-//       _selectedWager  = null;
-//       _selectedReason = null;
-//       _terminationDate = null;
-//       _remarksCtrl.clear();
-//     });
+//     final terminatedByName = user?.emp_name ?? '';
+//
+//     // Get father name from selected wager
+//     final fatherName = _val(_selectedWager!, ['father_name', 'fatherName', 'father', 'f_name']);
+//
+//     // Format date as YYYY-MM-DD
+//     final String formattedDate = _terminationDate != null
+//         ? '${_terminationDate!.year}-${_terminationDate!.month.toString().padLeft(2, '0')}-${_terminationDate!.day.toString().padLeft(2, '0')}'
+//         : '';
+//
+//     // Prepare request body as per your API
+//     final Map<String, dynamic> requestBody = {
+//       'wager_id': _selectedId,
+//       'wager_name': _selectedName,
+//       'father_name': fatherName != '—' ? fatherName : '',
+//       'termination_date': formattedDate,
+//       'termination_reason': _selectedReason,
+//       'remarks': _remarksCtrl.text.trim(),
+//       'company_code': companyCode,
+//       'terminated_by_id': terminatedById,
+//       'terminated_by_name': terminatedByName,
+//       'status': 'TERMINATED',
+//     };
+//
+//     debugPrint('╔══ TERMINATE API CALL ═══════════════════════════');
+//     debugPrint('║ URL: http://oracle.metaxperts.net/ords/gps_workforce/wagertermination/post/');
+//     debugPrint('║ Request Body: ${jsonEncode(requestBody)}');
+//     debugPrint('╚═══════════════════════════════════════════════════');
+//
+//     try {
+//       // Create HTTP client with certificate handling
+//       final httpClient = HttpClient()
+//         ..badCertificateCallback = (cert, host, port) => true;
+//       final ioClient = IOClient(httpClient);
+//
+//       // Make POST request
+//       final response = await ioClient.post(
+//         Uri.parse('http://oracle.metaxperts.net/ords/gps_workforce/wagertermination/post/'),
+//         headers: {
+//           'Content-Type': 'application/json',
+//           'Accept': 'application/json',
+//         },
+//         body: jsonEncode(requestBody),
+//       ).timeout(const Duration(seconds: 30));
+//
+//       debugPrint('║ Response Status: ${response.statusCode}');
+//       debugPrint('║ Response Body: ${response.body}');
+//       debugPrint('╚═══════════════════════════════════════════════════');
+//
+//       if (response.statusCode == 200 || response.statusCode == 201) {
+//         try {
+//           final decodedResponse = jsonDecode(response.body);
+//
+//           // Check if response indicates success
+//           if (decodedResponse['success'] == true ||
+//               decodedResponse['status'] == 'success' ||
+//               response.statusCode == 200) {
+//             _showSnack('Wager "$_selectedName" successfully terminate ho gaya', isError: false);
+//
+//             // Reset form
+//             setState(() {
+//               _selectedWager = null;
+//               _selectedReason = null;
+//               _terminationDate = null;
+//               _remarksCtrl.clear();
+//             });
+//
+//             // Refresh wager list
+//             await _fetchWagers();
+//           } else {
+//             _showSnack(decodedResponse['message'] ?? 'Termination failed', isError: true);
+//           }
+//         } catch (e) {
+//           // If response is not JSON but success
+//           _showSnack('Wager "$_selectedName" successfully terminate ho gaya', isError: false);
+//           setState(() {
+//             _selectedWager = null;
+//             _selectedReason = null;
+//             _terminationDate = null;
+//             _remarksCtrl.clear();
+//           });
+//           await _fetchWagers();
+//         }
+//       } else {
+//         _showSnack('Server Error: ${response.statusCode}', isError: true);
+//       }
+//     } catch (e) {
+//       debugPrint('║ Error: $e');
+//       _showSnack('Network Error: $e', isError: true);
+//     } finally {
+//       if (mounted) {
+//         setState(() => _submitting = false);
+//       }
+//     }
 //   }
 //
 //   void _showSnack(String msg, {required bool isError}) {
@@ -264,26 +428,19 @@
 //   // ── Build ────────────────────────────────────────────────────────────────────
 //   @override
 //   Widget build(BuildContext context) {
-//     final loginVM  = Get.find<LoginViewModel>();
-//     final name     = loginVM.currentUser.value?.emp_name ?? 'Timekeeper';
-//     final parts    = name.trim().split(' ');
-//     final initials = parts.length >= 2
-//         ? '${parts[0][0]}${parts[1][0]}'.toUpperCase()
-//         : name.isNotEmpty ? name[0].toUpperCase() : 'TK';
-//
 //     return Scaffold(
-//       key:             _scaffoldKey,
 //       backgroundColor: _bg,
-//       appBar: Navbar(
-//         userName:     name,
-//         userInitials: initials,
-//         scaffoldKey:  _scaffoldKey,
-//       ),
-//       drawer: AppDrawer(),
+//       // ── No appBar, no Drawer — gradient header only ───────────────────────
 //       body: Column(
 //         children: [
-//           // ── Header strip ────────────────────────────────────────────────────
-//           _HeaderStrip(),
+//
+//           // ── Gradient Header (same style as Register screen) ─────────────────
+//           _WagersGradientHeader(
+//             title:    'Wager Terminate',
+//             subtitle: 'Active wager ko terminate karein',
+//             icon:     Icons.gavel_rounded,
+//             rightIconBg: Colors.white.withOpacity(0.2),
+//           ),
 //
 //           // ── Scrollable form body ─────────────────────────────────────────────
 //           Expanded(
@@ -296,12 +453,10 @@
 //               child: Column(
 //                 crossAxisAlignment: CrossAxisAlignment.start,
 //                 children: [
-//                   // Section: Employee Selection
 //                   _SectionLabel(label: 'EMPLOYEE SELECTION', icon: Icons.person_search_rounded),
 //                   const SizedBox(height: 12),
 //                   _buildEmployeeDropdown(),
 //
-//                   // Auto-filled info card
 //                   if (_selectedWager != null) ...[
 //                     const SizedBox(height: 16),
 //                     _buildInfoCard(),
@@ -309,7 +464,6 @@
 //
 //                   const SizedBox(height: 24),
 //
-//                   // Section: Termination Details
 //                   _SectionLabel(label: 'TERMINATION DETAILS', icon: Icons.gavel_rounded),
 //                   const SizedBox(height: 12),
 //                   _buildReasonDropdown(),
@@ -319,8 +473,6 @@
 //                   _buildRemarksField(),
 //
 //                   const SizedBox(height: 32),
-//
-//                   // Submit Button
 //                   _buildSubmitButton(),
 //                 ],
 //               ),
@@ -435,7 +587,6 @@
 //       ),
 //       child: Column(
 //         children: [
-//           // Card header
 //           Container(
 //             padding:      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
 //             decoration: BoxDecoration(
@@ -457,15 +608,14 @@
 //               ],
 //             ),
 //           ),
-//           // Detail rows
 //           Padding(
 //             padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
 //             child: Column(
 //               children: [
-//                 _InfoRow(icon: Icons.badge_outlined,         label: 'Wager ID',    value: _selectedId),
-//                 _InfoRow(icon: Icons.person_outline,         label: 'Name',        value: _selectedName),
-//                 _InfoRow(icon: Icons.phone_outlined,         label: 'Contact',     value: contact),
-//                 _InfoRow(icon: Icons.person_2_outlined,      label: 'Father Name', value: fatherName, isLast: true),
+//                 _InfoRow(icon: Icons.badge_outlined,    label: 'Wager ID',    value: _selectedId),
+//                 _InfoRow(icon: Icons.person_outline,    label: 'Name',        value: _selectedName),
+//                 _InfoRow(icon: Icons.phone_outlined,    label: 'Contact',     value: contact),
+//                 _InfoRow(icon: Icons.person_2_outlined, label: 'Father Name', value: fatherName, isLast: true),
 //               ],
 //             ),
 //           ),
@@ -760,79 +910,172 @@
 // }
 //
 // // ─────────────────────────────────────────────────────────────────────────────
-// // Header Strip
+// // SHARED Gradient AppBar Widget — same across all Wagers screens
 // // ─────────────────────────────────────────────────────────────────────────────
-// class _HeaderStrip extends StatelessWidget {
-//   const _HeaderStrip();
+// // class _WagersGradientHeader extends StatelessWidget {
+// //   final String   title;
+// //   final String   subtitle;
+// //   final IconData icon;
+// //   final Color    rightIconBg;
+// //
+// //   const _WagersGradientHeader({
+// //     required this.title,
+// //     required this.subtitle,
+// //     required this.icon,
+// //     this.rightIconBg = const Color(0x33FFFFFF),
+// //   });
+// //
+// //   @override
+// //   Widget build(BuildContext context) {
+// //     return Container(
+// //       decoration: const BoxDecoration(
+// //         gradient: LinearGradient(
+// //           colors: [Color(0xFF0C6B64), Color(0xFF1AAD9E)],
+// //           begin:  Alignment.topLeft,
+// //           end:    Alignment.bottomRight,
+// //         ),
+// //         borderRadius: BorderRadius.only(
+// //           bottomLeft:  Radius.circular(28),
+// //           bottomRight: Radius.circular(28),
+// //         ),
+// //       ),
+// //       child: SafeArea(
+// //         bottom: false,
+// //         child: Padding(
+// //           padding: const EdgeInsets.fromLTRB(8, 8, 8, 20),
+// //           child: Row(
+// //             children: [
+// //               // Back button
+// //               GestureDetector(
+// //                 onTap: () => Get.back(),
+// //                 child: Container(
+// //                   width: 42, height: 42,
+// //                   decoration: BoxDecoration(
+// //                     color: Colors.white.withOpacity(0.2),
+// //                     borderRadius: BorderRadius.circular(13),
+// //                   ),
+// //                   child: const Icon(Icons.arrow_back_ios_new_rounded,
+// //                       color: Colors.white, size: 18),
+// //                 ),
+// //               ),
+// //               const SizedBox(width: 12),
+// //               // Title + subtitle
+// //               Expanded(
+// //                 child: Column(
+// //                   crossAxisAlignment: CrossAxisAlignment.start,
+// //                   children: [
+// //                     Text(title,
+// //                         style: const TextStyle(
+// //                             fontSize:   22,
+// //                             fontWeight: FontWeight.w700,
+// //                             color:      Colors.white)),
+// //                     const SizedBox(height: 2),
+// //                     Text(subtitle,
+// //                         style: const TextStyle(
+// //                             fontSize: 13, color: Colors.white70)),
+// //                   ],
+// //                 ),
+// //               ),
+// //               // Right icon badge
+// //               Container(
+// //                 width: 42, height: 42,
+// //                 decoration: BoxDecoration(
+// //                   color: rightIconBg,
+// //                   borderRadius: BorderRadius.circular(13),
+// //                 ),
+// //                 child: Icon(icon, color: Colors.white, size: 20),
+// //               ),
+// //             ],
+// //           ),
+// //         ),
+// //       ),
+// //     );
+// //   }
+// // }
 //
-//   static const _teal      = Color(0xFF0C6B64);
-//   static const _tealLight = Color(0xFFE0F5F3);
+// // In the _WagersGradientHeader class, update the gradient colors to match Navbar:
+//
+// class _WagersGradientHeader extends StatelessWidget {
+//   final String   title;
+//   final String   subtitle;
+//   final IconData icon;
+//   final Color    rightIconBg;
+//
+//   const _WagersGradientHeader({
+//     required this.title,
+//     required this.subtitle,
+//     required this.icon,
+//     this.rightIconBg = const Color(0x33FFFFFF),
+//   });
 //
 //   @override
 //   Widget build(BuildContext context) {
 //     return Container(
-//       width:   double.infinity,
-//       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
 //       decoration: const BoxDecoration(
-//         color: Colors.white,
-//         border: Border(bottom: BorderSide(color: Color(0xFFF3F4F6))),
+//         gradient: LinearGradient(
+//           colors: [Color(0xFF3DAF93), Color(0xFF1A6E59)], // 👈 Changed to match Navbar
+//           begin:  Alignment.topLeft,
+//           end:    Alignment.bottomRight,
+//         ),
+//         borderRadius: BorderRadius.only(
+//           bottomLeft:  Radius.circular(28),
+//           bottomRight: Radius.circular(28),
+//         ),
 //       ),
-//       child: Row(
-//         children: [
-//           // Back button
-//           GestureDetector(
-//             onTap: () => Navigator.of(context).maybePop(),
-//             child: Container(
-//               width:  38,
-//               height: 38,
-//               decoration: BoxDecoration(
-//                 color:        _tealLight,
-//                 borderRadius: BorderRadius.circular(10),
-//               ),
-//               child: const Icon(Icons.arrow_back_ios_new_rounded,
-//                   color: _teal, size: 16),
-//             ),
-//           ),
-//           const SizedBox(width: 12),
-//
-//           // Icon + Title
-//           Container(
-//             width:  42,
-//             height: 42,
-//             decoration: BoxDecoration(
-//               color:        const Color(0xFFFEF2F2),
-//               borderRadius: BorderRadius.circular(12),
-//             ),
-//             child: const Icon(Icons.gavel_rounded,
-//                 color: Color(0xFFDC2626), size: 22),
-//           ),
-//           const SizedBox(width: 12),
-//           const Column(
-//             crossAxisAlignment: CrossAxisAlignment.start,
-//             mainAxisSize:       MainAxisSize.min,
+//       child: SafeArea(
+//         bottom: false,
+//         child: Padding(
+//           padding: const EdgeInsets.fromLTRB(8, 8, 8, 20),
+//           child: Row(
 //             children: [
-//               Text(
-//                 'Wager Terminate',
-//                 style: TextStyle(
-//                   fontSize:   16,
-//                   fontWeight: FontWeight.w800,
-//                   color:      Color(0xFF1F2937),
+//               // Back button
+//               GestureDetector(
+//                 onTap: () => Get.back(),
+//                 child: Container(
+//                   width: 42, height: 42,
+//                   decoration: BoxDecoration(
+//                     color: Colors.white.withOpacity(0.2),
+//                     borderRadius: BorderRadius.circular(13),
+//                   ),
+//                   child: const Icon(Icons.arrow_back_ios_new_rounded,
+//                       color: Colors.white, size: 18),
 //                 ),
 //               ),
-//               Text(
-//                 'Active wager ko terminate karein',
-//                 style: TextStyle(
-//                   fontSize: 12,
-//                   color:    Color(0xFF6B7280),
+//               const SizedBox(width: 12),
+//               // Title + subtitle
+//               Expanded(
+//                 child: Column(
+//                   crossAxisAlignment: CrossAxisAlignment.start,
+//                   children: [
+//                     Text(title,
+//                         style: const TextStyle(
+//                             fontSize:   22,
+//                             fontWeight: FontWeight.w700,
+//                             color:      Colors.white)),
+//                     const SizedBox(height: 2),
+//                     Text(subtitle,
+//                         style: const TextStyle(
+//                             fontSize: 13, color: Colors.white70)),
+//                   ],
 //                 ),
+//               ),
+//               // Right icon badge
+//               Container(
+//                 width: 42, height: 42,
+//                 decoration: BoxDecoration(
+//                   color: rightIconBg,
+//                   borderRadius: BorderRadius.circular(13),
+//                 ),
+//                 child: Icon(icon, color: Colors.white, size: 20),
 //               ),
 //             ],
 //           ),
-//         ],
+//         ),
 //       ),
 //     );
 //   }
 // }
+//
 //
 // // ─────────────────────────────────────────────────────────────────────────────
 // // Section Label
@@ -863,7 +1106,7 @@
 // }
 //
 // // ─────────────────────────────────────────────────────────────────────────────
-// // Info Row (inside auto-filled card)
+// // Info Row
 // // ─────────────────────────────────────────────────────────────────────────────
 // class _InfoRow extends StatelessWidget {
 //   final IconData icon;
@@ -914,6 +1157,7 @@
 //     );
 //   }
 // }
+
 
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -1022,13 +1266,25 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
           .timeout(const Duration(seconds: 15));
 
       debugPrint('║ STATUS: ${response.statusCode}');
+      debugPrint('║ BODY: ${response.body}');
       debugPrint('╚═══════════════════════════════════════════════');
 
       if (response.statusCode == 200) {
         final decoded  = jsonDecode(response.body);
         final List<dynamic> items = decoded['items'] ?? decoded['data'] ?? [];
+
+        // Only keep ACTIVE wagers — terminated ones must not show in the dropdown again.
+        final activeOnly = items
+            .map((e) => Map<String, dynamic>.from(e))
+            .where((w) {
+          final status = _val(w, ['status']).toString().trim().toUpperCase();
+          // Exclude both TERMINATED and INACTIVE statuses
+          return status != 'TERMINATED' && status != 'INACTIVE';
+        })
+            .toList();
+
         setState(() {
-          _wagers        = items.map((e) => Map<String, dynamic>.from(e)).toList();
+          _wagers        = activeOnly;
           _loadingWagers = false;
         });
       } else {
