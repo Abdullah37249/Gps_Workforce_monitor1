@@ -6,6 +6,7 @@ import '../../Services/biometric_service.dart';
 import '../../ViewModels/login_view_model.dart';
 import '../../constants.dart';
 import '../AppColors.dart';
+import 'location_consent_dialog.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -122,7 +123,15 @@ class _LoginScreenState extends State<LoginScreen>
 
         final route = loginViewModel.getHomeRoute();
         await Future.delayed(const Duration(milliseconds: 600));
-        if (mounted) Get.offAllNamed(route);
+        if (!mounted) return;
+
+        // Show the one-time location consent dialog before entering the
+        // app. Does nothing (jumps straight to onConsentGranted) if the
+        // user already consented in a previous session.
+        await LocationConsentDialog.show(
+          context,
+          onConsentGranted: () => Get.offAllNamed(route),
+        );
       } else {
         _showSnackbar(
           title:   'Login Failed',
@@ -205,7 +214,12 @@ class _LoginScreenState extends State<LoginScreen>
         );
         final route = loginViewModel.getHomeRoute();
         await Future.delayed(const Duration(milliseconds: 600));
-        if (mounted) Get.offAllNamed(route);
+        if (!mounted) return;
+
+        await LocationConsentDialog.show(
+          context,
+          onConsentGranted: () => Get.offAllNamed(route),
+        );
       } else if (loginViewModel.loginError.value.isNotEmpty) {
         _showSnackbar(
           title:   'Authentication Failed',
