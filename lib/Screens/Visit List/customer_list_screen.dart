@@ -135,7 +135,7 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Customers',
+                const Text('Prospects',
                     style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppColors.textPrimary, letterSpacing: -0.4)),
                 const SizedBox(height: 4),
                 Obx(() {
@@ -183,7 +183,7 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
                 size: 16, color: AppColors.tealDark),
             SizedBox(width: 6),
             Text(
-              'Visits',
+              'Pre-sale Visits',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w800,
@@ -203,7 +203,7 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
         controller: _searchCtrl,
         onChanged: vm.setSearch,
         decoration: InputDecoration(
-          hintText: 'Search customer name, mobile or ID…',
+          hintText: 'Search prospects name, mobile or ID…',
           hintStyle: TextStyle(color: AppColors.textSecondary.withOpacity(0.7), fontSize: 13),
           prefixIcon: const Icon(Icons.search_rounded, color: AppColors.textSecondary, size: 20),
           filled: true,

@@ -1,3 +1,5 @@
+
+
 package com.metaxperts.GPS_Workforce_Monitor
 
 import android.app.AppOpsManager
@@ -71,10 +73,15 @@ class LocationMonitorService : Service() {
     private val HTTP_POST_URL = "http://oracle.metaxperts.net/ords/gps_workforce/emplocation/post/"
 
     // ✅ FIX #1: Increased capture interval from 1s → 10s to reduce polyline noise
-    private val BULK_CAPTURE_MS = 10_000L   // was 1_000L
+    // ✅ NEW: BULK_CAPTURE_MS ab constant nahi — DYNAMIC, server-driven interval
+    // istemal hota hai (see getDynamicCaptureIntervalMs()). Yeh fallback default
+    // hai jab prefs mein koi value hi maujood na ho.
+    private val DEFAULT_BULK_CAPTURE_MS = 60_000L
+    private val MIN_BULK_CAPTURE_MS     = 5_000L  // matches server CHK_GPS_CFG_INTERVAL (>=5s)
+    private val PREF_GPS_INTERVAL_SECONDS_KEY = "gps_post_interval_seconds"
     private val BULK_POST_MS    = 30_000L   // was 10_000L — less network spam
     //    private val BULK_POST_URL   = "http://103.149.33.102:8001/location/bulk"
-    private val BULK_POST_URL   = "http://119.153.102.7:8001/location/bulk"
+    private val BULK_POST_URL   = "http://103.120.70.171:8001/location/bulk"
 
     // ✅ FIX #3: Accuracy filter — skip poor GPS readings
     private val MIN_ACCURACY_METERS  = 50f    // skip if GPS accuracy worse than 50m
@@ -86,12 +93,18 @@ class LocationMonitorService : Service() {
     private val OFFLINE_BUFFER_FILE = "bulk_location_offline.json"
 
     //    private val MQTT_HOST = "103.149.33.102"
-    private val MQTT_HOST = "119.153.102.7"
+    private val MQTT_HOST = "103.120.70.171"
     private val MQTT_PORT = 1883
 
     private val mqttTopic get() = "gps/$companyCode/$deviceId"
 
     private val PREFS_NAME             = "FlutterSharedPreferences"
+
+    // ✅ FIX #4: Flutter shared_preferences plugin double values ko is Base64
+    // prefix ("ThisIsThePrefixForADouble.!") ke saath String mein store karta
+    // hai. Native side se double likhte waqt yehi format use karna zaroori hai
+    // warna Flutter prefs.getDouble() cast-error throw karta hai.
+    private val FLUTTER_DOUBLE_PREFIX  = "VGhpc0lzVGhlUHJlZml4Rm9yQURvdWJsZS4h"
     private val KEY_IS_CLOCKED_IN      = "flutter.isClockedIn"
     private val KEY_HAS_CRITICAL_EVENT = "flutter.has_critical_event_pending"
     private val KEY_EVENT_TIMESTAMP    = "flutter.critical_event_timestamp"
@@ -293,6 +306,37 @@ class LocationMonitorService : Service() {
         }
     }
 
+    /// ✅ Reads the current GPS post interval fresh from SharedPreferences
+    /// every time it's called — this is what makes capture dynamic instead
+    /// of a fixed constant. Flutter's shared_preferences plugin stores ints
+    /// under the "flutter." prefix, so we check both key variants.
+    /// NOTE: Flutter's shared_preferences plugin persists Dart `int` values
+    /// as a native Android `Long` (not `Integer`), so we MUST read with
+    /// getLong() — calling getInt() on a Long-backed key throws
+    /// ClassCastException: java.lang.Long cannot be cast to java.lang.Integer.
+    private fun getDynamicCaptureIntervalMs(): Long {
+        val p = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val key = if (p.contains("flutter.$PREF_GPS_INTERVAL_SECONDS_KEY")) {
+            "flutter.$PREF_GPS_INTERVAL_SECONDS_KEY"
+        } else {
+            PREF_GPS_INTERVAL_SECONDS_KEY
+        }
+
+        val seconds: Long = try {
+            p.getLong(key, -1L)
+        } catch (e: ClassCastException) {
+            // Fallback in case it was ever written as a plain Int on some device/version
+            try {
+                p.getInt(key, -1).toLong()
+            } catch (e2: ClassCastException) {
+                -1L
+            }
+        }
+
+        val ms = seconds * 1000L
+        return if (seconds <= 0 || ms < MIN_BULK_CAPTURE_MS) DEFAULT_BULK_CAPTURE_MS else ms
+    }
+
     private fun prefString(prefs: android.content.SharedPreferences, key: String): String {
         return try {
             val raw = prefs.all[key] ?: return ""
@@ -368,7 +412,7 @@ class LocationMonitorService : Service() {
         android.util.Log.d("LocationMonitor",
             "identity → deviceId=$deviceId  company=$companyCode  emp=$empName  topic=$mqttTopic")
         android.util.Log.d("LocationMonitor",
-            "⚙️ [CONFIG] BULK_CAPTURE=${BULK_CAPTURE_MS}ms  BULK_POST=${BULK_POST_MS}ms  " +
+            "⚙️ [CONFIG] BULK_CAPTURE=${getDynamicCaptureIntervalMs()}ms(dynamic)  BULK_POST=${BULK_POST_MS}ms  " +
                     "MIN_ACCURACY=${MIN_ACCURACY_METERS}m  DISTANCE_FILTER=DISABLED(stationary safe)")
 
         try {
@@ -451,6 +495,18 @@ class LocationMonitorService : Service() {
     }
 
     private fun startMonitoring() {
+        // ✅ FIX: startMonitoring() is called from onStartCommand(), which Android
+        // re-invokes on every startService() call (clock-in, geofence-restart alarm,
+        // boot receiver, etc). Previously none of these runnables were cancelled
+        // before being reassigned/rescheduled below, so every re-entry into
+        // onStartCommand() left the OLD loop still alive alongside the NEW one —
+        // stacking duplicate checkRunnable / gpsRunnable / httpPostRunnable /
+        // bulkCaptureRunnable / bulkPostRunnable loops that all fire independently.
+        // Cancel every existing instance first so onStartCommand() is idempotent.
+        checkRunnable.let { handler.removeCallbacks(it) }
+        gpsRunnable.let { handler.removeCallbacks(it) }
+        httpPostRunnable?.let { handler.removeCallbacks(it) }
+
         checkRunnable = object : Runnable {
             override fun run() {
                 if (isDestroyed) return
@@ -490,7 +546,20 @@ class LocationMonitorService : Service() {
             if (!isDestroyed) handler.postDelayed(it, HTTP_POST_MS)
         }
 
-        // ✅ FIX #1: BULK_CAPTURE_MS is now 10 seconds (was 1s)
+        // ✅ NEW: Capture interval ab DYNAMIC hai — har cycle ke baad
+        // SharedPreferences se fresh value padh kar next delay set hota hai.
+        // LoginRepository (Dart side) yehi key ("gps_post_interval_seconds")
+        // login aur Clock-In refresh par likhta hai, isliye is service ko
+        // (jo app background/killed hone par bhi zinda rehti hai) bhi turant
+        // naya interval mil jata hai — koi restart/redeploy zaroori nahi.
+        // ✅ FIX: onStartCommand() Android lifecycle mein multiple baar call hoti hai
+        // (clock-in, geofence-restart alarm, boot receiver, waghera — sab startService()
+        // fire karte hain). Pehle yahan naya bulkCaptureRunnable seedha overwrite +
+        // postDelayed ho raha tha bina purana cancel kiye — is se multiple overlapping
+        // capture loops zinda ho jate the, jo combined output mein 60s ki jagah
+        // 5-15s ke irregular gaps ki tarah dikhte the ("Buffered #1" wali entries).
+        // Isliye ab naya schedule karne se pehle purana runnable hamesha cancel hoga.
+        bulkCaptureRunnable?.let { handler.removeCallbacks(it) }
         bulkCaptureRunnable = object : Runnable {
             override fun run() {
                 if (isDestroyed) return
@@ -500,12 +569,14 @@ class LocationMonitorService : Service() {
                 if (clocked && !frozen) {
                     captureBulkLocationSnapshot()
                 }
-                if (!isDestroyed) handler.postDelayed(this, BULK_CAPTURE_MS)
+                if (!isDestroyed) handler.postDelayed(this, getDynamicCaptureIntervalMs())
             }
         }
-        handler.postDelayed(bulkCaptureRunnable!!, BULK_CAPTURE_MS)
+        handler.postDelayed(bulkCaptureRunnable!!, getDynamicCaptureIntervalMs())
 
         // ✅ FIX #1: BULK_POST_MS is now 30 seconds (was 10s)
+        // ✅ Same overlap bug yahan bhi tha — cancel karo pehle
+        bulkPostRunnable?.let { handler.removeCallbacks(it) }
         bulkPostRunnable = object : Runnable {
             override fun run() {
                 if (isDestroyed) return
@@ -538,10 +609,16 @@ class LocationMonitorService : Service() {
     private fun isFlutterAppForeground(): Boolean {
         return try {
             val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-            val tasks = am.getRunningTasks(1)
-            tasks.isNotEmpty() && tasks[0].topActivity?.packageName == packageName
+            val processes = am.runningAppProcesses ?: return false
+            for (proc in processes) {
+                if (proc.processName == packageName) {
+                    return proc.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND ||
+                            proc.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+                }
+            }
+            false
         } catch (e: Exception) {
-            false // Safe default: assume not foreground so Kotlin captures
+            false
         }
     }
 
@@ -588,14 +665,19 @@ class LocationMonitorService : Service() {
                 } catch (_: Exception) {}
             }
 
-            // ✅ FIX: Skip if still no valid coordinates
-            if (lat == 0.0 && lng == 0.0) {
-                android.util.Log.w("LocationMonitor", "⚠️ [BULK] SKIP — lat/lng are 0.0, no valid GPS fix yet")
+            // ✅ FIX: Skip if invalid coordinates
+            // lat == 0.0 check kafi nahi — ColorOS/OnePlus Double.MIN_VALUE (5e-324) return karta hai
+            // jo == 0.0 se match nahi karta lekin practically zero hai — global range + near-zero check
+            if (lat !in -90.0..90.0 || lng !in -180.0..180.0 ||
+                (lat > -0.001 && lat < 0.001 && lng > -0.001 && lng < 0.001)) {
+                android.util.Log.w("LocationMonitor",
+                    "⚠️ [BULK] SKIP — invalid coordinate (possible GPS suspend/Double.MIN_VALUE): lat=$lat lng=$lng")
                 return
             }
 
             // ✅ FIX #2: Accuracy filter — skip poor GPS readings
-            if (accuracy > MIN_ACCURACY_METERS && accuracy != 0f) {
+            // accuracy == 0f bhi invalid hai (Android ne accuracy set nahi ki) — skip karo
+            if (accuracy == 0f || accuracy > MIN_ACCURACY_METERS) {
                 android.util.Log.w("LocationMonitor",
                     "⚠️ [BULK] SKIP — poor GPS accuracy: ${accuracy}m (threshold: ${MIN_ACCURACY_METERS}m)")
                 return
@@ -928,6 +1010,8 @@ class LocationMonitorService : Service() {
     // ══════════════════════════════════════════════════════════════════════════
 
     private fun startMqttWatchdog() {
+        // ✅ FIX: same re-entry bug — cancel any previous loop before starting a new one.
+        watchdogRunnable?.let { handler.removeCallbacks(it) }
         var consecutiveFailures = 0
         watchdogRunnable = object : Runnable {
             override fun run() {
@@ -954,6 +1038,8 @@ class LocationMonitorService : Service() {
     }
 
     private fun startHeartbeatWatchdog() {
+        // ✅ FIX: same re-entry bug — cancel any previous loop before starting a new one.
+        heartbeatRunnable?.let { handler.removeCallbacks(it) }
         heartbeatRunnable = object : Runnable {
             override fun run() {
                 if (isDestroyed) return
@@ -1144,7 +1230,17 @@ class LocationMonitorService : Service() {
         editor.putBoolean(KEY_IS_CLOCKED_IN, false)
         editor.putBoolean("flutter.pending_gpx_close", true)
         editor.putString("flutter.fastClockOutTime", timestamp)
-        editor.putString("flutter.fastClockOutDistance", "0.0")
+        // ✅ FIX #4: Pehle yahan raw String "0.0" likhi jati thi. Flutter ka
+        // shared_preferences plugin double ko is Base64 prefix ke saath store
+        // karta hai — raw String par Flutter side prefs.getDouble() cast-error
+        // throw karta tha aur restoreFastDataOnStartup() poora abort ho jata
+        // tha (native auto-clockout kabhi post nahi hota tha). Ab Flutter ke
+        // apne double format mein likhte hain; Flutter side par _safeReadDouble
+        // dono shapes handle karta hai (purane poisoned devices bhi recover).
+        editor.putString(
+            "flutter.fastClockOutDistance",
+            FLUTTER_DOUBLE_PREFIX + "0.0"
+        )
         editor.putString("flutter.fastClockOutReason", reason)
         editor.putBoolean("flutter.hasFastClockOutData", true)
         editor.putBoolean("flutter.clockOutPending", true)
@@ -1159,7 +1255,38 @@ class LocationMonitorService : Service() {
         }
 
         val clockInTime = prefs.getString("flutter.clockInTime", "") ?: ""
-        val fastJson = """{"fast_attendanceId":"","fast_userId":"","fast_clockOutTime":"$timestamp","fast_totalTime":"00:00:00","fast_totalDistance":0.0,"fast_reason":"$reason","fast_clockInTime":"$clockInTime"}"""
+
+        // ✅ FIX #4: Pehle JSON mein fast_attendanceId="" aur key ka naam
+        // fast_userId tha jabke Flutter fast_empId parhta hai — restore par
+        // empId hamesha '' aata tha aur attendance ID resolve nahi hoti thi
+        // (UNKWN_ fallback → server par orphan clock-out).
+        //
+        // emp_id Flutter setInt() se save hota hai → Android prefs mein Long
+        // type. getString() us par ClassCastException dega, is liye prefs.all
+        // map se type-safe read:
+        val empIdNative: String = try {
+            prefs.all["flutter.emp_id"]?.toString() ?: ""
+        } catch (e: Exception) { "" }
+
+        // Attendance ID — Flutter waali hi fallback chain (attendanceId →
+        // currentAttendanceId → clockInAttendanceId), har read try-guarded:
+        fun safePrefString(key: String): String = try {
+            prefs.all[key]?.toString() ?: ""
+        } catch (e: Exception) { "" }
+
+        var attendanceIdNative = safePrefString("flutter.attendanceId")
+        if (attendanceIdNative.isEmpty()) {
+            attendanceIdNative = safePrefString("flutter.currentAttendanceId")
+        }
+        if (attendanceIdNative.isEmpty()) {
+            attendanceIdNative = safePrefString("flutter.clockInAttendanceId")
+        }
+
+        android.util.Log.d("LocationMonitor",
+            "🆔 [CRITICAL EVENT] fastJson → empId=$empIdNative attendanceId=$attendanceIdNative")
+
+        // fast_userId bhi rakha hai (back-compat) — Flutter dono parhta hai.
+        val fastJson = """{"fast_attendanceId":"$attendanceIdNative","fast_empId":"$empIdNative","fast_userId":"$empIdNative","fast_clockOutTime":"$timestamp","fast_totalTime":"00:00:00","fast_totalDistance":0.0,"fast_reason":"$reason","fast_clockInTime":"$clockInTime"}"""
         editor.putString("flutter.fastClockOutData", fastJson)
 
         val isTravelMode = prefs.getBoolean("flutter.is_travel_mode", false)
@@ -1402,8 +1529,19 @@ class LocationMonitorService : Service() {
 
             locationListener = object : LocationListener {
                 override fun onLocationChanged(loc: Location) {
-                    lastLat      = loc.latitude
-                    lastLon      = loc.longitude
+                    // ✅ FIX: Invalid coordinate se lastLat/lastLon update mat karo
+                    // Double.MIN_VALUE (5e-324) — ColorOS GPS suspend pe aata hai
+                    val locLat = loc.latitude
+                    val locLng = loc.longitude
+                    if (locLat !in -90.0..90.0 || locLng !in -180.0..180.0 ||
+                        (locLat > -0.001 && locLat < 0.001 && locLng > -0.001 && locLng < 0.001)) {
+                        android.util.Log.w("LocationMonitor",
+                            "⚠️ [GPS] Invalid coordinate ignored: lat=$locLat lng=$locLng")
+                        lastAccuracy = loc.accuracy // accuracy update karo dead zone detect ke liye
+                        return
+                    }
+                    lastLat      = locLat
+                    lastLon      = locLng
                     lastAccuracy = loc.accuracy
                     lastSpeed    = loc.speed
                     lastHeartbeatTime = System.currentTimeMillis()

@@ -1,4 +1,3 @@
-
 import 'package:GPS_Workforce_Monitor/Screens/Visit%20List/visit_constants.dart';
 import 'package:GPS_Workforce_Monitor/Screens/Visit%20List/visit_model.dart';
 import 'package:flutter/material.dart';
@@ -167,7 +166,7 @@ class _FollowupsListScreenState extends State<FollowupsListScreen> {
                 children: [
                   Icon(Icons.route_rounded, size: 16, color: AppColors.tealDark),
                   SizedBox(width: 6),
-                  Text('Visits', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.tealDark)),
+                  Text('Pre-sale Visits', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.tealDark)),
                 ],
               ),
             ),

@@ -1,18 +1,19 @@
-
+import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import '../../ViewModels/attendance_view_model.dart';           // adjust path if needed
+import '../../ViewModels/attendance_out_view_model.dart';       // adjust path if needed
+import '../../ViewModels/location_tracker_bulk_viewmodel.dart'; // adjust path if needed
+import '../../Database/db_helper.dart';                         // ← [ADD]
+import '../../Services/sync_report_service.dart';               // ← [ADD]
 
-class Navbar extends StatelessWidget implements PreferredSizeWidget {
-  /// Pass the logged-in user's name and initials from your controller/auth.
+// ── StatefulWidget so we can show loading spinner on the button ──────────────
+class Navbar extends StatefulWidget implements PreferredSizeWidget {
   final String userName;
   final String userInitials;
-
-  /// Reactive last-sync label (e.g. from your HomeController).
-  /// Falls back to "Just now" when null.
   final String? lastSync;
-
-  /// Optional: Pass scaffold key to open drawer
   final GlobalKey<ScaffoldState>? scaffoldKey;
 
   const Navbar({
@@ -23,10 +24,21 @@ class Navbar extends StatelessWidget implements PreferredSizeWidget {
     this.scaffoldKey,
   });
 
+  @override
+  Size get preferredSize => const Size.fromHeight(80);
+
+  @override
+  State<Navbar> createState() => _NavbarState();
+}
+
+class _NavbarState extends State<Navbar> {
   // ── Brand colours ────────────────────────────────────────────────────────
   static const Color _tealLight = Color(0xFF3DAF93);
   static const Color _tealDark  = Color(0xFF1A6E59);
   static const Color _greenDot  = Color(0xFF4ADE80);
+
+  // ── Sync loading state ───────────────────────────────────────────────────
+  bool _isSyncing = false;
 
   // ── Greeting based on time ───────────────────────────────────────────────
   String get _greeting {
@@ -36,9 +48,101 @@ class Navbar extends StatelessWidget implements PreferredSizeWidget {
     return 'Good Evening';
   }
 
-  // ── PreferredSizeWidget – sets AppBar height ─────────────────────────────
-  @override
-  Size get preferredSize => const Size.fromHeight(80);
+  // ── Real sync logic ──────────────────────────────────────────────────────
+  Future<void> _onSyncTap() async {
+    if (_isSyncing) return; // double-tap guard
+
+    setState(() => _isSyncing = true);
+
+    // ── Step 1: Real internet check via Socket ────────────────────────────
+    bool isOnline = false;
+    try {
+      final Socket socket = await Socket.connect(
+        '1.1.1.1',
+        80,
+        timeout: const Duration(seconds: 3),
+      );
+      socket.destroy();
+      isOnline = true;
+    } catch (_) {
+      isOnline = false;
+    }
+
+    if (!isOnline) {
+      setState(() => _isSyncing = false);
+      Get.showSnackbar(
+        GetSnackBar(
+          message: 'No internet — sync not possible',
+          duration: const Duration(seconds: 3),
+          backgroundColor: Colors.orange.shade700,
+          icon: const Icon(Icons.wifi_off_rounded, color: Colors.white),
+          borderRadius: 10,
+          margin: const EdgeInsets.all(12),
+        ),
+      );
+      debugPrint('🌐 [Navbar] Sync skipped — no internet');
+      return;
+    }
+
+    // ── [ADD] Snapshot BEFORE sync ────────────────────────────────────────
+    final syncSnapshot = await SyncReportService.captureSnapshot();
+
+    // ── Step 2: Real sync ─────────────────────────────────────────────────
+    bool success = false;
+    int gpsSynced = 0;
+    try {
+      if (Get.isRegistered<AttendanceViewModel>()) {
+        await Get.find<AttendanceViewModel>().syncUnposted();
+      }
+      if (Get.isRegistered<AttendanceOutViewModel>()) {
+        await Get.find<AttendanceOutViewModel>().syncUnposted();
+      }
+      gpsSynced = await LocationBulkTracker.instance.syncPendingRecords();
+      success = true;
+      debugPrint('✅ [Navbar] Sync done | GPS: $gpsSynced');
+    } catch (e) {
+      success = false;
+      debugPrint('❌ [Navbar] Sync error: $e');
+    }
+
+    setState(() => _isSyncing = false);
+
+    // ── [ADD] Post sync report (only on success) ──────────────────────────
+    if (success) {
+      unawaited(SyncReportService.postReport(
+        syncType: 'Manual',
+        beforeCounts: syncSnapshot,
+      ));
+    }
+
+    // ── Step 3: Show result ONLY after actual POST ────────────────────────
+    if (success) {
+      final String msg = gpsSynced > 0
+          ? 'All data synced ($gpsSynced GPS records)'
+          : 'All data synced successfully';
+      Get.showSnackbar(
+        GetSnackBar(
+          message: msg,
+          duration: const Duration(seconds: 3),
+          backgroundColor: const Color(0xFF10B981),
+          icon: const Icon(Icons.check_circle_outline_rounded, color: Colors.white),
+          borderRadius: 10,
+          margin: const EdgeInsets.all(12),
+        ),
+      );
+    } else {
+      Get.showSnackbar(
+        GetSnackBar(
+          message: 'Sync failed — please try again',
+          duration: const Duration(seconds: 3),
+          backgroundColor: Colors.red.shade700,
+          icon: const Icon(Icons.error_outline_rounded, color: Colors.white),
+          borderRadius: 10,
+          margin: const EdgeInsets.all(12),
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +151,7 @@ class Navbar extends StatelessWidget implements PreferredSizeWidget {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Container(
-        height: preferredSize.height + topPad,
+        height: widget.preferredSize.height + topPad,
         padding: EdgeInsets.only(
           top: topPad + 8,
           left: 16,
@@ -71,7 +175,7 @@ class Navbar extends StatelessWidget implements PreferredSizeWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            // ── LEFT: Avatar ───────────────────────────────────────────────────
+            // ── LEFT: Avatar ───────────────────────────────────────────────
             Container(
               width: 44,
               height: 44,
@@ -85,7 +189,7 @@ class Navbar extends StatelessWidget implements PreferredSizeWidget {
               ),
               alignment: Alignment.center,
               child: Text(
-                userInitials,
+                widget.userInitials,
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 16,
@@ -97,7 +201,7 @@ class Navbar extends StatelessWidget implements PreferredSizeWidget {
 
             const SizedBox(width: 12),
 
-            // ── CENTER: Greeting + Name + Sync status (EXPANDED) ──────────────
+            // ── CENTER: Greeting + Name + Sync status ──────────────────────
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -116,7 +220,7 @@ class Navbar extends StatelessWidget implements PreferredSizeWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    userName,
+                    widget.userName,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 14,
@@ -147,7 +251,7 @@ class Navbar extends StatelessWidget implements PreferredSizeWidget {
                       const SizedBox(width: 5),
                       Flexible(
                         child: Text(
-                          'Sync: ${lastSync ?? 'Just now'}',
+                          'Sync: ${widget.lastSync ?? 'Just now'}',
                           style: const TextStyle(
                             color: Color(0xCCFFFFFF),
                             fontSize: 10,
@@ -165,7 +269,7 @@ class Navbar extends StatelessWidget implements PreferredSizeWidget {
 
             const SizedBox(width: 8),
 
-            // ── RIGHT: Drawer Icon + Sync Button (BOTH on RIGHT) ──────────────
+            // ── RIGHT: Drawer + Sync buttons ───────────────────────────────
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -177,8 +281,8 @@ class Navbar extends StatelessWidget implements PreferredSizeWidget {
                     splashColor: Colors.white.withOpacity(0.15),
                     highlightColor: Colors.white.withOpacity(0.08),
                     onTap: () {
-                      if (scaffoldKey != null) {
-                        scaffoldKey!.currentState?.openDrawer();
+                      if (widget.scaffoldKey != null) {
+                        widget.scaffoldKey!.currentState?.openDrawer();
                       } else {
                         Scaffold.of(context).openDrawer();
                       }
@@ -205,43 +309,14 @@ class Navbar extends StatelessWidget implements PreferredSizeWidget {
 
                 const SizedBox(width: 8),
 
-                // Sync Button
+                // Sync Button — spinner while syncing, icon when idle
                 Material(
                   color: Colors.transparent,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(12),
                     splashColor: Colors.white.withOpacity(0.15),
                     highlightColor: Colors.white.withOpacity(0.08),
-                    onTap: () {
-                      Get.showSnackbar(
-                        GetSnackBar(
-                          message: 'Syncing data...',
-                          duration: const Duration(seconds: 2),
-                          backgroundColor: _tealDark,
-                          icon: const Icon(Icons.sync, color: Colors.white),
-                          borderRadius: 10,
-                          margin: const EdgeInsets.all(12),
-                        ),
-                      );
-
-                      debugPrint('🔄 Manual sync triggered from navbar');
-
-                      Future.delayed(const Duration(seconds: 2), () {
-                        Get.showSnackbar(
-                          const GetSnackBar(
-                            message: 'Data synced successfully',
-                            duration: Duration(seconds: 2),
-                            backgroundColor: Color(0xFF10B981),
-                            icon: Icon(
-                              Icons.check_circle_outline_rounded,
-                              color: Colors.white,
-                            ),
-                            borderRadius: 10,
-                            margin: EdgeInsets.all(12),
-                          ),
-                        );
-                      });
-                    },
+                    onTap: _onSyncTap,
                     child: Container(
                       width: 42,
                       height: 42,
@@ -253,7 +328,18 @@ class Navbar extends StatelessWidget implements PreferredSizeWidget {
                           width: 1,
                         ),
                       ),
-                      child: const Icon(
+                      alignment: Alignment.center,
+                      child: _isSyncing
+                          ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                              Colors.white),
+                        ),
+                      )
+                          : const Icon(
                         Icons.sync_rounded,
                         color: Colors.white,
                         size: 22,

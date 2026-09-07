@@ -23,6 +23,7 @@ import '../AppColors.dart';
 ///
 /// Both dialogs are non-dismissible (no tap-outside-to-close, no back-button
 /// dismiss) so the user can't bypass the consent decision.
+const String prefLocationConsentGiven = 'location_consent_given';
 class LocationConsentDialog {
   LocationConsentDialog._();
 

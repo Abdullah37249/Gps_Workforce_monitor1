@@ -83,17 +83,17 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('New Customer',
+                  const Text('New Prospects',
                       style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
                   const SizedBox(height: 4),
-                  const Text('Add a new customer to your CRM',
+                  const Text('Add a new prospects to your CRM',
                       style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
                   const SizedBox(height: 20),
 
-                  _sectionHeader('Customer Information', Icons.person_outline_rounded, AppColors.tealLight),
+                  _sectionHeader('Prospects Information', Icons.person_outline_rounded, AppColors.tealLight),
                   const SizedBox(height: 10),
                   _card([
-                    _textField('CUSTOMER NAME *', _name, Icons.person_rounded, hint: 'e.g. Muhammad Asif', error: _errors['name']),
+                    _textField('Prospects NAME *', _name, Icons.person_rounded, hint: 'e.g. Muhammad Asif', error: _errors['name']),
                     _cardDivider(),
                     _textField('MOBILE NUMBER *', _mobile, Icons.phone_rounded,
                         hint: '03XXXXXXXXX', keyboard: TextInputType.phone,
@@ -215,7 +215,7 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
             : Row(mainAxisAlignment: MainAxisAlignment.center, children: const [
           Icon(Icons.save_rounded, size: 18, color: Colors.white),
           SizedBox(width: 8),
-          Text('Save Customer', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+          Text('Save Prospects', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
         ]),
       ),
     );
