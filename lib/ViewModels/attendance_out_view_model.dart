@@ -60,9 +60,17 @@ class AttendanceOutViewModel extends GetxController {
   void onInit() {
     super.onInit();
     fetchAllAttendanceOut();
-    _syncUnposted();
-    restoreFromBackupIfNeeded();
-    restoreFastDataOnStartup();
+    // Order matters: restore pending clock-outs into SQLite first, then sync.
+    // Run sequentially so two syncs never race on the same rows.
+    () async {
+      await restoreFromBackupIfNeeded();
+      await restoreFastDataOnStartup();
+      await _syncUnposted();
+      // One-time: re-verify rows the old code marked posted on an HTTP 200
+      // that actually carried an ORA- error (see repository).
+      await _repo.recoverPossiblyLostRecords();
+      await fetchAllAttendanceOut();
+    }();
     _startAutoClockOutTimer();
     _startPeriodicSyncTimer();
   }
@@ -140,36 +148,48 @@ class AttendanceOutViewModel extends GetxController {
   // Target: ≤ 18,000 raw bytes → ≤ 24,000 base64 chars (safe buffer).
   // ─────────────────────────────────────────────────────────────────────────
 
+  /// Compresses until base64 ≤ AttendanceOutRepository.maxImageBase64Chars.
+  /// The ORDS handler binds the image as an implicit VARCHAR2 (32,767 B max);
+  /// an uncompressed 95-quality selfie (0.3–2 MB) blew straight past it.
   Future<String?> _compressAndEncodeImage(Uint8List? photoBytes) async {
     if (photoBytes == null || photoBytes.isEmpty) return null;
-
-    const int targetBytes  = 18000;
-    const int maxDimension = 400;
+    const int limit = AttendanceOutRepository.maxImageBase64Chars;
 
     try {
-      Uint8List compressed = await FlutterImageCompress.compressWithList(
-        photoBytes,
-        minWidth: maxDimension,
-        minHeight: maxDimension,
-        quality: 60,
-        format: CompressFormat.jpeg,
-      );
-
-      for (int q = 45; compressed.length > targetBytes && q >= 20; q -= 10) {
-        compressed = await FlutterImageCompress.compressWithList(
-          photoBytes,
-          minWidth: maxDimension,
-          minHeight: maxDimension,
-          quality: q,
-          format: CompressFormat.jpeg,
-        );
-        debugPrint('📸 [OutVM] Compress attempt q=$q → ${compressed.length} bytes');
+      if (base64Encode(photoBytes).length <= limit) {
+        debugPrint('📸 [OutVM] Image already ≤ $limit chars — no compression');
+        return base64Encode(photoBytes);
       }
 
-      final encoded = base64Encode(compressed);
-      debugPrint('📸 [OutVM] Image compressed: ${photoBytes.length} → ${compressed.length} bytes '
-          '| base64: ${encoded.length} chars');
-      return encoded;
+      // Ladder: shrink dimensions first, then quality.
+      const List<(int, int)> ladder = [
+        (480, 60), (400, 50), (320, 45), (256, 40), (200, 35), (160, 30), (128, 25),
+      ];
+      Uint8List? best;
+      for (final (side, q) in ladder) {
+        final out = await FlutterImageCompress.compressWithList(
+          photoBytes,
+          minWidth: side,
+          minHeight: side,
+          quality: q,
+          format: CompressFormat.jpeg,
+          autoCorrectionAngle: true,
+        );
+        if (out.isEmpty) continue;
+        best = out;
+        final b64 = base64Encode(out);
+        if (b64.length <= limit) {
+          debugPrint('📸 [OutVM] Compressed ${photoBytes.length} B → ${out.length} B '
+              '(${side}px q$q) | base64 ${b64.length} chars');
+          return b64;
+        }
+      }
+      if (best != null) {
+        final b64 = base64Encode(best);
+        if (b64.length <= limit) return b64;
+      }
+      debugPrint('⚠️ [OutVM] Could not fit image under $limit chars — sending without image');
+      return null;
     } catch (e) {
       debugPrint('⚠️ [OutVM] Compression failed, skipping image: $e');
       return null;
@@ -189,6 +209,9 @@ class AttendanceOutViewModel extends GetxController {
     String? customLocationName,
     String? customAddress,
     String? clockOutImage,
+    /// When restoring a stored clock-out, pass the ID that was captured at the
+    /// time. Prefs may already hold a NEWER clock-in's ID.
+    String? attendanceOutIdOverride,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
@@ -227,7 +250,8 @@ class AttendanceOutViewModel extends GetxController {
     debugPrint('🔋 [OutVM] Battery used this shift: $batteryUsed%');
 
     // ✅ USE THE SAME ATTENDANCE IN ID - NO CONVERSION
-    String attendanceOutId = prefs.getString(_keyAttendanceId)
+    String attendanceOutId = attendanceOutIdOverride
+        ?? prefs.getString(_keyAttendanceId)
         ?? prefs.getString(_keyCurrentId)
         ?? prefs.getString(_keyClockInAltId)
         ?? '';
@@ -309,10 +333,31 @@ class AttendanceOutViewModel extends GetxController {
     debugPrint('   - Battery Used: $batteryUsed%');
 
     await addAttendanceOut(model);
-    await _postIfOnline(prefs);
-    await _inVM.clearClockInState();
+    await _postIfOnline(prefs, forId: attendanceOutId);
+
+    // Only clear the live clock-in state if THIS clock-out belongs to the
+    // session that is currently open. A restored clock-out from an earlier
+    // day must never reset a shift the employee is in right now.
+    await _clearInStateIfOwner(prefs, attendanceOutId);
 
     debugPrint('✅ [OutVM] Clock-out complete.');
+  }
+
+  Future<void> _clearInStateIfOwner(SharedPreferences prefs, String outId) async {
+    final String liveId = prefs.getString(_keyCurrentId)
+        ?? prefs.getString(_keyAttendanceId)
+        ?? prefs.getString(_keyClockInAltId)
+        ?? '';
+    final bool clockedIn = prefs.getBool(_keyIsClockedIn) ?? false;
+    if (!clockedIn || liveId.isEmpty || liveId == outId) {
+      await _inVM.clearClockInState();
+      if (liveId == outId) {
+        await prefs.remove(_keyAttendanceId);
+        await prefs.remove(_keyClockInAltId);
+      }
+    } else {
+      debugPrint('🛡️ [OutVM] Not clearing clock-in state: live=$liveId ≠ out=$outId');
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -330,83 +375,77 @@ class AttendanceOutViewModel extends GetxController {
     Uint8List? photoBytes,
     String? clockInTimeStr,
   }) async {
-    // ✅ Compress before encoding — keeps base64 under Oracle VARCHAR2 limit (32,767 bytes)
-    final String? clockOutImageBase64 = await _compressAndEncodeImage(photoBytes);
-
-    // ✅ Battery consumption tracking
-    final int fastBatteryUsed = await BatteryConsumptionService.getBatteryUsed();
-    await BatteryConsumptionService.clearClockInBattery();
-    debugPrint('🔋 [OutVM Fast] Battery used this shift: $fastBatteryUsed%');
-
     debugPrint('⚡ [OutVM] Fast clock-out started');
-
     final prefs = await SharedPreferences.getInstance();
 
-    // ✅ FIX #3: emp_id prefs mein setInt se save hota hai — getString() int par
-    // TypeError throw karta tha jis se poora (unawaited) fastSave silently mar
-    // jata tha aur clock-out DB tak save nahi hota tha. Type-safe read:
+    // ── Resolve identity BEFORE anything slow ──────────────────────────────
     final String resolvedEmpId =
     empId.isNotEmpty ? empId : _safeEmpIdFromPrefs(prefs);
 
-    double latOut = _locVM.globalLatitude1.value;
-    double lngOut = _locVM.globalLongitude1.value;
-    String humanAddress = customAddress ?? _locVM.shopAddress.value;
-
-    if (customAddress == null) {
-      try {
-        final currentPosition = await Geolocator.getCurrentPosition(
-          desiredAccuracy: LocationAccuracy.high,
-          timeLimit: const Duration(seconds: 5),
-        ).timeout(const Duration(seconds: 7));
-
-        latOut = currentPosition.latitude;
-        lngOut = currentPosition.longitude;
-        _locVM.globalLatitude1.value = latOut;
-        _locVM.globalLongitude1.value = lngOut;
-
-        humanAddress = await _getAddressFromLatLng(latOut, lngOut);
-        _locVM.shopAddress.value = humanAddress;
-
-        debugPrint('📍 [OutVM Fast] Fresh location: $latOut, $lngOut');
-        debugPrint('📍 [OutVM Fast] Address: $humanAddress');
-      } catch (e) {
-        debugPrint('⚠️ [OutVM Fast] Using cached location: $e');
-      }
-    }
-
-    // ✅ Get location name (use custom if provided)
-    final String locationName = customLocationName ?? await _getLocationName();
-
-    // ✅ USE THE SAME ATTENDANCE IN ID - NO CONVERSION
     String attendanceOutId = prefs.getString(_keyAttendanceId)
         ?? prefs.getString(_keyCurrentId)
         ?? prefs.getString(_keyClockInAltId)
         ?? '';
-
     if (attendanceOutId.isEmpty) {
       attendanceOutId = 'FAST_${DateTime.now().millisecondsSinceEpoch}';
       await prefs.setString('fastAttendanceId', attendanceOutId);
       debugPrint('⚠️ [OutVM Fast] Generated fallback ID: $attendanceOutId');
-    } else {
-      debugPrint('✅ [OutVM Fast] Using same ID as attendance IN: $attendanceOutId');
     }
 
-    // ✅ FIX: Prefer the pre-captured clockInTimeStr (passed from timer_card before
-    // clearClockInState() wiped the pref). Only fall back to prefs if not provided.
     final String? resolvedClockInStr = clockInTimeStr ?? prefs.getString(_keyClockInTime);
     String totalTime = '00:00:00';
     if (resolvedClockInStr != null && resolvedClockInStr.isNotEmpty) {
       try {
         totalTime = _formatDuration(clockOutTime.difference(DateTime.parse(resolvedClockInStr)));
       } catch (e) {
-        debugPrint('⚠️ [OutVM Fast] DateTime.parse failed for clockInStr="$resolvedClockInStr": $e');
-        debugPrint('⚠️ [OutVM Fast] totalTime will remain 00:00:00 — check how clockInTime is stored');
+        debugPrint('⚠️ [OutVM Fast] clockInStr parse failed "$resolvedClockInStr": $e');
       }
-    } else {
-      debugPrint('⚠️ [OutVM Fast] clockInStr is null/empty — totalTime stays 00:00:00');
     }
-    debugPrint('🕐 [OutVM Fast] clockInStr=$resolvedClockInStr | clockOutTime=$clockOutTime | totalTime=$totalTime');
 
+    final int fastBatteryUsed = await BatteryConsumptionService.getBatteryUsed();
+    await BatteryConsumptionService.clearClockInBattery();
+
+    final String locationName = customLocationName ?? await _getLocationName();
+    final String? companyCode = DBHelper.getCompanyCode() ?? await DBHelper.getCompanyCodeAsync();
+
+    // ── PHASE 1: durable row NOW (cached GPS, no image yet) ────────────────
+    // Previously the SQLite insert was deferred behind Geolocator (≤7 s) +
+    // reverse-geocoding + addPostFrameCallback, and the POST behind a 10 s
+    // Timer. Killing the app in that window lost the clock-out. Now the row
+    // exists before this method yields to anything slow.
+    double latOut = _locVM.globalLatitude1.value;
+    double lngOut = _locVM.globalLongitude1.value;
+    String humanAddress = customAddress ?? _locVM.shopAddress.value;
+
+    final model = AttendanceOutModel(
+      attendance_out_id: attendanceOutId,
+      emp_id: resolvedEmpId,
+      total_time: totalTime,
+      total_distance: totalDistance.toStringAsFixed(3),
+      lat_out: latOut.toString(),
+      lng_out: lngOut.toString(),
+      address: humanAddress,
+      location_name: locationName,
+      reason: reason,
+      attendance_out_time: clockOutTime,
+      attendance_out_date: clockOutTime,
+      posted: 0,
+      company_code: companyCode,
+      clock_out_image: null,
+      battery_used: fastBatteryUsed,
+    );
+    // Hold BEFORE insert so a concurrent sync (timer_card._triggerAutoSync)
+    // cannot post the row without its selfie. Released after Phase 2.
+    AttendanceOutRepository.hold(attendanceOutId);
+    try {
+      await _repo.add(model);
+    } catch (e) {
+      AttendanceOutRepository.release(attendanceOutId);
+      rethrow;
+    }
+    debugPrint('⚡ [OutVM] Phase 1: row persisted id=$attendanceOutId');
+
+    // Restore blob (for cold-start restore if the app dies before Phase 3).
     final Map<String, dynamic> fastData = {
       'fast_attendanceId': attendanceOutId,
       'fast_empId': resolvedEmpId,
@@ -419,11 +458,9 @@ class AttendanceOutViewModel extends GetxController {
       'fast_location_name': locationName,
       'fast_reason': reason,
       'fast_savedAt': DateTime.now().millisecondsSinceEpoch.toString(),
-      'fast_company_code': DBHelper.getCompanyCode(),
-      if (clockOutImageBase64 != null) 'fast_clock_out_image': clockOutImageBase64,
-      'fast_battery_used': fastBatteryUsed,  // ✅ NEW
+      'fast_company_code': companyCode,
+      'fast_battery_used': fastBatteryUsed,
     };
-
     await prefs.setString(_keyFastData, jsonEncode(fastData));
     await prefs.setBool(_keyHasFastData, true);
     await prefs.setDouble(_keyClockOutDistance, totalDistance);
@@ -431,67 +468,70 @@ class AttendanceOutViewModel extends GetxController {
     await prefs.setDouble(_keyFastClockOutDist, totalDistance);
     await prefs.setString(_keyFastClockOutReason, reason);
 
-    debugPrint('⚡ [OutVM] Fast data persisted. ID: $attendanceOutId');
-    debugPrint('📍 [OutVM Fast] Location Name: ${locationName.isEmpty ? "(empty - normal user)" : locationName}');
-    debugPrint('📍 [OutVM Fast] Reason: $reason');
-    debugPrint('🔋 [OutVM Fast] Battery Used: $fastBatteryUsed%');
+    // ── PHASE 2: enrichment (image + fresh GPS + address) ──────────────────
+    // Any failure here is non-fatal: the row from Phase 1 still posts.
+    String? imageB64;
+    try {
+      imageB64 = await _compressAndEncodeImage(photoBytes);
+    } catch (e) {
+      debugPrint('⚠️ [OutVM Fast] image step failed: $e');
+    }
 
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
+    if (customAddress == null) {
       try {
-        final model = AttendanceOutModel(
-          attendance_out_id: attendanceOutId,
-          emp_id: resolvedEmpId,
-          total_time: totalTime,
-          total_distance: totalDistance.toString(),
-          lat_out: latOut.toString(),
-          lng_out: lngOut.toString(),
-          address: humanAddress,
-          location_name: locationName,
-          reason: reason,
-          attendance_out_time: clockOutTime,
-          attendance_out_date: clockOutTime,
-          posted: 0,
-          company_code: DBHelper.getCompanyCode(),
-          clock_out_image: clockOutImageBase64,
-          battery_used: fastBatteryUsed,  // ✅ NEW
-        );
-
-        await addAttendanceOut(model);
-        debugPrint('⚡ [OutVM] Fast DB save done with id=$attendanceOutId');
-
-        Timer(const Duration(seconds: 10), () async {
-          if (await _isOnline()) {
-            await _repo.syncUnposted();
-            await fetchAllAttendanceOut();
-            // ✅ FIX #5 (OutVM side): flags pehle sync ke result check kiye
-            // baghair clear ho jate the — agar POST fail hota to restore
-            // safety-net bhi khatam ho jata tha. Ab sirf tab clear karo jab
-            // YEH record DB mein maujood ho aur posted=1 ho chuka ho.
-            try {
-              final bool stillUnposted = (await _repo.getUnposted()).any(
-                    (r) => r.attendance_out_id?.toString() == attendanceOutId,
-              );
-              final bool savedInDb = await _repo.idExists(attendanceOutId);
-              if (savedInDb && !stillUnposted) {
-                await prefs.setBool(_keyHasFastData, false);
-                await prefs.remove(_keyFastData);
-                debugPrint('⚡ [OutVM] Delayed sync complete — flags cleared');
-              } else {
-                debugPrint('⏸️ [OutVM] Delayed sync: record not yet posted '
-                    '(savedInDb=$savedInDb, stillUnposted=$stillUnposted) — flags KEPT for retry');
-              }
-            } catch (e) {
-              debugPrint('⚠️ [OutVM] Delayed sync flag-check error (flags kept): $e');
-            }
-          }
-        });
+        final pos = await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.high,
+          timeLimit: const Duration(seconds: 5),
+        ).timeout(const Duration(seconds: 7));
+        latOut = pos.latitude;
+        lngOut = pos.longitude;
+        _locVM.globalLatitude1.value = latOut;
+        _locVM.globalLongitude1.value = lngOut;
+        humanAddress = await _getAddressFromLatLng(latOut, lngOut)
+            .timeout(const Duration(seconds: 6), onTimeout: () => humanAddress);
+        _locVM.shopAddress.value = humanAddress;
       } catch (e) {
-        debugPrint('⚠️ [OutVM] Fast save background error: $e');
+        debugPrint('⚠️ [OutVM Fast] Using cached location: $e');
       }
-    });
+    }
 
-    debugPrint('⚡ [OutVM] Fast clock-out returned in <1s');
-    debugPrint('   - ID: $attendanceOutId | Distance: ${totalDistance.toStringAsFixed(3)} km');
+    try {
+      await _repo.updateEnrichment(
+        attendanceOutId,
+        latOut: latOut.toString(),
+        lngOut: lngOut.toString(),
+        address: humanAddress,
+        clockOutImage: imageB64,
+      );
+      if (imageB64 != null) {
+        fastData['fast_clock_out_image'] = imageB64;
+        fastData['fast_address'] = humanAddress;
+        await prefs.setString(_keyFastData, jsonEncode(fastData));
+      }
+      debugPrint('⚡ [OutVM] Phase 2: enrichment saved (image=${imageB64?.length ?? 0} chars)');
+    } catch (e) {
+      debugPrint('⚠️ [OutVM Fast] enrichment update failed (row still pending): $e');
+    } finally {
+      AttendanceOutRepository.release(attendanceOutId);
+    }
+
+    // ── PHASE 3: post now, clear flags only for THIS id ────────────────────
+    await _postIfOnline(prefs, forId: attendanceOutId);
+    await fetchAllAttendanceOut();
+    if (!await _repo.isPending(attendanceOutId)) {
+      await prefs.setBool(_keyHasFastData, false);
+      await prefs.remove(_keyFastData);
+      await prefs.remove(_keyFastClockOutTime);
+      await prefs.remove(_keyFastClockOutDist);
+      await prefs.remove(_keyFastClockOutReason);
+      if (prefs.getString(_keyAttendanceId) == attendanceOutId) {
+        await prefs.remove(_keyAttendanceId);
+        await prefs.remove(_keyClockInAltId);
+      }
+      debugPrint('⚡ [OutVM] Phase 3: posted — fast flags cleared');
+    } else {
+      debugPrint('⏸️ [OutVM] Phase 3: still pending — flags KEPT, periodic sync will retry');
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -556,7 +596,7 @@ class AttendanceOutViewModel extends GetxController {
       reason: model.reason ?? (isAuto ? 'direct_auto' : 'direct_manual'),
       locationName: locationName,
     );
-    await _postIfOnline(prefs);
+    await _postIfOnline(prefs, forId: attendanceOutId);
 
     debugPrint('✅ [OutVM] saveWithDistance done: ${distance.toStringAsFixed(3)} km, ID: $attendanceOutId');
     debugPrint('📍 [OutVM] Location Name: ${locationName.isEmpty ? "(empty - normal user)" : locationName}');
@@ -598,26 +638,25 @@ class AttendanceOutViewModel extends GetxController {
   }
 
   Future<void> syncNow() async {
-    if (await _isOnline()) {
-      await _repo.syncUnposted();
-      await fetchAllAttendanceOut();
-      final prefs = await SharedPreferences.getInstance();
-      // ✅ FIX #5-spirit: conditional clear — failed sync par safety-net na uray.
-      try {
-        final remaining = await _repo.getUnposted();
-        if (remaining.isEmpty) {
-          await _clearBackupKeys(prefs);
-          debugPrint('✅ [OutVM] Sync done — backup cleared');
-        } else {
-          debugPrint('⏸️ [OutVM] Sync done but ${remaining.length} still unposted — backup KEPT');
-        }
-      } catch (_) {
-        debugPrint('⚠️ [OutVM] syncNow post-check failed — backup KEPT');
-      }
-    }
+    if (!await _isOnline()) return;
+    await _repo.syncUnposted();
+    await fetchAllAttendanceOut();
+    final prefs = await SharedPreferences.getInstance();
+    await _clearBackupIfPosted(prefs);
   }
 
   Future<void> syncUnposted() async => syncNow();
+
+  /// Clock-outs the server permanently rejected (posted = 2). Show these in
+  /// the Sync Status card so the employee/admin knows to re-enter or fix.
+  Future<List<Map<String, dynamic>>> getFailedClockOuts() => _repo.getFailed();
+
+  /// Re-queue a rejected row after its payload was repaired (e.g. new app
+  /// version now clips address bytes).
+  Future<void> retryFailed(String id) async {
+    await _repo.requeue(id);
+    await syncNow();
+  }
 
   // ─────────────────────────────────────────────────────────────────────────
   // PUBLIC – RESTORE METHODS
@@ -631,6 +670,16 @@ class AttendanceOutViewModel extends GetxController {
     try {
       final data = jsonDecode(jsonStr) as Map<String, dynamic>;
       final timeStr = data['backup_clockOutTime'] as String?;
+      final String backupId = (data['backup_attendanceId'] ?? '').toString();
+
+      // If the row already exists in SQLite the backup is redundant: just let
+      // sync handle it. Re-running clockOut() would REPLACE the row with a
+      // fresh GPS fix / time and could reset a live shift.
+      if (backupId.isNotEmpty && await _repo.idExists(backupId)) {
+        debugPrint('ℹ️ [OutVM] Backup $backupId already in DB — syncing instead of re-creating');
+        await _postIfOnline(prefs, forId: backupId);
+        return;
+      }
 
       debugPrint('🔄 [OutVM] Restoring backup...');
       debugPrint('   - ID: ${data['backup_attendanceId']} | Reason: ${data['backup_reason']}');
@@ -657,12 +706,11 @@ class AttendanceOutViewModel extends GetxController {
           customLocationName: locationName,
           customAddress: address,
           clockOutImage: restoredClockOutImage,
+          attendanceOutIdOverride: backupId.isNotEmpty ? backupId : null,
         );
-
-        await prefs.setBool(_keyHasBackup, false);
-        await prefs.remove(_keyBackupData);
-        await prefs.remove(_keyBackupDistance);
-        debugPrint('✅ [OutVM] Backup restored');
+        // clockOut() → _postIfOnline(forId) clears the backup keys itself once
+        // this id is posted; if still pending they stay for the next sync.
+        debugPrint('✅ [OutVM] Backup restored into SQLite');
       }
     } catch (e) {
       debugPrint('❌ [OutVM] restoreFromBackupIfNeeded error: $e');
@@ -680,6 +728,25 @@ class AttendanceOutViewModel extends GetxController {
 
     debugPrint('🔄 [OutVM] Restoring fast clock-out data...');
     try {
+      // Fast path already writes its row in Phase 1. If it is there, only sync.
+      String blobIdEarly = '';
+      try {
+        final b = jsonDecode(prefs.getString(_keyFastData) ?? '{}');
+        if (b is Map) blobIdEarly = (b['fast_attendanceId'] ?? '').toString();
+      } catch (_) {}
+      if (blobIdEarly.isNotEmpty && await _repo.idExists(blobIdEarly)) {
+        debugPrint('ℹ️ [OutVM] Fast row $blobIdEarly already in DB — syncing');
+        await _postIfOnline(prefs, forId: blobIdEarly);
+        if (!await _repo.isPending(blobIdEarly)) {
+          await prefs.setBool(_keyHasFastData, false);
+          await prefs.remove(_keyFastData);
+          await prefs.remove(_keyFastClockOutTime);
+          await prefs.remove(_keyFastClockOutDist);
+          await prefs.remove(_keyFastClockOutReason);
+        }
+        return;
+      }
+
       String? timeStr = prefs.getString(_keyFastClockOutTime);
       String? locationName;
       String? address;
@@ -737,15 +804,9 @@ class AttendanceOutViewModel extends GetxController {
       // to blob ki ID prefs mein seed kar do taake clockOut() UNKWN_ fallback
       // ki bajaye SAHI clock-in ID use kare. Yeh sirf tab hota hai jab prefs
       // mein koi ID maujood NA ho — existing behaviour override nahi hota.
-      if (blobAttendanceId.isNotEmpty) {
-        final String existingId = prefs.getString(_keyAttendanceId) ??
-            prefs.getString(_keyCurrentId) ??
-            prefs.getString(_keyClockInAltId) ?? '';
-        if (existingId.isEmpty) {
-          await prefs.setString(_keyAttendanceId, blobAttendanceId);
-          debugPrint('🆔 [OutVM] FIX #4: blob attendanceId seeded into prefs: $blobAttendanceId');
-        }
-      }
+      // The blob's id is authoritative: prefs may already hold a NEWER
+      // clock-in's id (they are overwritten on every clock-in). Passing it
+      // explicitly prevents writing yesterday's clock-out under today's id.
 
       debugPrint('✅ [OutVM] Fast restore: time=$realTime, dist=$dist km');
       debugPrint('📸 [OutVM] Fast restore image: ${restoredClockOutImage != null ? "✅ (${restoredClockOutImage.length} chars)" : "❌ NULL (auto clockout)"}');
@@ -759,8 +820,11 @@ class AttendanceOutViewModel extends GetxController {
         customLocationName: locationName,
         customAddress: address,
         clockOutImage: restoredClockOutImage,
+        attendanceOutIdOverride: blobAttendanceId.isNotEmpty ? blobAttendanceId : null,
       );
 
+      // Row is now durable in SQLite; the fast blob has done its job whether
+      // or not the POST succeeded (periodic sync owns retries from here).
       await prefs.setBool(_keyHasFastData, false);
       await prefs.remove(_keyFastData);
       await prefs.remove(_keyFastClockOutTime);
@@ -865,35 +929,14 @@ class AttendanceOutViewModel extends GetxController {
   void _startPeriodicSyncTimer() {
     _periodicSyncTimer = Timer.periodic(const Duration(minutes: 5), (_) async {
       try {
-        final prefs = await SharedPreferences.getInstance();
-
-        // ✅ FIX #7 (OUT): pehle yeh timer SIRF hasBackup flag par chalta tha —
-        // fast clock-out path yeh flag set hi nahi karta, is liye failed fast
-        // clock-outs kabhi retry nahi hote the. Ab LEVEL-TRIGGERED: DB mein
-        // unposted rows hain to sync attempt hota hai, flag ho ya na ho.
-        final bool hasBackup = prefs.getBool(_keyHasBackup) ?? false;
         final unposted = await _repo.getUnposted();
-        if (unposted.isEmpty && !hasBackup) return;
-
-        if (await _isOnline()) {
-          debugPrint('🔄 [OutVM] Periodic sync — ${unposted.length} unposted OUT record(s)');
-          await _repo.syncUnposted();
-          await fetchAllAttendanceOut();
-
-          // ✅ FIX #5-spirit: backup keys sirf tab clear karo jab sab kuch
-          // post ho chuka ho — pehle unconditionally clear hoti thin.
-          if (hasBackup) {
-            final remaining = await _repo.getUnposted();
-            if (remaining.isEmpty) {
-              await _clearBackupKeys(prefs);
-              debugPrint('✅ [OutVM] Periodic sync complete — backup cleared');
-            } else {
-              debugPrint('⏸️ [OutVM] Periodic sync: ${remaining.length} still unposted — backup KEPT');
-            }
-          } else {
-            debugPrint('✅ [OutVM] Periodic sync complete');
-          }
-        }
+        if (unposted.isEmpty) return;
+        if (!await _isOnline()) return;
+        debugPrint('🔄 [OutVM] Periodic sync — ${unposted.length} pending OUT record(s)');
+        await _repo.syncUnposted();
+        await fetchAllAttendanceOut();
+        final prefs = await SharedPreferences.getInstance();
+        await _clearBackupIfPosted(prefs);
       } catch (e) {
         debugPrint('❌ [OutVM] Periodic sync error: $e');
       }
@@ -911,26 +954,48 @@ class AttendanceOutViewModel extends GetxController {
     }
   }
 
-  Future<void> _postIfOnline(SharedPreferences prefs) async {
-    if (await _isOnline()) {
-      await _repo.syncUnposted();
-      await fetchAllAttendanceOut();
-      // ✅ FIX #5-spirit: backup keys sirf tab clear jab koi unposted OUT row
-      // baqi na ho — warna failed POST ka safety-net ur jata tha.
-      try {
-        final remaining = await _repo.getUnposted();
-        if (remaining.isEmpty) {
-          await _clearBackupKeys(prefs);
-          debugPrint('✅ [OutVM] Synced to server — backup cleared');
-        } else {
-          debugPrint('⏸️ [OutVM] ${remaining.length} OUT record(s) still unposted — backup KEPT');
-        }
-      } catch (_) {
-        debugPrint('⚠️ [OutVM] post-sync check failed — backup KEPT (safe default)');
-      }
-    } else {
+  /// Posts pending rows. Backup keys are cleared only when [forId] (or, if
+  /// omitted, the id stored in the backup blob) is no longer pending — never
+  /// on "no unposted rows at all", which let one stuck row from another day
+  /// keep the restore loop alive forever.
+  Future<void> _postIfOnline(SharedPreferences prefs, {String? forId}) async {
+    if (!await _isOnline()) {
       debugPrint('🌐 [OutVM] Offline — will sync later');
+      return;
     }
+    await _repo.syncUnposted();
+    await fetchAllAttendanceOut();
+    await _clearBackupIfPosted(prefs, forId: forId);
+  }
+
+  Future<void> _clearBackupIfPosted(SharedPreferences prefs, {String? forId}) async {
+    try {
+      String id = forId ?? '';
+      if (id.isEmpty) {
+        final blob = jsonDecode(prefs.getString(_keyBackupData) ?? '{}');
+        if (blob is Map) id = (blob['backup_attendanceId'] ?? '').toString();
+      }
+      if (id.isEmpty) return;
+      if (!await _repo.isPending(id)) {
+        final backupId = _backupIdFromPrefs(prefs);
+        if (backupId.isEmpty || backupId == id) {
+          await _clearBackupKeys(prefs);
+          debugPrint('✅ [OutVM] $id posted — backup cleared');
+        }
+      } else {
+        debugPrint('⏸️ [OutVM] $id still pending — backup KEPT');
+      }
+    } catch (e) {
+      debugPrint('⚠️ [OutVM] backup check failed — backup KEPT: $e');
+    }
+  }
+
+  String _backupIdFromPrefs(SharedPreferences prefs) {
+    try {
+      final blob = jsonDecode(prefs.getString(_keyBackupData) ?? '{}');
+      if (blob is Map) return (blob['backup_attendanceId'] ?? '').toString();
+    } catch (_) {}
+    return '';
   }
 
   Future<bool> _isOnline() async {

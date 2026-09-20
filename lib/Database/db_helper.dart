@@ -65,7 +65,7 @@ class DBHelper {
     String path = join(await getDatabasesPath(), dbName);
     return await openDatabase(
       path,
-      version: 17, // Bumped to 17: battery_used column added to attendance_out
+      version: 18, // v18: last_sync_error + sync_attempts on attendance_out
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
     );
@@ -350,6 +350,21 @@ class DBHelper {
       );
       debugPrint('✅ [DB] v17 migration complete');
     }
+
+    // ── v18: sync diagnostics on attendance_out ────────────────────────────
+    // posted: 0 = pending, 1 = posted, 2 = permanently rejected by server,
+    //        -1 = soft-deleted (unchanged)
+    if (oldVersion < 18) {
+      await _safeAlter(db,
+        'ALTER TABLE $attendanceOutTable ADD COLUMN last_sync_error TEXT',
+        '✅ [DB] v18 — last_sync_error column added to attendance_out',
+      );
+      await _safeAlter(db,
+        'ALTER TABLE $attendanceOutTable ADD COLUMN sync_attempts INTEGER DEFAULT 0',
+        '✅ [DB] v18 — sync_attempts column added to attendance_out',
+      );
+      debugPrint('✅ [DB] v18 migration complete');
+    }
   }
 
   /// Runs an ALTER TABLE and swallows errors
@@ -400,7 +415,9 @@ class DBHelper {
       posted              INTEGER DEFAULT 0,
       company_code        TEXT,
       clock_out_image     TEXT,
-      battery_used        INTEGER
+      battery_used        INTEGER,
+      last_sync_error     TEXT,
+      sync_attempts       INTEGER DEFAULT 0
     )
     ''');
 
@@ -698,6 +715,46 @@ class DBHelper {
       table,
       {"posted": 1},
       where: "$idColumn = ?",
+      whereArgs: [id],
+    );
+  }
+
+  // ── ATTENDANCE_OUT sync bookkeeping (v18) ─────────────────────────────────
+  /// Records a failed attempt. [permanent] = server rejected the payload
+  /// (4xx / ORA-xxxxx) so retrying the same bytes can never succeed → posted=2.
+  Future<int> markOutSyncFailure(String id, String error,
+      {bool permanent = false}) async {
+    final db = await database;
+    final clipped = error.length > 400 ? error.substring(0, 400) : error;
+    return await db.rawUpdate(
+      'UPDATE $attendanceOutTable '
+          'SET last_sync_error = ?, sync_attempts = COALESCE(sync_attempts, 0) + 1'
+          '${permanent ? ", posted = 2" : ""} '
+          'WHERE attendance_out_id = ?',
+      [clipped, id],
+    );
+  }
+
+  /// Rows the server permanently rejected — surfaced in the Sync Status card.
+  Future<List<Map<String, dynamic>>> getFailedAttendanceOut() async {
+    final db = await database;
+    return await db.query(
+      attendanceOutTable,
+      where: _currentCompanyCode != null
+          ? 'posted = 2 AND company_code = ?'
+          : 'posted = 2',
+      whereArgs: _currentCompanyCode != null ? [_currentCompanyCode] : null,
+      orderBy: 'rowid DESC',
+    );
+  }
+
+  /// Re-queue a permanently-failed row (after the payload has been repaired).
+  Future<int> requeueAttendanceOut(String id) async {
+    final db = await database;
+    return await db.update(
+      attendanceOutTable,
+      {'posted': 0},
+      where: 'attendance_out_id = ? AND posted = 2',
       whereArgs: [id],
     );
   }

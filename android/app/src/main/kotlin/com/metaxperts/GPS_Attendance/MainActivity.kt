@@ -1150,6 +1150,7 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
     private val PLAY_INTEGRITY_CHANNEL  = "play_integrity"
     private val GPS_FRAUD_CHANNEL = "com.metaxperts.GPS_Workforce_Monitor/gps_fraud"
     private val STORAGE_INFO_CHANNEL    = "metaxperts/storage_info"
+    private val COMPATIBILITY_CHANNEL   = "com.metaxperts.GPS_Workforce_Monitor/compatibility_warning"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1170,6 +1171,14 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, COMPATIBILITY_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "showLegacyAndroidWarning") {
+                    LegacyAndroidWarningNotification.showIfLegacy(this)
+                    result.success(null)
+                } else result.notImplemented()
+            }
 
         // ══════════════════════════════════════════════════════════════════
         // ✅ PLAY INTEGRITY CHANNEL

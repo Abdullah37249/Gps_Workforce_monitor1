@@ -886,17 +886,12 @@ class AttendanceRepository {
 
       final Uint8List? rawProfileBytes = _getProfileBytes(model.profile);
       if (rawProfileBytes != null && rawProfileBytes.isNotEmpty) {
-        final Uint8List? apiBytes = await _compressForApi(rawProfileBytes);
-        if (apiBytes != null && apiBytes.isNotEmpty) {
-          final String b64 = base64Encode(apiBytes);
-          payload['profile'] = b64;
-          debugPrint(
-            '📸 [AttendanceRepo] Profile: ${rawProfileBytes.length} B → '
-                '${apiBytes.length} B compressed → ${b64.length} chars base64',
-          );
-        } else {
-          debugPrint('📸 [AttendanceRepo] Compression returned null — sending without profile');
-        }
+        final String b64 = base64Encode(rawProfileBytes);
+        payload['profile'] = b64;
+        debugPrint(
+          '📸 [AttendanceRepo] Profile (full quality): ${rawProfileBytes.length} B '
+              '→ ${b64.length} chars base64',
+        );
       } else {
         debugPrint('📸 [AttendanceRepo] No profile image');
       }
