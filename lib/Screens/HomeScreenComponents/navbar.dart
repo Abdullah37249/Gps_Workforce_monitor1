@@ -9,6 +9,9 @@ import '../../ViewModels/location_tracker_bulk_viewmodel.dart'; // adjust path i
 import '../../Database/db_helper.dart';                         // ← [ADD]
 import '../../Services/sync_report_service.dart';               // ← [ADD]
 
+import '../attendance_sync_dialog_screen.dart';
+import '../sync_status_card_screen.dart' show SyncController;
+
 // ── StatefulWidget so we can show loading spinner on the button ──────────────
 class Navbar extends StatefulWidget implements PreferredSizeWidget {
   final String userName;
@@ -48,10 +51,32 @@ class _NavbarState extends State<Navbar> {
     return 'Good Evening';
   }
 
-  // ── Real sync logic ──────────────────────────────────────────────────────
+  // ── Sync tap → open the Attendance Sync dialog ───────────────────────────
+  // Previously: a raw Socket.connect('1.1.1.1', 80) gate (blocked/slow on many
+  // carriers → button looked dead), then a silent sync with no per-record
+  // feedback. Now the dialog owns the online check, the record list, the live
+  // progress and the result message. GPS bulk queue is drained alongside.
   Future<void> _onSyncTap() async {
     if (_isSyncing) return; // double-tap guard
+    setState(() => _isSyncing = true);
 
+    // GPS points: background drain (its own internal guard + online check).
+    unawaited(LocationBulkTracker.instance.syncPendingRecords());
+
+    try {
+      // The dialog's verify() posts the 'Manual' sync report itself with the
+      // verified time shown in-app (no second report from here).
+      if (mounted) await AttendanceSyncDialog.show(context);
+    } catch (e) {
+      debugPrint('❌ [Navbar] Sync dialog error: $e');
+    } finally {
+      if (mounted) setState(() => _isSyncing = false);
+    }
+  }
+
+  // Legacy silent sync (no longer wired to the button; kept for reference).
+  Future<void> _onSyncTapLegacy() async {
+    if (_isSyncing) return; // double-tap guard
     setState(() => _isSyncing = true);
 
     // ── Step 1: Real internet check via Socket ────────────────────────────
@@ -250,16 +275,23 @@ class _NavbarState extends State<Navbar> {
                       ),
                       const SizedBox(width: 5),
                       Flexible(
-                        child: Text(
-                          'Sync: ${widget.lastSync ?? 'Just now'}',
-                          style: const TextStyle(
-                            color: Color(0xCCFFFFFF),
-                            fontSize: 10,
-                            fontWeight: FontWeight.w400,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        // Same source as the Sync Status card (SyncController)
+                        // so both always show identical times.
+                        child: Obx(() {
+                          final ok = Get.isRegistered<SyncController>();
+                          final lv = ok ? SyncController.to.lastVerifiedAt.value : '';
+                          final txt = lv.isEmpty ? 'Verified: Sync now' : 'Verified: $lv';
+                          return Text(
+                            txt,
+                            style: const TextStyle(
+                              color: Color(0xCCFFFFFF),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w400,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          );
+                        }),
                       ),
                     ],
                   ),

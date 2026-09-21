@@ -1108,6 +1108,11 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../Database/db_helper.dart';
+import '../Services/attendance_sync_service.dart';
+import 'attendance_sync_dialog_screen.dart';
+
+
 // ───────────────────────────────────────────────────────────────────────────────
 // PART 1 — SyncController (GetX)
 // ───────────────────────────────────────────────────────────────────────────────
@@ -1148,6 +1153,16 @@ class SyncController extends GetxController {
 
   /// Per-table breakdown: label → unsynced count
   final Rx<Map<String, int>> pendingBreakdown = Rx<Map<String, int>>({});
+
+  // ── Attendance session stats (same source as the Sync dialog) ─────────────
+  final RxInt attTotal    = 0.obs;
+  final RxInt attSynced   = 0.obs;   // synced + verified
+  final RxInt attVerified = 0.obs;
+  final RxInt attPending  = 0.obs;
+  final RxInt attFailed   = 0.obs;
+  final RxString lastVerifiedAt = ''.obs;
+  final RxBool statsLoaded = false.obs;
+  int get attPercent => attTotal.value == 0 ? 100 : ((attSynced.value * 100) / attTotal.value).round();
 
   // ── Internal ─────────────────────────────────────────────────────────────────
   final Connectivity _connectivity = Connectivity();
@@ -1197,8 +1212,7 @@ class SyncController extends GetxController {
 
   void onSyncComplete() {
     isSyncing.value  = false;
-    lastSyncAt.value = DateFormat('hh:mm a').format(DateTime.now());
-    _refreshPending();
+    _refreshPending(); // lastSyncAt is read from prefs (set when a row posts)
   }
 
   // ── Pending items: read from SharedPreferences cache ──────────────────────
@@ -1238,8 +1252,30 @@ class SyncController extends GetxController {
         if (unsynced > 0) counts['Follow-ups'] = unsynced;
       }
 
+      // Local SQLite queues (clock-in/out, GPS, selfie, battery, …)
+      try {
+        final dbCounts = await DBHelper().getUnpostedCountsFromDB();
+        dbCounts.forEach((k, v) { if (v > 0) counts[k] = v; });
+      } catch (_) {}
+
       pendingBreakdown.value = counts;
       pendingCount.value = counts.values.fold(0, (sum, v) => sum + v);
+
+      // Attendance sessions — identical rule to the Sync dialog
+      try {
+        final sessions = await AttendanceSyncService.instance.loadSessions();
+        // Employee view: Synced = server-verified only; the rest = Pending.
+        attTotal.value    = sessions.length;
+        attVerified.value = sessions.where((x) => x.isConfirmed).length;
+        attSynced.value   = attVerified.value;
+        attPending.value  = attTotal.value - attVerified.value;
+        attFailed.value   = sessions.where((x) => x.status == RecordSync.failed).length;
+        final lv = await AttendanceSyncService.lastVerifiedAt();
+        lastVerifiedAt.value = lv == null ? '' : DateFormat('dd MMM, hh:mm a').format(lv);
+        final ls = await AttendanceSyncService.lastSyncAt();
+        if (ls != null) lastSyncAt.value = DateFormat('dd MMM, hh:mm a').format(ls);
+        statsLoaded.value = true;
+      } catch (_) {}
     } catch (_) {}
   }
 
@@ -1248,9 +1284,16 @@ class SyncController extends GetxController {
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
-// PART 2 — SyncStatusCard Widget
+// PART 2 — SyncStatusCard Widget (dashboard)
+//   • Online / offline pill
+//   • Attendance sessions: Total · Synced · Verified · Pending · Failed + %
+//   • Other local queues (GPS track, selfie, battery, CRM …)
+//   • Last sync / last server verification
+//   • "Sync Now" → opens the same Attendance Sync dialog as the navbar button
 // ───────────────────────────────────────────────────────────────────────────────
 class SyncStatusCard extends StatefulWidget {
+  /// Optional. If null, the card opens [AttendanceSyncDialog] itself
+  /// (same behaviour as the navbar sync button).
   final VoidCallback? onSyncNow;
   final VoidCallback? onViewPending;
 
@@ -1265,371 +1308,330 @@ class SyncStatusCard extends StatefulWidget {
 }
 
 class _SyncStatusCardState extends State<SyncStatusCard>
-    with TickerProviderStateMixin {
-
-  late final AnimationController _pulseCtrl;
-  late final Animation<double>   _pulseAnim;
-  late final AnimationController _dotCtrl;
-  late final Animation<double>   _dotAnim;
-
+    with SingleTickerProviderStateMixin {
   static const _cardBg      = Color(0xFFFFFFFF);
   static const _border      = Color(0xFFE7E5D9);
   static const _textPri     = Color(0xFF1F2937);
   static const _textSec     = Color(0xFF475569);
   static const _primary     = Color(0xFF0F766E);
-  static const _warning     = Color(0xFFF59E0B);
   static const _softSuccess = Color(0xFFDCFCE7);
   static const _softWarn    = Color(0xFFFEF3C7);
+  static const _softErr     = Color(0xFFFEE2E2);
+  static const _softVerified= Color(0xFFBBF7D0);
   static const _onlineTxt   = Color(0xFF15803D);
+  static const _verifiedTxt = Color(0xFF166534);
   static const _offlineTxt  = Color(0xFFB45309);
+  static const _errTxt      = Color(0xFFB91C1C);
+
+  late final AnimationController _pulse;
+  bool _expanded = false;
 
   @override
   void initState() {
     super.initState();
     SyncController.init();
-
-    _pulseCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2600),
-    )..repeat(reverse: true);
-    _pulseAnim = CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut);
-
-    _dotCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1400),
-    )..repeat(reverse: true);
-    _dotAnim = CurvedAnimation(parent: _dotCtrl, curve: Curves.easeInOut);
+    _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))
+      ..repeat(reverse: true);
+    SyncController.to.refreshPending();
   }
 
   @override
   void dispose() {
-    _pulseCtrl.dispose();
-    _dotCtrl.dispose();
+    _pulse.dispose();
     super.dispose();
+  }
+
+  Future<void> _openSync() async {
+    if (widget.onSyncNow != null) {
+      SyncController.maybeStart();
+      widget.onSyncNow!.call(); // home_screen releases it when the dialog closes
+      return;
+    }
+    SyncController.maybeStart();
+    try {
+      await AttendanceSyncDialog.show(context);
+    } finally {
+      SyncController.maybeComplete();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final c = SyncController.to;
     return Obx(() {
-      final ctrl      = SyncController.to;
-      final offline   = !ctrl.isOnline.value;
-      final syncing   = ctrl.isSyncing.value;
-      final pending   = ctrl.pendingCount.value;
-      final breakdown = ctrl.pendingBreakdown.value;
-      final lastSync  = ctrl.lastSyncAt.value.isEmpty ? 'Just now' : ctrl.lastSyncAt.value;
-      final connLabel = offline ? 'Disconnected' : 'Connected';
+      final bool online  = c.isOnline.value;
+      final bool syncing = c.isSyncing.value;
+      final int total    = c.attTotal.value;
+      final int synced   = c.attSynced.value;
+      final int verified = c.attVerified.value;
+      final int pending  = c.attPending.value;
+      final int failed   = c.attFailed.value;
+      final int pct      = c.attPercent;
+      final bool allGood = pending == 0 && failed == 0;
 
-      return AnimatedBuilder(
-        animation: _pulseAnim,
-        builder: (_, child) {
-          final glowAlpha  = offline ? (1 - _pulseAnim.value) * 0.35 : 0.0;
-          final glowSpread = offline ? _pulseAnim.value * 6.0 : 0.0;
-
-          return Container(
-            margin: const EdgeInsets.only(bottom: 14),
-            decoration: BoxDecoration(
-              color: _cardBg,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: offline ? _warning.withOpacity(0.5) : _border,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF0F766E).withOpacity(0.07),
-                  blurRadius: 14,
-                  offset: const Offset(0, 4),
-                ),
-                if (offline)
-                  BoxShadow(
-                    color: _warning.withOpacity(glowAlpha),
-                    blurRadius: glowSpread + 4,
-                    spreadRadius: glowSpread / 2,
+      return Container(
+        decoration: BoxDecoration(
+          color: _cardBg,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: _border),
+          boxShadow: [
+            BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 14, offset: const Offset(0, 5)),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // ── Header ─────────────────────────────────────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 6),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: (allGood ? _onlineTxt : _offlineTxt).withOpacity(0.10),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      allGood ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded,
+                      size: 20, color: allGood ? _onlineTxt : _offlineTxt,
+                    ),
                   ),
-              ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Sync Status',
+                            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _textPri)),
+                        Text(
+                          c.lastVerifiedAt.value.isEmpty
+                              ? 'Server verified: Sync now'
+                              : 'Server verified: ${c.lastVerifiedAt.value}',
+                          style: const TextStyle(fontSize: 11, color: _textSec),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _connPill(online, syncing),
+                ],
+              ),
             ),
-            child: child,
-          );
-        },
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _topRow(offline: offline, syncing: syncing),
-              const SizedBox(height: 2),
-              _row('Last Sync',          lastSync),
-              _row('Pending Sync Items', '$pending'),
-              if (pending > 0) _pendingBreakdown(breakdown),
-              _row('Server Connection',  connLabel, isLast: true),
-              const SizedBox(height: 12),
-              _bottomRow(pending: pending, syncing: syncing),
-              if (pending > 0 && widget.onViewPending != null) ...[
-                const SizedBox(height: 8),
-                Center(
-                  child: GestureDetector(
-                    onTap: widget.onViewPending,
+
+            // ── Headline % + bar ───────────────────────────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          total == 0
+                              ? 'No attendance records on this device'
+                              : allGood
+                              ? 'All attendance data is synced'
+                              : '$synced of $total records posted',
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _textPri),
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: LinearProgressIndicator(
+                            value: total == 0 ? 1 : synced / total,
+                            minHeight: 8,
+                            backgroundColor: const Color(0xFFE2E8F0),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                                failed > 0 ? _errTxt : (pct == 100 ? _onlineTxt : _primary)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text('$pct%',
+                      style: TextStyle(
+                        fontSize: 22, fontWeight: FontWeight.w900,
+                        color: failed > 0 ? _errTxt : (pct == 100 ? _onlineTxt : _primary),
+                      )),
+                ],
+              ),
+            ),
+
+            // ── Counters ───────────────────────────────────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+              child: Row(
+                children: [
+                  _stat('Total',    total,    _textPri,     const Color(0xFFF1F5F9)),
+                  _stat('Synced',   synced,   _onlineTxt,   _softSuccess),
+                  _stat('Pending',  pending,  _offlineTxt,  _softWarn),
+                ],
+              ),
+            ),
+
+            // ── Other queues (expandable) ──────────────────────────────────
+            _otherQueues(c),
+
+            // ── Footer: message + button ───────────────────────────────────
+            const Divider(height: 1, color: _border),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
+              child: Row(
+                children: [
+                  Expanded(
                     child: Text(
-                      'View More ($pending)',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: _primary,
+                      syncing
+                          ? 'Syncing… keep the app open'
+                          : !online
+                          ? 'Offline — data is saved on the device and will sync when connected'
+                          : failed > 0
+                          ? '$failed record${failed == 1 ? '' : 's'} could not be posted — tap Sync Now to retry'
+                          : pending > 0
+                          ? '$pending record${pending == 1 ? '' : 's'} waiting to be synced'
+                          : 'Everything is up to date',
+                      style: TextStyle(
+                        fontSize: 11.5, fontWeight: FontWeight.w600,
+                        color: failed > 0 ? _errTxt : (pending > 0 || !online) ? _offlineTxt : _onlineTxt,
                       ),
                     ),
                   ),
-                ),
-              ],
-            ],
-          ),
+                  const SizedBox(width: 10),
+                  _syncButton(online: online, syncing: syncing, pending: pending + failed),
+                ],
+              ),
+            ),
+          ],
         ),
       );
     });
   }
 
-  Widget _topRow({required bool offline, required bool syncing}) {
-    return Row(
+  Widget _connPill(bool online, bool syncing) {
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (_, __) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: online ? _softSuccess : _softWarn,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7, height: 7,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: (online ? _onlineTxt : _offlineTxt)
+                    .withOpacity(syncing ? 0.4 + 0.6 * _pulse.value : 1),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              syncing ? 'Syncing' : (online ? 'Online' : 'Offline'),
+              style: TextStyle(
+                fontSize: 11, fontWeight: FontWeight.w700,
+                color: online ? _onlineTxt : _offlineTxt,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _stat(String label, int n, Color fg, Color bg) => Expanded(
+    child: Container(
+      margin: const EdgeInsets.symmetric(horizontal: 3),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
+      child: Column(
+        children: [
+          Text('$n', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: fg)),
+          Text(label, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w600, color: fg)),
+        ],
+      ),
+    ),
+  );
+
+  Widget _otherQueues(SyncController c) {
+    // Exclude the two attendance tables — they're already shown as sessions.
+    final Map<String, int> other = Map.of(c.pendingBreakdown.value)
+      ..remove('Clock In')
+      ..remove('Clock Out');
+    if (other.isEmpty) return const SizedBox(height: 6);
+
+    final int sum = other.values.fold(0, (a, b) => a + b);
+    return Column(
       children: [
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 300),
-          child: syncing
-              ? const SizedBox(
-            key: ValueKey('spin'),
-            width: 14, height: 14,
-            child: CircularProgressIndicator(strokeWidth: 1.8, color: _primary),
-          )
-              : const Icon(key: ValueKey('cloud'),
-              Icons.cloud_upload_rounded, size: 14, color: _textPri),
+        InkWell(
+          onTap: () => setState(() => _expanded = !_expanded),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+            child: Row(
+              children: [
+                const Icon(Icons.layers_outlined, size: 14, color: _textSec),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text('$sum other item${sum == 1 ? '' : 's'} waiting (GPS, selfies, CRM…)',
+                      style: const TextStyle(fontSize: 11, color: _textSec)),
+                ),
+                Icon(_expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                    size: 18, color: _textSec),
+              ],
+            ),
+          ),
         ),
-        const SizedBox(width: 6),
-        const Text(
-          'Sync Status',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _textPri),
-        ),
-        const Spacer(),
-        _pill(offline: offline),
+        if (_expanded)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Wrap(
+              spacing: 6, runSpacing: 6,
+              children: other.entries.map((e) => Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _softWarn, borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text('${e.key}: ${e.value}',
+                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _offlineTxt)),
+              )).toList(),
+            ),
+          ),
       ],
     );
   }
 
-  Widget _pill({required bool offline}) {
-    return AnimatedBuilder(
-      animation: _dotAnim,
-      builder: (_, __) {
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 400),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: offline ? _softWarn : _softSuccess,
-            borderRadius: BorderRadius.circular(11),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Transform.scale(
-                scale: 0.75 + _dotAnim.value * 0.25,
-                child: Container(
-                  width: 7, height: 7,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: offline ? _offlineTxt : _onlineTxt,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 5),
-              AnimatedDefaultTextStyle(
-                duration: const Duration(milliseconds: 300),
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  color: offline ? _offlineTxt : _onlineTxt,
-                ),
-                child: Text(offline ? 'Offline' : 'Online'),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _row(String label, String value, {bool isLast = false}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: _border)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 11, color: _textSec)),
-          Text(value, style: const TextStyle(
-            fontSize: 11, fontWeight: FontWeight.w700,
-            color: _textPri, fontFamily: 'monospace',
-          )),
-        ],
-      ),
-    );
-  }
-
-  Widget _pendingBreakdown(Map<String, int> items) {
-    if (items.isEmpty) return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.only(top: 5, bottom: 7),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: _border)),
-      ),
-      child: Wrap(
-        spacing: 5,
-        runSpacing: 5,
-        children: items.entries.map((e) {
-          return Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: _softWarn,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: _warning.withOpacity(0.35)),
-            ),
-            child: Text(
-              '${e.key}  ${e.value}',
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                color: _offlineTxt,
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  void _showOfflineMessage() {
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        elevation: 0,
-        backgroundColor: Colors.transparent,
-        duration: const Duration(seconds: 3),
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        padding: EdgeInsets.zero,
-        content: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFFFBEB),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: _warning.withOpacity(0.4)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.08),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: _softWarn,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.wifi_off_rounded,
-                    size: 14, color: _offlineTxt),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'No Internet Connection',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: _offlineTxt,
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Please reconnect and try syncing again.',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: _textSec,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+  Widget _syncButton({required bool online, required bool syncing, required int pending}) {
+    final bool enabled = !syncing;
+    return GestureDetector(
+      onTap: enabled ? _openSync : null,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          gradient: enabled
+              ? const LinearGradient(colors: [Color(0xFF0F766E), Color(0xFF14B8A6)])
+              : null,
+          color: enabled ? null : _border,
+          borderRadius: BorderRadius.circular(10),
         ),
-      ),
-    );
-  }
-
-  Widget _bottomRow({required int pending, required bool syncing}) {
-    if (pending == 0 && !syncing) return const SizedBox.shrink();
-
-    return Align(
-      alignment: Alignment.centerRight,
-      child: GestureDetector(
-        onTap: syncing
-            ? null
-            : () {
-          if (!SyncController.to.isOnline.value) {
-            _showOfflineMessage();
-            return;
-          }
-          SyncController.maybeStart();
-          widget.onSyncNow?.call();
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            gradient: syncing
-                ? null
-                : const LinearGradient(
-              colors: [Color(0xFF0F766E), Color(0xFF14B8A6)],
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (syncing)
+              const SizedBox(width: 13, height: 13,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+            else
+              Icon(pending > 0 ? Icons.cloud_upload_rounded : Icons.list_alt_rounded,
+                  size: 16, color: Colors.white),
+            const SizedBox(width: 6),
+            Text(
+              syncing ? 'Syncing…' : (pending > 0 ? 'Sync Now' : 'Details'),
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white),
             ),
-            color: syncing ? _border : null,
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: syncing
-                ? []
-                : [
-              BoxShadow(
-                color: _primary.withOpacity(0.25),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
-              )
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (syncing)
-                const SizedBox(
-                  width: 11, height: 11,
-                  child: CircularProgressIndicator(
-                      strokeWidth: 1.6, color: _textSec),
-                )
-              else
-                const Icon(Icons.sync_rounded, color: Colors.white, size: 13),
-              const SizedBox(width: 5),
-              Text(
-                syncing ? 'Syncing…' : 'Sync Now',
-                style: TextStyle(
-                  color: syncing ? _textSec : Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
+          ],
         ),
       ),
     );

@@ -1,4 +1,10 @@
 import 'dart:async';
+import '../../Services/Timezone check service.dart';
+import '../Pre clockin check dialog.dart';
+import '../pre_clockout_sync_dialog.dart';
+import '../../Services/remote_config_service.dart';
+import '../../Tracker/Fake_gps_log.dart';
+import '../home_screen.dart' show startShiftForegroundTask, stopShiftForegroundTask;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -114,6 +120,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   bool _isMidnightClockOutScheduled = false;
   bool _isOnline = false;
   bool _isSyncing = false;
+
+  // ── Pre-clock-in validation (checklist dialog) ──────────────────────────
+  // When the checklist passed, the older inline gates below are skipped so
+  // nothing is checked twice (no duplicate GPS fetches / dialogs).
+  bool _preflightOk = false;
+  double _preflightAccuracy = 999.0;
 
   DateTime? _localClockInTime;
   String _localElapsedTime = '00:00:00';
@@ -1600,6 +1612,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         _refreshOvertimeFromApi();
         _refreshEmployeeDataFromApi();
         AutoTimeCheckService.syncPendingQueue(); // ✅ ADD
+        TimezoneCheckService.syncPendingQueue();
         DeveloperOptionsCheckService.syncPendingQueue(); // ✅ ADD
       }
     });
@@ -2728,6 +2741,161 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 //    neeche wala complete method paste karo.
 // ══════════════════════════════════════════════════════════════════════════
 
+  // ══════════════════════════════════════════════════════════════════════════
+  // PRE-CLOCK-IN CHECKS — each step reuses the existing service / method.
+  // Order = cheapest first. `mandatory:false` steps only warn.
+  // ══════════════════════════════════════════════════════════════════════════
+  List<PreCheck> _buildPreClockInChecks() {
+    Position? fix; // shared between the GPS steps (single fetch)
+    bool online = _isOnline;
+
+    return [
+      PreCheck(
+        id: 'session', title: 'Authentication / Session', icon: Icons.badge_rounded,
+        timeout: const Duration(seconds: 5),
+        run: () async {
+          final prefs = await SharedPreferences.getInstance();
+          final ok = (prefs.getBool(prefIsAuthenticated) ?? false) &&
+              (prefs.get('emp_id') ?? prefs.getString(prefUserId) ?? '').toString().isNotEmpty &&
+              (DBHelper.getCompanyCode() ?? prefs.getString(prefCompanyCode) ?? '').isNotEmpty;
+          return ok ? const CheckOutcome.pass('Signed in')
+              : const CheckOutcome.fail('Not signed in', 'Please log out and log in again.');
+        },
+      ),
+      PreCheck(
+        id: 'internet', title: 'Internet Connectivity', icon: Icons.wifi_rounded,
+        mandatory: false, timeout: const Duration(seconds: 5),
+        run: () async {
+          try {
+            final r = await Connectivity().checkConnectivity();
+            online = r.isNotEmpty && r.any((e) => e != ConnectivityResult.none);
+          } catch (_) { online = true; }
+          return online ? const CheckOutcome.pass('Online')
+              : const CheckOutcome.warn('Offline — attendance will sync later');
+        },
+      ),
+      PreCheck(
+        id: 'devopts', title: 'Developer Options', icon: Icons.developer_mode_rounded,
+        run: () async {
+          final r = await DeveloperOptionsCheckService.checkAndPost();
+          return r.isDeveloperOptionsEnabled
+              ? const CheckOutcome.fail('Enabled', 'Turn OFF Developer Options in phone Settings.')
+              : const CheckOutcome.pass('Disabled');
+        },
+      ),
+      PreCheck(
+        id: 'autotime', title: 'Automatic Date & Time', icon: Icons.schedule_rounded,
+        run: () async {
+          final r = await AutoTimeCheckService.checkAndPost();
+          return r.isAutoTimeEnabled
+              ? const CheckOutcome.pass('Automatic')
+              : const CheckOutcome.fail('Manual time set', 'Enable "Automatic date & time" in phone Settings.');
+        },
+      ),
+      PreCheck(
+        id: 'timezone', title: 'Time Zone (+05:00)', icon: Icons.public_rounded,
+        timeout: const Duration(seconds: 3),
+        run: () async {
+          // Separate service + separate table (EMP_TIMEZONE_LOG), same
+          // pattern as Developer Options: posts every check, queues offline.
+          final r = await TimezoneCheckService.checkAndPost();
+          if (r.isAllowed) return CheckOutcome.pass('${r.deviceOffset} ${r.deviceTzName}');
+          return CheckOutcome.fail('Device is on ${r.deviceOffset}',
+              'Set time zone to Pakistan (${r.allowed.join(' / ')}) in phone Settings → Date & time.');
+        },
+      ),
+      PreCheck(
+        id: 'timesync', title: 'Time Mismatch (server)', icon: Icons.sync_alt_rounded,
+        run: () async {
+          if (!online) return const CheckOutcome.warn('Skipped — offline');
+          final r = await TimeSyncService.validateDeviceTime();
+          if (r.isValid) return CheckOutcome.pass('±${(r.differenceMs / 1000).round()} s');
+          return CheckOutcome.fail(
+              'Off by ${(r.differenceMs / 60000).round()} min',
+              'Device time differs from server. Enable automatic time and re-check.');
+        },
+      ),
+      PreCheck(
+        id: 'locsvc', title: 'GPS / Location Services', icon: Icons.location_on_rounded,
+        timeout: const Duration(seconds: 8),
+        run: () async {
+          final on = await Geolocator.isLocationServiceEnabled();
+          return on ? const CheckOutcome.pass('On')
+              : const CheckOutcome.fail('Off', 'Turn on Location in phone Settings.');
+        },
+      ),
+      PreCheck(
+        id: 'locperm', title: 'Location Permission', icon: Icons.gpp_good_rounded,
+        timeout: const Duration(seconds: 25),
+        run: () async {
+          final ok = await _checkLocationPermission(context);
+          return ok ? const CheckOutcome.pass('Granted')
+              : const CheckOutcome.fail('Denied', 'Allow Location permission (Always / While using) for this app.');
+        },
+      ),
+      PreCheck(
+        id: 'gpsfix', title: 'GPS Fix & Accuracy', icon: Icons.gps_fixed_rounded,
+        timeout: const Duration(seconds: 20),
+        run: () async {
+          try {
+            fix = await Geolocator.getCurrentPosition(
+              desiredAccuracy: LocationAccuracy.high,
+            ).timeout(const Duration(seconds: 15));
+          } catch (_) {
+            fix = await Geolocator.getLastKnownPosition();
+          }
+          if (fix == null) {
+            return const CheckOutcome.fail('No GPS fix', 'Move to an open area / near a window and re-check.');
+          }
+          _preflightAccuracy = fix!.accuracy;
+          final a = fix!.accuracy;
+          if (a > 150) return CheckOutcome.warn('±${a.toStringAsFixed(0)} m — weak signal');
+          return CheckOutcome.pass('±${a.toStringAsFixed(0)} m');
+        },
+      ),
+      PreCheck(
+        id: 'mock', title: 'Mock / Fake Location', icon: Icons.shield_rounded,
+        run: () async {
+          if (fix?.isMocked == true) {
+            // Same table as during tracking (FakeGpsLog → fake-GPS endpoint).
+            unawaited(FakeGpsLog.checkAndReport(fix!));
+            return const CheckOutcome.fail('Mock location detected',
+                'Disable "Mock location app" in Developer Options / uninstall the fake-GPS app.');
+          }
+          final r = await GpsFraudDetectionService.runChecks(accuracyMeters: _preflightAccuracy);
+          if (r.fraudLevel == 'FAKE_GPS') {
+            return CheckOutcome.fail('Fake GPS', r.reason.isEmpty ? 'Disable fake-GPS apps and re-check.' : r.reason);
+          }
+          if (r.fraudLevel == 'SUSPICIOUS') return CheckOutcome.warn(r.reason);
+          return CheckOutcome.pass(r.satellitesUsed >= 0 ? '${r.satellitesUsed} satellites' : 'Clean');
+        },
+      ),
+      PreCheck(
+        id: 'geofence', title: 'Designated Location (Geofence)', icon: Icons.fence_rounded,
+        timeout: const Duration(seconds: 20),
+        run: () async {
+          final prefs = await SharedPreferences.getInstance();
+          final flag = (prefs.getString('geoFencing') ?? 'yes').toLowerCase().trim();
+          if (flag == 'no') return const CheckOutcome.pass('Not required');
+          final lat = prefs.getDouble('selected_lat');
+          final lng = prefs.getDouble('selected_lng');
+          final radius = prefs.getDouble('selected_radius');
+          final name = prefs.getString('selected_location_name') ?? '';
+          if (lat == null || lng == null || radius == null || name.isEmpty) {
+            return const CheckOutcome.fail('No location selected', 'Select your customer / work location first.');
+          }
+          final ok = await _isWithinGeofence(
+            allowedLat: lat, allowedLng: lng, radiusMeters: radius,
+            shapeCoords: prefs.getString('selected_shape_coords'),
+            shapeType: prefs.getString('selected_shape_type'),
+          );
+          return ok ? CheckOutcome.pass('Inside "$name"')
+              : CheckOutcome.fail('Outside "$name"', 'Reach the designated location and re-check.');
+        },
+      ),
+    ];
+  }
+
   Future<void> _handleClockIn(BuildContext context) async {
     debugPrint('🎯 [TIMERCARD] ===== CLOCK-IN STARTED =====');
     final clockInStart = DateTime.now();
@@ -3058,6 +3226,23 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // ── 0b. BEFORE SHIFT BLOCK CHECK ──────────────────────────────────────
     if (await _isBeforeShiftBlocked()) return;
 
+    // ══════════════════════════════════════════════════════════════════════
+    // ✅ PRE-CLOCK-IN VALIDATION — animated checklist, all existing gates in
+    //    one place. Camera and record creation only after every mandatory
+    //    check passes. (Shift-window checks above keep their own dialogs.)
+    // ══════════════════════════════════════════════════════════════════════
+    _preflightOk = false;
+    _preflightAccuracy = 999.0;
+    if (!mounted) return;
+    final bool preflightPassed =
+    await PreClockInCheckDialog.run(context, _buildPreClockInChecks());
+    if (!preflightPassed) {
+      debugPrint('🚫 [CLOCK-IN] Blocked by pre-clock-in validation');
+      return;
+    }
+    _preflightOk = true;
+    if (!mounted) return;
+
     // ── 1. CAMERA CAPTURE ──────────────────────────────────────────────────
     final Uint8List? clockInPhotoBytes = await _captureClockInPhoto();
 
@@ -3127,12 +3312,16 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // the loading dialog — stuck indefinitely.
       final results = await Future.wait([
         SharedPreferences.getInstance(),
-        _checkLocationPermission(context)
+        _preflightOk
+            ? Future<bool>.value(true) // already verified by the checklist
+            : _checkLocationPermission(context)
             .timeout(const Duration(seconds: 20), onTimeout: () {
           debugPrint('⏱️ [CLOCK-IN] _checkLocationPermission timed out');
           return false;
         }),
-        attendanceViewModel.isLocationAvailable()
+        _preflightOk
+            ? Future<bool>.value(true)
+            : attendanceViewModel.isLocationAvailable()
             .timeout(const Duration(seconds: 20), onTimeout: () {
           debugPrint('⏱️ [CLOCK-IN] isLocationAvailable timed out');
           return false;
@@ -3179,7 +3368,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final String? savedShapeCoords = prefs.getString('selected_shape_coords');
       final String? savedShapeType = prefs.getString('selected_shape_type');
 
-      if (isGeoFencingRequired) {
+      if (isGeoFencingRequired && !_preflightOk) { // checklist already verified it
         // ── 4a. No location selected ─────────────────────────────────────────
         if (savedLat == null || savedLng == null || savedRadius == null ||
             savedName.isEmpty) {
@@ -3257,9 +3446,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       debugPrint('🛰️  [CLOCK-IN] ── GPS Fraud Check (CHECK 1) ──');
 
       // Get accuracy from the most-recent fix (just obtained by geofence step)
-      double gpsAccuracyForFraudCheck = 999.0; // fallback = high value = no false positives
+      double gpsAccuracyForFraudCheck = _preflightOk ? _preflightAccuracy : 999.0;
       try {
-        final Position? lastPos = await Geolocator.getLastKnownPosition();
+        final Position? lastPos = _preflightOk ? null : await Geolocator.getLastKnownPosition();
         if (lastPos != null) {
           gpsAccuracyForFraudCheck = lastPos.accuracy;
           debugPrint('🛰️  [CLOCK-IN] Last known position accuracy: '
@@ -3274,8 +3463,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                 '— using fallback accuracy 999 m');
       }
 
-      final GpsFraudResult fraudResult = await GpsFraudDetectionService
-          .runChecks(
+      // Fraud check already ran (and was logged) inside the checklist.
+      final GpsFraudResult fraudResult = _preflightOk
+          ? const GpsFraudResult(isSuspicious: false, reason: '', satellitesUsed: -1,
+          accuracyMeters: 0, fraudLevel: 'CLEAN')
+          : await GpsFraudDetectionService.runChecks(
         accuracyMeters: gpsAccuracyForFraudCheck,
       );
 
@@ -3331,16 +3523,17 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // likely to stall on a slow/unstable iOS network connection with no
       // built-in timeout. Capping it turns an indefinite hang into a clear
       // error the user can retry, instead of a frozen spinner.
+      // clockIn() now returns as soon as the local row is durable (< 1 s);
+      // GPS/geocode/POST run in the background inside the VM. The old 40 s
+      // timeout fired while the VM was already clocked-in, which showed
+      // "Failed" and skipped every step below (no tracking, no timers).
       await attendanceViewModel.clockIn(
         empId: empId,
         empName: empName,
         job: job,
         city: city,
         photoBytes: clockInPhotoBytes,
-      ).timeout(const Duration(seconds: 40), onTimeout: () {
-        throw TimeoutException(
-            'Clock-in request timed out — please check your network and try again');
-      });
+      );
 
       // Show the compatibility warning only after a successful clock-in.
       unawaited(const MethodChannel(
@@ -3405,6 +3598,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       _clockInWatchdogTimer?.cancel();
       if (Navigator.of(context).canPop()) Navigator.of(context).pop();
 
+      startShiftForegroundTask(); // "Shift Active" notification for this shift only
       Get.snackbar(
         '✅ Clocked In',
         isGeoFencingRequired
@@ -3728,6 +3922,16 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       debugPrint('✅ [CLOCK-OUT] User confirmed early clockout — proceeding');
     }
 
+    // ── SYNC GATE: pending / unverified records must be sent first ────────
+    // Shows the list, syncs + verifies; on failure waits 30 s and retries
+    // once; then explains the data is safe locally and lets the user proceed.
+    final bool proceed = await PreClockOutSyncDialog.run(context);
+    if (!proceed) {
+      debugPrint('🚫 [CLOCK-OUT] Cancelled at sync gate');
+      return;
+    }
+    if (!mounted) return;
+
     // ── CAMERA CAPTURE FOR CLOCK-OUT ─────────────────────────────────────
     final Uint8List? clockOutPhotoBytes = await _captureClockInPhoto();
 
@@ -3746,12 +3950,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
     debugPrint('📸 [TIMERCARD] ✅ clockOutPhotoBytes ready: ${clockOutPhotoBytes
         .length} bytes');
-
-    // ── Stop all UI-side timers immediately ───────────────────────────────
-    setState(() {
-      _localElapsedTime = '00:00:00';
-      _currentDistance = 0.0;
-    });
 
     // ✅ Show loading dialog immediately so user sees feedback right away
     // (moved before stopAndFlush which can be slow on iOS)
@@ -3777,6 +3975,75 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // ✅ Stop bulk GPS tracker and flush remaining buffered records
     // ✅ FIX: await kiya — pehle sab SQLite records server ko sync hon, phir aage
     await LocationBulkTracker.instance.stopAndFlush();
+
+    // ── STEP A: make the clock-out DURABLE before any teardown ────────────
+    // Previously every service/timer was torn down and isClockedIn=false set
+    // first; if onClockOut() then threw, no row was ever written while the
+    // snackbar still said "Data saved locally".
+    final DateTime clockOutTime = DateTime.now();
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    final String empId = _safePrefsString(prefs, 'emp_id');
+    final String? clockInTimeStr = prefs.getString('clockInTime');
+    final travelVM = Get.find<TravelViewModel>();
+    final bool wasTravel = travelVM.isInTravelMode;
+
+    double finalDistance;
+    try {
+      if (wasTravel) {
+        debugPrint(
+            '🚗 [TIMERCARD] Manual clockout while in travel mode - ending travel');
+        await travelVM.handleManualClockOut(
+          empId: empId,
+          clockOutTime: clockOutTime,
+        );
+      }
+      // onClockOut() stops the position stream, flushes the GPX file, computes
+      // the authoritative distance and writes the location table record.
+      await locationViewModel.onClockOut();
+      finalDistance = locationViewModel.totalDistance.value;
+    } catch (e) {
+      debugPrint('⚠️ [CLOCK-OUT] onClockOut failed — using cached distance: $e');
+      finalDistance = _currentDistance > 0
+          ? _currentDistance
+          : (prefs.getDouble('cachedDistance') ?? 0.0);
+    }
+    debugPrint('📏 [CLOCK-OUT] Final distance: ${finalDistance.toStringAsFixed(3)} km');
+
+    bool rowSaved = false;
+    try {
+      // Phase 1 inside is < 1 s: SQLite row + fast-restore blob + all fast_*
+      // prefs (single owner of those keys now).
+      await attendanceOutViewModel.fastSaveAttendanceOut(
+        empId: empId,
+        clockOutTime: clockOutTime,
+        totalDistance: finalDistance,
+        isAuto: false,
+        reason: 'User - Clockout',
+        photoBytes: clockOutPhotoBytes,
+        clockInTimeStr: clockInTimeStr,
+      );
+      rowSaved = true;
+    } catch (e) {
+      debugPrint('❌ [CLOCK-OUT] fastSaveAttendanceOut failed: $e');
+    }
+
+    if (!rowSaved) {
+      // Nothing durable written — keep the shift open and say so.
+      if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+      Get.snackbar(
+        'Clock Out Failed',
+        'Could not save clock-out. You are still clocked in — please try again.',
+        snackPosition: SnackPosition.TOP,
+        backgroundColor: Colors.red,
+        colorText: Colors.white,
+      );
+      return;
+    }
+
+    setState(() {
+      _localElapsedTime = '00:00:00';
+      _currentDistance = 0.0;
+    });
 
     // ✅ Stop battery monitoring on clock-out
     _batteryTimer?.cancel();
@@ -3815,50 +4082,16 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     locationViewModel.isClockedIn.value = false;
 
     try {
-      final clockOutTime = DateTime.now();
-      final prefs = await SharedPreferences.getInstance();
-      final String empId = _safePrefsString(prefs, 'emp_id');
-
-      // ── Handle travel mode if active ──────────────────────────────────────
-      final travelVM = Get.find<TravelViewModel>();
-      if (travelVM.isInTravelMode) {
-        debugPrint(
-            '🚗 [TIMERCARD] Manual clockout while in travel mode - ending travel');
-        await travelVM.handleManualClockOut(
-          empId: empId,
-          clockOutTime: clockOutTime,
-        );
-      }
-
-      // ── ✅ FIX: Stop GPS stream, finalize GPX, write location table record ─
-      // onClockOut() stops the position stream, flushes the GPX file, computes
-      // the authoritative distance from that file, and calls _saveLocationRecord
-      // which writes to the location DB table and triggers a server sync.
-      await locationViewModel.onClockOut();
-      final double finalDistance = locationViewModel.totalDistance.value;
-
-      debugPrint('📏 [CLOCK-OUT] Final distance from LocationViewModel: '
-          '${finalDistance.toStringAsFixed(3)} km');
-
       // ── Clear SharedPreferences ────────────────────────────────────────────
+      // fastClockOut* / hasFastClockOutData / clockOutPending are written only
+      // by fastSaveAttendanceOut() (Phase 1, already done above).
       await Future.wait([
         prefs.remove(KEY_IS_TIMER_FROZEN),
         prefs.remove(KEY_FROZEN_DISPLAY_TIME),
         prefs.remove(KEY_PENDING_GPX_CLOSE),
         prefs.remove('hasPendingGpxData'),
         prefs.setBool('isClockedIn', false),
-        prefs.setDouble('fastClockOutDistance', finalDistance),
-        prefs.setString('fastClockOutTime', clockOutTime.toIso8601String()),
-        prefs.setBool('clockOutPending', true),
-        prefs.setBool('hasFastClockOutData', true),
       ]);
-
-      // ── Read clockInTime BEFORE clearing state, so fastSaveAttendanceOut ──
-      // can compute the correct total_time. clearClockInState() wipes the
-      // 'clockInTime' pref; reading it first guarantees it is never null.
-      final String? clockInTimeStr = prefs.getString('clockInTime');
-      debugPrint(
-          '🕐 [CLOCK-OUT] clockInTimeStr captured before clear: $clockInTimeStr');
 
       // ✅ FIX: Clear clock-in keyed state (prefClockInTime, etc.) so the next
       // app launch cannot accidentally restore this session's clock-in time.
@@ -3875,7 +4108,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // ── Success snackbar ───────────────────────────────────────────────────
       Get.snackbar(
         '✅ Clocked Out',
-        travelVM.isInTravelMode
+        wasTravel
             ? 'Travel ended and data saved'
             : 'Data saved locally',
         snackPosition: SnackPosition.TOP,
@@ -3883,19 +4116,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         colorText: Colors.white,
         duration: const Duration(seconds: 2),
       );
-
-      // ── Save attendance-out record (uses real distance) ───────────────────
-      unawaited(attendanceOutViewModel.fastSaveAttendanceOut(
-        empId: empId,
-        clockOutTime: clockOutTime,
-        totalDistance: finalDistance,
-        isAuto: false,
-        reason: travelVM.isInTravelMode
-            ? 'User - Clockout'
-            : 'User - Clockout',
-        photoBytes: clockOutPhotoBytes,
-        clockInTimeStr: clockInTimeStr, // ✅ FIX: pass captured clockInTime
-      ));
 
       // ── Post clock-out background tasks ───────────────────────────────────
       _runPostClockOutTasks(clockOutTime, finalDistance);
@@ -3930,6 +4150,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         final service = FlutterBackgroundService();
         service.invoke('stopService');
         await _stopNativeMonitoringService();
+        await stopShiftForegroundTask(); // removes "Shift Active" notification
 
         try {
           await location.enableBackgroundMode(enable: false);

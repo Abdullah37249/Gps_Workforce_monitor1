@@ -20,6 +20,8 @@ import '../Repositories/attendance_out_repository.dart';
 import 'attendance_view_model.dart';
 import 'location_view_model.dart';
 import '../Services/battery_consumption_service.dart'; // ✅ NEW
+import '../Services/attendance_sync_service.dart';
+import '../Services/session_beacon_service.dart';
 
 class AttendanceOutViewModel extends GetxController {
   // ── Dependencies ──────────────────────────────────────────────────────────
@@ -251,9 +253,9 @@ class AttendanceOutViewModel extends GetxController {
 
     // ✅ USE THE SAME ATTENDANCE IN ID - NO CONVERSION
     String attendanceOutId = attendanceOutIdOverride
-        ?? prefs.getString(_keyAttendanceId)
-        ?? prefs.getString(_keyCurrentId)
+        ?? prefs.getString(_keyCurrentId)      // live clock-in id (cleared at clock-out)
         ?? prefs.getString(_keyClockInAltId)
+        ?? prefs.getString(_keyAttendanceId)   // may be stale from an older session
         ?? '';
 
     if (attendanceOutId.isEmpty) {
@@ -270,10 +272,9 @@ class AttendanceOutViewModel extends GetxController {
     String humanAddress = customAddress ?? '';
 
     // If no custom address, get from geocoding
+    double currentLat = _locVM.globalLatitude1.value;
+    double currentLng = _locVM.globalLongitude1.value;
     if (humanAddress.isEmpty) {
-      double currentLat = _locVM.globalLatitude1.value;
-      double currentLng = _locVM.globalLongitude1.value;
-
       try {
         final currentPosition = await Geolocator.getCurrentPosition(
           desiredAccuracy: LocationAccuracy.high,
@@ -281,6 +282,8 @@ class AttendanceOutViewModel extends GetxController {
         ).timeout(const Duration(seconds: 7));
         currentLat = currentPosition.latitude;
         currentLng = currentPosition.longitude;
+        _locVM.globalLatitude1.value = currentLat;
+        _locVM.globalLongitude1.value = currentLng;
         humanAddress = await _getAddressFromLatLng(currentLat, currentLng);
       } catch (e) {
         debugPrint('⚠️ [OutVM] Using cached location for geocoding: $e');
@@ -310,8 +313,8 @@ class AttendanceOutViewModel extends GetxController {
       emp_id: empId,
       total_time: totalTime,
       total_distance: finalDistance.toString(),
-      lat_out: _locVM.globalLatitude1.value.toString(),
-      lng_out: _locVM.globalLongitude1.value.toString(),
+      lat_out: currentLat.toString(),   // same fix as the address (was cached VM value)
+      lng_out: currentLng.toString(),
       address: address,
       location_name: locationName,
       reason: reason,
@@ -321,7 +324,18 @@ class AttendanceOutViewModel extends GetxController {
       company_code: DBHelper.getCompanyCode(),
       clock_out_image: clockOutImage,
       battery_used: batteryUsed,  // ✅ NEW
+      attendance_mode: await _modeNow(prefs),
     );
+
+    // Punch beacon: server learns the clock-out instantly, independent of
+    // the full row (which carries the image and may lag or be lost).
+    unawaited(SessionBeaconService.instance.beacon(
+      attendanceId: attendanceOutId,
+      punch: 'OUT',
+      punchTime: outTime,
+      attendanceMode: prefs.getString('attendance_out_mode') ?? 'online',
+      lat: currentLat, lng: currentLng,
+    ));
 
     debugPrint('📊 [OutVM] Clock-out data:');
     debugPrint('   - ID: $attendanceOutId');
@@ -382,9 +396,9 @@ class AttendanceOutViewModel extends GetxController {
     final String resolvedEmpId =
     empId.isNotEmpty ? empId : _safeEmpIdFromPrefs(prefs);
 
-    String attendanceOutId = prefs.getString(_keyAttendanceId)
-        ?? prefs.getString(_keyCurrentId)
+    String attendanceOutId = prefs.getString(_keyCurrentId)      // live clock-in id first
         ?? prefs.getString(_keyClockInAltId)
+        ?? prefs.getString(_keyAttendanceId)
         ?? '';
     if (attendanceOutId.isEmpty) {
       attendanceOutId = 'FAST_${DateTime.now().millisecondsSinceEpoch}';
@@ -433,12 +447,22 @@ class AttendanceOutViewModel extends GetxController {
       company_code: companyCode,
       clock_out_image: null,
       battery_used: fastBatteryUsed,
+      attendance_mode: await _modeNow(prefs),
     );
     // Hold BEFORE insert so a concurrent sync (timer_card._triggerAutoSync)
     // cannot post the row without its selfie. Released after Phase 2.
     AttendanceOutRepository.hold(attendanceOutId);
     try {
       await _repo.add(model);
+
+      // Punch beacon (instant, tiny) — server learns the clock-out even if
+      // this device is wiped before the full row syncs.
+      unawaited(SessionBeaconService.instance.beacon(
+        attendanceId: attendanceOutId,
+        punch: 'OUT',
+        punchTime: clockOutTime,
+        attendanceMode: prefs.getString('attendance_out_mode') ?? 'online',
+      ));
     } catch (e) {
       AttendanceOutRepository.release(attendanceOutId);
       rethrow;
@@ -697,19 +721,29 @@ class AttendanceOutViewModel extends GetxController {
         debugPrint('✅ [OutVM] Restore with real time=$realTime');
         debugPrint('📸 [OutVM] Backup restore image: ${restoredClockOutImage != null ? "✅ (${restoredClockOutImage.length} chars)" : "❌ NULL"}');
 
-        await clockOut(
-          empId: empId,
-          clockOutTime: realTime,
-          totalDistance: dist,
-          isAuto: true,
+        // Write the row straight from the blob. Re-running clockOut() fetched
+        // TODAY's GPS/address and stamped it on a clock-out from another day.
+        final String restoreId = backupId.isNotEmpty
+            ? backupId
+            : 'UNKWN_${DateTime.now().millisecondsSinceEpoch}';
+        await _repo.add(AttendanceOutModel(
+          attendance_out_id: restoreId,
+          emp_id: empId.isNotEmpty ? empId : _safeEmpIdFromPrefs(prefs),
+          total_time: (data['backup_totalTime'] ?? '00:00:00').toString(),
+          total_distance: dist.toStringAsFixed(3),
+          lat_out: (data['backup_latOut'] ?? 0.0).toString(),
+          lng_out: (data['backup_lngOut'] ?? 0.0).toString(),
+          address: address ?? '',
+          location_name: locationName ?? '',
           reason: reason,
-          customLocationName: locationName,
-          customAddress: address,
-          clockOutImage: restoredClockOutImage,
-          attendanceOutIdOverride: backupId.isNotEmpty ? backupId : null,
-        );
-        // clockOut() → _postIfOnline(forId) clears the backup keys itself once
-        // this id is posted; if still pending they stay for the next sync.
+          attendance_out_time: realTime,
+          attendance_out_date: realTime,
+          posted: 0,
+          company_code: (data['backup_company_code'] ?? DBHelper.getCompanyCode())?.toString(),
+          clock_out_image: restoredClockOutImage,
+        ));
+        await _postIfOnline(prefs, forId: restoreId);
+        await _clearInStateIfOwner(prefs, restoreId);
         debugPrint('✅ [OutVM] Backup restored into SQLite');
       }
     } catch (e) {
@@ -811,17 +845,36 @@ class AttendanceOutViewModel extends GetxController {
       debugPrint('✅ [OutVM] Fast restore: time=$realTime, dist=$dist km');
       debugPrint('📸 [OutVM] Fast restore image: ${restoredClockOutImage != null ? "✅ (${restoredClockOutImage.length} chars)" : "❌ NULL (auto clockout)"}');
 
-      await clockOut(
-        empId: empId,
-        clockOutTime: realTime,
-        totalDistance: dist,
-        isAuto: true,
+      // Write the row straight from the blob (no fresh GPS/geocode — that
+      // stamped today's location on a clock-out from another day).
+      Map<String, dynamic> fb = const {};
+      try { fb = jsonDecode(prefs.getString(_keyFastData) ?? '{}') as Map<String, dynamic>; } catch (_) {}
+      final String restoreId = blobAttendanceId.isNotEmpty
+          ? blobAttendanceId
+          : (prefs.getString(_keyAttendanceId) ??
+          prefs.getString(_keyCurrentId) ??
+          prefs.getString(_keyClockInAltId) ??
+          'FAST_${DateTime.now().millisecondsSinceEpoch}');
+      await _repo.add(AttendanceOutModel(
+        attendance_out_id: restoreId,
+        emp_id: empId,
+        total_time: (fb['fast_totalTime'] ?? '00:00:00').toString(),
+        total_distance: dist.toStringAsFixed(3),
+        lat_out: (fb['fast_latOut'] ?? _locVM.globalLatitude1.value).toString(),
+        lng_out: (fb['fast_lngOut'] ?? _locVM.globalLongitude1.value).toString(),
+        address: address ?? (fb['fast_address'] ?? '').toString(),
+        location_name: locationName ?? (fb['fast_location_name'] ?? '').toString(),
         reason: reason,
-        customLocationName: locationName,
-        customAddress: address,
-        clockOutImage: restoredClockOutImage,
-        attendanceOutIdOverride: blobAttendanceId.isNotEmpty ? blobAttendanceId : null,
-      );
+        attendance_out_time: realTime,
+        attendance_out_date: realTime,
+        posted: 0,
+        company_code: (fb['fast_company_code'] ?? DBHelper.getCompanyCode())?.toString(),
+        clock_out_image: restoredClockOutImage,
+        battery_used: (fb['fast_battery_used'] as num?)?.toInt(),
+        attendance_mode: prefs.getString('attendance_out_mode') ?? 'offline',
+      ));
+      await _postIfOnline(prefs, forId: restoreId);
+      await _clearInStateIfOwner(prefs, restoreId);
 
       // Row is now durable in SQLite; the fast blob has done its job whether
       // or not the POST succeeded (periodic sync owns retries from here).
@@ -890,13 +943,18 @@ class AttendanceOutViewModel extends GetxController {
   Future<void> _checkAutoClockOut() async {
     try {
       final now = DateTime.now();
-      if (now.hour != 23 || now.minute != 58) return;
+      // Window (23:58–23:59) instead of an exact minute: a delayed/Doze'd
+      // timer tick used to skip 23:58 entirely. Once-per-day flag.
+      if (now.hour != 23 || now.minute < 58) return;
 
       final prefs = await SharedPreferences.getInstance();
+      final String todayKey = DateFormat('yyyy-MM-dd').format(now);
+      if (prefs.getString('auto_out_done_date') == todayKey) return;
       if (!(prefs.getBool(_keyIsClockedIn) ?? false)) {
         debugPrint('⏰ [OutVM] Already clocked out at 11:58 PM');
         return;
       }
+      await prefs.setString('auto_out_done_date', todayKey);
 
       debugPrint('🕰 [OutVM] 11:58 PM — auto clock-out triggered');
 
@@ -935,6 +993,7 @@ class AttendanceOutViewModel extends GetxController {
         debugPrint('🔄 [OutVM] Periodic sync — ${unposted.length} pending OUT record(s)');
         await _repo.syncUnposted();
         await fetchAllAttendanceOut();
+        unawaited(AttendanceSyncService.instance.verify()); // auto sync → auto verify
         final prefs = await SharedPreferences.getInstance();
         await _clearBackupIfPosted(prefs);
       } catch (e) {
@@ -966,6 +1025,7 @@ class AttendanceOutViewModel extends GetxController {
     await _repo.syncUnposted();
     await fetchAllAttendanceOut();
     await _clearBackupIfPosted(prefs, forId: forId);
+    unawaited(AttendanceSyncService.instance.verify()); // auto sync → auto verify
   }
 
   Future<void> _clearBackupIfPosted(SharedPreferences prefs, {String? forId}) async {
@@ -998,12 +1058,20 @@ class AttendanceOutViewModel extends GetxController {
     return '';
   }
 
+  /// 'online' | 'offline' at the moment of clock-out; persisted so a
+  /// restore after restart posts the mode as it was recorded.
+  Future<String> _modeNow(SharedPreferences prefs) async {
+    final mode = await _isOnline() ? 'online' : 'offline';
+    await prefs.setString('attendance_out_mode', mode);
+    return mode;
+  }
+
   Future<bool> _isOnline() async {
     try {
       final results = await _connectivity.checkConnectivity();
       return results.isNotEmpty && results.any((r) => r != ConnectivityResult.none);
     } catch (_) {
-      return false;
+      return true; // fail-open: let the POST try; failure keeps posted=0
     }
   }
 

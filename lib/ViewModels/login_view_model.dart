@@ -136,6 +136,7 @@ class LoginViewModel extends GetxController {
         await prefs.setString(prefUserDesignation, employee.job ?? '');
         await prefs.setInt('emp_id',               employee.emp_id ?? 0);
         await prefs.setBool(prefIsAuthenticated,   true);
+        await prefs.setString('last_login_at', DateTime.now().toIso8601String());
         await prefs.setString('geoFencing',        employee.geo_fencing ?? '');
 
         await prefs.setString('cached_end_time',                    employee.end_time ?? '');
@@ -268,15 +269,7 @@ class LoginViewModel extends GetxController {
       await FcmService.instance.onLogout();
     }
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(prefUserId);
-    await prefs.remove(prefUserName);
-    await prefs.remove(prefUserDesignation);
-    await prefs.remove('emp_id');
-    await prefs.remove('geoFencing');
-    await prefs.remove(prefIsTimekeeper);        // ← clear on logout
-    await prefs.remove('is_crm_enabled');         // ← clear on logout
-    await prefs.remove('is_shop_visit_enabled');  // ← clear on logout
-    await prefs.setBool(prefIsAuthenticated, false);
+    await LoginRepository.clearSessionKeys(prefs); // session keys only
 
     currentUser.value  = null;
     isTimekeeper.value = false;                  // ← reset observable

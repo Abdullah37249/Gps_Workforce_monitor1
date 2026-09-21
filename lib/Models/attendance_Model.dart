@@ -1,4 +1,3 @@
-
 import 'package:intl/intl.dart';
 
 class AttendanceModel {
@@ -16,6 +15,7 @@ class AttendanceModel {
   dynamic attendance_in_time;
   String? profile;
   String? company_code;
+  String? attendance_mode;   // 'online' | 'offline' — connectivity at clock-in
 
   int posted;
 
@@ -33,6 +33,7 @@ class AttendanceModel {
     this.attendance_in_time,
     this.profile,
     this.company_code,
+    this.attendance_mode,
     this.posted = 0,
   });
 
@@ -51,6 +52,7 @@ class AttendanceModel {
       attendance_in_time: json['attendance_in_time'],
       profile: json['profile'],
       company_code: json['company_code'],
+      attendance_mode: json['attendance_mode'],
       posted: json['posted'] ?? 0,
     );
   }
@@ -88,6 +90,7 @@ class AttendanceModel {
       'attendance_in_time': timeString,
       'profile': profile,
       'company_code': company_code,
+      'attendance_mode': attendance_mode,
       'posted': posted,
     };
   }

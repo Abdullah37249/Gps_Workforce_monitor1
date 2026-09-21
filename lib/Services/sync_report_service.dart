@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 // ⚠️  Adjust this import path to match your project structure
 import '../Database/db_helper.dart';
+import 'remote_config_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // SyncReportService
@@ -92,6 +93,7 @@ class SyncReportService {
   static Future<void> postReport({
     required String syncType,              // 'Manual' ya 'Auto'
     required Map<String, int> beforeCounts,
+    bool force = false,                    // true = report even if nothing moved
   }) async {
     try {
       // ── After counts (current DB state post-sync) ─────────────────────
@@ -117,8 +119,10 @@ class SyncReportService {
       final totalSynced = clockIn + clockOut + location + leave +
           gpsTrack + selfie + fakeGps + battery + powerOff;
 
-      // ── Kuch sync nahi hua — report skip karo ─────────────────────────
-      if (totalSynced == 0) {
+      // ── Manual "Sync Now" is ALWAYS reported (even when nothing was left
+      // to post) so the sync table carries the verified time shown in-app.
+      // Auto syncs are still skipped when nothing moved.
+      if (totalSynced == 0 && !force && syncType != 'Manual') {
         debugPrint('📊 [SYNC REPORT] Nothing synced — report skipped');
         return;
       }
@@ -140,12 +144,19 @@ class SyncReportService {
         return;
       }
 
+      // ── sync_time = the "Verified" time shown in the app (navbar / card) ─
+      // Same source (attendance_last_verify_at pref) so the server table and
+      // the screen always show the identical timestamp. Falls back to now.
+      DateTime syncTime = DateTime.now();
+      final String? lv = prefs.getString('attendance_last_verify_at');
+      if (lv != null) syncTime = DateTime.tryParse(lv) ?? syncTime;
+
       // ── Build payload ─────────────────────────────────────────────────
       final payload = {
         'emp_id':       empId,
         'emp_name':     empName,
         'company_code': companyCode,
-        'sync_time':    DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now()),
+        'sync_time':    DateFormat('yyyy-MM-dd HH:mm:ss').format(syncTime),
         'sync_type':    syncType,
         'total_synced': totalSynced,
         'clock_in':     clockIn,
@@ -162,7 +173,10 @@ class SyncReportService {
       debugPrint('📊 [SYNC REPORT] Posting → $syncType | Total: $totalSynced | $payload');
 
       // ── POST ──────────────────────────────────────────────────────────
-      final url      = Uri.parse('$_baseUrl$_endpoint');
+      // Same base URL as every other API (was a hard-coded https:// host,
+      // which fails silently when TLS isn't configured on the server).
+      final base = RemoteConfigService.getApiBaseUrl().replaceAll(RegExp(r'/+$'), '');
+      final url  = Uri.parse('$base/$_endpoint');
       final response = await http.post(
         url,
         headers: {
@@ -172,6 +186,7 @@ class SyncReportService {
         body: jsonEncode(payload),
       ).timeout(const Duration(seconds: 10));
 
+      debugPrint('📊 [SYNC REPORT] → $url  ${response.statusCode}  ${response.body}');
       if (response.statusCode == 200 || response.statusCode == 201) {
         debugPrint('✅ [SYNC REPORT] Posted — '
             '$syncType | Total:$totalSynced | '

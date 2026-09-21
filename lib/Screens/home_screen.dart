@@ -1,4 +1,5 @@
 import 'package:GPS_Workforce_Monitor/Screens/schedule_hub_screen.dart';
+
 import 'package:GPS_Workforce_Monitor/Screens/schedule_screen.dart';
 import 'package:GPS_Workforce_Monitor/Screens/sync_status_card_screen.dart';
 import 'package:GPS_Workforce_Monitor/Screens/task_screen.dart';
@@ -10,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../Services/interval_selfie_service.dart';
+import '../Services/session_recovery_dialog.dart';
 import '../Services/update_check_service.dart';
 import '../Services/selfie_notification_policy_service.dart';
 import '../Services/developer_options_check_service.dart';
@@ -25,6 +27,7 @@ import 'HomeScreenComponents/DeviceHealthWidget.dart';
 import 'HomeScreenComponents/app_bottom_navbar.dart';
 import 'WidgetDesignes/travel_session_card.dart';
 import 'actions_screen.dart';
+import 'attendance_sync_dialog_screen.dart';
 import 'break_screen.dart';
 import 'leave_report_get_screen.dart';
 import 'my_task_activity_screen.dart';
@@ -450,6 +453,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     Get.put(SelfieNotificationPolicyService());
     Get.put(IntervalSelfieService());
+    SyncController.init(); // navbar + sync card read times from here
 
     _loadUserData();
     taskVM.fetchAssignedTasks();
@@ -459,13 +463,19 @@ class _HomeScreenState extends State<HomeScreen>
       _checkDeveloperOptions();
       // ✅ Show setup dialog - HAR BAR home screen open ho to show
       _showSetupDialog();
+      // ✅ Unfinished shift on the server from a previous install (cache
+      // cleared / reinstalled while clocked in) → offer resume / clock-out.
+      Future.delayed(const Duration(seconds: 3), () {
+        if (mounted) SessionRecoveryDialog.checkAndShow(context);
+      });
     });
 
-    FlutterForegroundTask.startService(
-      notificationTitle: 'Shift Active',
-      notificationText: 'GPS & time tracking running…',
-      callback: startCallback,
-    );
+    // "Shift Active" foreground task only while actually clocked in.
+    // (Was started unconditionally here → app kept running with a "Shift
+    // Active" notification after clock-out.)
+    SharedPreferences.getInstance().then((p) {
+      if (p.getBool('isClockedIn') ?? false) startShiftForegroundTask();
+    });
   }
 
   @override
@@ -707,6 +717,23 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _doSync() async {
+    // Opens the Attendance Sync dialog (records list + live progress).
+    // The dialog runs the sync itself; SyncController is released when it
+    // closes so the card's "Syncing…" state never sticks.
+    try {
+      await AttendanceSyncDialog.show(context);
+    } finally {
+      SyncController.maybeComplete();
+      SyncController.to.refreshPending();
+    }
+    if (!mounted) return;
+    setState(() {
+      _lastSyncTime = DateTime.now().toString().substring(11, 16);
+    });
+  }
+
+  // Previous inline sync (kept for reference — replaced by the dialog above)
+  Future<void> _doSyncLegacy() async {
     setState(() {
       _lastSyncTime = 'Just now';
     });
@@ -1076,6 +1103,24 @@ class _HomeScreenState extends State<HomeScreen>
 }
 
 // ── Foreground task ──────────────────────────────────────────────────────────
+/// Persistent "Shift Active" notification/service — started at clock-in,
+/// stopped at clock-out (timer_card) and at app start when clocked in.
+void startShiftForegroundTask() {
+  FlutterForegroundTask.startService(
+    notificationTitle: 'Shift Active',
+    notificationText: 'GPS & time tracking running…',
+    callback: startCallback,
+  );
+}
+
+Future<void> stopShiftForegroundTask() async {
+  try {
+    if (await FlutterForegroundTask.isRunningService) {
+      await FlutterForegroundTask.stopService();
+    }
+  } catch (_) {}
+}
+
 void startCallback() {
   FlutterForegroundTask.setTaskHandler(MyTaskHandler());
 }

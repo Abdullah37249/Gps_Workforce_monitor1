@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../Repositories/LoginRepositories/login_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -639,7 +640,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
 
   Future<void> _logout() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
+    await LoginRepository.clearSessionKeys(prefs); // keep attendance/pending data
     Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
   }
 }

@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../Database/db_helper.dart';
+import 'attendance_repository.dart';
 import '../Models/attendanceOut_model.dart';
 import '../Services/remote_config_service.dart';
 
@@ -229,6 +230,7 @@ class AttendanceOutRepository {
       'location_name'      : _clipBytes(m.location_name, _maxLocationNameBytes),
       'clock_out_image'    : image,                       // null, never ''
       'battery_used'       : m.battery_used?.toString(),  // VARCHAR2 on server
+      'attendance_mode'    : m.attendance_mode ?? 'online',
     };
   }
 
@@ -272,6 +274,14 @@ class AttendanceOutRepository {
       return status.trim().isEmpty ? _PostOutcome.success : _PostOutcome.permanent;
     }
 
+    // Handler now says RETRY (500) for transient DB errors.
+    if (up.contains('RETRY') || error.toUpperCase().contains('RETRY')) {
+      return _PostOutcome.retryable;
+    }
+    // Not-found / timeout / rate-limit are NOT payload errors — keep retrying.
+    if (code == 404 || code == 408 || code == 425 || code == 429) {
+      return _PostOutcome.retryable;
+    }
     // Server rejected the payload → same bytes will never succeed.
     if (code >= 400 && code < 500) return _PostOutcome.permanent;
 
@@ -282,6 +292,7 @@ class AttendanceOutRepository {
   Future<_PostOutcome> _postOnce(AttendanceOutModel model, String jsonBody) async {
     final timeout = Duration(seconds: max(15, RemoteConfigService.getApiTimeout()));
     try {
+      final Stopwatch sw = Stopwatch()..start();
       final resp = await http
           .post(
         Uri.parse(_postApiUrl),
@@ -292,6 +303,9 @@ class AttendanceOutRepository {
         body: jsonBody,
       )
           .timeout(timeout);
+      sw.stop();
+      AttendanceRepository.uploadBytes += utf8.encode(jsonBody).length;
+      AttendanceRepository.uploadMs    += sw.elapsedMilliseconds;
 
       final bodyPreview = resp.body.length > 300 ? '${resp.body.substring(0, 300)}…' : resp.body;
       debugPrint('📡 [OutRepo] ${model.attendance_out_id} → HTTP ${resp.statusCode}: $bodyPreview');
@@ -389,6 +403,18 @@ class AttendanceOutRepository {
     }
   }
 
+  /// Posts ONE record (used by the Sync dialog). True = now on server.
+  Future<bool> syncOne(AttendanceOutModel model) async {
+    final id = model.attendance_out_id?.toString() ?? '';
+    if (id.isEmpty || _held.contains(id)) return false;
+    final outcome = await _postWithRetry(model);
+    if (outcome == _PostOutcome.success) {
+      await markAsPosted(id);
+      return true;
+    }
+    return false;
+  }
+
   /// Is *this* record still waiting? (Callers used to check "any unposted",
   /// which let one stuck row keep everyone's restore flags alive.)
   Future<bool> isPending(String id) async {
@@ -408,7 +434,7 @@ class AttendanceOutRepository {
   /// Rows marked posted=1 by the old code may never have reached Oracle.
   /// Re-posting is safe: the server answers DUPLICATE for rows it already has.
   /// Runs once per install (pref-gated), only for the last [days] days.
-  Future<void> recoverPossiblyLostRecords({int days = 45}) async {
+  Future<void> recoverPossiblyLostRecords({int days = 7, int maxRows = 10}) async {
     const prefKey = 'out_recovery_v18_done';
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(prefKey) ?? false) return;
@@ -418,11 +444,14 @@ class AttendanceOutRepository {
       final cutoff = DateTime.now().subtract(Duration(days: days));
       final rows = await db.query(
         DBHelper.attendanceOutTable,
-        where: 'posted = 1',
+        // rows already re-verified keep last_sync_error = 'recovery: …'
+        where: "posted = 1 AND (last_sync_error IS NULL OR last_sync_error NOT LIKE 'recovery%')",
+        orderBy: 'rowid DESC',
       );
 
       int requeued = 0;
       for (final r in rows) {
+        if (requeued >= maxRows) break; // small batches; rest on next launch
         final dateStr = r['attendance_out_date']?.toString() ?? '';
         DateTime? d;
         try { d = DateFormat('dd-MMM-yyyy', 'en_US').parse(dateStr); } catch (_) {}
@@ -436,7 +465,8 @@ class AttendanceOutRepository {
         requeued++;
       }
       debugPrint('🩹 [OutRepo] recovery: re-queued $requeued row(s) from last $days days');
-      await prefs.setBool(prefKey, true);
+      // Only mark done when nothing was left to re-queue in this pass.
+      if (requeued < maxRows) await prefs.setBool(prefKey, true);
       if (requeued > 0) await syncUnposted();
     } catch (e) {
       debugPrint('❌ [OutRepo] recovery error: $e');

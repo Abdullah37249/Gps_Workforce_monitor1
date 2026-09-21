@@ -411,6 +411,8 @@ import 'Services/battery_sync.dart';
 import 'Services/crash_log_service.dart';
 import 'Services/device_info_service.dart'; // ✅ NEW
 import 'Services/fcm_service.dart';          // ✅ FCM token + real-time sync
+import 'Services/attendance_sync_service.dart'; // ✅ daily server verification
+import 'Services/session_beacon_service.dart';   // ✅ shift beacon / recovery
 import 'constants.dart';
 
 // ✅ FIX: void main (not async) + runZonedGuarded wraps everything
@@ -464,11 +466,20 @@ void main() {
     await prefs.reload();
 
     // ✅ FRESH INSTALL DETECTION - MOVED BEFORE PowerOffService
+    // Fresh install = flag missing AND nothing else in prefs. If the flag is
+    // missing but real data exists (company code / install id / a session),
+    // this is NOT a fresh install — just set the flag and keep everything.
     final isAppInstalled = prefs.getBool('app_installed_flag') ?? false;
-    if (!isAppInstalled) {
+    final bool hasRealData = (prefs.getString(prefCompanyCode) ?? '').isNotEmpty ||
+        (prefs.getString('install_id') ?? '').isNotEmpty ||
+        (prefs.getBool(prefIsAuthenticated) ?? false);
+    if (!isAppInstalled && !hasRealData) {
       await prefs.clear();                              // Wipe stale session
       await prefs.setBool('app_installed_flag', true);  // Mark as installed
       debugPrint('🆕 Fresh install detected — session cleared');
+    } else if (!isAppInstalled) {
+      await prefs.setBool('app_installed_flag', true);
+      debugPrint('ℹ️ app_installed_flag missing but data exists — flag restored, nothing cleared');
     }
     // ✅ END
 
@@ -481,15 +492,13 @@ void main() {
     if (savedCompanyCode != null && savedCompanyCode.isNotEmpty) {
       DBHelper.setCompanyCode(savedCompanyCode);
       debugPrint('🏢 Restored company code: $savedCompanyCode');
+      // Rows saved before the code was restored have company_code = NULL and
+      // would never be picked up by the company-filtered sync queries.
+      await DBHelper().backfillCompanyCode(savedCompanyCode);
     }
 
     // ✅ FRESH INSTALL DETECTION
     // final isAppInstalled = prefs.getBool('app_installed_flag') ?? false;
-    if (!isAppInstalled) {
-      await prefs.clear();
-      await prefs.setBool('app_installed_flag', true);
-      debugPrint('🆕 Fresh install detected — session cleared');
-    }
     // ✅ END
 
     // Register dependencies
@@ -544,6 +553,22 @@ void main() {
     // fired on an offline→online transition — the reason a reboot "fixed" it).
     // Runs regardless of clock-in; no-ops if offline or the queue is empty.
     unawaited(LocationBulkTracker.instance.syncPendingRecords());
+
+    // ✅ Server verification on every start: confirm rows marked synced really
+    // exist on the server; missing ones are re-queued (never deleted).
+    // verify() is a no-op when nothing is waiting for verification.
+    if (isAuthenticated) {
+      // Records left pending at clock-out are sent first thing on next open:
+      // the VMs' onInit sync posts them; verify() confirms them right after.
+      unawaited(Future.delayed(const Duration(seconds: 8),
+              () => AttendanceSyncService.instance.verify()));
+    }
+    // Install identity (new after every wipe/reinstall) + drain any punch
+    // beacons that were queued offline.
+    unawaited(SessionBeaconService.installId());
+    unawaited(Future.delayed(const Duration(seconds: 5),
+            () => SessionBeaconService.instance.flushQueue()));
+
 
     debugPrint("Running the app...");
     runApp(const MyApp());

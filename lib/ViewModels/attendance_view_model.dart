@@ -856,6 +856,9 @@ import '../Database/db_helper.dart';
 import '../Models/attendance_Model.dart';
 import '../Repositories/attendance_repository.dart';
 import '../constants.dart';
+import '../Services/attendance_sync_service.dart';
+import '../Services/session_beacon_service.dart';
+import 'attendance_out_view_model.dart';
 import 'location_view_model.dart';
 
 class AttendanceViewModel extends GetxController {
@@ -872,6 +875,7 @@ class AttendanceViewModel extends GetxController {
   Timer? _timer;
   Timer? _periodicInSyncTimer;   // ✅ FIX #7: level-triggered retry for attendance IN
   bool _isSyncingIn = false;     // ✅ FIX #7: concurrent-sync guard
+  bool _clockInBusy = false;     // re-entrancy guard for clockIn()
 
   int _serialCounter = 1;
   String _currentMonth = DateFormat('MMM').format(DateTime.now());
@@ -936,6 +940,14 @@ class AttendanceViewModel extends GetxController {
         return;
       }
 
+      // Session heartbeat (self-throttled to ≥4 min) — keeps the server's
+      // "still on shift" timestamp fresh so a wiped device can be recovered.
+      // Runs every tick while clocked in, whether or not rows are pending.
+      unawaited(SessionBeaconService.instance.heartbeatIfClockedIn(
+        lat: _locationVM.globalLatitude1.value,
+        lng: _locationVM.globalLongitude1.value,
+      ));
+
       final unposted = await _repo.getUnposted();
       if (unposted.isEmpty) return;
 
@@ -947,6 +959,8 @@ class AttendanceViewModel extends GetxController {
 
       debugPrint('🔄 [VM] IN sync ($reason): ${unposted.length} unposted record(s)');
       await _repo.syncUnpostedWithBytes(_uploadBytesCache);
+      // Auto sync behaves like manual: confirm with the server what was posted.
+      unawaited(AttendanceSyncService.instance.verify());
       // NOTE: cache yahan clear NAHI karte — fail hone par retry ke paas
       // full-res photo bytes bache rehne chahiyein.
       try {
@@ -1037,14 +1051,26 @@ class AttendanceViewModel extends GetxController {
         companyCode: companyCode,
       );
 
-      _serialCounter = maxSerial + 1;
+      // NEVER lower the counter: the server value is a string MAX over all
+      // rows (not today's max serial) and was resetting it to used serials.
+      _serialCounter = await _highestOf(prefs, maxSerial + 1);
       await _saveSerialCounter();
 
-      debugPrint('✅ [VM] Serial counter initialized: max=$maxSerial → next=$_serialCounter');
+      debugPrint('✅ [VM] Serial counter initialized: server max=$maxSerial → next=$_serialCounter');
     } catch (e) {
       debugPrint('⚠️ [VM] Failed to fetch from server, using local counter: $e');
-      _serialCounter = prefs.getInt('attendanceSerialCounter') ?? 1;
+      _serialCounter = await _highestOf(prefs, 1);
     }
+  }
+
+  /// max(local pref counter, local DB today's max+1, [candidate]).
+  Future<int> _highestOf(SharedPreferences prefs, int candidate) async {
+    final int local = prefs.getInt('attendanceSerialCounter') ?? 1;
+    final int dbNext = (await _repo.maxLocalSerialToday()) + 1;
+    int v = candidate;
+    if (local  > v) v = local;
+    if (dbNext > v) v = dbNext;
+    return v;
   }
 
   Future<void> _restoreSerialCounterFromServer(String empId, String companyCode) async {
@@ -1054,10 +1080,11 @@ class AttendanceViewModel extends GetxController {
         companyCode: companyCode,
       );
 
-      _serialCounter = maxSerial + 1;
+      final prefs = await SharedPreferences.getInstance();
+      _serialCounter = await _highestOf(prefs, maxSerial + 1);
       await _saveSerialCounter();
 
-      debugPrint('✅ [VM] Serial counter restored: max=$maxSerial → next=$_serialCounter');
+      debugPrint('✅ [VM] Serial counter restored: server max=$maxSerial → next=$_serialCounter');
     } catch (e) {
       debugPrint('⚠️ [VM] Could not restore serial counter: $e');
     }
@@ -1081,11 +1108,14 @@ class AttendanceViewModel extends GetxController {
 
     if (empId != null && companyCode != null) {
       try {
+        // Short cap: this runs inside the clock-in tap; must not block 30 s.
         final maxSerial = await _repo.fetchMaxSerialFromServer(
           empId: empId,
           companyCode: companyCode,
-        );
+        ).timeout(const Duration(seconds: 3));
 
+        final int dbNext = (await _repo.maxLocalSerialToday()) + 1;
+        if (dbNext > _serialCounter) _serialCounter = dbNext;
         final expectedNext = maxSerial + 1;
         if (expectedNext > _serialCounter) {
           debugPrint('⚠️ [VM] Server has higher serial ($maxSerial) than local ($_serialCounter) - syncing');
@@ -1159,6 +1189,33 @@ class AttendanceViewModel extends GetxController {
     debugPrint('🎯 [VM] ===== CLOCK-IN STARTED =====');
     debugPrint('📸 [VM] photoBytes received: ${photoBytes != null ? "${photoBytes.length} bytes" : "NULL"}');
 
+    // Guards FIRST (before any network call) — no double clock-in.
+    if (isClockedIn.value) {
+      Get.snackbar('Already Clocked In', 'You are already clocked in',
+          snackPosition: SnackPosition.TOP, backgroundColor: Colors.green);
+      return;
+    }
+    if (_clockInBusy) {
+      debugPrint('⏭️ [VM] clockIn already in progress — ignored');
+      return;
+    }
+    _clockInBusy = true;
+    try {
+      await _clockInInner(
+        empId: empId, empName: empName, job: job, city: city, photoBytes: photoBytes,
+      );
+    } finally {
+      _clockInBusy = false;
+    }
+  }
+
+  Future<void> _clockInInner({
+    required String empId,
+    required String empName,
+    required String job,
+    required String city,
+    Uint8List? photoBytes,
+  }) async {
     await _checkAndResetSerialCounter();
 
     if (empId.isEmpty || empName.isEmpty || job.isEmpty) {
@@ -1168,12 +1225,6 @@ class AttendanceViewModel extends GetxController {
       if (job.isEmpty) job = _safeReadStringFallback(prefs, ['job', 'designation', 'role', 'emp_job', 'position', 'jobTitle']);
       if (city.isEmpty) city = _safeReadStringFallback(prefs, ['city', 'emp_city', 'location']);
       debugPrint('👤 [VM] Resolved from prefs — empId=$empId | empName=$empName | job=$job | city=$city');
-    }
-
-    if (isClockedIn.value) {
-      Get.snackbar('Already Clocked In', 'You are already clocked in',
-          snackPosition: SnackPosition.TOP, backgroundColor: Colors.green);
-      return;
     }
 
     if (!await _isLocationServiceOn()) {
@@ -1214,24 +1265,63 @@ class AttendanceViewModel extends GetxController {
       await prefsEarly.setBool(_keyIsClockedIn, true);
       await prefsEarly.setInt(_keySecondsPassed, 0);
 
+      // Attendance mode = connectivity at the moment of clock-in. Saved in
+      // prefs so the value survives restarts and is posted as recorded.
+      final String clockInMode = (await _internetStatus()) == 'none' ? 'offline' : 'online';
+      await prefsEarly.setString('attendance_in_mode', clockInMode);
+      debugPrint('📶 [VM] attendance_in_mode = $clockInMode');
+
+      // Previous shift's clock-out distance must never leak into this shift.
+      await prefsEarly.remove('clockOutDistance');
+      await prefsEarly.remove('backupDistance');
+      await prefsEarly.remove('fastClockOutDistance');
+
+      // Placeholder coordinates: never persist 0,0 if a last-known fix exists.
+      double phLat = _locationVM.globalLatitude1.value;
+      double phLng = _locationVM.globalLongitude1.value;
+      if (phLat == 0.0 && phLng == 0.0) {
+        try {
+          final last = await Geolocator.getLastKnownPosition();
+          if (last != null) { phLat = last.latitude; phLng = last.longitude; }
+        } catch (_) {}
+      }
+
       final AttendanceModel placeholder = AttendanceModel(
         attendance_in_id: attendanceId,
         emp_id: empId,
         emp_name: empName,
         job: job,
-        lat_in: _locationVM.globalLatitude1.value.toString(),
-        lng_in: _locationVM.globalLongitude1.value.toString(),
+        lat_in: phLat.toString(),
+        lng_in: phLng.toString(),
         city: city,
         address: '',
         location_name: prefsEarly.getString('selected_location_name') ?? '',
+        attendance_mode: clockInMode,
         attendance_in_date: _clockInTime,
         attendance_in_time: _clockInTime,
         profile: null,
         company_code: DBHelper.getCompanyCode() ?? '',
         posted: 0,
       );
+      // Hold until GPS/address/photo are written so no sync posts the placeholder.
+      AttendanceRepository.hold(attendanceId);
       await _repo.add(placeholder);
       debugPrint('💾 [VM] ✅ FIX #6: placeholder record persisted BEFORE success UI: $attendanceId');
+
+      // Serial is consumed the moment the row exists (was after GPS+geocode —
+      // a kill in between reused the same id).
+      _serialCounter++;
+      await _saveSerialCounter();
+
+      // Punch beacon: tells the server "clock-in happened" right now, before
+      // photo/GPS/geocode. Survives a later cache-clear / uninstall.
+      unawaited(SessionBeaconService.instance.beacon(
+        attendanceId: attendanceId,
+        punch: 'IN',
+        punchTime: _clockInTime!,
+        attendanceMode: clockInMode,
+        lat: phLat, lng: phLng,
+      ));
     } catch (e) {
       // Placeholder fail ho bhi jaye to purana flow (background insert) abhi
       // bhi chalega — yeh sirf safety-net hai, block nahi karna.
@@ -1242,14 +1332,16 @@ class AttendanceViewModel extends GetxController {
         backgroundColor: Colors.green);
     debugPrint('✅ [VM] Clock-in set. ID: $attendanceId');
 
-    await _handleBackgroundTasks(
+    // Fire-and-forget: GPS + geocode + POST can take 30–50 s. The row is
+    // already durable; callers (timer_card) must not block or time out on it.
+    unawaited(_handleBackgroundTasks(
       attendanceId: attendanceId,
       empId: empId,
       empName: empName,
       job: job,
       city: city,
       photoBytes: photoBytes,
-    );
+    ));
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1259,6 +1351,7 @@ class AttendanceViewModel extends GetxController {
     final now = DateTime.now();
     final day = DateFormat('dd').format(now);
     final month = DateFormat('MMM').format(now);
+    final year = DateFormat('yy').format(now); // same day/month next year ≠ same id
     final serial = _serialCounter.toString().padLeft(3, '0');
     final empPart = empId.padLeft(2, '0');
 
@@ -1266,9 +1359,9 @@ class AttendanceViewModel extends GetxController {
 
     String id;
     if (companyCode.isNotEmpty) {
-      id = '$companyCode-ATD-EMP-$empPart-$day-$month-$serial';
+      id = '$companyCode-ATD-EMP-$empPart-$day-$month-$year-$serial';
     } else {
-      id = 'ATD-EMP-$empPart-$day-$month-$serial';
+      id = 'ATD-EMP-$empPart-$day-$month-$year-$serial';
     }
 
     debugPrint('🆔 Generated ID: $id (counter: $_serialCounter, company: $companyCode)');
@@ -1318,8 +1411,8 @@ class AttendanceViewModel extends GetxController {
     final status = await _internetStatus();
     if (status != 'none') {
       debugPrint('🌐 [VM] Manual sync triggered');
+      // Repo removes cache entries only for rows that actually posted.
       await _repo.syncUnpostedWithBytes(_uploadBytesCache);
-      _uploadBytesCache.clear();
       try {
         await fetchAllAttendance();
       } catch (e) {
@@ -1499,7 +1592,12 @@ class AttendanceViewModel extends GetxController {
           final Uint8List? compressed = await _compressForStorage(photoBytes);
           final Uint8List storageBytes = compressed ?? photoBytes;
           profileBase64 = base64Encode(storageBytes);
-          _uploadBytesCache[attendanceId] = photoBytes;
+          // Upload copy (JPEG ~640px) kept in RAM AND on disk so a restart or a
+          // failed first POST no longer degrades the server image to 60×60.
+          final Uint8List uploadBytes =
+          await AttendanceRepository.compressForUpload(photoBytes);
+          _uploadBytesCache[attendanceId] = uploadBytes;
+          await AttendanceRepository.saveSelfie(attendanceId, uploadBytes);
           debugPrint('📸 [VM] Profile compressed: ${photoBytes.length} B → ${storageBytes.length} B');
         } catch (e) {
           debugPrint('❌ [VM] base64Encode FAILED: $e');
@@ -1520,6 +1618,7 @@ class AttendanceViewModel extends GetxController {
         city: city,
         address: address,
         location_name: selectedLocationName,
+        attendance_mode: prefs.getString('attendance_in_mode') ?? 'online',
         attendance_in_date: clockInNow,
         attendance_in_time: clockInNow,
         profile: profileBase64,
@@ -1528,10 +1627,7 @@ class AttendanceViewModel extends GetxController {
       );
       await addAttendance(model);
       debugPrint('✅ [VM] Saved to local DB: $attendanceId');
-
-      _serialCounter++;
-      await _saveSerialCounter();
-      debugPrint('🔢 [VM] Serial counter after increment: $_serialCounter');
+      AttendanceRepository.release(attendanceId); // enriched row is final — may post now
 
       final status = await _internetStatus().timeout(
         const Duration(seconds: 3),
@@ -1549,6 +1645,7 @@ class AttendanceViewModel extends GetxController {
         debugPrint('🌐 [VM] No internet – will sync later');
       }
     } catch (e) {
+      AttendanceRepository.release(attendanceId); // never leave the row held
       debugPrint('⚠️ [VM] Background tasks error: $e');
     }
   }
@@ -1657,6 +1754,36 @@ class AttendanceViewModel extends GetxController {
 
     if (clockInString != null) {
       _clockInTime = DateTime.parse(clockInString);
+
+      // A clock-in from a previous day must not be resumed: close it at
+      // 23:58 of that day (server-side trigger corrects to shift end).
+      final now = DateTime.now();
+      final ci = _clockInTime!;
+      final bool stale = ci.year != now.year || ci.month != now.month || ci.day != now.day;
+      if (stale) {
+        debugPrint('⚠️ [VM] Stale clock-in from $ci — auto clock-out instead of restore');
+        try {
+          // OUT VM is registered right after this VM in main(); wait briefly.
+          for (int i = 0; i < 10 && !Get.isRegistered<AttendanceOutViewModel>(); i++) {
+            await Future.delayed(const Duration(milliseconds: 300));
+          }
+          if (Get.isRegistered<AttendanceOutViewModel>()) {
+            final empId = _safeReadString(prefs, 'emp_id');
+            await Get.find<AttendanceOutViewModel>().clockOut(
+              empId: empId,
+              clockOutTime: DateTime(ci.year, ci.month, ci.day, 23, 58, 0),
+              isAuto: true,
+              reason: 'stale_session_auto',
+            );
+            return; // clockOut() clears the clock-in state itself
+          }
+        } catch (e) {
+          debugPrint('❌ [VM] stale auto clock-out failed: $e');
+        }
+        await clearClockInState();
+        return;
+      }
+
       isClockedIn.value = true;
       _startTimer();
       debugPrint('🔄 [VM] Restored clock-in state from: $_clockInTime');

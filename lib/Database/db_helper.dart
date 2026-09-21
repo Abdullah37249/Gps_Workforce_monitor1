@@ -65,7 +65,7 @@ class DBHelper {
     String path = join(await getDatabasesPath(), dbName);
     return await openDatabase(
       path,
-      version: 18, // v18: last_sync_error + sync_attempts on attendance_out
+      version: 21, // v21: attendance_mode (online/offline) on attendance_in/out
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
     );
@@ -365,15 +365,55 @@ class DBHelper {
       );
       debugPrint('✅ [DB] v18 migration complete');
     }
+
+    // ── v19: sync diagnostics on attendance_in (same scheme as attendance_out)
+    if (oldVersion < 19) {
+      await _safeAlter(db,
+        'ALTER TABLE $attendanceTable ADD COLUMN last_sync_error TEXT',
+        '✅ [DB] v19 — last_sync_error column added to attendance_in',
+      );
+      await _safeAlter(db,
+        'ALTER TABLE $attendanceTable ADD COLUMN sync_attempts INTEGER DEFAULT 0',
+        '✅ [DB] v19 — sync_attempts column added to attendance_in',
+      );
+      debugPrint('✅ [DB] v19 migration complete');
+    }
+
+    // ── v20: server verification stamps ──────────────────────────────────
+    if (oldVersion < 20) {
+      for (final t in [attendanceTable, attendanceOutTable]) {
+        await _safeAlter(db, 'ALTER TABLE $t ADD COLUMN verified_at TEXT',
+            '✅ [DB] v20 — verified_at added to $t');
+        await _safeAlter(db, 'ALTER TABLE $t ADD COLUMN server_time TEXT',
+            '✅ [DB] v20 — server_time added to $t');
+      }
+      debugPrint('✅ [DB] v20 migration complete');
+    }
+
+    // ── v21: attendance_mode ('online' | 'offline') ───────────────────────
+    if (oldVersion < 21) {
+      for (final t in [attendanceTable, attendanceOutTable]) {
+        await _safeAlter(db, "ALTER TABLE $t ADD COLUMN attendance_mode TEXT DEFAULT 'online'",
+            '✅ [DB] v21 — attendance_mode added to $t');
+      }
+      debugPrint('✅ [DB] v21 migration complete');
+    }
   }
 
-  /// Runs an ALTER TABLE and swallows errors
+  /// Runs an ALTER TABLE. Only "duplicate column" (already applied) is
+  /// swallowed — any other failure must surface, otherwise later inserts
+  /// die with "no such column".
   Future<void> _safeAlter(Database db, String sql, String successMsg) async {
     try {
       await db.execute(sql);
       debugPrint(successMsg);
     } catch (e) {
-      debugPrint('⚠️ [DB] ALTER skipped (already applied?): $e');
+      if (e.toString().toLowerCase().contains('duplicate column')) {
+        debugPrint('⚠️ [DB] ALTER skipped (already applied): $e');
+      } else {
+        debugPrint('❌ [DB] ALTER failed: $e');
+        rethrow;
+      }
     }
   }
 
@@ -395,7 +435,12 @@ class DBHelper {
       location_name      TEXT,
       posted             INTEGER DEFAULT 0,
       profile            BLOB,
-      company_code       TEXT
+      company_code       TEXT,
+      last_sync_error    TEXT,
+      sync_attempts      INTEGER DEFAULT 0,
+      verified_at        TEXT,
+      server_time        TEXT,
+      attendance_mode    TEXT DEFAULT 'online'
     )
     ''');
 
@@ -417,7 +462,10 @@ class DBHelper {
       clock_out_image     TEXT,
       battery_used        INTEGER,
       last_sync_error     TEXT,
-      sync_attempts       INTEGER DEFAULT 0
+      sync_attempts       INTEGER DEFAULT 0,
+      verified_at         TEXT,
+      server_time         TEXT,
+      attendance_mode     TEXT DEFAULT 'online'
     )
     ''');
 
@@ -612,7 +660,7 @@ class DBHelper {
           columns: [
             'attendance_in_id', 'attendance_in_date', 'attendance_in_time',
             'emp_id', 'emp_name', 'job', 'lat_in', 'lng_in',
-            'city', 'address', 'location_name', 'posted', 'company_code',
+            'city', 'address', 'location_name', 'posted', 'company_code', 'attendance_mode',
           ],
           where: 'company_code = ?',
           whereArgs: [_currentCompanyCode],
@@ -631,7 +679,7 @@ class DBHelper {
         columns: [
           'attendance_in_id', 'attendance_in_date', 'attendance_in_time',
           'emp_id', 'emp_name', 'job', 'lat_in', 'lng_in',
-          'city', 'address', 'location_name', 'posted', 'company_code',
+          'city', 'address', 'location_name', 'posted', 'company_code', 'attendance_mode',
         ],
       );
     }
@@ -649,7 +697,7 @@ class DBHelper {
           columns: [
             'attendance_in_id', 'attendance_in_date', 'attendance_in_time',
             'emp_id', 'emp_name', 'job', 'lat_in', 'lng_in',
-            'city', 'address', 'location_name', 'posted', 'company_code',
+            'city', 'address', 'location_name', 'posted', 'company_code', 'attendance_mode',
           ],
           where: 'posted = ? AND company_code = ?',
           whereArgs: [0, _currentCompanyCode],
@@ -711,10 +759,138 @@ class DBHelper {
   // ── MARK AS POSTED ─────────────────────────────────────────────────────────
   Future<int> markAsPosted(String table, String idColumn, String id) async {
     final db = await database;
-    return await db.update(
+    final n = await db.update(
       table,
       {"posted": 1},
       where: "$idColumn = ?",
+      whereArgs: [id],
+    );
+    // "Last sync" for the Sync card/dialog — covers manual AND auto sync.
+    if (n > 0 && (table == attendanceTable || table == attendanceOutTable)) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('attendance_last_sync_at', DateTime.now().toIso8601String());
+      } catch (_) {}
+    }
+    return n;
+  }
+
+  // ── ATTENDANCE_IN sync bookkeeping (v19) ──────────────────────────────────
+  /// Records a failed attempt. [permanent] = server rejected the payload
+  /// (4xx / data error) → posted=2 so it is not retried blindly.
+  Future<int> markInSyncFailure(String id, String error,
+      {bool permanent = false}) async {
+    final db = await database;
+    final clipped = error.length > 400 ? error.substring(0, 400) : error;
+    return await db.rawUpdate(
+      'UPDATE $attendanceTable '
+          'SET last_sync_error = ?, sync_attempts = COALESCE(sync_attempts, 0) + 1'
+          '${permanent ? ", posted = 2" : ""} '
+          'WHERE attendance_in_id = ?',
+      [clipped, id],
+    );
+  }
+
+  /// Server reported ID_COLLISION: move the local row to a new id.
+  Future<int> renameAttendanceInId(String oldId, String newId) async {
+    final db = await database;
+    return await db.rawUpdate(
+      'UPDATE $attendanceTable SET attendance_in_id = ?, last_sync_error = ? '
+          'WHERE attendance_in_id = ?',
+      [newId, 'ID_COLLISION: was $oldId', oldId],
+    );
+  }
+
+  /// Rows the server permanently rejected — surfaced in the Sync Status card.
+  Future<List<Map<String, dynamic>>> getFailedAttendanceIn() async {
+    final db = await database;
+    return await db.query(
+      attendanceTable,
+      columns: [
+        'attendance_in_id', 'attendance_in_date', 'attendance_in_time',
+        'emp_id', 'emp_name', 'posted', 'last_sync_error', 'sync_attempts',
+      ],
+      where: _currentCompanyCode != null
+          ? 'posted = 2 AND company_code = ?'
+          : 'posted = 2',
+      whereArgs: _currentCompanyCode != null ? [_currentCompanyCode] : null,
+      orderBy: 'rowid DESC',
+    );
+  }
+
+  Future<int> requeueAttendanceIn(String id) async {
+    final db = await database;
+    return await db.update(
+      attendanceTable,
+      {'posted': 0},
+      where: 'attendance_in_id = ? AND posted = 2',
+      whereArgs: [id],
+    );
+  }
+
+  /// Rows written before setCompanyCode() ran have company_code = NULL and
+  /// are invisible to every company-filtered query (never synced). Backfill.
+  Future<void> backfillCompanyCode(String companyCode) async {
+    if (companyCode.isEmpty) return;
+    try {
+      final db = await database;
+      final a = await db.rawUpdate(
+        'UPDATE $attendanceTable SET company_code = ? WHERE company_code IS NULL',
+        [companyCode],
+      );
+      final b = await db.rawUpdate(
+        'UPDATE $attendanceOutTable SET company_code = ? WHERE company_code IS NULL',
+        [companyCode],
+      );
+      if (a + b > 0) debugPrint('🩹 [DB] backfilled company_code on $a IN / $b OUT rows');
+    } catch (e) {
+      debugPrint('⚠️ [DB] backfillCompanyCode error: $e');
+    }
+  }
+
+  // ── SERVER VERIFICATION (v20) ─────────────────────────────────────────────
+  /// IDs marked posted=1 that have not been verified in the last [maxAgeDays].
+  Future<List<String>> getIdsToVerify(String table, String idColumn,
+      {int limit = 100}) async {
+    final db = await database;
+    final rows = await db.query(
+      table,
+      columns: [idColumn],
+      where: _currentCompanyCode != null
+          ? 'posted = 1 AND verified_at IS NULL AND company_code = ?'
+          : 'posted = 1 AND verified_at IS NULL',
+      whereArgs: _currentCompanyCode != null ? [_currentCompanyCode] : null,
+      orderBy: 'rowid DESC',
+      limit: limit,
+    );
+    return rows.map((r) => r[idColumn]?.toString() ?? '').where((s) => s.isNotEmpty).toList();
+  }
+
+  Future<void> markVerified(String table, String idColumn, String id,
+      {String? serverTime}) async {
+    final db = await database;
+    await db.update(
+      table,
+      {
+        'verified_at': DateTime.now().toIso8601String(),
+        if (serverTime != null) 'server_time': serverTime,
+      },
+      where: '$idColumn = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Server does NOT have this row although we marked it posted → re-queue.
+  Future<void> markNotOnServer(String table, String idColumn, String id) async {
+    final db = await database;
+    await db.update(
+      table,
+      {
+        'posted': 0,
+        'verified_at': null,
+        'last_sync_error': 'verify: not found on server — re-sending',
+      },
+      where: '$idColumn = ? AND posted = 1',
       whereArgs: [id],
     );
   }

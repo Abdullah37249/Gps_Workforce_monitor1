@@ -1204,7 +1204,24 @@ class LoginRepository extends GetxService {
       debugPrint('📡 [LOGOUT CHECK] Latest STATUS value: "$latestStatus"');
 
       if (latestStatus == 'requested') {
+        // One-shot: a logout request is acted on ONCE. If the PUT that marks
+        // it Completed fails, the same record must not log the user out on
+        // every launch. Also ignore requests made before the current login.
+        final prefs = await SharedPreferences.getInstance();
+        final String tsKey = latestTimestamp!.toIso8601String();
+        final String? handled = prefs.getString(prefHandledLogoutTs);
+        final DateTime? lastLogin = DateTime.tryParse(prefs.getString('last_login_at') ?? '');
+        if (handled == tsKey) {
+          debugPrint('📡 [LOGOUT CHECK] Request $tsKey already handled — ignoring');
+          return;
+        }
+        if (lastLogin != null && !latestTimestamp.isAfter(lastLogin)) {
+          debugPrint('📡 [LOGOUT CHECK] Request $tsKey is older than current login ($lastLogin) — ignoring');
+          await prefs.setString(prefHandledLogoutTs, tsKey);
+          return;
+        }
         debugPrint('🔒 [LOGOUT CHECK] Latest STATUS=Requested — logging out emp=$empId');
+        await prefs.setString(prefHandledLogoutTs, tsKey);
         await _updateLogoutRecord(latestRecord);
         await _autoClockOutForAdminLogout();
         await _performForcedLogout();
@@ -1300,23 +1317,26 @@ class LoginRepository extends GetxService {
     }
   }
 
+  /// Removes ONLY the login-session keys. Everything else — pending
+  /// clock-out data, attendance ids, install_id, app_installed_flag, offline
+  /// queues, company code, biometric setup, device flags — survives a
+  /// logout. (A full prefs.clear() here used to delete the pending shift-end
+  /// auto clock-out and make the server think the app data was wiped.)
+  static Future<void> clearSessionKeys(SharedPreferences prefs) async {
+    for (final k in const [
+      prefUserId, prefUserName, prefUserDesignation, 'emp_id', 'geoFencing',
+      prefIsTimekeeper, 'is_crm_enabled', 'is_shop_visit_enabled',
+    ]) {
+      await prefs.remove(k);
+    }
+    await prefs.setBool(prefIsAuthenticated, false);
+  }
+
+  static const String prefHandledLogoutTs = 'handled_logout_request_ts';
+
   Future<void> _performForcedLogout() async {
     final prefs = await SharedPreferences.getInstance();
-
-    final biometricEnabled = prefs.getBool(prefBiometricEnabled);
-    final biometricUserId = prefs.getString(prefBiometricUserId);
-    final biometricPassword = prefs.getString(prefBiometricPassword);
-
-    await prefs.clear();
-
-    if (biometricEnabled == true &&
-        biometricUserId != null &&
-        biometricPassword != null) {
-      await prefs.setBool(prefBiometricEnabled, true);
-      await prefs.setString(prefBiometricUserId, biometricUserId);
-      await prefs.setString(prefBiometricPassword, biometricPassword);
-    }
-
+    await clearSessionKeys(prefs);
     Get.offAll(() => const CodeScreen());
   }
 }

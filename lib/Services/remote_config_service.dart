@@ -1,5 +1,3 @@
-
-
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/foundation.dart';
 
@@ -10,6 +8,10 @@ class RemoteConfigService {
   static const Map<String, dynamic> _defaults = {
     // Base URL
     'api_base_url': 'http://oracle.metaxperts.net/ords/gps_workforce',
+
+    // Clock-in is blocked unless the device time-zone offset is in this
+    // comma-separated list (e.g. "+05:00" or "+05:00,+04:00").
+    'allowed_timezone_offsets': '+05:00',
 
     // Auth & Company Endpoints
     'company_validation_endpoint': '/registeredcompanies/get/',
@@ -126,6 +128,18 @@ class RemoteConfigService {
     final baseUrl = _removeTrailingSlash(getApiBaseUrl());
     final endpoint = _remoteConfig.getString('login_endpoint');
     return '$baseUrl$endpoint?company_code=$companyCode';
+  }
+
+  static List<String> getAllowedTimezoneOffsets() {
+    final raw = _remoteConfig.getString('allowed_timezone_offsets');
+    final list = (raw.isEmpty ? '+05:00' : raw)
+        .split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    return list.isEmpty ? const ['+05:00'] : list;
+  }
+
+  static String getAttendanceVerifyUrl() {
+    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
+    return '$baseUrl/attendanceverify/post/';
   }
 
   static String getSignInUrl() {

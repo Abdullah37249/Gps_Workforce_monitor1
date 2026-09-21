@@ -19,6 +19,7 @@ class AttendanceOutModel {
   String? reason;
   String? clock_out_image;  // ✅ ADDED — base64 clock-out selfie
   int? battery_used;        // ✅ NEW — battery % consumed during shift
+  String? attendance_mode;  // 'online' | 'offline' — connectivity at clock-out
 
   AttendanceOutModel({
     this.attendance_out_id,
@@ -36,6 +37,7 @@ class AttendanceOutModel {
     this.reason,
     this.clock_out_image,  // ✅ ADDED
     this.battery_used,     // ✅ NEW
+    this.attendance_mode,
   });
 
   factory AttendanceOutModel.fromMap(Map<dynamic, dynamic> json) {
@@ -55,6 +57,7 @@ class AttendanceOutModel {
       reason: json['reason'] ?? 'manual',
       clock_out_image: json['clock_out_image'] as String?,  // ✅ ADDED
       battery_used: json['battery_used'] as int?,           // ✅ NEW
+      attendance_mode: json['attendance_mode'] as String?,
     );
   }
 
@@ -103,6 +106,7 @@ class AttendanceOutModel {
       'reason': reason ?? 'manual',
       'clock_out_image': clock_out_image,    // ✅ ADDED
       'battery_used': battery_used,          // ✅ NEW
+      'attendance_mode': attendance_mode,
     };
   }
 }

@@ -1,5 +1,3 @@
-
-
 package com.metaxperts.GPS_Workforce_Monitor
 
 import android.app.AppOpsManager
@@ -468,6 +466,18 @@ class LocationMonitorService : Service() {
 
         val clockedIn = prefs.getBoolean(KEY_IS_CLOCKED_IN, false)
         val isFrozen  = prefs.getBoolean(KEY_IS_TIMER_FROZEN, false)
+
+        // ✅ FIX: clocked-out (and not on a break) → nothing to monitor.
+        // Previously the service stayed alive as a sticky foreground service
+        // showing "Not clocked in" forever after clock-out / after a restart.
+        val onBreak = prefs.getBoolean("flutter.break_is_on_break", false)
+        if (!clockedIn && !onBreak) {
+            android.util.Log.d("LocationMonitor", "🛑 Not clocked in and not on break — service not needed, stopping")
+            cancelShiftEndAlarm()
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
         if (clockedIn && !isFrozen) {
             if (!wasPermissionGranted) {
@@ -1075,7 +1085,18 @@ class LocationMonitorService : Service() {
         checkBreakEndNotification(prefs)
 
         if (!isClockedIn) {
-            updateNotification("Not clocked in", false)
+            val onBreak = prefs.getBoolean("flutter.break_is_on_break", false)
+            if (onBreak) {
+                // Break: stay alive only for the break-end reminder.
+                updateNotification("On break", false)
+                return
+            }
+            // ✅ FIX: clock-out completed → shut down and remove the notification
+            android.util.Log.d("LocationMonitor", "🛑 Clocked out — stopping LocationMonitorService")
+            cancelShiftEndAlarm()
+            handler.removeCallbacks(checkRunnable)
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+            stopSelf()
             return
         }
 
@@ -1672,6 +1693,11 @@ class LocationMonitorService : Service() {
 
             mqttClient?.connect(opts, null, object : IMqttActionListener {
                 override fun onSuccess(asyncActionToken: IMqttToken?) {
+                    if (isDestroyed) {            // ✅ FIX: service already stopped
+                        isConnecting = false
+                        safeCloseClient()
+                        return
+                    }
                     isMqttConnected   = true
                     isConnecting      = false
                     lastHeartbeatTime = System.currentTimeMillis()
@@ -2158,6 +2184,12 @@ class LocationMonitorService : Service() {
     }
 
     private fun updateNotification(text: String, isAlert: Boolean) {
+        // ✅ FIX: never re-post the ongoing notification after the service has
+        // been stopped. MQTT connect/reconnect callbacks ("Online | GPS → …")
+        // can arrive AFTER onDestroy(); notify() then created an orphaned,
+        // non-dismissable "Attendance Active" notification with no service
+        // behind it — the one still visible after clock-out.
+        if (isDestroyed) return
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         val pendingIntent = PendingIntent.getActivity(this, 0, launchIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -2655,6 +2687,11 @@ class LocationMonitorService : Service() {
         }
 
         try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+
+        // ✅ FIX: make sure the persistent "Attendance Active" notification never
+        // outlives the service (Flutter stopService() → onDestroy path).
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+        try { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) } catch (_: Exception) {}
 
         super.onDestroy()
     }

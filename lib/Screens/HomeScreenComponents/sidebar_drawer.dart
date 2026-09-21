@@ -1,4 +1,5 @@
 import 'package:GPS_Workforce_Monitor/Screens/code_screen.dart';
+import '../../Repositories/LoginRepositories/login_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -897,29 +898,10 @@ class _AppDrawerState extends State<AppDrawer>
         // (data clear hone ke baad available nahi rahega)
         await LogoutApiService.postLogout(prefs);
 
-        // Preserve biometric keys so the biometric button survives logout
-        // and shows on the next login screen
-        final biometricEnabled  = prefs.getBool(prefBiometricEnabled);
-        final biometricUserId   = prefs.getString(prefBiometricUserId);
-        final biometricPassword = prefs.getString(prefBiometricPassword);
-
-        // ✅ Offline queue bachao — prefs.clear() se pehle save karo
-        final pendingQueue = prefs.getString(LogoutApiService.pendingLogoutsKey);
-
-        await prefs.clear();
-
-        if (biometricEnabled == true &&
-            biometricUserId   != null &&
-            biometricPassword != null) {
-          await prefs.setBool(prefBiometricEnabled, true);
-          await prefs.setString(prefBiometricUserId,   biometricUserId);
-          await prefs.setString(prefBiometricPassword, biometricPassword);
-        }
-
-        // ✅ Queue wapas restore karo clear ke baad
-        if (pendingQueue != null && pendingQueue.isNotEmpty) {
-          await prefs.setString(LogoutApiService.pendingLogoutsKey, pendingQueue);
-        }
+        // Session keys only — biometric setup, pending logout queue, pending
+        // attendance data, install_id and device flags all stay (a full
+        // prefs.clear() here used to delete pending clock-outs).
+        await LoginRepository.clearSessionKeys(prefs);
 
         Get.offAll(() => const CodeScreen());
       },
