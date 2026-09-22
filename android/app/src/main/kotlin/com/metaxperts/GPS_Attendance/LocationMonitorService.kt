@@ -231,9 +231,68 @@ class LocationMonitorService : Service() {
 
         fun stop(context: Context) {
             try {
+                cleanupAfterClockOut(context)
                 context.stopService(Intent(context, LocationMonitorService::class.java))
             } catch (e: Exception) {
                 android.util.Log.e("LocationMonitor", "stop: ${e.message}")
+            }
+        }
+
+        fun cleanupAfterClockOut(context: Context) {
+            try {
+                cancelShiftEndAlarm(context)
+                cancelRestartAlarm(context)
+                IntervalSelfieAlarmReceiver.cancelAll(context)
+                OvertimeMonitorService.cancelPendingAlarms(context)
+                GeofenceViolationNotificationService.stopService(context)
+                context.stopService(Intent(context, OvertimeMonitorService::class.java))
+
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.cancel(1001)
+                nm.cancel(2001)
+                nm.cancel(9999)
+                nm.cancel(8100)
+                android.util.Log.d("LocationMonitor", "🛑 [CLOCKOUT CLEANUP] Background alarms/services/notifications cancelled")
+            } catch (e: Exception) {
+                android.util.Log.e("LocationMonitor", "cleanupAfterClockOut: ${e.message}")
+            }
+        }
+
+        private fun cancelShiftEndAlarm(context: Context) {
+            try {
+                val shiftIntent = Intent(context, LocationMonitorService::class.java).apply {
+                    putExtra(EXTRA_SHIFT_END_TRIGGER, true)
+                }
+                val pi = PendingIntent.getService(
+                    context,
+                    SHIFT_END_ALARM_REQ,
+                    shiftIntent,
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                )
+                if (pi != null) {
+                    (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pi)
+                    pi.cancel()
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("LocationMonitor", "cancelShiftEndAlarm(static): ${e.message}")
+            }
+        }
+
+        private fun cancelRestartAlarm(context: Context) {
+            try {
+                val restartIntent = Intent(context, LocationMonitorService::class.java)
+                val pi = PendingIntent.getService(
+                    context,
+                    1,
+                    restartIntent,
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                )
+                if (pi != null) {
+                    (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pi)
+                    pi.cancel()
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("LocationMonitor", "cancelRestartAlarm: ${e.message}")
             }
         }
     }
@@ -473,7 +532,7 @@ class LocationMonitorService : Service() {
         val onBreak = prefs.getBoolean("flutter.break_is_on_break", false)
         if (!clockedIn && !onBreak) {
             android.util.Log.d("LocationMonitor", "🛑 Not clocked in and not on break — service not needed, stopping")
-            cancelShiftEndAlarm()
+            cleanupAfterClockOut(applicationContext)
             try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
             stopSelf()
             return START_NOT_STICKY
@@ -1093,7 +1152,7 @@ class LocationMonitorService : Service() {
             }
             // ✅ FIX: clock-out completed → shut down and remove the notification
             android.util.Log.d("LocationMonitor", "🛑 Clocked out — stopping LocationMonitorService")
-            cancelShiftEndAlarm()
+            cleanupAfterClockOut(applicationContext)
             handler.removeCallbacks(checkRunnable)
             try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
             stopSelf()
@@ -2577,6 +2636,11 @@ class LocationMonitorService : Service() {
         bulkCaptureRunnable?.let { handler.removeCallbacks(it) }
         bulkPostRunnable?.let { handler.removeCallbacks(it) }
 
+        val clockedForDestroy = try {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_IS_CLOCKED_IN, false)
+        } catch (_: Exception) { false }
+
         // ✅ FIX #13: onDestroy — synchronous bulk flush before process dies
         // postBulkLocationToApi() uses Thread{}.start() which gets killed when
         // onDestroy() returns. We must send synchronously here.
@@ -2589,7 +2653,11 @@ class LocationMonitorService : Service() {
         }
 
         if (remaining.isNotEmpty()) {
-            if (isNetworkAvailable()) {
+            if (!clockedForDestroy) {
+                saveOfflineBuffer(remaining)
+                android.util.Log.d("LocationMonitor",
+                    "💾 [BULK] onDestroy — clocked out, saved ${remaining.size} records locally without backend sync")
+            } else if (isNetworkAvailable()) {
                 // ✅ FIX #13: Synchronous HTTP POST — blocks onDestroy until send completes
                 // This is intentional: we MUST NOT return until data is safe
                 try {
