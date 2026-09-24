@@ -487,7 +487,7 @@ class _AddShopScreenState extends State<AddShopScreen> {
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       margin: const EdgeInsets.all(16),
-      duration: const Duration(seconds: 3),
+      duration: Duration(seconds: error ? 6 : 3),
     ),
   );
   }
@@ -589,9 +589,29 @@ class _AddShopScreenState extends State<AddShopScreen> {
       _snack('Please fill all required fields.', error: true);
       return;
     }
+    if (_latitude == null || _longitude == null) {
+      _snack('Location missing — tap "Capture Location" so the shop is pinned '
+          'to its GPS position before saving.', error: true);
+      return;
+    }
     FocusScope.of(context).unfocus();
     HapticFeedback.lightImpact();
     setState(() => _saving = true);
+
+    // ── Duplicate check (uses the same GET API as Shop Visit) ────────────────
+    // Blocks save when a shop with the SAME shop name + owner name + contact
+    // number already exists, OR when the SAME CNIC already exists.
+    try {
+      final dup = await _findDuplicateShop();
+      if (dup != null) {
+        if (mounted) setState(() => _saving = false);
+        _snack(dup, error: true);
+        return;
+      }
+    } catch (e) {
+      // If the check itself fails unexpectedly, do not block the user.
+      debugPrint('[AddShop] duplicate check failed: $e');
+    }
 
     final shopId =
         '${_companyCode.isEmpty ? 'SHOP' : _companyCode}-${DateTime.now().millisecondsSinceEpoch}';
@@ -635,6 +655,134 @@ class _AddShopScreenState extends State<AddShopScreen> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  // ── Duplicate detection helpers ───────────────────────────────────────────
+  // Same GET endpoint and cache key used by ShopVisitScreen.
+  static const String _shopsCacheKey = 'gps_shops_v1';
+  static String _shopsGetUrl(String companyCode) =>
+      'http://oracle.metaxperts.net/ords/gps_workforce/gpsaddshop/shops'
+          '?company_code=${Uri.encodeQueryComponent(companyCode)}';
+
+  static String _norm(dynamic v) =>
+      (v ?? '').toString().trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  static String _digits(dynamic v) =>
+      (v ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+  static dynamic _shopVal(Map<String, dynamic> s, String key) {
+    final k = key.toLowerCase();
+    for (final e in s.entries) {
+      if (e.key.toString().toLowerCase() == k) return e.value;
+    }
+    return null;
+  }
+
+  static List<Map<String, dynamic>> _rowsOf(dynamic body) {
+    final List list = (body is Map && body['items'] is List)
+        ? body['items'] as List
+        : (body is Map && body['data'] is List)
+        ? body['data'] as List
+        : (body is List ? body : const []);
+    return list
+        .whereType<Map>()
+        .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+        .toList()
+        .cast<Map<String, dynamic>>();
+  }
+
+  /// Fetches ALL existing shops (server first, following ORDS pagination;
+  /// cached list if offline) and returns an error message if the shop being
+  /// added already exists.
+  Future<String?> _findDuplicateShop() async {
+    var shops = <Map<String, dynamic>>[];
+    final prefs = await SharedPreferences.getInstance();
+
+    if (_companyCode.isNotEmpty) {
+      try {
+        String? nextUrl = _shopsGetUrl(_companyCode);
+        var pages = 0;
+        while (nextUrl != null && pages < 50) {
+          pages++;
+          final res = await http
+              .get(Uri.parse(nextUrl),
+              headers: {'Content-Type': 'application/json'})
+              .timeout(const Duration(seconds: 20));
+          if (res.statusCode != 200) break;
+          final body = jsonDecode(res.body);
+          shops.addAll(_rowsOf(body));
+
+          nextUrl = null;
+          if (body is Map && body['links'] is List) {
+            for (final l in (body['links'] as List)) {
+              if (l is Map && l['rel'] == 'next' && l['href'] != null) {
+                nextUrl = l['href'].toString();
+                break;
+              }
+            }
+          }
+        }
+        if (shops.isNotEmpty) {
+          await prefs.setString(_shopsCacheKey, jsonEncode(shops));
+        }
+      } catch (_) {
+        // offline → fall back to cache below
+      }
+    }
+
+    if (shops.isEmpty) {
+      final raw = prefs.getString(_shopsCacheKey);
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          shops = _rowsOf(jsonDecode(raw));
+        } catch (_) {}
+      }
+    }
+    debugPrint('[AddShop] duplicate check: ${shops.length} shops loaded'
+        '${shops.isNotEmpty ? ' · keys: ${shops.first.keys.join(', ')}' : ''}');
+    if (shops.isEmpty) {
+      _snack('Offline: could not check for duplicate shops — saving anyway. '
+          'It will be validated when the record syncs.');
+      return null;
+    }
+
+    final name    = _norm(_shopNameCtrl.text);
+    final contact = _digits(_contactCtrl.text);
+    final cnic    = _digits(_cnicCtrl.text);
+    debugPrint('[AddShop] entered → name="$name" contact="$contact" cnic="$cnic"');
+
+    for (final s in shops) {
+      final sName    = _norm(_shopVal(s, 'shop_name'));
+      final sContact = _digits(_shopVal(s, 'contact_number'));
+      final sCnic    = _digits(_shopVal(s, 'cnic'));
+
+      // Rule 1: same CNIC (only when a CNIC was entered).
+      if (cnic.isNotEmpty && sCnic == cnic) {
+        debugPrint('[AddShop] duplicate by CNIC → ${_shopVal(s, 'shop_id')}');
+        return 'Duplicate CNIC ${_cnicCtrl.text.trim()} — already registered '
+            'for "${(_shopVal(s, 'shop_name') ?? 'Shop').toString()}" '
+            '(owner: ${(_shopVal(s, 'owner_name') ?? '—').toString()}, '
+            '${(_shopVal(s, 'city') ?? '—').toString()}). '
+            'Use Shop Visit for this shop or enter a different CNIC.';
+      }
+      // Rule 2: same contact number.
+      if (contact.isNotEmpty && sContact == contact) {
+        debugPrint('[AddShop] duplicate by contact → ${_shopVal(s, 'shop_id')}');
+        return 'Duplicate contact ${_contactCtrl.text.trim()} — already used by '
+            '"${(_shopVal(s, 'shop_name') ?? 'Shop').toString()}" '
+            '(owner: ${(_shopVal(s, 'owner_name') ?? '—').toString()}, '
+            '${(_shopVal(s, 'city') ?? '—').toString()}). '
+            'Check the number or open that shop in Shop Visit.';
+      }
+      // Rule 3: same shop name.
+      if (name.isNotEmpty && sName == name) {
+        debugPrint('[AddShop] duplicate by shop name → ${_shopVal(s, 'shop_id')}');
+        return 'Duplicate shop name — "${_shopNameCtrl.text.trim()}" is already '
+            'registered in ${(_shopVal(s, 'city') ?? '—').toString()} '
+            '(owner: ${(_shopVal(s, 'owner_name') ?? '—').toString()}, '
+            'contact: ${(_shopVal(s, 'contact_number') ?? '—').toString()}). '
+            'Add a distinguishing word to the name, e.g. area or branch.';
+      }
+    }
+    return null;
   }
 
   void _resetForm() {

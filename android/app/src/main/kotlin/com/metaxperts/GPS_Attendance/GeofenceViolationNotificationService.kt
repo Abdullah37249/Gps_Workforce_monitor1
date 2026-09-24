@@ -102,6 +102,15 @@ class GeofenceViolationNotificationService : Service() {
         /** Call once from MainActivity to start the service. */
         fun startService(context: Context) {
             try {
+                val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                val isClockedIn = prefs.getBoolean("flutter.isClockedIn", false)
+                val isFrozen = prefs.getBoolean("flutter.is_timer_frozen", false)
+                if (!isClockedIn || isFrozen) {
+                    stopService(context)
+                    android.util.Log.d("GeoViolNotif", "🛑 startService skipped — user is clocked out/frozen")
+                    return
+                }
+
                 val intent = Intent(context, GeofenceViolationNotificationService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
@@ -111,6 +120,20 @@ class GeofenceViolationNotificationService : Service() {
                 android.util.Log.d("GeoViolNotif", "✅ startService() called")
             } catch (e: Exception) {
                 android.util.Log.e("GeoViolNotif", "❌ startService error: ${e.message}")
+            }
+        }
+
+        /** Stop service + cancel restart alarm (call on logout/clockout). */
+        fun stopService(context: Context) {
+            try {
+                stopAlarm(context)
+                context.stopService(Intent(context, GeofenceViolationNotificationService::class.java))
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.cancel(3001)
+                nm.cancel(3002)
+                android.util.Log.d("GeoViolNotif", "🛑 stopService() called")
+            } catch (e: Exception) {
+                android.util.Log.e("GeoViolNotif", "stopService error: ${e.message}")
             }
         }
 
@@ -160,6 +183,17 @@ class GeofenceViolationNotificationService : Service() {
         // Every startForegroundService() call (alarm fires every 15s) resets
         // the 5-second timer, so startForeground() must be called each time.
         startForeground(FG_NOTIFICATION_ID, buildForegroundNotification())
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val isClockedIn = prefs.getBoolean("flutter.isClockedIn", false)
+        val isFrozen = prefs.getBoolean("flutter.is_timer_frozen", false)
+        if (!isClockedIn || isFrozen) {
+            android.util.Log.d("GeoViolNotif", "🛑 Clocked out/frozen — stopping geofence notification service")
+            stopAlarm(this)
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
         android.util.Log.d("GeoViolNotif", "▶️ onStartCommand — starting poll loop")
         isDestroyed = false
@@ -436,8 +470,14 @@ class GeofenceViolationNotificationService : Service() {
                 Intent.ACTION_BOOT_COMPLETED,
                 Intent.ACTION_MY_PACKAGE_REPLACED,
                 ACTION_RESTART -> {
-                    // Re-start the service so notifications keep working
-                    startService(context)
+                    val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                    val isClockedIn = prefs.getBoolean("flutter.isClockedIn", false)
+                    val isFrozen = prefs.getBoolean("flutter.is_timer_frozen", false)
+                    if (isClockedIn && !isFrozen) {
+                        startService(context)
+                    } else {
+                        stopService(context)
+                    }
                 }
             }
         }

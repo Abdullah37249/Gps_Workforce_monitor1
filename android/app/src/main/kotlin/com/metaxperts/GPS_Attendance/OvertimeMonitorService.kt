@@ -119,6 +119,7 @@ class OvertimeMonitorService : Service() {
         const val EXTRA_DEVICE_ID        = "deviceId"
         const val EXTRA_COMPANY_CODE     = "companyCode"
         const val EXTRA_EMP_NAME         = "empName"
+        private const val STATIC_ALARM_REQ_CODE = 88
 
         /** Flutter → start overtime monitoring */
         fun start(context: Context) {
@@ -138,6 +139,7 @@ class OvertimeMonitorService : Service() {
         /** Flutter → stop (clock-out / cancel) */
         fun stop(context: Context) {
             try {
+                cancelPendingAlarms(context)
                 // ✅ FIX: Send an intent to stop gracefully instead of killing the service instantly.
                 val intent = Intent(context, OvertimeMonitorService::class.java).apply {
                     action = ACTION_STOP_SERVICE
@@ -154,6 +156,42 @@ class OvertimeMonitorService : Service() {
                 }
             } catch (e: Exception) {
                 Log.e("OvertimeMonitor", "❌ [OT] stop() failed: ${e.message}")
+            }
+        }
+
+        fun cancelPendingAlarms(context: Context) {
+            try {
+                val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                val otIntent = Intent(context, OvertimeMonitorService::class.java).apply {
+                    putExtra(EXTRA_OT_ALARM_TRIGGER, true)
+                }
+                PendingIntent.getService(
+                    context,
+                    STATIC_ALARM_REQ_CODE,
+                    otIntent,
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                )?.let {
+                    am.cancel(it)
+                    it.cancel()
+                }
+
+                val restartIntent = Intent(context, OvertimeMonitorService::class.java)
+                PendingIntent.getService(
+                    context,
+                    STATIC_ALARM_REQ_CODE + 1,
+                    restartIntent,
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                )?.let {
+                    am.cancel(it)
+                    it.cancel()
+                }
+
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.cancel(3001)
+                nm.cancel(3002)
+                Log.d("OvertimeMonitor", "🛑 [OT] Pending alarms/notifications cancelled")
+            } catch (e: Exception) {
+                Log.e("OvertimeMonitor", "❌ [OT] cancelPendingAlarms failed: ${e.message}")
             }
         }
     }
@@ -246,6 +284,7 @@ class OvertimeMonitorService : Service() {
         // ✅ FIX: Process the stop action safely AFTER startForeground has been called.
         if (intent?.action == ACTION_STOP_SERVICE) {
             Log.d(TAG, "⏹️ [OT] ACTION_STOP_SERVICE received — stopping self safely")
+            cancelOtAlarm()
             try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
             stopSelf()
             return START_NOT_STICKY

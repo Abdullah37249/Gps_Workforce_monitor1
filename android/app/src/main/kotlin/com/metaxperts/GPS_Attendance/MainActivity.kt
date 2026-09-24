@@ -1155,7 +1155,14 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         installProvider()
-        GeofenceViolationNotificationService.startService(this)
+        val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        val isClockedIn = prefs.getBoolean("flutter.isClockedIn", false)
+        val isFrozen = prefs.getBoolean("flutter.is_timer_frozen", false)
+        if (isClockedIn && !isFrozen) {
+            GeofenceViolationNotificationService.startService(this)
+        } else {
+            LocationMonitorService.cleanupAfterClockOut(this)
+        }
         TaskNotificationService.createChannel(this)
     }
 
@@ -1274,6 +1281,7 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
 
                     "stopMonitoring" -> {
                         try {
+                            LocationMonitorService.cleanupAfterClockOut(this)
                             val intent = Intent(this, LocationMonitorService::class.java)
                             stopService(intent)
                             result.success(true)
