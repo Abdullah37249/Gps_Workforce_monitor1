@@ -15,6 +15,7 @@ import '../HomeScreenComponents/sidebar_drawer.dart';
 import '../../AppColors.dart';
 import '../../constants.dart';
 import '../../Database/db_helper.dart';
+import 'add_shop_history_screen.dart';
 
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1007,26 +1008,48 @@ class _AddShopScreenState extends State<AddShopScreen> {
             child: const Icon(Icons.add_business_rounded, color: _brand, size: 24),
           ),
           const SizedBox(width: 14),
-          const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Add Shop',
-                style: TextStyle(
-                  color: _ink,
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Add Shop',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
                 ),
-              ),
-              SizedBox(height: 2),
-              Text(
-                'Register a new shop',
-                style: TextStyle(color: _muted, fontSize: 13),
-              ),
-            ],
+                SizedBox(height: 2),
+                Text(
+                  'Register a new shop',
+                  style: TextStyle(color: _muted, fontSize: 13),
+                ),
+              ],
+            ),
           ),
+          // History button (UI only — opens AddShopHistoryScreen)
+          _historyButton(),
         ],
+      ),
+    );
+  }
+
+  Widget _historyButton() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _divider, width: 1.2),
+      ),
+      child: IconButton(
+        tooltip: 'Shop History',
+        icon: const Icon(Icons.history_rounded, color: _brand, size: 22),
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const AddShopHistoryScreen()),
+        ),
       ),
     );
   }

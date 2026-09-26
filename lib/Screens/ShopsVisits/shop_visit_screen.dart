@@ -15,6 +15,7 @@ import '../HomeScreenComponents/sidebar_drawer.dart';
 import '../../AppColors.dart';
 import '../../constants.dart';
 import '../../Database/db_helper.dart';
+import 'shop_visit_history_screen.dart';
 
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -504,7 +505,7 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
               ],
             ),
           ),
-          if (_visits.isNotEmpty)
+          if (_visits.isNotEmpty) ...[
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
@@ -520,7 +521,29 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
                 ),
               ),
             ),
+            const SizedBox(width: 8),
+          ],
+          // History button (UI only — opens ShopVisitHistoryScreen)
+          _historyButton(),
         ],
+      ),
+    );
+  }
+
+  Widget _historyButton() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _divider, width: 1.2),
+      ),
+      child: IconButton(
+        tooltip: 'Visit History',
+        icon: const Icon(Icons.history_rounded, color: _brand, size: 22),
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const ShopVisitHistoryScreen()),
+        ),
       ),
     );
   }
