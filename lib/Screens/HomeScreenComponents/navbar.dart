@@ -11,6 +11,9 @@ import '../../Services/sync_report_service.dart';               // ← [ADD]
 
 import '../attendance_sync_dialog_screen.dart';
 import '../sync_status_card_screen.dart' show SyncController;
+import 'package:intl/intl.dart';
+import '../../Database/util.dart' show emp_id, emp_job;
+import '../../ui/app_ui.dart';
 
 // ── StatefulWidget so we can show loading spinner on the button ──────────────
 class Navbar extends StatefulWidget implements PreferredSizeWidget {
@@ -19,16 +22,25 @@ class Navbar extends StatefulWidget implements PreferredSizeWidget {
   final String? lastSync;
   final GlobalKey<ScaffoldState>? scaffoldKey;
 
+  /// Optional module content for the banner slots (presentation only).
+  /// When [title] is null the Home greeting is shown.
+  final String? title;
+  final String? eyebrow;
+  final String? subtitle;
+
   const Navbar({
     super.key,
     this.userName = 'Ahmed Khan',
     this.userInitials = 'AK',
     this.lastSync,
     this.scaffoldKey,
+    this.title,
+    this.eyebrow,
+    this.subtitle,
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(80);
+  Size get preferredSize => const Size.fromHeight(AppUi.bannerHeight);
 
   @override
   State<Navbar> createState() => _NavbarState();
@@ -36,9 +48,6 @@ class Navbar extends StatefulWidget implements PreferredSizeWidget {
 
 class _NavbarState extends State<Navbar> {
   // ── Brand colours ────────────────────────────────────────────────────────
-  static const Color _tealLight = Color(0xFF3DAF93);
-  static const Color _tealDark  = Color(0xFF1A6E59);
-  static const Color _greenDot  = Color(0xFF4ADE80);
 
   // ── Sync loading state ───────────────────────────────────────────────────
   bool _isSyncing = false;
@@ -149,7 +158,7 @@ class _NavbarState extends State<Navbar> {
         GetSnackBar(
           message: msg,
           duration: const Duration(seconds: 3),
-          backgroundColor: const Color(0xFF10B981),
+          backgroundColor: const Color(0xFF1F9D78),
           icon: const Icon(Icons.check_circle_outline_rounded, color: Colors.white),
           borderRadius: 10,
           margin: const EdgeInsets.all(12),
@@ -171,218 +180,66 @@ class _NavbarState extends State<Navbar> {
 
   @override
   Widget build(BuildContext context) {
-    final topPad = MediaQuery.of(context).padding.top;
+    final String first = widget.userName.trim().isEmpty ? 'there' : widget.userName.trim().split(' ').first;
+    final String id = emp_id.isNotEmpty ? emp_id : '';
+    final String job = emp_job.isNotEmpty ? emp_job : '';
+    final String sub = [id, job].where((e) => e.isNotEmpty).join(' · ');
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
-      child: Container(
-        height: widget.preferredSize.height + topPad,
-        padding: EdgeInsets.only(
-          top: topPad + 8,
-          left: 16,
-          right: 16,
-          bottom: 8,
+      child: AppBanner(
+        eyebrow: widget.eyebrow ?? DateFormat('EEEE, d MMMM').format(DateTime.now()),
+        title: widget.title ?? '$_greeting, $first',
+        subtitle: widget.subtitle ?? sub,
+        leading: BannerIconButton(
+          icon: Icons.menu_rounded,
+          tooltip: 'Open menu',
+          onTap: () {
+            if (widget.scaffoldKey != null) {
+              widget.scaffoldKey!.currentState?.openDrawer();
+            } else {
+              Scaffold.of(context).openDrawer();
+            }
+          },
         ),
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [_tealLight, _tealDark],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Color(0x331A6E59),
-              blurRadius: 12,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            // ── LEFT: Avatar ───────────────────────────────────────────────
-            Container(
-              width: 44,
-              height: 44,
+        // Sync pill — same source as the Sync Status card (SyncController)
+        action: Obx(() {
+          final ok = Get.isRegistered<SyncController>();
+          final lv = ok ? SyncController.to.lastVerifiedAt.value : '';
+          return GestureDetector(
+            onTap: _onSyncTap,
+            child: Container(
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.18),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: Colors.white.withOpacity(0.40),
-                  width: 1.5,
-                ),
+                color: Colors.white.withOpacity(0.10),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: Colors.white.withOpacity(0.16)),
               ),
-              alignment: Alignment.center,
-              child: Text(
-                widget.userInitials,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ),
-
-            const SizedBox(width: 12),
-
-            // ── CENTER: Greeting + Name + Sync status ──────────────────────
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    _greeting,
-                    style: const TextStyle(
-                      color: Color(0xCCFFFFFF),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w400,
-                      letterSpacing: 0.2,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    widget.userName,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.1,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: const BoxDecoration(
-                          color: _greenDot,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Color(0x554ADE80),
-                              blurRadius: 4,
-                              spreadRadius: 1,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Flexible(
-                        // Same source as the Sync Status card (SyncController)
-                        // so both always show identical times.
-                        child: Obx(() {
-                          final ok = Get.isRegistered<SyncController>();
-                          final lv = ok ? SyncController.to.lastVerifiedAt.value : '';
-                          final txt = lv.isEmpty ? 'Verified: Sync now' : 'Verified: $lv';
-                          return Text(
-                            txt,
-                            style: const TextStyle(
-                              color: Color(0xCCFFFFFF),
-                              fontSize: 10,
-                              fontWeight: FontWeight.w400,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          );
-                        }),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(width: 8),
-
-            // ── RIGHT: Drawer + Sync buttons ───────────────────────────────
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Drawer Menu Button
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    splashColor: Colors.white.withOpacity(0.15),
-                    highlightColor: Colors.white.withOpacity(0.08),
-                    onTap: () {
-                      if (widget.scaffoldKey != null) {
-                        widget.scaffoldKey!.currentState?.openDrawer();
-                      } else {
-                        Scaffold.of(context).openDrawer();
-                      }
-                    },
-                    child: Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: Colors.white.withOpacity(0.20),
-                          width: 1,
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.menu_rounded,
-                        color: Colors.white,
-                        size: 22,
-                      ),
-                    ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 8, height: 8,
+                  decoration: BoxDecoration(
+                    color: _isSyncing ? const Color(0xFF93C5FD) : const Color(0xFF6EE7B7),
+                    shape: BoxShape.circle,
                   ),
                 ),
-
                 const SizedBox(width: 8),
-
-                // Sync Button — spinner while syncing, icon when idle
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    splashColor: Colors.white.withOpacity(0.15),
-                    highlightColor: Colors.white.withOpacity(0.08),
-                    onTap: _onSyncTap,
-                    child: Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: Colors.white.withOpacity(0.25),
-                          width: 1,
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: _isSyncing
-                          ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                              Colors.white),
-                        ),
-                      )
-                          : const Icon(
-                        Icons.sync_rounded,
-                        color: Colors.white,
-                        size: 22,
-                      ),
-                    ),
-                  ),
+                Text(
+                  _isSyncing ? 'Syncing…' : (lv.isEmpty ? 'Sync now' : 'Verified $lv'),
+                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
                 ),
-              ],
+                const SizedBox(width: 8),
+                _isSyncing
+                    ? const SizedBox(
+                        width: 14, height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(Colors.white)),
+                      )
+                    : const Icon(Icons.sync_rounded, color: Colors.white, size: 15),
+              ]),
             ),
-          ],
-        ),
+          );
+        }),
       ),
     );
   }

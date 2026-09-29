@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
@@ -796,219 +797,25 @@ class _TaskChatScreenState extends State<TaskChatScreen>
 
   Widget _buildHeader() {
     final status = widget.task.status;
-    Color statusColor;
-    IconData statusIcon;
     String statusLabel;
-
     if (status == 'Done' || status == 'Completed') {
-      statusColor = AppColors.greenTeal;
-      statusIcon  = Icons.check_circle_rounded;
       statusLabel = 'Completed';
     } else if (status == 'In Progress') {
-      statusColor = AppColors.skyBlueDk;
-      statusIcon  = Icons.autorenew_rounded;
-      statusLabel = 'In Progress';
+      statusLabel = 'In progress';
     } else if (status == 'Cancel' || status == 'Cancelled') {
-      statusColor = AppColors.error;
-      statusIcon  = Icons.cancel_rounded;
       statusLabel = 'Cancelled';
     } else {
-      statusColor = AppColors.warning;
-      statusIcon  = Icons.hourglass_empty_rounded;
       statusLabel = 'Open';
     }
-
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.primary, AppColors.cyan],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 6, 16, 14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  IconButton(
-                    onPressed: () {
-                      HapticFeedback.lightImpact();
-                      Get.back();
-                    },
-                    icon: const Icon(
-                      Icons.arrow_back_ios_new_rounded,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                  ),
-
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.22),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                          color: Colors.white.withOpacity(0.3), width: 1.5),
-                    ),
-                    child: Center(
-                      child: Icon(
-                        Icons.task_alt_rounded,
-                        color: Colors.white,
-                        size: 20,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Task Discussion',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 300),
-                          child: _isLoading
-                              ? Row(
-                            children: [
-                              SizedBox(
-                                width: 10,
-                                height: 10,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 1.5,
-                                  color: Colors.white.withOpacity(0.7),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Loading...',
-                                style: TextStyle(
-                                    color: Colors.white.withOpacity(0.75),
-                                    fontSize: 11),
-                              ),
-                            ],
-                          )
-                              : Text(
-                            key: ValueKey(_msgs.length),
-                            '${_msgs.length} message${_msgs.length != 1 ? 's' : ''}',
-                            style: TextStyle(
-                                color: Colors.white.withOpacity(0.78),
-                                fontSize: 11),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  GestureDetector(
-                    onTap: _fetchMessages,
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      margin: const EdgeInsets.only(right: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                          Icons.refresh_rounded, color: Colors.white, size: 18),
-                    ),
-                  ),
-
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: statusColor.withOpacity(0.22),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                          color: Colors.white.withOpacity(0.25), width: 1),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(statusIcon, color: Colors.white, size: 11),
-                        const SizedBox(width: 4),
-                        Text(
-                          statusLabel,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 10),
-
-              Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.13),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                      color: Colors.white.withOpacity(0.18)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.task_alt_rounded,
-                        color: Colors.white, size: 15),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        widget.task.taskTitle,
-                        style: TextStyle(
-                          color: Colors.white.withOpacity(0.95),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.18),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '#${widget.task.id}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return AppBanner(
+      eyebrow: 'Task #${widget.task.id} · $statusLabel',
+      title: 'Task discussion',
+      subtitle: widget.task.taskTitle,
+      leading: BannerBackButton(onTap: () {
+        HapticFeedback.lightImpact();
+        Get.back();
+      }),
+      action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _fetchMessages),
     );
   }
 
@@ -1020,34 +827,9 @@ class _TaskChatScreenState extends State<TaskChatScreen>
   }
 
   Widget _buildLoadingState() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                  colors: [AppColors.primary, AppColors.cyan]),
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: const Padding(
-              padding: EdgeInsets.all(14),
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                color: Colors.white,
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Loading messages...',
-            style: TextStyle(
-                color: AppColors.textSecondary, fontSize: 13),
-          ),
-        ],
-      ),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      child: AppLoadingList(count: 3, message: 'Loading messages...'),
     );
   }
 
@@ -1083,7 +865,7 @@ class _TaskChatScreenState extends State<TaskChatScreen>
                     horizontal: 28, vertical: 13),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [AppColors.primary, AppColors.cyan],
+                    colors: [AppColors.tealLight, AppColors.tealLight],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
@@ -1122,41 +904,12 @@ class _TaskChatScreenState extends State<TaskChatScreen>
 
   Widget _buildEmptyState() {
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  AppColors.primary.withOpacity(0.15),
-                  AppColors.cyan.withOpacity(0.15),
-                ],
-              ),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.chat_bubble_outline_rounded,
-                color: AppColors.cyan, size: 32),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'No messages yet',
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 13,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Is task ke baray mein pehla note likhein',
-            style: TextStyle(
-              color: AppColors.textSecondary.withOpacity(0.6),
-              fontSize: 11,
-            ),
-          ),
-        ],
+      child: SingleChildScrollView(
+        child: AppEmptyState(
+          icon: Icons.inbox_rounded,
+          title: 'No messages yet',
+          message: '',
+        ),
       ),
     );
   }
@@ -1321,7 +1074,7 @@ class _TaskChatScreenState extends State<TaskChatScreen>
             height: 46,
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [AppColors.primary, AppColors.cyan],
+                colors: [AppColors.tealLight, AppColors.tealLight],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
@@ -1734,9 +1487,9 @@ class _SenderAvatar extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: isAdmin
             ? const LinearGradient(
-            colors: [AppColors.warning, Color(0xFFFFA500)])
+            colors: [AppColors.warning, Color(0xFFB45309)])
             : const LinearGradient(
-            colors: [AppColors.primary, AppColors.cyan]),
+            colors: [AppColors.tealLight, AppColors.tealLight]),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Center(
@@ -1766,7 +1519,7 @@ class _SentBubble extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 11, 14, 9),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [AppColors.primary, AppColors.cyan],
+          colors: [AppColors.tealLight, AppColors.tealLight],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),

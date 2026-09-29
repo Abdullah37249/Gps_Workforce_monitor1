@@ -1,6 +1,7 @@
 
 
 import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -178,7 +179,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen>
       Get.back();
       await Future.delayed(const Duration(milliseconds: 300));
       Get.showSnackbar(const GetSnackBar(
-        message:         'Task created successfully!',
+        message:         'Task created successfully.',
         duration:        Duration(seconds: 3),
         backgroundColor: AppColors.greenTeal,
         borderRadius:    10,
@@ -192,7 +193,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen>
             ? _vm.errorMessage.value
             : 'Something went wrong.',
         duration:        const Duration(seconds: 3),
-        backgroundColor: const Color(0xFFEF4444),
+        backgroundColor: const Color(0xFFB42318),
         borderRadius:    10,
         margin:          const EdgeInsets.all(12),
         icon:            const Icon(Icons.error_outline_rounded,
@@ -509,84 +510,11 @@ class _CreateTaskScreenState extends State<CreateTaskScreen>
 
   // ── Header ─────────────────────────────────────────────────────────────────
   Widget _buildHeader() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.primary, AppColors.cyan, AppColors.cyanBright, AppColors.greenTeal],
-          begin:  Alignment.topLeft,
-          end:    Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.only(
-          bottomLeft:  Radius.circular(36),
-          bottomRight: Radius.circular(36),
-        ),
-      ),
-      child: Stack(
-        children: [
-          Positioned(top: -50, right: -30,
-              child: _decorCircle(180, AppColors.greenTeal, 0.12)),
-          Positioned(bottom: -40, left: -20,
-              child: _decorCircle(130, Colors.white, 0.10)),
-          SafeArea(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                _responsivePadding(),
-                12,
-                _responsivePadding(),
-                _responsiveSpacing() + 4,
-              ),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => Get.back(),
-                    child: Container(
-                      width: 42, height: 42,
-                      decoration: BoxDecoration(
-                        color:        Colors.white.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(10),
-                        border:       Border.all(color: Colors.white.withOpacity(0.18)),
-                      ),
-                      child: const Icon(Icons.arrow_back_ios_new_rounded,
-                          color: Colors.white, size: 18),
-                    ),
-                  ),
-                  SizedBox(width: _responsiveSpacing()),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Create Task',
-                            style: TextStyle(
-                              color:      Colors.white,
-                              fontSize:   _responsiveFontSize(18),
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.2,
-                            )),
-                        Text('Assign a new task to an employee',
-                            style: TextStyle(
-                              color:      const Color(0xAAFFFFFF),
-                              fontSize:   _responsiveFontSize(11),
-                              fontWeight: FontWeight.w400,
-                            )),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    width: 42, height: 42,
-                    decoration: BoxDecoration(
-                      color:        Colors.white.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(10),
-                      border:       Border.all(color: Colors.white.withOpacity(0.18)),
-                    ),
-                    child: const Icon(Icons.add_task_rounded,
-                        color: Colors.white, size: 22),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return AppBanner(
+      eyebrow: 'Work',
+      title: 'Create task',
+      subtitle: 'Assign a new task to an employee',
+      leading: BannerBackButton(onTap: () => Get.back()),
     );
   }
 
@@ -806,7 +734,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen>
             AppColors.greenTeal.withOpacity(0.5),
           ])
               : const LinearGradient(
-            colors: [AppColors.cyan, AppColors.greenTeal],
+            colors: [AppColors.tealLight, AppColors.tealLight],
             begin:  Alignment.centerLeft,
             end:    Alignment.centerRight,
           ),
@@ -886,13 +814,6 @@ class _CreateTaskScreenState extends State<CreateTaskScreen>
     ]);
   }
 
-  Widget _decorCircle(double size, Color color, double opacity) => Container(
-    width: size, height: size,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: color.withOpacity(opacity),
-    ),
-  );
 
   Color _statusColor(String s) {
     switch (s.toLowerCase()) {
@@ -905,7 +826,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen>
 
   Color _priorityColor(String p) {
     switch (p.toLowerCase()) {
-      case 'high':   return const Color(0xFFEF4444);
+      case 'high':   return const Color(0xFFB42318);
       case 'medium': return AppColors.warning;
       default:       return AppColors.greenTeal;
     }

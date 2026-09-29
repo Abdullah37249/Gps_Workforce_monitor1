@@ -117,6 +117,9 @@ class _TaskScreenState extends State<TaskScreen>
       key: _scaffoldKey,
       backgroundColor: AppColors.surface,
       appBar: Navbar(
+        title: 'Tasks',
+        eyebrow: 'Work',
+        subtitle: 'Track and update your work',
         userName: _empName,
         userInitials: _empInitials,
         lastSync: 'Just now',
@@ -131,18 +134,6 @@ class _TaskScreenState extends State<TaskScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _sectionHeader(
-                      'Tasks', Icons.task_alt_rounded, AppColors.cyan),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Manage your work easily',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      color: AppColors.textSecondary,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
                   _buildTabRow(),
                   const SizedBox(height: 14),
                   if (_activeTab == _TaskTab.assigned) _buildFilterChips(),
@@ -197,7 +188,7 @@ class _TaskScreenState extends State<TaskScreen>
                   decoration: BoxDecoration(
                     gradient: _activeTab == _TaskTab.assigned
                         ? const LinearGradient(
-                      colors: [AppColors.primary, AppColors.cyan],
+                      colors: [AppColors.tealLight, AppColors.tealLight],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     )
@@ -280,7 +271,7 @@ class _TaskScreenState extends State<TaskScreen>
                   decoration: BoxDecoration(
                     gradient: _activeTab == _TaskTab.myTasks
                         ? const LinearGradient(
-                      colors: [AppColors.primary, AppColors.cyan],
+                      colors: [AppColors.tealLight, AppColors.tealLight],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     )
@@ -858,7 +849,7 @@ class _TaskScreenState extends State<TaskScreen>
                                   _updatedIds.add(task.id);
                                   Get.back();
                                   Get.showSnackbar(const GetSnackBar(
-                                    message: 'Task updated successfully!',
+                                    message: 'Task updated successfully.',
                                     duration: Duration(seconds: 2),
                                     backgroundColor: AppColors.greenTeal,
                                     icon: Icon(Icons.check_circle_outline_rounded, color: Colors.white),
@@ -973,40 +964,6 @@ class _TaskScreenState extends State<TaskScreen>
   }
 
   // ====================== SECTION HEADER ======================
-  Widget _sectionHeader(String title, IconData icon, Color color) {
-    return Row(
-      children: [
-        Container(
-          width: 5,
-          height: 24,
-          decoration: BoxDecoration(
-            gradient: AppColors.brandGradient,
-            borderRadius: BorderRadius.circular(3),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: color.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon, size: 17, color: color),
-        ),
-        const SizedBox(width: 12),
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 15.5,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
-            letterSpacing: 0.2,
-          ),
-        ),
-      ],
-    );
-  }
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -1358,10 +1315,10 @@ class _TaskCard extends StatelessWidget {
                                             color: AppColors.primary),
                                         SizedBox(width: 4),
                                         Text(
-                                          'Chat',
+                                          'Discuss',
                                           style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
                                             color: AppColors.primary,
                                           ),
                                         ),
@@ -1381,10 +1338,7 @@ class _TaskCard extends StatelessWidget {
                                       gradient: isUpdated
                                           ? null
                                           : const LinearGradient(
-                                        colors: [
-                                          AppColors.primary,
-                                          AppColors.cyan
-                                        ],
+                                        colors: [AppColors.tealLight, AppColors.tealLight],
                                         begin: Alignment.topLeft,
                                         end: Alignment.bottomRight,
                                       ),
@@ -1421,7 +1375,7 @@ class _TaskCard extends StatelessWidget {
                                               ? 'Updated'
                                               : 'Update',
                                           style: const TextStyle(
-                                            fontSize: 11,
+                                            fontSize: 12,
                                             fontWeight: FontWeight.w700,
                                             color: Colors.white,
                                           ),

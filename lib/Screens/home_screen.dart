@@ -5,6 +5,7 @@ import 'package:GPS_Workforce_Monitor/Screens/sync_status_card_screen.dart';
 import 'package:GPS_Workforce_Monitor/Screens/task_screen.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -90,7 +91,7 @@ class AppSetupDialog extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
-                  colors: [Color(0xFF3DAF93), Color(0xFF1A6E59)],
+                  colors: [AppColors.tealLight, AppColors.tealLight],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
@@ -104,7 +105,7 @@ class AppSetupDialog extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '📋 Before You Continue',
+                          'Before you start',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 15,
@@ -193,20 +194,20 @@ class AppSetupDialog extends StatelessWidget {
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
-                      const Color(0xFFFEF3C7).withOpacity(0.9),
-                      const Color(0xFFFFF8E1).withOpacity(0.9),
+                      const Color(0xFFFDEBCF).withOpacity(0.9),
+                      const Color(0xFFFDEBCF).withOpacity(0.9),
                     ],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: const Color(0xFFF59E0B).withOpacity(0.5),
+                    color: const Color(0xFFB45309).withOpacity(0.5),
                     width: 1.5,
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFF59E0B).withOpacity(0.15),
+                      color: const Color(0xFFB45309).withOpacity(0.15),
                       blurRadius: 8,
                       offset: const Offset(0, 3),
                     ),
@@ -225,7 +226,7 @@ class AppSetupDialog extends StatelessWidget {
                           width: 4,
                           height: 28,
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF59E0B),
+                            color: const Color(0xFFB45309),
                             borderRadius: BorderRadius.circular(4),
                           ),
                         ),
@@ -235,7 +236,7 @@ class AppSetupDialog extends StatelessWidget {
                             'Failure to meet these requirements may prevent accurate attendance or location tracking.',
                             style: TextStyle(
                               fontSize: 12.5,
-                              color: Color(0xFF78350F),
+                              color: Color(0xFFB45309),
                               fontWeight: FontWeight.w500,
                               height: 1.5,
                             ),
@@ -251,11 +252,11 @@ class AppSetupDialog extends StatelessWidget {
                       width: double.infinity,
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFF8E1).withOpacity(0.7),
+                        color: const Color(0xFFFDEBCF).withOpacity(0.7),
                         borderRadius: BorderRadius.circular(8),
                         border: Border(
                           right: BorderSide(
-                            color: const Color(0xFFF59E0B).withOpacity(0.5),
+                            color: const Color(0xFFB45309).withOpacity(0.5),
                             width: 3,
                           ),
                         ),
@@ -266,7 +267,7 @@ class AppSetupDialog extends StatelessWidget {
                         textAlign: TextAlign.right,
                         style: const TextStyle(
                           fontSize: 12.5,
-                          color: Color(0xFF78350F),
+                          color: Color(0xFFB45309),
                           fontWeight: FontWeight.w500,
                           height: 1.6,
                         ),
@@ -293,7 +294,7 @@ class AppSetupDialog extends StatelessWidget {
                   TextButton(
                     onPressed: () => _dismissPermanently(context),
                     child: Text(
-                      'Baad Mein',
+                      'Later',
                       style: TextStyle(
                         color: Colors.blueGrey.shade400,
                         fontSize: 13,
@@ -304,7 +305,7 @@ class AppSetupDialog extends StatelessWidget {
                   ElevatedButton.icon(
                     onPressed: () => _dismissPermanently(context),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF3DAF93),
+                      backgroundColor: const Color(0xFF0B6B57),
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                       shape: RoundedRectangleBorder(
@@ -314,7 +315,7 @@ class AppSetupDialog extends StatelessWidget {
                     ),
                     icon: const Icon(Icons.check, size: 16),
                     label: const Text(
-                      'Samajh Gaya',
+                      'I Understand',
                       style: TextStyle(fontSize: 13),
                     ),
                   ),
@@ -349,7 +350,7 @@ class _RequirementTile extends StatelessWidget {
         color: Colors.blueGrey.shade50,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: const Color(0xFF3DAF93).withOpacity(0.15),
+          color: const Color(0xFF0B6B57).withOpacity(0.15),
           width: 0.5,
         ),
       ),
@@ -359,12 +360,12 @@ class _RequirementTile extends StatelessWidget {
             width: 26,
             height: 26,
             decoration: BoxDecoration(
-              color: const Color(0xFF3DAF93).withOpacity(0.12),
+              color: const Color(0xFF0B6B57).withOpacity(0.12),
               shape: BoxShape.circle,
             ),
             child: Icon(
               icon,
-              color: const Color(0xFF3DAF93),
+              color: const Color(0xFF0B6B57),
               size: 14,
             ),
           ),
@@ -378,7 +379,7 @@ class _RequirementTile extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
-                    color: Color(0xFF1A1A1A),
+                    color: Color(0xFF0F1F1B),
                   ),
                 ),
                 Text(
@@ -395,7 +396,7 @@ class _RequirementTile extends StatelessWidget {
           ),
           Icon(
             Icons.check_circle_rounded,
-            color: const Color(0xFF4ADE80),
+            color: const Color(0xFF1F9D78),
             size: 16,
           ),
         ],
@@ -592,7 +593,7 @@ class _HomeScreenState extends State<HomeScreen>
           child: Container(
             padding: const EdgeInsets.fromLTRB(24, 32, 24, 28),
             decoration: BoxDecoration(
-              color: const Color(0xFF1A2235),
+              color: const Color(0xFF0F1F1B),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(color: AppColors.cyan.withOpacity(0.30), width: 1),
               boxShadow: [BoxShadow(color: AppColors.cyan.withOpacity(0.15), blurRadius: 30, offset: const Offset(0, 8))],
@@ -610,7 +611,7 @@ class _HomeScreenState extends State<HomeScreen>
                   child: const Icon(Icons.system_update_alt_rounded, color: AppColors.cyan, size: 36),
                 ),
                 const SizedBox(height: 20),
-                const Text('Update Required', textAlign: TextAlign.center,
+                const Text('Update required', textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: 0.3)),
                 const SizedBox(height: 12),
                 Text('A newer version is available. Please update to continue.',
@@ -620,7 +621,7 @@ class _HomeScreenState extends State<HomeScreen>
                 SizedBox(width: double.infinity, height: 50,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      gradient: LinearGradient(colors: [AppColors.cyan, AppColors.greenTeal]),
+                      gradient: LinearGradient(colors: [AppColors.tealLight, AppColors.tealLight]),
                       borderRadius: BorderRadius.circular(12),
                       boxShadow: [BoxShadow(color: AppColors.cyan.withOpacity(0.35), blurRadius: 14, offset: const Offset(0, 5))],
                     ),
@@ -667,7 +668,7 @@ class _HomeScreenState extends State<HomeScreen>
           child: Container(
             padding: const EdgeInsets.fromLTRB(24, 32, 24, 28),
             decoration: BoxDecoration(
-              color: const Color(0xFF1A2235),
+              color: const Color(0xFF0F1F1B),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(color: AppColors.primary.withOpacity(0.60), width: 1.5),
               boxShadow: [BoxShadow(color: AppColors.primary.withOpacity(0.25), blurRadius: 30, offset: const Offset(0, 8))],
@@ -678,12 +679,12 @@ class _HomeScreenState extends State<HomeScreen>
                 Container(width: 72, height: 72,
                   decoration: const BoxDecoration(
                     shape: BoxShape.circle,
-                    gradient: LinearGradient(colors: [AppColors.primary, AppColors.cyan, AppColors.cyanBright, AppColors.greenTeal]),
+                    gradient: LinearGradient(colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight, AppColors.tealLight]),
                   ),
                   child: const Icon(Icons.developer_mode_rounded, color: Colors.white, size: 36),
                 ),
                 const SizedBox(height: 20),
-                const Text('Developer Options Enabled', textAlign: TextAlign.center,
+                const Text('Developer options are on', textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 12),
                 Text('Developer Options are currently ON.\nPlease turn them OFF to use the app.',
@@ -693,7 +694,7 @@ class _HomeScreenState extends State<HomeScreen>
                 SizedBox(width: double.infinity, height: 50,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(colors: [AppColors.primary, AppColors.cyan, AppColors.cyanBright, AppColors.greenTeal]),
+                      gradient: const LinearGradient(colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight, AppColors.tealLight]),
                       borderRadius: BorderRadius.circular(12),
                       boxShadow: [BoxShadow(color: AppColors.primary.withOpacity(0.35), blurRadius: 14, offset: const Offset(0, 5))],
                     ),
@@ -755,7 +756,7 @@ class _HomeScreenState extends State<HomeScreen>
     });
 
     Get.showSnackbar(const GetSnackBar(
-      message: 'Data synced successfully',
+      message: 'All data synced successfully.',
       duration: Duration(seconds: 2),
       backgroundColor: AppColors.greenTeal,
       icon: Icon(Icons.check_circle_outline_rounded, color: Colors.white),
@@ -786,27 +787,28 @@ class _HomeScreenState extends State<HomeScreen>
         key: _scaffoldKey,
         drawer: const AppDrawer(),
         backgroundColor: AppColors.surface,
-        body: Column(
+        // Layered layout (approved preview): the green banner stays fixed on top,
+        // the content (clock card first) starts lifted 14px into the banner's
+        // rounded edge and slides *behind* the banner when scrolling.
+        body: Stack(
           children: [
-            // ✅ Navbar - FIXED at top
-            Navbar(
-              userName: _empName.isEmpty ? 'Ahmed Khan' : _empName,
-              userInitials: initials,
-              lastSync: _lastSyncTime,
-              scaffoldKey: _scaffoldKey,
-            ),
-
-            // ✅ Baaki sab SCROLLABLE
-            Expanded(
+            Positioned.fill(
               child: FadeTransition(
                 opacity: _fadeAnim,
                 child: CustomScrollView(
                   physics: const BouncingScrollPhysics(),
                   slivers: [
+                    // Space for the fixed banner (minus the lifted overlap)
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: AppUi.bannerHeight + MediaQuery.of(context).padding.top - 14,
+                      ),
+                    ),
 
-                    // ✅ ProfileSection
+                    // ProfileSection — identity now shown in the banner; kept mounted
+                    // (off-stage) so its data-refresh behaviour is unchanged.
                     const SliverToBoxAdapter(
-                      child: ProfileSection(),
+                      child: Offstage(offstage: true, child: ProfileSection()),
                     ),
 
                     // ✅ Main Content
@@ -814,12 +816,21 @@ class _HomeScreenState extends State<HomeScreen>
                       padding: EdgeInsets.only(
                         left: context.rs(18),
                         right: context.rs(18),
-                        top: context.rs(8),
+                        top: 0,
                         bottom: context.rs(20),
                       ),
                       sliver: SliverList(
                         delegate: SliverChildListDelegate([
-                          _buildUnifiedSessionCard(),
+                          // Clock In / Clock Out card — scrolls with the page (approved preview)
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: context.rs(5)),
+                            child: const TimerCard(),
+                          ),
+                          SizedBox(height: context.rs(12)),
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: context.rs(5)),
+                            child: const TravelSessionCard(),
+                          ),
                           SizedBox(height: context.rs(14)),
                           const SelfieGraceButton(),
                           const IntervalSelfieButton(),
@@ -845,6 +856,19 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ),
             ),
+
+            // ✅ Navbar - FIXED at top (painted above the scrolling content)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: Navbar(
+                userName: _empName.isEmpty ? 'Ahmed Khan' : _empName,
+                userInitials: initials,
+                lastSync: _lastSyncTime,
+                scaffoldKey: _scaffoldKey,
+              ),
+            ),
           ],
         ),
 
@@ -862,21 +886,6 @@ class _HomeScreenState extends State<HomeScreen>
   // ALL EXISTING WIDGETS (unchanged from your original code)
   // ══════════════════════════════════════════════════════════════════════════
 
-  Widget _buildUnifiedSessionCard() {
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: context.rs(5)),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // TimerCard is now a self-contained dark green card
-          const TimerCard(),
-          SizedBox(height: context.rs(12)),
-          // TravelSessionCard sits cleanly below
-          const TravelSessionCard(),
-        ],
-      ),
-    );
-  }
 
   Widget _buildDividerWithIcon() {
     return Padding(
@@ -908,7 +917,7 @@ class _HomeScreenState extends State<HomeScreen>
               Container(
                 width: context.rs(28), height: context.rs(28),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0F766E),
+                  color: const Color(0xFF0B6B57),
                   borderRadius: BorderRadius.circular(context.rs(8)),
                 ),
                 child: Icon(Icons.flash_on_rounded,
@@ -916,9 +925,9 @@ class _HomeScreenState extends State<HomeScreen>
               ),
               SizedBox(width: context.rs(8)),
               Text(
-                'Quick Actions',
+                'Quick actions',
                 style: TextStyle(
-                  color: const Color(0xFF123A34),
+                  color: const Color(0xFF0F1F1B),
                   fontSize: context.rs(15),
                   fontWeight: FontWeight.w700,
                 ),
@@ -939,17 +948,18 @@ class _HomeScreenState extends State<HomeScreen>
           // ── Row 1 — Leave / Tasks ─────────────────────────────────────────
           Row(
             children: [
+              // ── Leave · Tasks · Break · Schedule — one compact row (approved preview)
               _quickActionCard(
                 icon: Icons.beach_access_rounded,
                 label: 'Leave',
-                iconBg: const Color(0xFF0F766E),
+                iconBg: const Color(0xFF0B6B57),
                 onTap: () => Get.to(() => ActionsScreen()),
               ),
               SizedBox(width: context.rs(12)),
               _quickActionCard(
                 icon: Icons.checklist_rounded,
                 label: 'Tasks',
-                iconBg: const Color(0xFF7C4DEC),
+                iconBg: const Color(0xFF93C5FD),
                 onTap: () => Get.to(
                       () => TaskScreen(
                     currentIndex: 3,
@@ -969,18 +979,11 @@ class _HomeScreenState extends State<HomeScreen>
                   duration: const Duration(milliseconds: 300),
                 ),
               ),
-            ],
-          ),
-
-          SizedBox(height: context.rs(12)),
-
-          // ── Row 2 — Break / Schedule ───────────────────────────────────
-          Row(
-            children: [
+              SizedBox(width: context.rs(8)),
               _quickActionCard(
                 icon: Icons.free_breakfast_rounded,
                 label: 'Break',
-                iconBg: const Color(0xFF12B897),
+                iconBg: const Color(0xFF0B6B57),
                 onTap: () => Get.to(
                       () => BreaksScreen(
                     currentIndex: 5,
@@ -1002,7 +1005,7 @@ class _HomeScreenState extends State<HomeScreen>
               _quickActionCard(
                 icon: Icons.calendar_today_rounded,
                 label: 'Schedule',
-                iconBg: const Color(0xFF7C4DEC),
+                iconBg: const Color(0xFF93C5FD),
                 onTap: () {
                   Get.to(
                         () => ScheduleHubScreen(
@@ -1036,47 +1039,48 @@ class _HomeScreenState extends State<HomeScreen>
     required Color iconBg,
     required VoidCallback onTap,
   }) {
+    // Approved compact tile: soft tinted icon, label beneath, hairline card.
+    final bool warm = iconBg == const Color(0xFF93C5FD);
+    final Color tileBg = warm ? const Color(0xFFE1E9FB) : const Color(0xFFE1F2EC);
+    final Color tileFg = warm ? const Color(0xFF1C43A8) : const Color(0xFF0B6B57);
     return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: EdgeInsets.symmetric(vertical: context.rs(16)),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(context.rs(16)),
-            border: Border.all(color: const Color(0xFFE7E5D9), width: 1),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.04),
-                blurRadius: context.rs(10),
-                offset: Offset(0, context.rs(3)),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: context.rs(46),
-                height: context.rs(46),
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(context.rs(14)),
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Color(0xFFE3E8E6)),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: tileBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, size: 20, color: tileFg),
                 ),
-                child: Icon(icon, size: context.rs(22), color: Colors.white),
-              ),
-              SizedBox(height: context.rs(10)),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: context.rs(12.5),
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF0F5C53),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF0F1F1B),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1108,7 +1112,7 @@ class _HomeScreenState extends State<HomeScreen>
 void startShiftForegroundTask() {
   FlutterForegroundTask.startService(
     notificationTitle: 'Shift Active',
-    notificationText: 'GPS & time tracking running…',
+    notificationText: 'GPS and time tracking active',
     callback: startCallback,
   );
 }

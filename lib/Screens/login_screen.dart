@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -117,7 +118,7 @@ class _LoginScreenState extends State<LoginScreen>
 
         _showSnackbar(
           title:   'Welcome Back!',
-          message: 'Login successful',
+          message: 'Signed in successfully',
           isError: false,
         );
 
@@ -134,7 +135,7 @@ class _LoginScreenState extends State<LoginScreen>
         );
       } else {
         _showSnackbar(
-          title:   'Login Failed',
+          title:   'Sign-in failed',
           message: loginViewModel.loginError.value,
           isError: true,
         );
@@ -222,7 +223,7 @@ class _LoginScreenState extends State<LoginScreen>
         );
       } else if (loginViewModel.loginError.value.isNotEmpty) {
         _showSnackbar(
-          title:   'Authentication Failed',
+          title:   'Authentication failed',
           message: loginViewModel.loginError.value,
           isError: true,
         );
@@ -278,33 +279,37 @@ class _LoginScreenState extends State<LoginScreen>
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      body: Stack(
+      backgroundColor: AppColors.surface,
+      body: Column(
         children: [
-          // Gradient Background
-          Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [AppColors.cyan, AppColors.greenTeal],
-                begin:  Alignment.topLeft,
-                end:    Alignment.bottomRight,
-              ),
-            ),
+          AppBanner(
+            eyebrow: 'Step 2 of 2 · Sign in',
+            title: 'Welcome back',
+            subtitle: 'Sign in to start your workday',
+            leading: _brandMark(),
           ),
-
-          // Decorative Circles
-          Positioned(top: -100, left: -100, child: _circle(280, 0.08)),
-          Positioned(bottom: -70, right: -90, child: _circle(240, 0.07)),
-          if (!isSmallScreen)
-            Positioned(top: 180, right: 40, child: _circle(55, 0.12)),
-
-          SafeArea(
-            child: FadeTransition(
-              opacity:  _fadeAnimation,
-              child: SlideTransition(
-                position: _slideAnimation,
-                child: isTablet
-                    ? _buildTabletLayout(isSmallScreen)
-                    : _buildPhoneLayout(isSmallScreen),
+          Expanded(
+            child: Transform.translate(
+              offset: const Offset(0, -36),
+              child: FadeTransition(
+                opacity: _fadeAnimation,
+                child: SlideTransition(
+                  position: _slideAnimation,
+                  child: SingleChildScrollView(
+                    physics: const ClampingScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 60),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: isTablet ? 520 : double.infinity),
+                        child: AppCard(
+                          lifted: true,
+                          padding: EdgeInsets.fromLTRB(20, isSmallScreen ? 18 : 22, 20, 22),
+                          child: _buildForm(isSmallScreen),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -313,123 +318,29 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
-  // ── Phone Layout ──────────────────────────────────────────────────────────
-  Widget _buildPhoneLayout(bool isSmallScreen) {
-    return Column(
-      children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(32, isSmallScreen ? 20 : 40, 65, 20),
-          child: _buildHeader(isSmallScreen),
+  Widget _brandMark() {
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Container(
+        width: 34, height: 34,
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: Colors.white.withOpacity(0.18)),
         ),
-        Expanded(
-          child: Container(
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(isSmallScreen ? 24 : 36),
-              ),
-            ),
-            child: SingleChildScrollView(
-              physics: const ClampingScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(28, isSmallScreen ? 24 : 32, 28, 32),
-              child: _buildForm(isSmallScreen),
-            ),
-          ),
-        ),
-      ],
-    );
+        child: const Icon(Icons.radar_rounded, color: Colors.white, size: 18),
+      ),
+      const SizedBox(width: 8),
+      const Text('GPS Workforce Monitor',
+          style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+    ]);
   }
+
+  // ── Phone Layout ──────────────────────────────────────────────────────────
 
   // ── Tablet Layout ─────────────────────────────────────────────────────────
-  Widget _buildTabletLayout(bool isSmallScreen) {
-    return Row(
-      children: [
-        Expanded(
-          flex: 5,
-          child: Padding(
-            padding: const EdgeInsets.all(48),
-            child: _buildHeader(isSmallScreen),
-          ),
-        ),
-        Expanded(
-          flex: 6,
-          child: Center(
-            child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 40, horizontal: 40),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(36),
-                boxShadow: [
-                  BoxShadow(
-                    color:      Colors.black.withOpacity(0.1),
-                    blurRadius: 30,
-                    offset:     const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: SingleChildScrollView(
-                physics: const ClampingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(48, 40, 48, 40),
-                child: _buildForm(isSmallScreen),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
 
   // ── Header ────────────────────────────────────────────────────────────────
-  Widget _buildHeader(bool isSmallScreen) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          decoration: BoxDecoration(
-            color:        Colors.white.withOpacity(0.22),
-            borderRadius: BorderRadius.circular(30),
-          ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.shield_outlined, color: Colors.white, size: 14),
-              SizedBox(width: 6),
-              Text(
-                'GPS Workforce Monitor',
-                style: TextStyle(
-                  fontSize:      11,
-                  fontWeight:    FontWeight.w700,
-                  color:         Colors.white,
-                  letterSpacing: 1.3,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        Text(
-          'Welcome Back',
-          style: TextStyle(
-            fontSize:      isSmallScreen ? 32 : 40,
-            fontWeight:    FontWeight.w800,
-            color:         Colors.white,
-            height:        1.05,
-            letterSpacing: -0.6,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          'Sign in to continue to your dashboard',
-          style: TextStyle(
-            fontSize: 14.5,
-            color:    Colors.white.withOpacity(0.82),
-          ),
-        ),
-      ],
-    );
-  }
+
 
   // ── Main Form ─────────────────────────────────────────────────────────────
   Widget _buildForm(bool isSmallScreen) {
@@ -510,7 +421,7 @@ class _LoginScreenState extends State<LoginScreen>
               ),
               const SizedBox(width: 10),
               const Text(
-                'Remember me',
+                'Keep me signed in',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
               ),
             ],
@@ -588,7 +499,7 @@ class _LoginScreenState extends State<LoginScreen>
                       size: 16, color: AppColors.textSecondary),
                   const SizedBox(width: 6),
                   Text(
-                    'Switch to different company?',
+                    'Switch company',
                     style: TextStyle(
                       fontSize:   13,
                       color:      AppColors.textSecondary,
@@ -612,7 +523,7 @@ class _LoginScreenState extends State<LoginScreen>
                     color: AppColors.textSecondary.withOpacity(0.6)),
                 const SizedBox(width: 6),
                 Text(
-                  'Secured & Encrypted Connection',
+                  'Secured, encrypted connection',
                   style: TextStyle(
                     fontSize: 12.5,
                     color:    AppColors.textSecondary.withOpacity(0.6),
@@ -694,13 +605,6 @@ class _LoginScreenState extends State<LoginScreen>
 
   // ── Helper Widgets ────────────────────────────────────────────────────────
 
-  Widget _circle(double size, double opacity) => Container(
-    width: size, height: size,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: Colors.white.withOpacity(opacity),
-    ),
-  );
 
   Widget _buildLabel(String text) => Text(
     text,
@@ -731,7 +635,7 @@ class _LoginScreenState extends State<LoginScreen>
           fontSize: 14.5,
         ),
         filled:      true,
-        fillColor:   const Color(0xFFF8FAFB),
+        fillColor:   const Color(0xFFF4F6F5),
         prefixIcon:  Icon(icon, color: AppColors.cyan, size: 22),
         suffixIcon:  suffix,
         border: OutlineInputBorder(

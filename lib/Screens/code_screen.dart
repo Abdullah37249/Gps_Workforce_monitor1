@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
@@ -248,101 +249,51 @@ class _CodeScreenState extends State<CodeScreen>
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      body: Stack(
+      backgroundColor: AppColors.surface,
+      body: Column(
         children: [
-          Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [AppColors.cyan, AppColors.greenTeal],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+          AppBanner(
+            eyebrow: 'Step 1 of 2 · Company',
+            title: 'Find your workspace',
+            subtitle: 'Enter the code from your administrator',
+            leading: Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 34, height: 34,
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Image.asset('assets/images/applogo.png', fit: BoxFit.contain),
               ),
-            ),
+              const SizedBox(width: 8),
+              const Text('GPS Workforce Monitor',
+                  style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+            ]),
           ),
-          SafeArea(
-            child: FadeTransition(
-              opacity: _fadeAnimation,
-              child: SlideTransition(
-                position: _slideAnimation,
-                child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  child: SizedBox(
-                    height: size.height - MediaQuery.of(context).padding.top,
+          Expanded(
+            child: Transform.translate(
+              offset: const Offset(0, -36),
+              child: FadeTransition(
+                opacity: _fadeAnimation,
+                child: SlideTransition(
+                  position: _slideAnimation,
+                  child: SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 60),
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          flex: isSmallScreen ? 2 : 3,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 24),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Container(
-                                  width: 92,
-                                  height: 92,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: Colors.white,
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withOpacity(0.2),
-                                        blurRadius: 30,
-                                        offset: const Offset(0, 10),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(12),
-                                    child: Image.asset(
-                                      'assets/images/applogo.png',
-                                      fit: BoxFit.contain,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                const Text(
-                                  'GPS Workforce Monitor',
-                                  style: TextStyle(
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                    letterSpacing: 0.3,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  'Enter your company code to continue',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: Colors.white.withOpacity(0.8),
-                                  ),
-                                  textAlign: TextAlign.center,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          flex: isSmallScreen ? 3 : 5,
-                          child: Container(
-                            width: double.infinity,
-                            decoration: const BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.vertical(
-                                top: Radius.circular(40),
-                              ),
-                            ),
-                            child: SingleChildScrollView(
-                              padding: EdgeInsets.fromLTRB(
-                                  28, isSmallScreen ? 24 : 32, 28, 32),
-                              child: Form(
+                        AppCard(
+                          lifted: true,
+                          padding: EdgeInsets.fromLTRB(20, isSmallScreen ? 18 : 22, 20, 22),
+                          child: Form(
                                 key: _formKey,
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Verify Company Code',
+                                      'Company code',
                                       style: TextStyle(
                                         fontSize: isSmallScreen ? 21 : 24,
                                         fontWeight: FontWeight.w800,
@@ -377,7 +328,7 @@ class _CodeScreenState extends State<CodeScreen>
                                           letterSpacing: 1,
                                         ),
                                         filled: true,
-                                        fillColor: const Color(0xFFF8FAFB),
+                                        fillColor: const Color(0xFFF4F6F5),
                                         prefixIcon: const Icon(
                                           Icons.business_rounded,
                                           color: AppColors.cyan,
@@ -431,7 +382,7 @@ class _CodeScreenState extends State<CodeScreen>
                                               ? null
                                               : AppColors.brandGradient,
                                           color: isOffline
-                                              ? const Color(0xFFCBD5E1)
+                                              ? const Color(0xFFE1E9FB)
                                               : null,
                                           borderRadius: BorderRadius.circular(16),
                                           boxShadow: isOffline
@@ -499,7 +450,7 @@ class _CodeScreenState extends State<CodeScreen>
                                           ),
                                           const SizedBox(width: 6),
                                           Text(
-                                            'Secured & Encrypted Connection',
+                                            'Secured, encrypted connection',
                                             style: TextStyle(
                                               fontSize: 12,
                                               color: AppColors.textSecondary.withOpacity(0.6),
@@ -511,8 +462,20 @@ class _CodeScreenState extends State<CodeScreen>
                                   ],
                                 ),
                               ),
-                            ),
+                        ),
+                        if (isOffline) ...[
+                          const SizedBox(height: 12),
+                          const AppInfoBanner(
+                            icon: Icons.wifi_off_rounded,
+                            tone: InfoTone.info,
+                            message: 'No internet connection. Connect to Wi-Fi or mobile data to verify.',
                           ),
+                        ],
+                        const SizedBox(height: 12),
+                        const AppInfoBanner(
+                          icon: Icons.info_outline_rounded,
+                          tone: InfoTone.success,
+                          message: 'Your company code links this app to your organization’s attendance policies and work sites.',
                         ),
                       ],
                     ),
@@ -521,31 +484,6 @@ class _CodeScreenState extends State<CodeScreen>
               ),
             ),
           ),
-          if (isOffline)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                color: AppColors.warning,
-                child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.wifi_off_rounded, color: Colors.white, size: 17),
-                    SizedBox(width: 8),
-                    Text(
-                      'No Internet Connection',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
         ],
       ),
     );

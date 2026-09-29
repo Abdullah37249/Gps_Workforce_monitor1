@@ -4,6 +4,7 @@
 // import 'package:GPS_Workforce_Monitor/Screens/Visit%20List/visit_model.dart';
 // import 'package:GPS_Workforce_Monitor/Screens/Visit%20List/visit_view_model.dart';
 // import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 // import 'package:flutter/services.dart';
 // import 'package:get/get.dart';
 // import 'package:intl/intl.dart';
@@ -174,7 +175,7 @@
 //       decoration: const BoxDecoration(
 //         gradient: AppColors.headerGradient,
 //         borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
-//         boxShadow: [BoxShadow(color: Color(0x331A6E59), blurRadius: 20, offset: Offset(0, 8))],
+//         boxShadow: [BoxShadow(color: Color(0x330C5143), blurRadius: 20, offset: Offset(0, 8))],
 //       ),
 //       child: SafeArea(
 //         bottom: false,
@@ -832,41 +833,11 @@ class _FollowupFormScreenState extends State<FollowupFormScreen> {
 
   // ====================== HEADER ======================
   Widget _buildHeader() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: AppColors.headerGradient,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
-        boxShadow: [BoxShadow(color: Color(0x331A6E59), blurRadius: 20, offset: Offset(0, 8))],
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-          child: Row(
-            children: [
-              GestureDetector(
-                onTap: () => Navigator.pop(context),
-                child: Container(
-                  width: 44, height: 44,
-                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.18), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white.withOpacity(0.25))),
-                  child: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(isNew ? 'Schedule Follow-up' : 'Edit Follow-up', style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 2),
-                    Text(isNew ? 'Never let a customer go cold' : draft.fuNo, style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 12)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return AppBanner(
+      eyebrow: 'Field sales',
+      title: isNew ? 'Schedule follow-up' : 'Edit follow-up',
+      subtitle: isNew ? 'Linked to a customer visit' : draft.fuNo,
+      leading: BannerBackButton(onTap: () => Navigator.pop(context)),
     );
   }
 
@@ -1344,7 +1315,7 @@ class _FollowupFormScreenState extends State<FollowupFormScreen> {
       bg = AppColors.greenDotLt;
     } else if (status == 'Outside Location') {
       fg = AppColors.warning;
-      bg = const Color(0xFFFFF3E0);
+      bg = const Color(0xFFFDF0DC);
       icon = Icons.location_off_rounded;
     }
     return Container(
@@ -1376,20 +1347,20 @@ class _FollowupFormScreenState extends State<FollowupFormScreen> {
         setState(() => gpsResult = result);
 
         if (result['status'] == 'Verified') {
-          Get.snackbar('✅ GPS Verified',
+          Get.snackbar('GPS verified',
               'Location verified at ${result['lat']}, ${result['lng']} (±${result['acc']}m).',
               snackPosition: SnackPosition.TOP,
               backgroundColor: AppColors.greenDotDk,
               colorText: Colors.white);
         } else {
-          Get.snackbar('⚠️ GPS Captured',
+          Get.snackbar('GPS captured — low accuracy',
               'Location captured but not verified. Please ensure you are at the location.',
               snackPosition: SnackPosition.TOP,
               backgroundColor: AppColors.warning,
               colorText: Colors.white);
         }
       } else {
-        Get.snackbar('❌ GPS Failed',
+        Get.snackbar('GPS verification failed',
             'Could not capture location. Please try again.',
             snackPosition: SnackPosition.TOP,
             backgroundColor: AppColors.error,
@@ -1397,7 +1368,7 @@ class _FollowupFormScreenState extends State<FollowupFormScreen> {
       }
     } catch (e) {
       setState(() => _isCapturingGps = false);
-      Get.snackbar('❌ GPS Error',
+      Get.snackbar('GPS error',
           'Error capturing location: ${e.toString()}',
           snackPosition: SnackPosition.TOP,
           backgroundColor: AppColors.error,
@@ -1419,7 +1390,7 @@ class _FollowupFormScreenState extends State<FollowupFormScreen> {
       }
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
-        Get.snackbar('Permission Denied', 'Location permission is required to capture GPS.',
+        Get.snackbar('Permission denied', 'Location permission is required to capture GPS.',
             snackPosition: SnackPosition.TOP);
         return null;
       }

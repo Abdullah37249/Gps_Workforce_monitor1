@@ -1,6 +1,7 @@
 
 
 import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -179,94 +180,12 @@ class _MyTasksActivityScreenState extends State<MyTasksActivityScreen>
 
   // ── Header ─────────────────────────────────────────────────────────────────
   Widget _buildHeader() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.primary,
-            AppColors.cyan,
-            AppColors.cyanBright,
-            AppColors.greenTeal,
-          ],
-          begin: Alignment.topLeft,
-          end:   Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.only(
-          bottomLeft:  Radius.circular(36),
-          bottomRight: Radius.circular(36),
-        ),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-              top: -50, right: -30,
-              child: _decorCircle(180, AppColors.greenTeal, 0.12)),
-          Positioned(
-              bottom: -40, left: -20,
-              child: _decorCircle(130, Colors.white, 0.10)),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => Get.back(),
-                    child: Container(
-                      width: 42, height: 42,
-                      decoration: BoxDecoration(
-                        color:        Colors.white.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(10),
-                        border:       Border.all(
-                            color: Colors.white.withOpacity(0.18)),
-                      ),
-                      child: const Icon(Icons.arrow_back_ios_new_rounded,
-                          color: Colors.white, size: 18),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'My Task Activity',
-                          style: TextStyle(
-                            color:         Colors.white,
-                            fontSize:      18,
-                            fontWeight:    FontWeight.w800,
-                            letterSpacing: 0.2,
-                          ),
-                        ),
-                        Text(
-                          'All assigned tasks',
-                          style: TextStyle(
-                            color:    Colors.white.withOpacity(0.65),
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () => _vm.fetchAssignedTasks(),
-                    child: Container(
-                      width: 42, height: 42,
-                      decoration: BoxDecoration(
-                        color:        Colors.white.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(10),
-                        border:       Border.all(
-                            color: Colors.white.withOpacity(0.18)),
-                      ),
-                      child: const Icon(Icons.refresh_rounded,
-                          color: Colors.white, size: 22),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return AppBanner(
+      eyebrow: 'Work',
+      title: 'Task activity',
+      subtitle: 'All tasks assigned to you',
+      leading: BannerBackButton(onTap: () => Get.back()),
+      action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: () => _vm.fetchAssignedTasks()),
     );
   }
 
@@ -663,7 +582,7 @@ class _MyTasksActivityScreenState extends State<MyTasksActivityScreen>
                             gradient: _updatedIds.contains(task.id)
                                 ? null
                                 : const LinearGradient(
-                              colors: [AppColors.primary, AppColors.cyan],
+                              colors: [AppColors.tealLight, AppColors.tealLight],
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                             ),
@@ -781,10 +700,7 @@ class _MyTasksActivityScreenState extends State<MyTasksActivityScreen>
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [
-                      AppColors.primary,
-                      AppColors.cyan,
-                    ],
+                    colors: [AppColors.tealLight, AppColors.tealLight],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
@@ -984,7 +900,7 @@ class _MyTasksActivityScreenState extends State<MyTasksActivityScreen>
                           children: ['Low', 'Medium', 'High'].map((p) {
                             final selected = selectedPriority == p;
                             final color = p == 'High'
-                                ? const Color(0xFFEF4444)
+                                ? const Color(0xFFB42318)
                                 : p == 'Medium'
                                 ? AppColors.warning
                                 : AppColors.greenTeal;
@@ -1257,7 +1173,7 @@ class _MyTasksActivityScreenState extends State<MyTasksActivityScreen>
                                   await _vm.fetchAssignedTasks();
                                   Get.back();
                                   Get.showSnackbar(const GetSnackBar(
-                                    message: 'Task updated successfully!',
+                                    message: 'Task updated successfully.',
                                     duration: Duration(seconds: 2),
                                     backgroundColor: AppColors.greenTeal,
                                     icon: Icon(
@@ -1289,11 +1205,7 @@ class _MyTasksActivityScreenState extends State<MyTasksActivityScreen>
                                   gradient: _vm.isUpdating.value
                                       ? null
                                       : const LinearGradient(
-                                    colors: [
-                                      AppColors.primary,
-                                      AppColors.cyan,
-                                      AppColors.greenTeal,
-                                    ],
+                                    colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight],
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
                                   ),
@@ -1411,56 +1323,15 @@ class _MyTasksActivityScreenState extends State<MyTasksActivityScreen>
   // ── Empty state ─────────────────────────────────────────────────────────────
   Widget _buildEmptyState() {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 88, height: 88,
-            decoration: BoxDecoration(
-              color: AppColors.greenTeal.withOpacity(0.10),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.task_alt_rounded,
-                size: 40, color: AppColors.greenTeal),
-          ),
-          const SizedBox(height: 18),
-          const Text('No tasks found',
-              style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary)),
-          const SizedBox(height: 6),
-          Text(
-            _filter.value == 'Completed'
-                ? 'No completed tasks yet.'
-                : 'No tasks available in this category.',
-            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 24),
-          GestureDetector(
-            onTap: () => _vm.fetchAssignedTasks(),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.cyan.withOpacity(0.10),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.cyan.withOpacity(0.25)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.refresh_rounded, size: 16, color: AppColors.cyan),
-                  const SizedBox(width: 6),
-                  Text('Refresh',
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.cyan)),
-                ],
-              ),
-            ),
-          ),
-        ],
+      child: SingleChildScrollView(
+        child: AppEmptyState(
+          icon: Icons.inbox_rounded,
+          title: 'No tasks found',
+          message: '',
+          actionLabel: 'Refresh',
+          actionIcon: Icons.add_rounded,
+          onAction: () => _vm.fetchAssignedTasks(),
+        ),
       ),
     );
   }
@@ -1499,11 +1370,4 @@ class _MyTasksActivityScreenState extends State<MyTasksActivityScreen>
     ]);
   }
 
-  Widget _decorCircle(double size, Color color, double opacity) => Container(
-    width: size, height: size,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: color.withOpacity(opacity),
-    ),
-  );
 }

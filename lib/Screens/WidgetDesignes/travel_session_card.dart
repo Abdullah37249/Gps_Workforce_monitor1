@@ -166,7 +166,7 @@
 // //                     ),
 // //                     const SizedBox(width: 10),
 // //                     const Text(
-// //                       'Travel Session',
+// //                       'Travel session',
 // //                       style: TextStyle(
 // //                         color:      AppColors.textPrimary,
 // //                         fontSize:   14,
@@ -523,7 +523,7 @@
 // //                 ),
 // //                 const SizedBox(width: 10),
 // //                 const Text(
-// //                   'Travel Session',
+// //                   'Travel session',
 // //                   style: TextStyle(
 // //                     color:      AppColors.textPrimary,
 // //                     fontSize:   14,
@@ -934,7 +934,7 @@
 //
 //           return Container(
 //             decoration: BoxDecoration(
-//               color: const Color(0xFF0F3D2E),
+//               color: const Color(0xFF0C5143),
 //               borderRadius: BorderRadius.circular(16),
 //               boxShadow: [
 //                 BoxShadow(
@@ -953,10 +953,10 @@
 //                   // ── Header ───────────────────────────────────────────
 //                   Row(
 //                     children: [
-//                       const Icon(Icons.route_rounded, size: 16, color: Color(0xFF3DAF93)),
+//                       const Icon(Icons.route_rounded, size: 16, color: Color(0xFF0B6B57)),
 //                       const SizedBox(width: 8),
 //                       const Text(
-//                         'Travel Session',
+//                         'Travel session',
 //                         style: TextStyle(
 //                           color: Colors.white,
 //                           fontSize: 13,
@@ -965,7 +965,7 @@
 //                         ),
 //                       ),
 //                       const Spacer(),
-//                       if (inTravel) _statusBadge('Active', const Color(0xFF4ADE80)),
+//                       if (inTravel) _statusBadge('Active', const Color(0xFF1F9D78)),
 //                     ],
 //                   ),
 //
@@ -974,14 +974,14 @@
 //                     _infoRow(
 //                       icon: Icons.location_searching_rounded,
 //                       text: 'En route to ${_travelVM.pendingLocation!['location_name']}',
-//                       color: const Color(0xFF3DAF93),
+//                       color: const Color(0xFF0B6B57),
 //                     ),
 //                   ] else if (!inTravel && _travelVM.getCurrentLocationName().isNotEmpty) ...[
 //                     const SizedBox(height: 10),
 //                     _infoRow(
 //                       icon: Icons.location_on_rounded,
 //                       text: _travelVM.getCurrentLocationName(),
-//                       color: const Color(0xFF4ADE80),
+//                       color: const Color(0xFF1F9D78),
 //                     ),
 //                   ],
 //
@@ -994,9 +994,9 @@
 //                         child: _actionButton(
 //                           title:    'Start Travel',
 //                           icon:     Icons.play_arrow_rounded,
-//                           color:    const Color(0xFF3DAF93),
+//                           color:    const Color(0xFF0B6B57),
 //                           gradient: const LinearGradient(
-//                             colors: [Color(0xFF1A6E59), Color(0xFF3DAF93)],
+//                             colors: [Color(0xFF0C5143), Color(0xFF0B6B57)],
 //                             begin:  Alignment.centerLeft,
 //                             end:    Alignment.centerRight,
 //                           ),
@@ -1010,9 +1010,9 @@
 //                         child: _actionButton(
 //                           title:    'Switch Location',
 //                           icon:     Icons.swap_horiz_rounded,
-//                           color:    const Color(0xFF4ADE80),
+//                           color:    const Color(0xFF1F9D78),
 //                           gradient: const LinearGradient(
-//                             colors: [Color(0xFF3DAF93), Color(0xFF4ADE80)],
+//                             colors: [Color(0xFF0B6B57), Color(0xFF1F9D78)],
 //                             begin:  Alignment.centerLeft,
 //                             end:    Alignment.centerRight,
 //                           ),
@@ -1044,7 +1044,7 @@
 //             style: const TextStyle(
 //               fontSize: 11,
 //               fontWeight: FontWeight.w500,
-//               color: Color(0xFF7EC8B0),
+//               color: Color(0xFF3DAF93),
 //             ),
 //             maxLines: 1,
 //             overflow: TextOverflow.ellipsis,
@@ -1338,11 +1338,12 @@ class _TravelSessionCardState extends State<TravelSessionCard> {
 
           return Container(
             decoration: BoxDecoration(
-              color: const Color(0xFF1A6E59),
-              borderRadius: BorderRadius.circular(16),
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: const Color(0xFFE3E8E6)),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.20),
+                  color: const Color(0xFF0B4F42).withOpacity(0.10),
                   blurRadius: 14,
                   offset: const Offset(0, 5),
                 ),
@@ -1357,19 +1358,19 @@ class _TravelSessionCardState extends State<TravelSessionCard> {
                   // ── Header ───────────────────────────────────────────
                   Row(
                     children: [
-                      const Icon(Icons.route_rounded, size: 16, color: Color(0xFF3DAF93)),
+                      const Icon(Icons.route_rounded, size: 16, color: Color(0xFF0B6B57)),
                       const SizedBox(width: 8),
                       const Text(
-                        'Travel Session',
+                        'Travel session',
                         style: TextStyle(
-                          color: Colors.white,
+                          color: Color(0xFF0F1F1B),
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.2,
                         ),
                       ),
                       const Spacer(),
-                      if (inTravel) _statusBadge('Active', const Color(0xFF4ADE80)),
+                      if (inTravel) _statusBadge('Active', const Color(0xFF1F9D78)),
                     ],
                   ),
 
@@ -1378,14 +1379,14 @@ class _TravelSessionCardState extends State<TravelSessionCard> {
                     _infoRow(
                       icon: Icons.location_searching_rounded,
                       text: 'En route to ${_travelVM.pendingLocation!['location_name']}',
-                      color: const Color(0xFF3DAF93),
+                      color: const Color(0xFF0B6B57),
                     ),
                   ] else if (!inTravel && _travelVM.getCurrentLocationName().isNotEmpty) ...[
                     const SizedBox(height: 10),
                     _infoRow(
                       icon: Icons.location_on_rounded,
                       text: _travelVM.getCurrentLocationName(),
-                      color: const Color(0xFF4ADE80),
+                      color: const Color(0xFF1F9D78),
                     ),
                   ],
 
@@ -1398,9 +1399,9 @@ class _TravelSessionCardState extends State<TravelSessionCard> {
                         child: _actionButton(
                           title:    'Start Travel',
                           icon:     Icons.play_arrow_rounded,
-                          color:    const Color(0xFF3DAF93),
+                          color:    const Color(0xFF0B6B57),
                           gradient: const LinearGradient(
-                            colors: [Color(0xFF1A6E59), Color(0xFF3DAF93)],
+                            colors: [AppColors.tealLight, AppColors.tealLight],
                             begin:  Alignment.centerLeft,
                             end:    Alignment.centerRight,
                           ),
@@ -1414,9 +1415,9 @@ class _TravelSessionCardState extends State<TravelSessionCard> {
                         child: _actionButton(
                           title:    'Switch Location',
                           icon:     Icons.swap_horiz_rounded,
-                          color:    const Color(0xFF4ADE80),
+                          color:    const Color(0xFF1F9D78),
                           gradient: const LinearGradient(
-                            colors: [Color(0xFF3DAF93), Color(0xFF4ADE80)],
+                            colors: [AppColors.tealLight, AppColors.tealLight],
                             begin:  Alignment.centerLeft,
                             end:    Alignment.centerRight,
                           ),
@@ -1448,7 +1449,7 @@ class _TravelSessionCardState extends State<TravelSessionCard> {
             style: const TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w500,
-              color: Color(0xFF7EC8B0),
+              color: Color(0xFF5B6B66),
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

@@ -72,28 +72,28 @@
 //
 // class _CompanyScreenState extends State<CompanyScreen> {
 //   // ── Design tokens ──────────────────────────────────────────────────────
-//   static const _bgCream     = Color(0xFFFCF3E7);
-//   static const _borderColor = Color(0xFFEAE0CF);
-//   static const _teal        = Color(0xFF14B8A6);
-//   static const _tealDark    = Color(0xFF0F766E);
-//   static const _tealLight   = Color(0xFFD9F5EE);
-//   static const _textDark    = Color(0xFF1F2A37);
-//   static const _textGray    = Color(0xFF6B7280);
+//   static const _bgCream     = Color(0xFFFDEBCF);
+//   static const _borderColor = Color(0xFFFDEBCF);
+//   static const _teal        = Color(0xFF0B6B57);
+//   static const _tealDark    = Color(0xFF0B6B57);
+//   static const _tealLight   = Color(0xFFE1F2EC);
+//   static const _textDark    = Color(0xFF0F1F1B);
+//   static const _textGray    = Color(0xFF5B6B66);
 //
-//   static const _highBg   = Color(0xFFFCE3E1);
-//   static const _highText = Color(0xFFDC4C46);
-//   static const _medBg    = Color(0xFFFFF1D6);
+//   static const _highBg   = Color(0xFFFBE0E0);
+//   static const _highText = Color(0xFFFCA5A5);
+//   static const _medBg    = Color(0xFFFDEBCF);
 //   static const _medText  = Color(0xFFB45309);
-//   static const _lowBg    = Color(0xFFE5E7EB);
-//   static const _lowText  = Color(0xFF374151);
-//   static const _purpleBg = Color(0xFFEDE6FF);
-//   static const _purpleTx = Color(0xFF6D28D9);
-//   static const _pinkBg   = Color(0xFFFFE4ED);
-//   static const _pinkTx   = Color(0xFFBE185D);
-//   static const _blueBg   = Color(0xFFDCEBFF);
-//   static const _blueTx   = Color(0xFF1E40AF);
-//   static const _orangeBg = Color(0xFFFFE6D2);
-//   static const _orangeTx = Color(0xFFC2410C);
+//   static const _lowBg    = Color(0xFFE3E8E6);
+//   static const _lowText  = Color(0xFF2B3B36);
+//   static const _purpleBg = Color(0xFFE1E9FB);
+//   static const _purpleTx = Color(0xFF1C43A8);
+//   static const _pinkBg   = Color(0xFFFBE0E0);
+//   static const _pinkTx   = Color(0xFFB42318);
+//   static const _blueBg   = Color(0xFFE1E9FB);
+//   static const _blueTx   = Color(0xFF1C43A8);
+//   static const _orangeBg = Color(0xFFFDEBCF);
+//   static const _orangeTx = Color(0xFFB42318);
 //
 //   _CompanyTab _selectedTab  = _CompanyTab.news;
 //   _FilterType _activeFilter = _FilterType.all;
@@ -776,28 +776,20 @@ class _CompanyScreenState extends State<CompanyScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   // ── Design tokens ──────────────────────────────────────────────────────
-  static const _bgCream     = Color(0xFFFCF3E7);
-  static const _borderColor = Color(0xFFEAE0CF);
-  static const _teal        = Color(0xFF14B8A6);
-  static const _tealDark    = Color(0xFF0F766E);
-  static const _tealLight   = Color(0xFFD9F5EE);
-  static const _textDark    = Color(0xFF1F2A37);
-  static const _textGray    = Color(0xFF6B7280);
+  static const _bgCream     = Color(0xFFFDEBCF);
+  static const _borderColor = Color(0xFFFDEBCF);
+  static const _teal        = Color(0xFF0B6B57);
+  static const _tealDark    = Color(0xFF0B6B57);
+  static const _tealLight   = Color(0xFFE1F2EC);
+  static const _textDark    = Color(0xFF0F1F1B);
+  static const _textGray    = Color(0xFF5B6B66);
 
-  static const _highBg   = Color(0xFFFCE3E1);
-  static const _highText = Color(0xFFDC4C46);
-  static const _medBg    = Color(0xFFFFF1D6);
-  static const _medText  = Color(0xFFB45309);
-  static const _lowBg    = Color(0xFFE5E7EB);
-  static const _lowText  = Color(0xFF374151);
-  static const _purpleBg = Color(0xFFEDE6FF);
-  static const _purpleTx = Color(0xFF6D28D9);
-  static const _pinkBg   = Color(0xFFFFE4ED);
-  static const _pinkTx   = Color(0xFFBE185D);
-  static const _blueBg   = Color(0xFFDCEBFF);
-  static const _blueTx   = Color(0xFF1E40AF);
-  static const _orangeBg = Color(0xFFFFE6D2);
-  static const _orangeTx = Color(0xFFC2410C);
+  static const _lowBg    = Color(0xFFE3E8E6);
+  static const _lowText  = Color(0xFF2B3B36);
+  static const _blueBg   = Color(0xFFE1E9FB);
+  static const _blueTx   = Color(0xFF1C43A8);
+  static const _orangeBg = Color(0xFFFDEBCF);
+  static const _orangeTx = Color(0xFFB42318);
 
   _CompanyTab _selectedTab  = _CompanyTab.news;
   _FilterType _activeFilter = _FilterType.all;
@@ -831,7 +823,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
   final List<_CompanyItem> _helpItems = const [
     _CompanyItem(
       icon: Icons.help_rounded,
-      title: 'How to Mark Attendance',
+      title: 'How to mark attendance',
       dateTime: '2026-01-10 12:00',
       description:
       'Step-by-step guide to checking in and out using the GPS attendance feature.',
@@ -840,7 +832,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
     ),
     _CompanyItem(
       icon: Icons.help_rounded,
-      title: 'Applying for Leave',
+      title: 'Applying for leave',
       dateTime: '2026-01-08 09:30',
       description: 'Learn how to submit a leave request and track its approval status.',
       tags: [_Tag('GUIDE', _tealLight, _tealDark), _Tag('HR', _tealLight, _tealDark)],
@@ -848,7 +840,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
     ),
     _CompanyItem(
       icon: Icons.help_rounded,
-      title: 'Contact IT Support',
+      title: 'Contact IT support',
       dateTime: '2026-01-05 16:45',
       description: 'Facing an app issue? Here is how to reach the IT support team directly.',
       tags: [_Tag('SUPPORT', _orangeBg, _orangeTx), _Tag('IT', _lowBg, _lowText)],
@@ -1041,6 +1033,9 @@ class _CompanyScreenState extends State<CompanyScreen> {
       key: _scaffoldKey,
       backgroundColor: _bgCream,
       appBar: Navbar(
+        title: 'Company',
+        eyebrow: 'Organization',
+        subtitle: 'Updates, policies and insights',
         userName: _empName,
         userInitials: userInitials,
         scaffoldKey: _scaffoldKey,
@@ -1078,21 +1073,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
 
   // ── Header ───────────────────────────────────────────────────────────
   Widget _buildHeader() {
-    return const Padding(
-      padding: EdgeInsets.fromLTRB(20, 18, 20, 14),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Text(
-          'Company',
-          style: TextStyle(
-            fontSize: 26,
-            fontWeight: FontWeight.w800,
-            color: _textDark,
-            letterSpacing: -0.3,
-          ),
-        ),
-      ),
-    );
+    return const SizedBox(height: 12);
   }
 
   // ── Segmented control (News / Policy / Help / Analytics) ───────────────

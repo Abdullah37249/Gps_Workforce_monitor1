@@ -356,7 +356,7 @@ class VisitViewModel extends GetxController {
       }
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
-        Get.snackbar('Permission Denied', 'Location permission is required to capture GPS.',
+        Get.snackbar('Permission denied', 'Location permission is required to capture GPS.',
             snackPosition: SnackPosition.TOP);
         return null;
       }

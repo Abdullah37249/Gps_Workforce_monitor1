@@ -39,16 +39,16 @@ class PreClockOutSyncDialog extends StatefulWidget {
 }
 
 class _PreClockOutSyncDialogState extends State<PreClockOutSyncDialog> {
-  static const _border  = Color(0xFFE7E5D9);
-  static const _textPri = Color(0xFF1F2937);
-  static const _textSec = Color(0xFF475569);
-  static const _primary = Color(0xFF0F766E);
+  static const _border  = Color(0xFFD5DDDA);
+  static const _textPri = Color(0xFF0F1F1B);
+  static const _textSec = Color(0xFF1C43A8);
+  static const _primary = Color(0xFF0B6B57);
   static const _amber   = Color(0xFFB45309);
-  static const _amberSoft = Color(0xFFFEF3C7);
-  static const _red     = Color(0xFFB91C1C);
-  static const _redSoft = Color(0xFFFEE2E2);
-  static const _green   = Color(0xFF15803D);
-  static const _greenSoft = Color(0xFFDCFCE7);
+  static const _amberSoft = Color(0xFFFDEBCF);
+  static const _red     = Color(0xFFB42318);
+  static const _redSoft = Color(0xFFFBE0E0);
+  static const _green   = Color(0xFF11652F);
+  static const _greenSoft = Color(0xFFDDF3E6);
 
   final _svc = AttendanceSyncService.instance;
 
@@ -256,7 +256,7 @@ class _PreClockOutSyncDialogState extends State<PreClockOutSyncDialog> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Sync before Clock Out',
+                const Text('Syncing before clock-out',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _textPri)),
                 Text(
                   _loading
@@ -310,7 +310,7 @@ class _PreClockOutSyncDialogState extends State<PreClockOutSyncDialog> {
             child: LinearProgressIndicator(
               value: p.total == 0 ? 1 : p.done / p.total,
               minHeight: 6,
-              backgroundColor: const Color(0xFFE2E8F0),
+              backgroundColor: const Color(0xFFEDF1EF),
               valueColor: const AlwaysStoppedAnimation<Color>(_primary),
             ),
           ),
@@ -369,9 +369,9 @@ class _PreClockOutSyncDialogState extends State<PreClockOutSyncDialog> {
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           decoration: BoxDecoration(
-            color: active ? const Color(0xFFF0FDFA) : const Color(0xFFF8FAFC),
+            color: active ? const Color(0xFFF4F6F5) : const Color(0xFFF4F6F5),
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: active ? const Color(0xFF14B8A6) : _border),
+            border: Border.all(color: active ? const Color(0xFF0B6B57) : _border),
           ),
           child: Row(
             children: [
@@ -484,7 +484,7 @@ class _PreClockOutSyncDialogState extends State<PreClockOutSyncDialog> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                     icon: const Icon(Icons.logout_rounded, size: 16),
-                    label: const Text('Clock Out anyway', style: TextStyle(fontWeight: FontWeight.w700)),
+                    label: const Text('Clock Out Anyway', style: TextStyle(fontWeight: FontWeight.w700)),
                   ),
                 ),
             ],

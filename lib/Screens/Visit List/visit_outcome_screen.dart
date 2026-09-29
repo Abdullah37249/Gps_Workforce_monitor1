@@ -3,6 +3,7 @@ import 'package:GPS_Workforce_Monitor/Screens/Visit%20List/visit_constants.dart'
 import 'package:GPS_Workforce_Monitor/Screens/Visit%20List/visit_model.dart';
 import 'package:GPS_Workforce_Monitor/Screens/Visit%20List/visit_view_model.dart';
 import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
@@ -99,38 +100,23 @@ class _VisitOutcomeScreenState extends State<VisitOutcomeScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text(
-          'Visit Outcome',
-          style: TextStyle(
-            color: AppColors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
+
+      body: Column(
+        children: [
+          AppBanner(
+            eyebrow: 'Field sales',
+            title: 'Visit outcome',
+            subtitle: _isOutcomeAlreadySet ? 'Outcome already recorded' : 'Record the result of this visit',
+            leading: BannerBackButton(onTap: () => Navigator.pop(context)),
+            action: _isOutcomeAlreadySet
+                ? const BannerPill(label: 'Locked', dot: Color(0xFFCFD8D4), icon: Icons.lock_outline_rounded)
+                : BannerIconButton(
+                    icon: isUpdating ? Icons.hourglass_top_rounded : Icons.check_rounded,
+                    tooltip: 'Update',
+                    onTap: isUpdating ? null : _update,
+                  ),
           ),
-        ),
-        actions: [
-          // ✅ Show Update button only if outcome is NOT already set
-          if (!_isOutcomeAlreadySet)
-            TextButton(
-              onPressed: isUpdating ? null : _update,
-              child: const Text(
-                'Update',
-                style: TextStyle(
-                  color: AppColors.tealLight,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 15,
-                ),
-              ),
-            ),
-        ],
-      ),
-      body: SafeArea(
+          Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: SafeArea(
         child: Obx(() {
           final responses = settingsVm.responses.isNotEmpty
               ? settingsVm.responses
@@ -232,7 +218,7 @@ class _VisitOutcomeScreenState extends State<VisitOutcomeScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: const [
                               Text(
-                                'Outcome Already Recorded',
+                                'Outcome already recorded',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w800,
                                   fontSize: 14,
@@ -257,7 +243,7 @@ class _VisitOutcomeScreenState extends State<VisitOutcomeScreen> {
                 ],
 
                 // ── Visit Outcome Section ──────────────────────────────────
-                _sectionHeader('Visit Outcome', Icons.flag_circle_rounded, AppColors.error),
+                _sectionHeader('Visit outcome', Icons.flag_circle_rounded, AppColors.error),
                 const SizedBox(height: 10),
                 _card([
                   _twoCol(
@@ -377,6 +363,8 @@ class _VisitOutcomeScreenState extends State<VisitOutcomeScreen> {
             ),
           );
         }),
+      ))),
+        ],
       ),
     );
   }
@@ -909,9 +897,9 @@ class _VisitOutcomeScreenState extends State<VisitOutcomeScreen> {
     final map = {
       'Planned': [AppColors.info, AppColors.tealSurface],
       'Completed': [AppColors.greenDotDk, AppColors.greenDotLt],
-      'Cancelled': [AppColors.error, const Color(0xFFFDECEC)],
-      'Missed': [AppColors.error, const Color(0xFFFDECEC)],
-      'In Progress': [AppColors.warning, const Color(0xFFFFF3E0)],
+      'Cancelled': [AppColors.error, const Color(0xFFEDF1EF)],
+      'Missed': [AppColors.error, const Color(0xFFEDF1EF)],
+      'In Progress': [AppColors.warning, const Color(0xFFFDF0DC)],
     };
     final colors = map[status] ?? [AppColors.textSecondary, AppColors.surface];
     return Container(

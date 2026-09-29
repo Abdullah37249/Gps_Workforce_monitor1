@@ -131,8 +131,8 @@ class _NavigationScreenState extends State<NavigationScreen>
     with TickerProviderStateMixin {
 
   // ── Tokens ────────────────────────────────────────────────────────────────
-  static const _teal      = Color(0xFF0C9E8E);
-  static const _tealDark  = Color(0xFF0C6B64);
+  static const _teal      = Color(0xFF0B6B57);
+  static const _tealDark  = Color(0xFF0B6B57);
   static const _navBlue   = Color(0xFF1A73E8);
   static const _bgDark    = Color(0xFF1A1A2E);
 
@@ -828,7 +828,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                   padding: const EdgeInsets.symmetric(
                       horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1E8A5E),
+                    color: const Color(0xFF0B6B57),
                     borderRadius: BorderRadius.circular(16),
                     boxShadow: [
                       BoxShadow(
@@ -956,7 +956,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFF1F2937),
+                      color: Color(0xFF0F1F1B),
                     ),
                   ),
                 ],
@@ -976,7 +976,7 @@ class _NavigationScreenState extends State<NavigationScreen>
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: const Color(0xFFFFFBEB),
+          color: const Color(0xFFFDF8EF),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: Colors.orange.shade300),
           boxShadow: [
@@ -1023,14 +1023,14 @@ class _NavigationScreenState extends State<NavigationScreen>
           // Search button
           _GmapsCircleBtn(
             icon: Icons.search_rounded,
-            iconColor: const Color(0xFF374151),
+            iconColor: const Color(0xFF2B3B36),
             onTap: () {},
           ),
           const SizedBox(height: 10),
           // Sound / volume button
           _GmapsCircleBtn(
             icon: Icons.volume_up_rounded,
-            iconColor: const Color(0xFF374151),
+            iconColor: const Color(0xFF2B3B36),
             onTap: () {},
           ),
           const SizedBox(height: 10),
@@ -1232,7 +1232,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                   style: const TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF111827),
+                    color: Color(0xFF0F1F1B),
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1307,8 +1307,8 @@ class _NavigationScreenState extends State<NavigationScreen>
                           : '${_origin.latitude.toStringAsFixed(4)}, '
                           '${_origin.longitude.toStringAsFixed(4)}',
                       icon:    Icons.my_location_rounded,
-                      iconBg:  const Color(0xFFDCFCE7),
-                      iconColor: const Color(0xFF16A34A),
+                      iconBg:  const Color(0xFFDDF3E6),
+                      iconColor: const Color(0xFF11652F),
                       isFirst: true,
                       isDone:  _navigationStarted,
                     ),
@@ -1322,10 +1322,10 @@ class _NavigationScreenState extends State<NavigationScreen>
                           : null,
                       icon:      Icons.location_on_rounded,
                       iconBg:    wp.visited
-                          ? const Color(0xFFD1FAE5)
+                          ? const Color(0xFFDDF3E6)
                           : const Color(0xFFEFF6FF),
                       iconColor: wp.visited
-                          ? const Color(0xFF059669)
+                          ? const Color(0xFF1F9D78)
                           : _navBlue,
                       isDone:    wp.visited,
                       stopNumber: wp.index + 1,
@@ -1339,8 +1339,8 @@ class _NavigationScreenState extends State<NavigationScreen>
                           : '${_destination.latitude.toStringAsFixed(4)}, '
                           '${_destination.longitude.toStringAsFixed(4)}',
                       icon:    Icons.flag_rounded,
-                      iconBg:  const Color(0xFFFEE2E2),
-                      iconColor: const Color(0xFFDC2626),
+                      iconBg:  const Color(0xFFFBE0E0),
+                      iconColor: const Color(0xFFB42318),
                       isLast:  true,
                     ),
                   ],
@@ -1357,7 +1357,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                 ? Icons.stop_circle_outlined
                 : Icons.navigation_rounded,
             color: _navigationStarted
-                ? const Color(0xFFDC2626)
+                ? const Color(0xFFB42318)
                 : _navBlue,
             onTap: () {
               final wasStarted = _navigationStarted;
@@ -1415,12 +1415,12 @@ class _OriginMarker extends StatelessWidget {
     return Container(
       width: 40, height: 40,
       decoration: BoxDecoration(
-        color: const Color(0xFF16A34A),
+        color: const Color(0xFF11652F),
         shape: BoxShape.circle,
         border: Border.all(color: Colors.white, width: 3),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF16A34A).withOpacity(0.5),
+            color: const Color(0xFF11652F).withOpacity(0.5),
             blurRadius: 12,
             spreadRadius: 2,
           ),
@@ -1441,12 +1441,12 @@ class _DestinationMarker extends StatelessWidget {
         Container(
           width: 40, height: 40,
           decoration: BoxDecoration(
-            color: const Color(0xFFDC2626),
+            color: const Color(0xFFB42318),
             shape: BoxShape.circle,
             border: Border.all(color: Colors.white, width: 3),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFFDC2626).withOpacity(0.50),
+                color: const Color(0xFFB42318).withOpacity(0.50),
                 blurRadius: 12,
                 spreadRadius: 2,
               ),
@@ -1458,7 +1458,7 @@ class _DestinationMarker extends StatelessWidget {
         Container(
           width: 3, height: 12,
           decoration: BoxDecoration(
-            color: const Color(0xFFDC2626),
+            color: const Color(0xFFB42318),
             borderRadius: BorderRadius.circular(2),
           ),
         ),
@@ -1474,7 +1474,7 @@ class _WaypointMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg    = visited ? const Color(0xFF059669) : const Color(0xFF1A73E8);
+    final bg    = visited ? const Color(0xFF1F9D78) : const Color(0xFF1A73E8);
     final label = index.toString();
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1631,7 +1631,7 @@ class _SideBtn extends StatelessWidget {
   final VoidCallback onTap;
   final Color        color;
   const _SideBtn({required this.icon, required this.onTap,
-    this.color = const Color(0xFF374151)});
+    this.color = const Color(0xFF2B3B36)});
 
   @override
   Widget build(BuildContext context) {
@@ -1734,7 +1734,7 @@ class _StopRow extends StatelessWidget {
                   ),
                   child: isDone && !isLast && !isFirst
                       ? Icon(Icons.check_rounded,
-                      size: 14, color: const Color(0xFF059669))
+                      size: 14, color: const Color(0xFF1F9D78))
                       : Icon(icon, size: 14, color: iconColor),
                 ),
                 if (!isLast)
@@ -1744,7 +1744,7 @@ class _StopRow extends StatelessWidget {
                       margin: const EdgeInsets.symmetric(vertical: 3),
                       decoration: BoxDecoration(
                         color: isDone
-                            ? const Color(0xFF059669).withOpacity(0.4)
+                            ? const Color(0xFF1F9D78).withOpacity(0.4)
                             : Colors.grey.shade200,
                         borderRadius: BorderRadius.circular(1),
                       ),
@@ -1779,7 +1779,7 @@ class _StopRow extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                       color: isDone && !isFirst
                           ? Colors.grey.shade400
-                          : const Color(0xFF111827),
+                          : const Color(0xFF0F1F1B),
                       decoration: isDone && !isFirst && !isLast
                           ? TextDecoration.lineThrough
                           : null,

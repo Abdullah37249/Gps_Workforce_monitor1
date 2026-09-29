@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 import 'package:get/get.dart';
 import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,13 +22,13 @@ class WagersLeaveScreen extends StatefulWidget {
 
 class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
   // ── Palette ─────────────────────────────────────────────────────────────────
-  static const _primary = Color(0xFF1A6E59);
-  static const _bg = Color(0xFFE8F5F3);
-  static const _teal = Color(0xFF0C6B64);
-  static const _tealLight = Color(0xFFE0F5F3);
-  static const _textDark = Color(0xFF1F2937);
-  static const _textMuted = Color(0xFF6B7280);
-  static const _border = Color(0xFFE5E7EB);
+  static const _primary = Color(0xFF0C5143);
+  static const _bg = Color(0xFFE1F2EC);
+  static const _teal = Color(0xFF0B6B57);
+  static const _tealLight = Color(0xFFE1F2EC);
+  static const _textDark = Color(0xFF0F1F1B);
+  static const _textMuted = Color(0xFF5B6B66);
+  static const _border = Color(0xFFE3E8E6);
 
   // ── State ───────────────────────────────────────────────────────────────────
   List<Map<String, dynamic>> _wagers = [];
@@ -229,22 +230,22 @@ class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626), size: 22),
+            Icon(Icons.warning_amber_rounded, color: Color(0xFFB42318), size: 22),
             SizedBox(width: 8),
             Text(
-              'Confirm Leave Request',
+              'Confirm leave request',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
           ],
         ),
         content: Text(
           'Are you sure you want to submit a leave request for "$_selectedName"?',
-          style: const TextStyle(fontSize: 14, color: Color(0xFF4B5563)),
+          style: const TextStyle(fontSize: 14, color: Color(0xFF44544F)),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel', style: TextStyle(color: Color(0xFF6B7280))),
+            child: const Text('Cancel', style: TextStyle(color: Color(0xFF5B6B66))),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
@@ -387,7 +388,7 @@ class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
             Expanded(child: Text(msg, style: const TextStyle(fontSize: 13))),
           ],
         ),
-        backgroundColor: isError ? const Color(0xFFDC2626) : _primary,
+        backgroundColor: isError ? const Color(0xFFB42318) : _primary,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         margin: const EdgeInsets.all(16),
@@ -404,7 +405,7 @@ class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
       body: Column(
         children: [
           _WagersGradientHeader(
-            title: 'Wager Leave',
+            title: 'Wager leave',
             subtitle: 'Submit leave request',
             icon: Icons.beach_access_rounded,
             rightIconBg: Colors.white.withOpacity(0.2),
@@ -476,7 +477,7 @@ class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
               padding: EdgeInsets.symmetric(horizontal: 4),
               child: Text(
                 'Select wager...',
-                style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+                style: TextStyle(color: Color(0xFF7A8984), fontSize: 14),
               ),
             ),
             isExpanded: true,
@@ -616,7 +617,7 @@ class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
               padding: EdgeInsets.symmetric(horizontal: 4),
               child: Text(
                 'Select leave type...',
-                style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+                style: TextStyle(color: Color(0xFF7A8984), fontSize: 14),
               ),
             ),
             isExpanded: true,
@@ -781,7 +782,7 @@ class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: hasDate ? FontWeight.w700 : FontWeight.w400,
-                      color: hasDate ? _textDark : const Color(0xFF9CA3AF),
+                      color: hasDate ? _textDark : const Color(0xFF7A8984),
                     ),
                   ),
                 ),
@@ -841,7 +842,7 @@ class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
-                    color: _totalDays > 0 ? _primary : const Color(0xFF9CA3AF),
+                    color: _totalDays > 0 ? _primary : const Color(0xFF7A8984),
                   ),
                 ),
               ],
@@ -892,7 +893,7 @@ class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
         style: const TextStyle(fontSize: 14, color: _textDark),
         decoration: InputDecoration(
           hintText: 'Additional note (optional)...',
-          hintStyle: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+          hintStyle: const TextStyle(color: Color(0xFF7A8984), fontSize: 14),
           prefixIcon: const Padding(
             padding: EdgeInsets.only(left: 12, top: 12),
             child: Icon(Icons.edit_note_rounded, color: _textMuted, size: 20),
@@ -945,18 +946,9 @@ class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
 
   // ── Loading / Error states ───────────────────────────────────────────────────
   Widget _buildLoading() {
-    return const Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          CircularProgressIndicator(color: Color(0xFF0C6B64), strokeWidth: 2.5),
-          SizedBox(height: 14),
-          Text(
-            'Loading wagers...',
-            style: TextStyle(color: Color(0xFF6B7280), fontSize: 13),
-          ),
-        ],
-      ),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      child: AppLoadingList(count: 3, message: 'Loading wagers...'),
     );
   }
 
@@ -967,12 +959,12 @@ class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+            const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF7A8984)),
             const SizedBox(height: 12),
             Text(
               _fetchError,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Color(0xFF6B7280), fontSize: 13),
+              style: const TextStyle(color: Color(0xFF5B6B66), fontSize: 13),
             ),
             const SizedBox(height: 20),
             ElevatedButton.icon(
@@ -980,7 +972,7 @@ class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
               icon: const Icon(Icons.refresh_rounded, size: 18),
               label: const Text('Retry'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0C6B64),
+                backgroundColor: const Color(0xFF0B6B57),
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
@@ -1012,67 +1004,11 @@ class _WagersGradientHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color(0xFF3DAF93), Color(0xFF1A6E59)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(28),
-          bottomRight: Radius.circular(28),
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 20),
-          child: Row(
-            children: [
-              GestureDetector(
-                onTap: () => Get.back(),
-                child: Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: const Icon(Icons.arrow_back_ios_new_rounded,
-                      color: Colors.white, size: 18),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title,
-                        style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white)),
-                    const SizedBox(height: 2),
-                    Text(subtitle,
-                        style: const TextStyle(
-                            fontSize: 13, color: Colors.white70)),
-                  ],
-                ),
-              ),
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: rightIconBg,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(icon, color: Colors.white, size: 20),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return AppBanner(
+      eyebrow: 'TimeKeeper',
+      title: title,
+      subtitle: subtitle,
+      leading: BannerBackButton(onTap: () => Get.back()),
     );
   }
 }
@@ -1090,14 +1026,14 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 14, color: const Color(0xFF9CA3AF)),
+        Icon(icon, size: 14, color: const Color(0xFF7A8984)),
         const SizedBox(width: 6),
         Text(
           label,
           style: const TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
-            color: Color(0xFF6B7280),
+            color: Color(0xFF5B6B66),
             letterSpacing: 1.0,
           ),
         ),
@@ -1129,7 +1065,7 @@ class _InfoRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 14, color: const Color(0xFF9CA3AF)),
+          Icon(icon, size: 14, color: const Color(0xFF7A8984)),
           const SizedBox(width: 7),
           SizedBox(
             width: 78,
@@ -1137,7 +1073,7 @@ class _InfoRow extends StatelessWidget {
               label,
               style: const TextStyle(
                 fontSize: 12,
-                color: Color(0xFF6B7280),
+                color: Color(0xFF5B6B66),
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -1147,7 +1083,7 @@ class _InfoRow extends StatelessWidget {
               value,
               style: const TextStyle(
                 fontSize: 12,
-                color: Color(0xFF1F2937),
+                color: Color(0xFF0F1F1B),
                 fontWeight: FontWeight.w600,
               ),
               maxLines: 1,

@@ -1,6 +1,7 @@
 
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -166,7 +167,7 @@ class _LeaveHistoryScreenState extends State<LeaveHistoryScreen>
       case 'rejected':
         return AppColors.warning;
       case 'pending':
-        return const Color(0xFFE8A020);
+        return const Color(0xFFB45309);
       default:
         return AppColors.textSecondary;
     }
@@ -192,7 +193,7 @@ class _LeaveHistoryScreenState extends State<LeaveHistoryScreen>
         return AppColors.cyan;
       case 'sick':
       case 'sick leave':
-        return const Color(0xFFE8A020);
+        return const Color(0xFFB45309);
       case 'casual':
       case 'casual leave':
         return AppColors.skyBlueDk;
@@ -239,126 +240,17 @@ class _LeaveHistoryScreenState extends State<LeaveHistoryScreen>
   }
 
   Widget _buildSliverHeader() {
-    return SliverAppBar(
-      expandedHeight: 160,
-      pinned: true,
-      elevation: 0,
-      backgroundColor: AppColors.primary,
-      leading: GestureDetector(
-        onTap: () => Get.back(),
-        child: Container(
-          margin: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.15),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: const Icon(Icons.arrow_back_rounded,
-              color: Colors.white, size: 20),
-        ),
-      ),
-      actions: [
-        Obx(() => GestureDetector(
-          onTap: vm.isLoading.value
-              ? null
-              : () => vm.fetchLeaves(_empId, _companyCode),
-          child: Container(
-            margin: const EdgeInsets.all(10),
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.15),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: vm.isLoading.value
-                ? const Padding(
-              padding: EdgeInsets.all(10),
-              child: CircularProgressIndicator(
-                  color: Colors.white, strokeWidth: 2),
-            )
-                : const Icon(Icons.refresh_rounded,
-                color: Colors.white, size: 20),
-          ),
-        )),
-      ],
-      flexibleSpace: FlexibleSpaceBar(
-        background: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                AppColors.primary,
-                AppColors.cyan,
-                AppColors.cyanBright,
-                AppColors.greenTeal,
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.only(
-              bottomLeft: Radius.circular(28),
-              bottomRight: Radius.circular(28),
-            ),
-          ),
-          child: Stack(
-            children: [
-              Positioned(
-                  top: -40,
-                  right: -20,
-                  child: _decorCircle(160, AppColors.greenTeal, 0.10)),
-              Positioned(
-                  bottom: -30,
-                  left: -10,
-                  child: _decorCircle(110, Colors.white, 0.08)),
-              SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 56, 20, 20),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 52,
-                        height: 52,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                              color: Colors.white.withOpacity(0.25)),
-                        ),
-                        child: const Icon(Icons.event_note_rounded,
-                            color: Colors.white, size: 28),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Leave History',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              _empName.isNotEmpty ? _empName : 'Loading…',
-                              style: TextStyle(
-                                color: Colors.white.withOpacity(0.75),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+    return SliverToBoxAdapter(
+      child: AppBanner(
+        eyebrow: 'Requests · Leave',
+        title: 'Leave history',
+        subtitle: _empName.isNotEmpty ? _empName : 'Loading…',
+        leading: BannerBackButton(onTap: () => Get.back()),
+        action: Obx(() => BannerIconButton(
+              icon: vm.isLoading.value ? Icons.hourglass_top_rounded : Icons.refresh_rounded,
+              tooltip: 'Refresh',
+              onTap: vm.isLoading.value ? null : () => vm.fetchLeaves(_empId, _companyCode),
+            )),
       ),
     );
   }
@@ -379,7 +271,7 @@ class _LeaveHistoryScreenState extends State<LeaveHistoryScreen>
                 Icons.check_circle_rounded, AppColors.greenTeal),
             const SizedBox(width: 10),
             _summaryCard('Pending', vm.pendingCount,
-                Icons.hourglass_empty_rounded, const Color(0xFFE8A020)),
+                Icons.hourglass_empty_rounded, const Color(0xFFB45309)),
             const SizedBox(width: 10),
             _summaryCard('Rejected', vm.rejectedCount,
                 Icons.cancel_rounded, AppColors.warning),
@@ -583,30 +475,7 @@ class _LeaveHistoryScreenState extends State<LeaveHistoryScreen>
             ),
             child: Row(
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        typeColor.withOpacity(0.9),
-                        typeColor.withOpacity(0.6),
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: typeColor.withOpacity(0.30),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: const Icon(Icons.calendar_today_rounded,
-                      color: Colors.white, size: 20),
-                ),
+                DateBlock(date: leave.startDate, fallbackIcon: Icons.calendar_today_rounded, color: typeColor),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -802,34 +671,9 @@ class _LeaveHistoryScreenState extends State<LeaveHistoryScreen>
   }
 
   Widget _buildLoadingState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              gradient: AppColors.brandGradient,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Padding(
-              padding: EdgeInsets.all(16),
-              child: CircularProgressIndicator(
-                  color: Colors.white, strokeWidth: 2.5),
-            ),
-          ),
-          const SizedBox(height: 18),
-          const Text(
-            'Loading leave records…',
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      child: AppLoadingList(count: 3, message: 'Loading leave records…'),
     );
   }
 
@@ -896,52 +740,16 @@ class _LeaveHistoryScreenState extends State<LeaveHistoryScreen>
 
   Widget _buildEmptyState() {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 80,
-            height: 80,
-            decoration: BoxDecoration(
-              color: AppColors.cyan.withOpacity(0.08),
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child: Icon(Icons.event_busy_rounded,
-                size: 40, color: AppColors.cyan.withOpacity(0.50)),
-          ),
-          const SizedBox(height: 18),
-          const Text(
-            'No Leave Records Found',
-            style: TextStyle(
-              color: AppColors.textPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            vm.filterStatus.value == 'All'
-                ? 'You have not applied for any leave yet.'
-                : 'No ${vm.filterStatus.value.toLowerCase()} leave applications.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 13,
-            ),
-          ),
-        ],
+      child: SingleChildScrollView(
+        child: AppEmptyState(
+          icon: Icons.inbox_rounded,
+          title: 'No leave records yet',
+          message: '',
+        ),
       ),
     );
   }
 
-  Widget _decorCircle(double size, Color color, double opacity) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: color.withOpacity(opacity),
-    ),
-  );
 }
 
 class LeaveActivityStrip extends StatefulWidget {
@@ -1086,7 +894,7 @@ class _LeaveActivityStripState extends State<LeaveActivityStrip> {
                 AppColors.greenTeal),
             const SizedBox(width: 8),
             _statBox('Pending', pending, Icons.hourglass_empty_rounded,
-                const Color(0xFFE8A020)),
+                const Color(0xFFB45309)),
             const SizedBox(width: 8),
             _statBox(
                 'Rejected', rejected, Icons.cancel_rounded, AppColors.warning),

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -39,8 +40,8 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
   static const _muted     = AppColors.textSecondary;
   static const _divider   = AppColors.divider;
   static const _danger    = AppColors.error;
-  static const _syncedColor  = Color(0xFF1E9E5A);
-  static const _pendingColor = Color(0xFFE08A00);
+  static const _syncedColor  = Color(0xFF0B6B57);
+  static const _pendingColor = Color(0xFFB45309);
 
   static const String _cacheKey = 'gps_shops_v1';
 
@@ -406,73 +407,49 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
 
   // Gradient header with back, title, company icon, segmented toggle, search.
   Widget _topArea(int count) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [_brand, _brandDark],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+    return Column(
+      children: [
+        AppBanner(
+          eyebrow: 'Shops',
+          title: 'Shop history',
+          subtitle: _loading ? 'Loading…' : '$count shop${count == 1 ? '' : 's'}  •  $_company',
+          leading: BannerBackButton(onTap: () => Navigator.maybePop(context)),
+          action: Row(mainAxisSize: MainAxisSize.min, children: [
+            BannerIconButton(icon: Icons.business_rounded, tooltip: 'Company', onTap: _changeCompany),
+            const SizedBox(width: 8),
+            BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _loading ? null : _refresh),
+          ]),
         ),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 16, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  IconButton(
-                    onPressed: () => Navigator.maybePop(context),
-                    icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                        color: Colors.white, size: 20),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Shop History',
-                            style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.3)),
-                        const SizedBox(height: 2),
-                        Text(
-                          _loading ? 'Loading…' : '$count shop${count == 1 ? '' : 's'}  •  $_company',
-                          style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 12.5),
-                        ),
-                      ],
-                    ),
-                  ),
-                  _roundIcon(Icons.business_rounded, _changeCompany),
-                  const SizedBox(width: 8),
-                  _roundIcon(Icons.refresh_rounded, _loading ? null : _refresh),
-                ],
+        Transform.translate(
+          offset: const Offset(0, -36),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.tealLight,
+                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: AppUi.liftShadow,
+                ),
+                child: Column(children: [
+                  _segmented(),
+                  if (_tab == 1) ...[const SizedBox(height: 10), _userChip()],
+                ]),
               ),
-              const SizedBox(height: 14),
-              Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: _segmented(),
-              ),
-              const SizedBox(height: 12),
-              Padding(
-                padding: const EdgeInsets.only(left: 8),
+              const SizedBox(height: 10),
+              Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.divider),
+                  boxShadow: AppUi.liftShadow,
+                ),
                 child: _search(),
               ),
-              if (_tab == 1) ...[
-                const SizedBox(height: 10),
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: _userChip(),
-                ),
-              ],
-            ],
+            ]),
           ),
         ),
-      ),
+      ],
     );
   }
 
@@ -664,7 +641,7 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
                           hintStyle: TextStyle(color: _muted.withOpacity(0.7)),
                           prefixIcon: const Icon(Icons.search, color: _brand, size: 20),
                           filled: true,
-                          fillColor: const Color(0xFFF8FAFB),
+                          fillColor: const Color(0xFFF4F6F5),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                           border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(13),
@@ -729,7 +706,7 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           decoration: BoxDecoration(
-            color: selected ? _brand.withOpacity(0.08) : const Color(0xFFF8FAFB),
+            color: selected ? _brand.withOpacity(0.08) : const Color(0xFFF4F6F5),
             borderRadius: BorderRadius.circular(13),
             border: Border.all(color: selected ? _brand.withOpacity(0.55) : _divider, width: selected ? 1.5 : 1.1),
           ),
@@ -776,19 +753,6 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     );
   }
 
-  Widget _roundIcon(IconData icon, VoidCallback? onTap) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.16),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: IconButton(
-        onPressed: onTap,
-        icon: Icon(icon, color: Colors.white, size: 20),
-        visualDensity: VisualDensity.compact,
-      ),
-    );
-  }
 
   Widget _segmented() {
     return Container(
@@ -883,16 +847,16 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF7E6),
+        color: const Color(0xFFFDEBCF),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFFFD48A)),
+        border: Border.all(color: const Color(0xFFFCD34D)),
       ),
       child: const Row(
         children: [
-          Icon(Icons.wifi_off_rounded, size: 16, color: Color(0xFFB26A00)),
+          Icon(Icons.wifi_off_rounded, size: 16, color: Color(0xFFB45309)),
           SizedBox(width: 8),
           Text('Offline — showing last saved list',
-              style: TextStyle(fontSize: 12.5, color: Color(0xFFB26A00), fontWeight: FontWeight.w600)),
+              style: TextStyle(fontSize: 12.5, color: Color(0xFFB45309), fontWeight: FontWeight.w600)),
         ],
       ),
     );
@@ -1420,7 +1384,7 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(14),
-          child: Container(height: 130, width: double.infinity, color: const Color(0xFFF8FAFB), child: inner),
+          child: Container(height: 130, width: double.infinity, color: const Color(0xFFF4F6F5), child: inner),
         ),
         const SizedBox(height: 5),
         Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _muted)),

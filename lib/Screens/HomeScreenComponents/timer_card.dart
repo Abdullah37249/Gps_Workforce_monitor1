@@ -1835,7 +1835,7 @@
 //       //       ? 'Syncing attendance & GPS data...'
 //       //       : 'Syncing attendance data...',
 //       //   snackPosition: SnackPosition.TOP,
-//       //   backgroundColor: const Color(0xFF1A2B6D),
+//       //   backgroundColor: const Color(0xFF1C43A8),
 //       //   colorText: Colors.white,
 //       //   duration: const Duration(seconds: 3),
 //       // );
@@ -2931,7 +2931,7 @@
 //     //         child: Container(
 //     //           padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
 //     //           decoration: BoxDecoration(
-//     //             color: const Color(0xFF1A2235),
+//     //             color: const Color(0xFF0F1F1B),
 //     //             borderRadius: BorderRadius.circular(20),
 //     //             border: Border.all(
 //     //               color: Colors.orange.withOpacity(0.40),
@@ -3111,7 +3111,7 @@
 //                   child: Container(
 //                     padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
 //                     decoration: BoxDecoration(
-//                       color: const Color(0xFF1A2235),
+//                       color: const Color(0xFF0F1F1B),
 //                       borderRadius: BorderRadius.circular(20),
 //                       border: Border.all(
 //                         color: Colors.red.withOpacity(0.40),
@@ -3605,7 +3605,7 @@
 //             ? 'GPS tracking started at "$savedName"'
 //             : 'GPS tracking started',
 //         snackPosition: SnackPosition.TOP,
-//         backgroundColor: const Color(0xFF1A2B6D),
+//         backgroundColor: const Color(0xFF1C43A8),
 //         colorText: Colors.white,
 //         duration: const Duration(seconds: 2),
 //       );
@@ -3881,7 +3881,7 @@
 //                         child: ElevatedButton(
 //                           onPressed: () => Navigator.of(ctx).pop(true),
 //                           style: ElevatedButton.styleFrom(
-//                             backgroundColor: const Color(0xFFFF4B4B),
+//                             backgroundColor: const Color(0xFFFCA5A5),
 //                             foregroundColor: Colors.white,
 //                             padding: const EdgeInsets.symmetric(vertical: 12),
 //                             shape: RoundedRectangleBorder(
@@ -4112,7 +4112,7 @@
 //             ? 'Travel ended and data saved'
 //             : 'Data saved locally',
 //         snackPosition: SnackPosition.TOP,
-//         backgroundColor: const Color(0xFF1A2B6D),
+//         backgroundColor: const Color(0xFF1C43A8),
 //         colorText: Colors.white,
 //         duration: const Duration(seconds: 2),
 //       );
@@ -4362,15 +4362,15 @@
 //   // ══════════════════════════════════════════════════════════════════════════
 //
 //   // ── Design constants — matched to Navbar theme ──────────────────────────────
-//   static const Color _cardBg = Color(0xFF0F3D2E); // deep teal-green base
-//   static const Color _cardBgLight = Color(0xFF1A6E59); // navbar _tealDark
-//   static const Color _timerBox = Color(0xFF0A2B20); // darker inset
-//   static const Color _dividerClr = Color(0xFF235C48); // mid divider
-//   static const Color _labelClr = Color(0xFF7EC8B0); // muted teal label
+//   static const Color _cardBg = Color(0xFF0C5143); // deep teal-green base
+//   static const Color _cardBgLight = Color(0xFF0C5143); // navbar _tealDark
+//   static const Color _timerBox = Color(0xFF0B6B57); // darker inset
+//   static const Color _dividerClr = Color(0xFF0B6B57); // mid divider
+//   static const Color _labelClr = Color(0xFF3DAF93); // muted teal label
 //   static const Color _valueClr = Colors.white;
-//   static const Color _accentGreen = Color(0xFF4ADE80); // navbar _greenDot
-//   static const Color _accentCyan = Color(0xFF3DAF93); // navbar _tealLight
-//   static const Color _badgeBg = Color(0xFF0A2B20);
+//   static const Color _accentGreen = Color(0xFF1F9D78); // navbar _greenDot
+//   static const Color _accentCyan = Color(0xFF0B6B57); // navbar _tealLight
+//   static const Color _badgeBg = Color(0xFF0B6B57);
 //
 //   @override
 //   Widget build(BuildContext context) {
@@ -4385,7 +4385,7 @@
 //
 //       return Container(
 //         decoration: BoxDecoration(
-//           color: Color(0xFF1A6E59),
+//           color: Color(0xFF0C5143),
 //           borderRadius: BorderRadius.circular(20),
 //           boxShadow: [
 //             BoxShadow(
@@ -4435,7 +4435,7 @@
 //                         borderRadius: BorderRadius.circular(20),
 //                         border: Border.all(
 //                           color: isClockedIn
-//                               ? Color(0xFF1A6E59).withOpacity(0.5)
+//                               ? Color(0xFF0C5143).withOpacity(0.5)
 //                               : _labelClr.withOpacity(0.3),
 //                           width: 1,
 //                         ),
@@ -4711,7 +4711,7 @@
 //                             gradient: isClockedIn
 //                                 ? null
 //                                 : const LinearGradient(
-//                               colors: [Color(0xFF3DAF93), Color(0xFF4ADE80)],
+//                               colors: [Color(0xFF0B6B57), Color(0xFF1F9D78)],
 //                               begin: Alignment.centerLeft,
 //                               end: Alignment.centerRight,
 //                             ),
@@ -4765,7 +4765,7 @@
 //                           decoration: BoxDecoration(
 //                             gradient: isClockedIn
 //                                 ? const LinearGradient(
-//                               colors: [Color(0xFFE53935), Color(0xFFEF5350)],
+//                               colors: [Color(0xFFB42318), Color(0xFFB42318)],
 //                               begin: Alignment.centerLeft,
 //                               end: Alignment.centerRight,
 //                             )
@@ -4778,7 +4778,7 @@
 //                             boxShadow: isClockedIn
 //                                 ? [
 //                               BoxShadow(
-//                                   color: const Color(0xFFE53935).withOpacity(
+//                                   color: const Color(0xFFB42318).withOpacity(
 //                                       0.30),
 //                                   blurRadius: 10,
 //                                   offset: const Offset(0, 3))
@@ -4848,7 +4848,7 @@
 //         padding: const EdgeInsets.symmetric(vertical: 10),
 //         decoration: showDivider
 //             ? const BoxDecoration(
-//           border: Border(right: BorderSide(color: Color(0xFF1E5A40), width: 1)),
+//           border: Border(right: BorderSide(color: Color(0xFF0B6B57), width: 1)),
 //         )
 //             : null,
 //         child: Column(
@@ -5458,7 +5458,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         }
 
         Get.snackbar(
-          '⚠️ Auto Clock-Out Occurred',
+          'Automatically clocked out',
           'Event: ${_getReasonMessage(
               eventReason ?? 'unknown')}\nTime: ${DateFormat('HH:mm:ss').format(
               eventTime)}',
@@ -5661,7 +5661,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             );
 
             await _showUrgentNotification(
-              title: '⚠️ LOCATION TURNED OFF',
+              title: 'Location was turned off',
               body: 'Auto clockout triggered because location was turned off',
               payload: 'System Clock out - Location Off',
             );
@@ -5809,7 +5809,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           );
 
           await _showUrgentNotification(
-            title: '⚠️ AUTO CLOCKOUT - 11:58 PM',
+            title: 'Clocked out at 11:58 PM',
             body: 'You have been automatically clocked out\nDuration: $_localElapsedTime',
             payload: 'System Midnight - Clockout',
           );
@@ -6017,7 +6017,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
             // ✅ NEW: Use alarm notification with device alarm sound + 1-min max vibration
             await _showShiftEndAlarmNotification(
-              title: '⏰ SHIFT END AUTO CLOCKOUT',
+              title: 'Shift ended — clocked out automatically',
               body: 'You have been automatically clocked out at shift end ($endTimeStr)',
               payload: 'System Clock out - On Shift end',
             );
@@ -6224,7 +6224,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
     // Alarm notification — device alarm sound + vibration
     await _showShiftEndAlarmNotification(
-      title: '⏰ OVERTIME ENDED',
+      title: 'Overtime ended',
       body: 'Your overtime period has ended. Auto clock-out triggered.',
       payload: 'Overtime End - Auto Clockout',
     );
@@ -6718,7 +6718,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       //       ? 'Syncing attendance & GPS data...'
       //       : 'Syncing attendance data...',
       //   snackPosition: SnackPosition.TOP,
-      //   backgroundColor: const Color(0xFF1A2B6D),
+      //   backgroundColor: const Color(0xFF1C43A8),
       //   colorText: Colors.white,
       //   duration: const Duration(seconds: 3),
       // );
@@ -6756,7 +6756,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
               '📍 [AUTO-SYNC] ✅ Synced $syncedCount location tracking records to server');
           if (mounted) {
             Get.snackbar(
-              '📍 Location Sync',
+              'Location sync',
               'Synced $syncedCount GPS records',
               snackPosition: SnackPosition.BOTTOM,
               backgroundColor: Colors.green,
@@ -7085,7 +7085,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                     const Icon(
                         Icons.location_off, size: 50, color: Colors.redAccent),
                     const SizedBox(height: 15),
-                    const Text('Location Permission Required',
+                    const Text('Location permission required',
                         style: TextStyle(
                             fontSize: 18, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 10),
@@ -7493,7 +7493,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (minutesBefore > allowedMinutes) {
         if (mounted) {
           Get.snackbar(
-            '🚫 Too Early to Clock In',
+            'Too early to clock in',
             'You can only clock in $allowedMinutes minutes before your shift starts. '
                 'Please wait ${minutesBefore - allowedMinutes} more minute(s).',
             snackPosition: SnackPosition.TOP,
@@ -7588,7 +7588,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (nowTotalMin > endTotalMin) {
         if (mounted) {
           Get.snackbar(
-            '🚫 Clocking Not Allowed',
+            'Clock-in not allowed',
             'Clocking is not allowed after your shift end time',
             snackPosition: SnackPosition.TOP,
             backgroundColor: Colors.red.shade700,
@@ -7813,7 +7813,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     //         child: Container(
     //           padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
     //           decoration: BoxDecoration(
-    //             color: const Color(0xFF1A2235),
+    //             color: const Color(0xFF0F1F1B),
     //             borderRadius: BorderRadius.circular(20),
     //             border: Border.all(
     //               color: Colors.orange.withOpacity(0.40),
@@ -7993,7 +7993,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                   child: Container(
                     padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF1A2235),
+                      color: const Color(0xFF0F1F1B),
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(
                         color: Colors.red.withOpacity(0.40),
@@ -8029,7 +8029,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                         ),
                         const SizedBox(height: 20),
                         const Text(
-                          'Time Mismatch Detected',
+                          'Device time doesn’t match',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: Colors.white,
@@ -8130,7 +8130,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
     if (clockInPhotoBytes == null || clockInPhotoBytes.isEmpty) {
       Get.snackbar(
-        '📷 Photo Required',
+        'Photo required',
         'Please capture a photo to clock in',
         snackPosition: SnackPosition.TOP,
         backgroundColor: Colors.orange.shade700,
@@ -8176,7 +8176,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             '⏱️ [CLOCK-IN] Watchdog fired — loading stuck >30s, force-closing dialog');
         Navigator.of(context).pop();
         Get.snackbar(
-          '⏱️ Taking Too Long',
+          'Taking longer than usual',
           'Clock-in is taking longer than expected. Please check your GPS/network and try again.',
           snackPosition: SnackPosition.TOP,
           backgroundColor: Colors.orange.shade700,
@@ -8257,7 +8257,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           _clockInWatchdogTimer?.cancel();
           if (Navigator.of(context).canPop()) Navigator.of(context).pop();
           Get.snackbar(
-            '📍 Location Required',
+            'Location required',
             'Please select a customer location first before clocking in.',
             snackPosition: SnackPosition.TOP,
             backgroundColor: Colors.orange.shade700,
@@ -8285,7 +8285,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           _clockInWatchdogTimer?.cancel();
           if (Navigator.of(context).canPop()) Navigator.of(context).pop();
           Get.snackbar(
-            '📍 Outside Location',
+            'Outside your work site',
             'You are not near "$savedName".\nPlease reach the designated location to clock in.',
             snackPosition: SnackPosition.TOP,
             backgroundColor: Colors.red.shade700,
@@ -8482,12 +8482,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
       startShiftForegroundTask(); // "Shift Active" notification for this shift only
       Get.snackbar(
-        '✅ Clocked In',
+        'Clocked in',
         isGeoFencingRequired
             ? 'GPS tracking started at "$savedName"'
             : 'GPS tracking started',
         snackPosition: SnackPosition.TOP,
-        backgroundColor: const Color(0xFF1A2B6D),
+        backgroundColor: const Color(0xFF1C43A8),
         colorText: Colors.white,
         duration: const Duration(seconds: 2),
       );
@@ -8524,7 +8524,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (!mqttOk) {
         debugPrint('⚠️ MQTT unavailable — will queue locations offline');
         Get.snackbar(
-          '📶 Offline Mode',
+          'Offline mode',
           'GPS data will sync when connected',
           snackPosition: SnackPosition.TOP,
           backgroundColor: Colors.orange.shade700,
@@ -8728,7 +8728,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 16),
                   const Text(
-                    'Early Clock Out',
+                    'Clock out early?',
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 10),
@@ -8763,7 +8763,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                         child: ElevatedButton(
                           onPressed: () => Navigator.of(ctx).pop(true),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFFF4B4B),
+                            backgroundColor: const Color(0xFFFCA5A5),
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             shape: RoundedRectangleBorder(
@@ -8771,7 +8771,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                             ),
                             elevation: 0,
                           ),
-                          child: const Text('Yes, Clock Out',
+                          child: const Text('Clock Out',
                               style: TextStyle(fontWeight: FontWeight.w600)),
                         ),
                       ),
@@ -8819,7 +8819,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
     if (clockOutPhotoBytes == null || clockOutPhotoBytes.isEmpty) {
       Get.snackbar(
-        '📷 Photo Required',
+        'Photo required',
         'Please capture a photo to clock out',
         snackPosition: SnackPosition.TOP,
         backgroundColor: Colors.orange.shade700,
@@ -8913,7 +8913,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // Nothing durable written — keep the shift open and say so.
       if (Navigator.of(context).canPop()) Navigator.of(context).pop();
       Get.snackbar(
-        'Clock Out Failed',
+        'Clock-out failed',
         'Could not save clock-out. You are still clocked in — please try again.',
         snackPosition: SnackPosition.TOP,
         backgroundColor: Colors.red,
@@ -8989,12 +8989,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
       // ── Success snackbar ───────────────────────────────────────────────────
       Get.snackbar(
-        '✅ Clocked Out',
+        'Clocked out',
         wasTravel
             ? 'Travel ended and data saved'
             : 'Data saved locally',
         snackPosition: SnackPosition.TOP,
-        backgroundColor: const Color(0xFF1A2B6D),
+        backgroundColor: const Color(0xFF1C43A8),
         colorText: Colors.white,
         duration: const Duration(seconds: 2),
       );
@@ -9010,7 +9010,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (Navigator.of(context).canPop()) Navigator.of(context).pop();
 
       Get.snackbar(
-        'Clock Out Issue',
+        'Clock-out issue',
         'Data saved locally, sync pending',
         snackPosition: SnackPosition.TOP,
         backgroundColor: Colors.orange,
@@ -9080,7 +9080,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     );
 
     await _showUrgentNotification(
-      title: '⏸️ BREAK STARTED',
+      title: 'Break started',
       body: 'Auto clocked out because Break time started\nDuration: $_localElapsedTime',
       payload: 'Lunch Break: User Clock Out',
     );
@@ -9244,15 +9244,15 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // ══════════════════════════════════════════════════════════════════════════
 
   // ── Design constants — matched to Navbar theme ──────────────────────────────
-  static const Color _cardBg = Color(0xFF0F3D2E); // deep teal-green base
-  static const Color _cardBgLight = Color(0xFF1A6E59); // navbar _tealDark
-  static const Color _timerBox = Color(0xFF0A2B20); // darker inset
-  static const Color _dividerClr = Color(0xFF235C48); // mid divider
-  static const Color _labelClr = Color(0xFF7EC8B0); // muted teal label
-  static const Color _valueClr = Colors.white;
-  static const Color _accentGreen = Color(0xFF4ADE80); // navbar _greenDot
-  static const Color _accentCyan = Color(0xFF3DAF93); // navbar _tealLight
-  static const Color _badgeBg = Color(0xFF0A2B20);
+  static const Color _cardBg = Color(0xFFFFFFFF); // card surface
+  static const Color _cardBgLight = Color(0xFFF4F6F5); // inset surface
+  static const Color _timerBox = Color(0xFFF4F6F5); // timer inset
+  static const Color _dividerClr = Color(0xFFE3E8E6); // hairline
+  static const Color _labelClr = Color(0xFF5B6B66); // muted label
+  static const Color _valueClr = Color(0xFF0F1F1B);
+  static const Color _accentGreen = Color(0xFF1F9D78); // calm live green
+  static const Color _accentCyan = Color(0xFF0B6B57); // primary
+  static const Color _badgeBg = Color(0xFFE6F4EE);
 
   @override
   Widget build(BuildContext context) {
@@ -9267,23 +9267,34 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
       return Container(
         decoration: BoxDecoration(
-          color: Color(0xFF1A6E59),
-          borderRadius: BorderRadius.circular(20),
+          color: _cardBg,
+          gradient: isClockedIn
+              ? const LinearGradient(
+                  colors: [Color(0xFFF3FAF7), Color(0xFFFFFFFF)],
+                  stops: [0.0, 0.46],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                )
+              : null,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: const Color(0xFFE3E8E6)),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.28),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
+              color: const Color(0xFF0B4F42).withOpacity(0.28),
+              blurRadius: 40,
+              spreadRadius: -26,
+              offset: const Offset(0, 18),
             ),
             BoxShadow(
-              color: _accentGreen.withOpacity(0.08),
-              blurRadius: 30,
-              offset: const Offset(0, 4),
+              color: Colors.black.withOpacity(0.05),
+              blurRadius: 6,
+              spreadRadius: -2,
+              offset: const Offset(0, 2),
             ),
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -9317,8 +9328,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
                           color: isClockedIn
-                              ? Color(0xFF1A6E59).withOpacity(0.5)
-                              : _labelClr.withOpacity(0.3),
+                              ? const Color(0xFF1F9D78).withOpacity(0.25)
+                              : const Color(0xFFE3E8E6),
                           width: 1,
                         ),
                       ),
@@ -9341,12 +9352,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                           ),
                           const SizedBox(width: 5),
                           Text(
-                            isClockedIn ? 'CLOCKED IN' : 'NOT CLOCKED IN',
+                            isClockedIn ? 'On duty · Tracking' : 'Not clocked in',
                             style: TextStyle(
-                              fontSize: 9,
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              color: isClockedIn ? _accentGreen : _labelClr,
-                              letterSpacing: 0.5,
+                              color: isClockedIn ? const Color(0xFF0B5A4A) : const Color(0xFF44544F),
                             ),
                           ),
                         ],
@@ -9512,50 +9522,86 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                           return AnimatedContainer(
                             duration: const Duration(milliseconds: 300),
                             width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 9),
+                            height: 52,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
                             decoration: BoxDecoration(
-                              color: _cardBgLight,
-                              borderRadius: BorderRadius.circular(12),
+                              color: isClockedIn
+                                  ? _cardBgLight
+                                  : (hasLocation ? const Color(0xFFF3FAF7) : Colors.white),
+                              borderRadius: BorderRadius.circular(14),
                               border: Border.all(
-                                color: hasLocation
-                                    ? _accentCyan.withOpacity(0.30)
-                                    : _dividerClr,
-                                width: 1,
+                                color: isClockedIn
+                                    ? Colors.transparent
+                                    : (hasLocation ? _accentCyan : const Color(0xFFBFCAC6)),
+                                width: 1.5,
                               ),
                             ),
                             child: Row(
                               children: [
-                                Icon(
-                                  hasLocation
-                                      ? Icons.location_on_rounded
-                                      : Icons.location_off_rounded,
-                                  size: 15,
-                                  color: hasLocation ? _accentCyan : _labelClr,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
+                                Container(
+                                  width: 32,
+                                  height: 32,
+                                  decoration: BoxDecoration(
+                                    color: hasLocation ? const Color(0xFFE1F2EC) : const Color(0xFFF1F4F3),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(
                                     hasLocation
-                                        ? name
-                                        : 'Tap to select location',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: hasLocation
-                                          ? _valueClr
-                                          : _labelClr,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                        ? Icons.location_on_rounded
+                                        : Icons.location_off_rounded,
+                                    size: 17,
+                                    color: hasLocation ? _accentCyan : _labelClr,
                                   ),
                                 ),
-                                if (!isClockedIn)
-                                  Icon(
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'WORK SITE',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.6,
+                                          color: Color(0xFF7A8984),
+                                        ),
+                                      ),
+                                      Text(
+                                        hasLocation
+                                            ? name
+                                            : 'Tap to select location',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: hasLocation
+                                              ? _valueClr
+                                              : _labelClr,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (isClockedIn)
+                                  const Icon(Icons.lock_outline_rounded, size: 15, color: Color(0xFF9AA7A3))
+                                else ...[
+                                  Text(
+                                    hasLocation ? 'Change' : 'Select',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF0B6B57),
+                                    ),
+                                  ),
+                                  const Icon(
                                     Icons.chevron_right_rounded,
                                     size: 16,
-                                    color: _labelClr,
+                                    color: Color(0xFF0B6B57),
                                   ),
+                                ],
                               ],
                             ),
                           );
@@ -9582,32 +9628,26 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                 child: Row(
                   children: [
                     // ── Clock In ──────────────────────────────────────
-                    Expanded(
+                    if (!isClockedIn) Expanded(
                       child: GestureDetector(
                         onTap: isClockedIn ? null : () async =>
                             _handleClockIn(context),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 250),
-                          height: 42,
+                          height: 52,
                           decoration: BoxDecoration(
-                            gradient: isClockedIn
-                                ? null
-                                : const LinearGradient(
-                              colors: [Color(0xFF3DAF93), Color(0xFF4ADE80)],
-                              begin: Alignment.centerLeft,
-                              end: Alignment.centerRight,
-                            ),
-                            color: isClockedIn ? _cardBgLight : null,
-                            borderRadius: BorderRadius.circular(12),
+                            color: isClockedIn ? _cardBgLight : const Color(0xFF0B6B57),
+                            borderRadius: BorderRadius.circular(16),
                             border: isClockedIn
                                 ? Border.all(color: _dividerClr, width: 1)
                                 : null,
                             boxShadow: isClockedIn
                                 ? []
                                 : [
-                              BoxShadow(color: _accentGreen.withOpacity(0.30),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 3))
+                              BoxShadow(color: const Color(0xFF0B6B57).withOpacity(0.55),
+                                  blurRadius: 22,
+                                  spreadRadius: -12,
+                                  offset: const Offset(0, 10))
                             ],
                           ),
                           child: Row(
@@ -9615,15 +9655,15 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                             children: [
                               Icon(
                                 Icons.login_rounded,
-                                size: 15,
+                                size: 18,
                                 color: isClockedIn ? _labelClr : Colors.white,
                               ),
                               const SizedBox(width: 6),
                               Text(
                                 'Clock In',
                                 style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
                                   color: isClockedIn ? _labelClr : Colors.white,
                                   letterSpacing: 0.2,
                                 ),
@@ -9634,36 +9674,28 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                       ),
                     ),
 
-                    const SizedBox(width: 10),
+                    // single contextual action (approved preview)
 
                     // ── Clock Out ─────────────────────────────────────
-                    Expanded(
+                    if (isClockedIn) Expanded(
                       child: GestureDetector(
                         onTap: isClockedIn ? () async =>
                             _handleClockOut(context) : null,
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 250),
-                          height: 42,
+                          height: 52,
                           decoration: BoxDecoration(
-                            gradient: isClockedIn
-                                ? const LinearGradient(
-                              colors: [Color(0xFFE53935), Color(0xFFEF5350)],
-                              begin: Alignment.centerLeft,
-                              end: Alignment.centerRight,
-                            )
-                                : null,
-                            color: isClockedIn ? null : _cardBgLight,
-                            borderRadius: BorderRadius.circular(12),
-                            border: isClockedIn
-                                ? null
-                                : Border.all(color: _dividerClr, width: 1),
+                            color: isClockedIn ? Colors.white : _cardBgLight,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                                color: isClockedIn ? const Color(0xFFD5DDDA) : _dividerClr,
+                                width: 1),
                             boxShadow: isClockedIn
                                 ? [
                               BoxShadow(
-                                  color: const Color(0xFFE53935).withOpacity(
-                                      0.30),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 3))
+                                  color: Colors.black.withOpacity(0.06),
+                                  blurRadius: 2,
+                                  offset: const Offset(0, 1))
                             ]
                                 : [],
                           ),
@@ -9672,16 +9704,16 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                             children: [
                               Icon(
                                 Icons.logout_rounded,
-                                size: 15,
-                                color: isClockedIn ? Colors.white : _labelClr,
+                                size: 18,
+                                color: isClockedIn ? const Color(0xFF9C2A1F) : _labelClr,
                               ),
                               const SizedBox(width: 6),
                               Text(
                                 'Clock Out',
                                 style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: isClockedIn ? Colors.white : _labelClr,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: isClockedIn ? const Color(0xFF0F1F1B) : _labelClr,
                                   letterSpacing: 0.2,
                                 ),
                               ),
@@ -9730,7 +9762,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: showDivider
             ? const BoxDecoration(
-          border: Border(right: BorderSide(color: Color(0xFF1E5A40), width: 1)),
+          border: Border(right: BorderSide(color: Color(0xFFEDF1EF), width: 1)),
         )
             : null,
         child: Column(

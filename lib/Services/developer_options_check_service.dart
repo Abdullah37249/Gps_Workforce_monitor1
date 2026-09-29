@@ -269,7 +269,7 @@ class DeveloperOptionsCheckService {
         child: Container(
           padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
           decoration: BoxDecoration(
-            color: const Color(0xFF1A2235),
+            color: const Color(0xFF0F1F1B),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
               color: Colors.redAccent.withOpacity(0.45),

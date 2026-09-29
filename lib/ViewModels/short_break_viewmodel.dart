@@ -292,7 +292,7 @@
 //         'You are not in the assigned work location.',
 //         snackPosition: SnackPosition.BOTTOM,
 //         duration: const Duration(seconds: 5),
-//         backgroundColor: const Color(0xFFE05A5A).withOpacity(0.93),
+//         backgroundColor: const Color(0xFFB42318).withOpacity(0.93),
 //         colorText: Colors.white,
 //         icon: const Icon(Icons.location_off_rounded, color: Colors.white),
 //       );
@@ -368,7 +368,7 @@
 //                 'Please go back and try again.',
 //             snackPosition: SnackPosition.BOTTOM,
 //             duration: const Duration(seconds: 5),
-//             backgroundColor: const Color(0xFFE05A5A).withOpacity(0.93),
+//             backgroundColor: const Color(0xFFB42318).withOpacity(0.93),
 //             colorText: Colors.white,
 //             icon: const Icon(Icons.location_off_rounded, color: Colors.white),
 //           );
@@ -400,7 +400,7 @@
 //           'A selfie is required to end your break. Please try again.',
 //           snackPosition: SnackPosition.BOTTOM,
 //           duration: const Duration(seconds: 4),
-//           backgroundColor: const Color(0xFFE05A5A).withOpacity(0.93),
+//           backgroundColor: const Color(0xFFB42318).withOpacity(0.93),
 //           colorText: Colors.white,
 //           icon: const Icon(Icons.camera_alt_rounded, color: Colors.white),
 //         );
@@ -1184,7 +1184,7 @@ class ShortBreakViewModel extends GetxController {
         'You must clock in before starting a break.',
         snackPosition: SnackPosition.BOTTOM,
         duration: const Duration(seconds: 4),
-        backgroundColor: const Color(0xFFE05A5A).withOpacity(0.93),
+        backgroundColor: const Color(0xFFB42318).withOpacity(0.93),
         colorText: Colors.white,
         icon: const Icon(Icons.login_rounded, color: Colors.white),
       );
@@ -1203,7 +1203,7 @@ class ShortBreakViewModel extends GetxController {
         'You are not in the assigned work location.',
         snackPosition: SnackPosition.BOTTOM,
         duration: const Duration(seconds: 5),
-        backgroundColor: const Color(0xFFE05A5A).withOpacity(0.93),
+        backgroundColor: const Color(0xFFB42318).withOpacity(0.93),
         colorText: Colors.white,
         icon: const Icon(Icons.location_off_rounded, color: Colors.white),
       );
@@ -1279,7 +1279,7 @@ class ShortBreakViewModel extends GetxController {
                 'Please go back and try again.',
             snackPosition: SnackPosition.BOTTOM,
             duration: const Duration(seconds: 5),
-            backgroundColor: const Color(0xFFE05A5A).withOpacity(0.93),
+            backgroundColor: const Color(0xFFB42318).withOpacity(0.93),
             colorText: Colors.white,
             icon: const Icon(Icons.location_off_rounded, color: Colors.white),
           );
@@ -1311,7 +1311,7 @@ class ShortBreakViewModel extends GetxController {
           'A selfie is required to end your break. Please try again.',
           snackPosition: SnackPosition.BOTTOM,
           duration: const Duration(seconds: 4),
-          backgroundColor: const Color(0xFFE05A5A).withOpacity(0.93),
+          backgroundColor: const Color(0xFFB42318).withOpacity(0.93),
           colorText: Colors.white,
           icon: const Icon(Icons.camera_alt_rounded, color: Colors.white),
         );

@@ -46,31 +46,31 @@
 //
 // class _CompanyAnalyticsTabState extends State<CompanyAnalyticsTab> {
 //   // ── Design tokens (kept in sync with company_screen.dart) ───────────────
-//   static const _bgCream = Color(0xFFFCF3E7);
-//   static const _borderColor = Color(0xFFEAE0CF);
-//   static const _teal = Color(0xFF14B8A6);
-//   static const _tealDark = Color(0xFF0F766E);
-//   static const _textDark = Color(0xFF1F2A37);
-//   static const _textGray = Color(0xFF6B7280);
-//   static const _lowBg = Color(0xFFE5E7EB);
+//   static const _bgCream = Color(0xFFFDEBCF);
+//   static const _borderColor = Color(0xFFFDEBCF);
+//   static const _teal = Color(0xFF0B6B57);
+//   static const _tealDark = Color(0xFF0B6B57);
+//   static const _textDark = Color(0xFF0F1F1B);
+//   static const _textGray = Color(0xFF5B6B66);
+//   static const _lowBg = Color(0xFFE3E8E6);
 //
 //   // ── Colours specific to the Attendance stat cards / score card ──────────
-//   static const _presentGreen = Color(0xFF1FAA59);
-//   static const _lateOrange = Color(0xFFF2994A);
-//   static const _onTimeBlue = Color(0xFF3B82F6);
-//   static const _earlyExitPink = Color(0xFFEC4899);
-//   static const _halfDayPurple = Color(0xFF8B5CF6);
-//   static const _leavesPurple = Color(0xFF6366F1);
-//   static const _scoreOrange = Color(0xFFEA8C3A);
-//   static const _scoreTrack = Color(0xFFE5E1D8);
-//   static const _suggestedBg = Color(0xFFF5ECDA);
+//   static const _presentGreen = Color(0xFF0B6B57);
+//   static const _lateOrange = Color(0xFFFCD34D);
+//   static const _onTimeBlue = Color(0xFF93C5FD);
+//   static const _earlyExitPink = Color(0xFFFCA5A5);
+//   static const _halfDayPurple = Color(0xFF93C5FD);
+//   static const _leavesPurple = Color(0xFF93C5FD);
+//   static const _scoreOrange = Color(0xFFFCD34D);
+//   static const _scoreTrack = Color(0xFFD5DDDA);
+//   static const _suggestedBg = Color(0xFFFDEBCF);
 //
 //   // ── Colours for the Daily Attendance list (status pills) ────────────────
-//   static const _absentRed = Color(0xFFDC2626);
-//   static const _dailyCardTimeBg = Color(0xFFF7F1E5);
+//   static const _absentRed = Color(0xFFB42318);
+//   static const _dailyCardTimeBg = Color(0xFFEDF1EF);
 //
 //   // ── Colours for the Compliance cards ─────────────────────────────────────
-//   static const _geoViolationRed = Color(0xFFEF4444);
+//   static const _geoViolationRed = Color(0xFFB42318);
 //
 //   _AnalyticsSubTab _analyticsSubTab = _AnalyticsSubTab.attendance;
 //   _AnalyticsView _analyticsView = _AnalyticsView.simple;
@@ -512,11 +512,11 @@
 //   (Color, Color) _riskLevelColors(String risk) {
 //     switch (risk.toLowerCase()) {
 //       case 'high':
-//         return (const Color(0xFFFCE1E1), _absentRed);
+//         return (const Color(0xFFFBE0E0), _absentRed);
 //       case 'medium':
-//         return (const Color(0xFFFCEAD9), _lateOrange);
+//         return (const Color(0xFFFDEBCF), _lateOrange);
 //       default:
-//         return (const Color(0xFFDCF5E6), _presentGreen);
+//         return (const Color(0xFFE1F2EC), _presentGreen);
 //     }
 //   }
 //
@@ -1086,17 +1086,17 @@
 //   (Color, Color) _dailyStatusColors(String status) {
 //     switch (status.toLowerCase()) {
 //       case 'present':
-//         return (const Color(0xFFDCF5E6), _presentGreen);
+//         return (const Color(0xFFE1F2EC), _presentGreen);
 //       case 'late':
-//         return (const Color(0xFFFCEAD9), _lateOrange);
+//         return (const Color(0xFFFDEBCF), _lateOrange);
 //       case 'absent':
-//         return (const Color(0xFFFCE1E1), _absentRed);
+//         return (const Color(0xFFFBE0E0), _absentRed);
 //       case 'leave':
-//         return (const Color(0xFFE6E4FB), _leavesPurple);
+//         return (const Color(0xFFE1E9FB), _leavesPurple);
 //       case 'holiday':
-//         return (const Color(0xFFDCEAFB), _onTimeBlue);
+//         return (const Color(0xFFE1E9FB), _onTimeBlue);
 //       case 'half day':
-//         return (const Color(0xFFEDE6FB), _halfDayPurple);
+//         return (const Color(0xFFE1E9FB), _halfDayPurple);
 //       default:
 //         return (_lowBg, _textGray);
 //     }
@@ -1441,31 +1441,31 @@ class CompanyAnalyticsTab extends StatefulWidget {
 
 class _CompanyAnalyticsTabState extends State<CompanyAnalyticsTab> {
   // ── Design tokens (kept in sync with company_screen.dart) ───────────────
-  static const _bgCream = Color(0xFFFCF3E7);
-  static const _borderColor = Color(0xFFEAE0CF);
-  static const _teal = Color(0xFF14B8A6);
-  static const _tealDark = Color(0xFF0F766E);
-  static const _textDark = Color(0xFF1F2A37);
-  static const _textGray = Color(0xFF6B7280);
-  static const _lowBg = Color(0xFFE5E7EB);
+  static const _bgCream = Color(0xFFFDEBCF);
+  static const _borderColor = Color(0xFFFDEBCF);
+  static const _teal = Color(0xFF0B6B57);
+  static const _tealDark = Color(0xFF0B6B57);
+  static const _textDark = Color(0xFF0F1F1B);
+  static const _textGray = Color(0xFF5B6B66);
+  static const _lowBg = Color(0xFFE3E8E6);
 
   // ── Colours specific to the Attendance stat cards / score card ──────────
-  static const _presentGreen = Color(0xFF1FAA59);
-  static const _lateOrange = Color(0xFFF2994A);
-  static const _onTimeBlue = Color(0xFF3B82F6);
-  static const _earlyExitPink = Color(0xFFEC4899);
-  static const _halfDayPurple = Color(0xFF8B5CF6);
-  static const _leavesPurple = Color(0xFF6366F1);
-  static const _scoreOrange = Color(0xFFEA8C3A);
-  static const _scoreTrack = Color(0xFFE5E1D8);
-  static const _suggestedBg = Color(0xFFF5ECDA);
+  static const _presentGreen = Color(0xFF0B6B57);
+  static const _lateOrange = Color(0xFFFCD34D);
+  static const _onTimeBlue = Color(0xFF93C5FD);
+  static const _earlyExitPink = Color(0xFFFCA5A5);
+  static const _halfDayPurple = Color(0xFF93C5FD);
+  static const _leavesPurple = Color(0xFF93C5FD);
+  static const _scoreOrange = Color(0xFFFCD34D);
+  static const _scoreTrack = Color(0xFFD5DDDA);
+  static const _suggestedBg = Color(0xFFFDEBCF);
 
   // ── Colours for the Daily Attendance list (status pills) ────────────────
-  static const _absentRed = Color(0xFFDC2626);
-  static const _dailyCardTimeBg = Color(0xFFF7F1E5);
+  static const _absentRed = Color(0xFFB42318);
+  static const _dailyCardTimeBg = Color(0xFFEDF1EF);
 
   // ── Colours for the Compliance cards ─────────────────────────────────────
-  static const _geoViolationRed = Color(0xFFEF4444);
+  static const _geoViolationRed = Color(0xFFB42318);
 
   _AnalyticsSubTab _analyticsSubTab = _AnalyticsSubTab.attendance;
   _AnalyticsView _analyticsView = _AnalyticsView.simple;
@@ -2259,11 +2259,11 @@ class _CompanyAnalyticsTabState extends State<CompanyAnalyticsTab> {
   (Color, Color) _riskLevelColors(String risk) {
     switch (risk.toLowerCase()) {
       case 'high':
-        return (const Color(0xFFFCE1E1), _absentRed);
+        return (const Color(0xFFFBE0E0), _absentRed);
       case 'medium':
-        return (const Color(0xFFFCEAD9), _lateOrange);
+        return (const Color(0xFFFDEBCF), _lateOrange);
       default:
-        return (const Color(0xFFDCF5E6), _presentGreen);
+        return (const Color(0xFFE1F2EC), _presentGreen);
     }
   }
 
@@ -2837,17 +2837,17 @@ class _CompanyAnalyticsTabState extends State<CompanyAnalyticsTab> {
   (Color, Color) _dailyStatusColors(String status) {
     switch (status.toLowerCase()) {
       case 'present':
-        return (const Color(0xFFDCF5E6), _presentGreen);
+        return (const Color(0xFFE1F2EC), _presentGreen);
       case 'late':
-        return (const Color(0xFFFCEAD9), _lateOrange);
+        return (const Color(0xFFFDEBCF), _lateOrange);
       case 'absent':
-        return (const Color(0xFFFCE1E1), _absentRed);
+        return (const Color(0xFFFBE0E0), _absentRed);
       case 'leave':
-        return (const Color(0xFFE6E4FB), _leavesPurple);
+        return (const Color(0xFFE1E9FB), _leavesPurple);
       case 'holiday':
-        return (const Color(0xFFDCEAFB), _onTimeBlue);
+        return (const Color(0xFFE1E9FB), _onTimeBlue);
       case 'half day':
-        return (const Color(0xFFEDE6FB), _halfDayPurple);
+        return (const Color(0xFFE1E9FB), _halfDayPurple);
       default:
         return (_lowBg, _textGray);
     }

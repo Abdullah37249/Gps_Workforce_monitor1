@@ -5,6 +5,7 @@
 // // import 'dart:typed_data';
 // // import 'dart:ui' as ui;
 // // import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 // // import 'package:get/get.dart';
 // // import 'package:http/io_client.dart';
 // // import 'package:shared_preferences/shared_preferences.dart';
@@ -29,11 +30,11 @@
 // // class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
 // //   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 // //
-// //   static const _bg        = Color(0xFFF4F6FB);
-// //   static const _teal      = Color(0xFF0C6B64);
-// //   static const _tealLight = Color(0xFFE0F5F3);
-// //   static const _textDark  = Color(0xFF1F2937);
-// //   static const _textMuted = Color(0xFF6B7280);
+// //   static const _bg        = Color(0xFFF4F6F5);
+// //   static const _teal      = Color(0xFF0B6B57);
+// //   static const _tealLight = Color(0xFFE1F2EC);
+// //   static const _textDark  = Color(0xFF0F1F1B);
+// //   static const _textMuted = Color(0xFF5B6B66);
 // //
 // //   List<Map<String, dynamic>> _all      = [];
 // //   List<Map<String, dynamic>> _filtered = [];
@@ -399,7 +400,7 @@
 // //       debugPrint('❌ [CLOCK-IN] Selfie capture failed or cancelled');
 // //       _showSnack(
 // //         '📸 Selfie required to clock in',
-// //         const Color(0xFFDC2626),
+// //         const Color(0xFFB42318),
 // //       );
 // //       return;
 // //     }
@@ -487,19 +488,19 @@
 // //
 // //         _showSnack(
 // //           '✅ $wagerName clocked in at $attendanceInTime with selfie',
-// //           const Color(0xFF059669),
+// //           const Color(0xFF1F9D78),
 // //         );
 // //       } else {
 // //         debugPrint('❌ [CLOCK-IN] FAILED — status ${response.statusCode}');
 // //         _showSnack(
 // //           'Clock-in failed (${response.statusCode})',
-// //           const Color(0xFFDC2626),
+// //           const Color(0xFFB42318),
 // //         );
 // //       }
 // //     } catch (e, stack) {
 // //       debugPrint('❌ [CLOCK-IN] EXCEPTION: $e');
 // //       debugPrint('❌ [CLOCK-IN] Stack: $stack');
-// //       _showSnack('Clock-in error: $e', const Color(0xFFDC2626));
+// //       _showSnack('Clock-in error: $e', const Color(0xFFB42318));
 // //     } finally {
 // //       setState(() => _clockInLoading.remove(wagerId));
 // //       debugPrint('🟢 [CLOCK-IN] ===== END =====');
@@ -522,7 +523,7 @@
 // //       debugPrint('❌ [CLOCK-OUT] Selfie capture failed or cancelled');
 // //       _showSnack(
 // //         '📸 Selfie required to clock out',
-// //         const Color(0xFFDC2626),
+// //         const Color(0xFFB42318),
 // //       );
 // //       return;
 // //     }
@@ -610,19 +611,19 @@
 // //
 // //         _showSnack(
 // //           '✅ $wagerName clocked out at $attendanceOutTime (Total: $totalTime) with selfie',
-// //           const Color(0xFF059669),
+// //           const Color(0xFF1F9D78),
 // //         );
 // //       } else {
 // //         debugPrint('❌ [CLOCK-OUT] FAILED — status ${response.statusCode}');
 // //         _showSnack(
 // //           'Clock-out failed (${response.statusCode})',
-// //           const Color(0xFFDC2626),
+// //           const Color(0xFFB42318),
 // //         );
 // //       }
 // //     } catch (e, stack) {
 // //       debugPrint('❌ [CLOCK-OUT] EXCEPTION: $e');
 // //       debugPrint('❌ [CLOCK-OUT] Stack: $stack');
-// //       _showSnack('Clock-out error: $e', const Color(0xFFDC2626));
+// //       _showSnack('Clock-out error: $e', const Color(0xFFB42318));
 // //     } finally {
 // //       setState(() => _clockOutLoading.remove(wagerId));
 // //       debugPrint('🔴 [CLOCK-OUT] ===== END =====');
@@ -827,7 +828,7 @@
 // //       width:   double.infinity,
 // //       padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
 // //       decoration: const BoxDecoration(
-// //         color:        Color(0xFF0C6B64),
+// //         color:        Color(0xFF0B6B57),
 // //         borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
 // //       ),
 // //       child: Column(
@@ -850,7 +851,7 @@
 // //           const SizedBox(height: 4),
 // //           Text(
 // //             loading ? 'Fetching records…' : '$count active wager(s)',
-// //             style: const TextStyle(color: Color(0xFFB2DDD9), fontSize: 13),
+// //             style: const TextStyle(color: Color(0xFF3DAF93), fontSize: 13),
 // //           ),
 // //         ],
 // //       ),
@@ -871,18 +872,18 @@
 // //       padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
 // //       child: TextField(
 // //         controller: controller,
-// //         style: const TextStyle(fontSize: 14, color: Color(0xFF1F2937)),
+// //         style: const TextStyle(fontSize: 14, color: Color(0xFF0F1F1B)),
 // //         decoration: InputDecoration(
 // //           hintText:   'Search by name, father name or ID…',
-// //           hintStyle:  const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+// //           hintStyle:  const TextStyle(color: Color(0xFF7A8984), fontSize: 14),
 // //           prefixIcon: const Icon(Icons.search_rounded,
-// //               color: Color(0xFF6B7280), size: 20),
+// //               color: Color(0xFF5B6B66), size: 20),
 // //           suffixIcon: ValueListenableBuilder(
 // //             valueListenable: controller,
 // //             builder: (_, v, __) => v.text.isNotEmpty
 // //                 ? IconButton(
 // //               icon: const Icon(Icons.close_rounded,
-// //                   size: 18, color: Color(0xFF6B7280)),
+// //                   size: 18, color: Color(0xFF5B6B66)),
 // //               onPressed: () => controller.clear(),
 // //             )
 // //                 : const SizedBox.shrink(),
@@ -896,11 +897,11 @@
 // //           ),
 // //           enabledBorder: OutlineInputBorder(
 // //             borderRadius: BorderRadius.circular(12),
-// //             borderSide:   const BorderSide(color: Color(0xFFE5E7EB)),
+// //             borderSide:   const BorderSide(color: Color(0xFFE3E8E6)),
 // //           ),
 // //           focusedBorder: OutlineInputBorder(
 // //             borderRadius: BorderRadius.circular(12),
-// //             borderSide:   const BorderSide(color: Color(0xFF0C6B64), width: 1.5),
+// //             borderSide:   const BorderSide(color: Color(0xFF0B6B57), width: 1.5),
 // //           ),
 // //         ),
 // //       ),
@@ -922,10 +923,10 @@
 // //   final VoidCallback  onClockIn;
 // //   final VoidCallback  onClockOut;
 // //
-// //   static const _teal      = Color(0xFF0C6B64);
-// //   static const _tealLight = Color(0xFFE0F5F3);
-// //   static const _textDark  = Color(0xFF1F2937);
-// //   static const _textMuted = Color(0xFF6B7280);
+// //   static const _teal      = Color(0xFF0B6B57);
+// //   static const _tealLight = Color(0xFFE1F2EC);
+// //   static const _textDark  = Color(0xFF0F1F1B);
+// //   static const _textMuted = Color(0xFF5B6B66);
 // //
 // //   const _WagerCard({
 // //     required this.wager,
@@ -1050,7 +1051,7 @@
 // //             ),
 // //           ),
 // //
-// //           const Divider(height: 1, thickness: 1, color: Color(0xFFF3F4F6)),
+// //           const Divider(height: 1, thickness: 1, color: Color(0xFFF4F6F5)),
 // //
 // //           // ── Detail rows ─────────────────────────────────────────────────
 // //           Padding(
@@ -1087,15 +1088,15 @@
 // //                       height: 14,
 // //                       child:  CircularProgressIndicator(
 // //                         strokeWidth: 2,
-// //                         color:       Color(0xFF0C6B64),
+// //                         color:       Color(0xFF0B6B57),
 // //                       ),
 // //                     )
 // //                         : const Icon(Icons.login_rounded, size: 16),
 // //                     label: Text(clockInLoading ? 'Posting…' : 'Clock In'),
 // //                     style: OutlinedButton.styleFrom(
-// //                       foregroundColor: const Color(0xFF0C6B64),
+// //                       foregroundColor: const Color(0xFF0B6B57),
 // //                       side: const BorderSide(
-// //                           color: Color(0xFF0C6B64), width: 1.5),
+// //                           color: Color(0xFF0B6B57), width: 1.5),
 // //                       shape: RoundedRectangleBorder(
 // //                           borderRadius: BorderRadius.circular(10)),
 // //                       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1115,15 +1116,15 @@
 // //                       height: 14,
 // //                       child:  CircularProgressIndicator(
 // //                         strokeWidth: 2,
-// //                         color:       Color(0xFFDC2626),
+// //                         color:       Color(0xFFB42318),
 // //                       ),
 // //                     )
 // //                         : const Icon(Icons.logout_rounded, size: 16),
 // //                     label: Text(clockOutLoading ? 'Posting…' : 'Clock Out'),
 // //                     style: OutlinedButton.styleFrom(
-// //                       foregroundColor: const Color(0xFFDC2626),
+// //                       foregroundColor: const Color(0xFFB42318),
 // //                       side: const BorderSide(
-// //                           color: Color(0xFFDC2626), width: 1.5),
+// //                           color: Color(0xFFB42318), width: 1.5),
 // //                       shape: RoundedRectangleBorder(
 // //                           borderRadius: BorderRadius.circular(10)),
 // //                       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1163,7 +1164,7 @@
 // //       child: Row(
 // //         crossAxisAlignment: CrossAxisAlignment.start,
 // //         children: [
-// //           Icon(icon, size: 15, color: const Color(0xFF9CA3AF)),
+// //           Icon(icon, size: 15, color: const Color(0xFF7A8984)),
 // //           const SizedBox(width: 7),
 // //           SizedBox(
 // //             width: 82,
@@ -1171,7 +1172,7 @@
 // //               label,
 // //               style: const TextStyle(
 // //                 fontSize:   12,
-// //                 color:      Color(0xFF6B7280),
+// //                 color:      Color(0xFF5B6B66),
 // //                 fontWeight: FontWeight.w500,
 // //               ),
 // //             ),
@@ -1181,7 +1182,7 @@
 // //               value,
 // //               style: const TextStyle(
 // //                 fontSize:   12,
-// //                 color:      Color(0xFF1F2937),
+// //                 color:      Color(0xFF0F1F1B),
 // //                 fontWeight: FontWeight.w500,
 // //               ),
 // //               maxLines: 1,
@@ -1206,10 +1207,10 @@
 // //         mainAxisSize: MainAxisSize.min,
 // //         children: [
 // //           CircularProgressIndicator(
-// //               color: Color(0xFF0C6B64), strokeWidth: 2.5),
+// //               color: Color(0xFF0B6B57), strokeWidth: 2.5),
 // //           SizedBox(height: 14),
 // //           Text('Loading wagers…',
-// //               style: TextStyle(color: Color(0xFF6B7280), fontSize: 13)),
+// //               style: TextStyle(color: Color(0xFF5B6B66), fontSize: 13)),
 // //         ],
 // //       ),
 // //     );
@@ -1229,18 +1230,18 @@
 // //         child: Column(
 // //           mainAxisSize: MainAxisSize.min,
 // //           children: [
-// //             const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+// //             const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF7A8984)),
 // //             const SizedBox(height: 12),
 // //             Text(message,
 // //                 textAlign: TextAlign.center,
-// //                 style: const TextStyle(color: Color(0xFF6B7280), fontSize: 14)),
+// //                 style: const TextStyle(color: Color(0xFF5B6B66), fontSize: 14)),
 // //             const SizedBox(height: 20),
 // //             ElevatedButton.icon(
 // //               onPressed: onRetry,
 // //               icon:  const Icon(Icons.refresh_rounded, size: 18),
 // //               label: const Text('Retry'),
 // //               style: ElevatedButton.styleFrom(
-// //                 backgroundColor: const Color(0xFF0C6B64),
+// //                 backgroundColor: const Color(0xFF0B6B57),
 // //                 foregroundColor: Colors.white,
 // //                 shape: RoundedRectangleBorder(
 // //                     borderRadius: BorderRadius.circular(10)),
@@ -1264,10 +1265,10 @@
 // //       child: Column(
 // //         mainAxisSize: MainAxisSize.min,
 // //         children: [
-// //           Icon(Icons.search_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+// //           Icon(Icons.search_off_rounded, size: 48, color: Color(0xFF7A8984)),
 // //           SizedBox(height: 12),
 // //           Text('No active wagers found',
-// //               style: TextStyle(color: Color(0xFF6B7280), fontSize: 14)),
+// //               style: TextStyle(color: Color(0xFF5B6B66), fontSize: 14)),
 // //         ],
 // //       ),
 // //     );
@@ -1305,11 +1306,11 @@
 // class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
 //   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 //
-//   static const _bg        = Color(0xFFF4F6FB);
-//   static const _teal      = Color(0xFF0C6B64);
-//   static const _tealLight = Color(0xFFE0F5F3);
-//   static const _textDark  = Color(0xFF1F2937);
-//   static const _textMuted = Color(0xFF6B7280);
+//   static const _bg        = Color(0xFFF4F6F5);
+//   static const _teal      = Color(0xFF0B6B57);
+//   static const _tealLight = Color(0xFFE1F2EC);
+//   static const _textDark  = Color(0xFF0F1F1B);
+//   static const _textMuted = Color(0xFF5B6B66);
 //
 //   List<Map<String, dynamic>> _all      = [];
 //   List<Map<String, dynamic>> _filtered = [];
@@ -1731,7 +1732,7 @@
 //       debugPrint('❌ [CLOCK-IN] Selfie capture failed or cancelled');
 //       _showSnack(
 //         '📸 Selfie required to clock in',
-//         const Color(0xFFDC2626),
+//         const Color(0xFFB42318),
 //       );
 //       return;
 //     }
@@ -1742,7 +1743,7 @@
 //       debugPrint('⚠️ [CLOCK-IN] Selfie base64 is ${selfieSizeKB.toStringAsFixed(1)} KB - may be too large');
 //       _showSnack(
 //         '⚠️ Selfie too large (${selfieSizeKB.toStringAsFixed(0)} KB). Please try again.',
-//         const Color(0xFFD97706),
+//         const Color(0xFFB45309),
 //       );
 //       return;
 //     }
@@ -1832,19 +1833,19 @@
 //
 //         _showSnack(
 //           '✅ $wagerName clocked in at $attendanceInTime with selfie',
-//           const Color(0xFF059669),
+//           const Color(0xFF1F9D78),
 //         );
 //       } else {
 //         debugPrint('❌ [CLOCK-IN] FAILED — status ${response.statusCode}');
 //         _showSnack(
 //           'Clock-in failed (${response.statusCode})',
-//           const Color(0xFFDC2626),
+//           const Color(0xFFB42318),
 //         );
 //       }
 //     } catch (e, stack) {
 //       debugPrint('❌ [CLOCK-IN] EXCEPTION: $e');
 //       debugPrint('❌ [CLOCK-IN] Stack: $stack');
-//       _showSnack('Clock-in error: $e', const Color(0xFFDC2626));
+//       _showSnack('Clock-in error: $e', const Color(0xFFB42318));
 //     } finally {
 //       setState(() => _clockInLoading.remove(wagerId));
 //       debugPrint('🟢 [CLOCK-IN] ===== END =====');
@@ -1867,7 +1868,7 @@
 //       debugPrint('❌ [CLOCK-OUT] Selfie capture failed or cancelled');
 //       _showSnack(
 //         '📸 Selfie required to clock out',
-//         const Color(0xFFDC2626),
+//         const Color(0xFFB42318),
 //       );
 //       return;
 //     }
@@ -1878,7 +1879,7 @@
 //       debugPrint('⚠️ [CLOCK-OUT] Selfie base64 is ${selfieSizeKB.toStringAsFixed(1)} KB - may be too large');
 //       _showSnack(
 //         '⚠️ Selfie too large (${selfieSizeKB.toStringAsFixed(0)} KB). Please try again.',
-//         const Color(0xFFD97706),
+//         const Color(0xFFB45309),
 //       );
 //       return;
 //     }
@@ -1968,19 +1969,19 @@
 //
 //         _showSnack(
 //           '✅ $wagerName clocked out at $attendanceOutTime (Total: $totalTime) with selfie',
-//           const Color(0xFF059669),
+//           const Color(0xFF1F9D78),
 //         );
 //       } else {
 //         debugPrint('❌ [CLOCK-OUT] FAILED — status ${response.statusCode}');
 //         _showSnack(
 //           'Clock-out failed (${response.statusCode})',
-//           const Color(0xFFDC2626),
+//           const Color(0xFFB42318),
 //         );
 //       }
 //     } catch (e, stack) {
 //       debugPrint('❌ [CLOCK-OUT] EXCEPTION: $e');
 //       debugPrint('❌ [CLOCK-OUT] Stack: $stack');
-//       _showSnack('Clock-out error: $e', const Color(0xFFDC2626));
+//       _showSnack('Clock-out error: $e', const Color(0xFFB42318));
 //     } finally {
 //       setState(() => _clockOutLoading.remove(wagerId));
 //       debugPrint('🔴 [CLOCK-OUT] ===== END =====');
@@ -2185,7 +2186,7 @@
 //       width:   double.infinity,
 //       padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
 //       decoration: const BoxDecoration(
-//         color:        Color(0xFF0C6B64),
+//         color:        Color(0xFF0B6B57),
 //         borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
 //       ),
 //       child: Column(
@@ -2208,7 +2209,7 @@
 //           const SizedBox(height: 4),
 //           Text(
 //             loading ? 'Fetching records…' : '$count active wager(s)',
-//             style: const TextStyle(color: Color(0xFFB2DDD9), fontSize: 13),
+//             style: const TextStyle(color: Color(0xFF3DAF93), fontSize: 13),
 //           ),
 //         ],
 //       ),
@@ -2229,18 +2230,18 @@
 //       padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
 //       child: TextField(
 //         controller: controller,
-//         style: const TextStyle(fontSize: 14, color: Color(0xFF1F2937)),
+//         style: const TextStyle(fontSize: 14, color: Color(0xFF0F1F1B)),
 //         decoration: InputDecoration(
 //           hintText:   'Search by name, father name or ID…',
-//           hintStyle:  const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+//           hintStyle:  const TextStyle(color: Color(0xFF7A8984), fontSize: 14),
 //           prefixIcon: const Icon(Icons.search_rounded,
-//               color: Color(0xFF6B7280), size: 20),
+//               color: Color(0xFF5B6B66), size: 20),
 //           suffixIcon: ValueListenableBuilder(
 //             valueListenable: controller,
 //             builder: (_, v, __) => v.text.isNotEmpty
 //                 ? IconButton(
 //               icon: const Icon(Icons.close_rounded,
-//                   size: 18, color: Color(0xFF6B7280)),
+//                   size: 18, color: Color(0xFF5B6B66)),
 //               onPressed: () => controller.clear(),
 //             )
 //                 : const SizedBox.shrink(),
@@ -2254,11 +2255,11 @@
 //           ),
 //           enabledBorder: OutlineInputBorder(
 //             borderRadius: BorderRadius.circular(12),
-//             borderSide:   const BorderSide(color: Color(0xFFE5E7EB)),
+//             borderSide:   const BorderSide(color: Color(0xFFE3E8E6)),
 //           ),
 //           focusedBorder: OutlineInputBorder(
 //             borderRadius: BorderRadius.circular(12),
-//             borderSide:   const BorderSide(color: Color(0xFF0C6B64), width: 1.5),
+//             borderSide:   const BorderSide(color: Color(0xFF0B6B57), width: 1.5),
 //           ),
 //         ),
 //       ),
@@ -2280,10 +2281,10 @@
 //   final VoidCallback  onClockIn;
 //   final VoidCallback  onClockOut;
 //
-//   static const _teal      = Color(0xFF0C6B64);
-//   static const _tealLight = Color(0xFFE0F5F3);
-//   static const _textDark  = Color(0xFF1F2937);
-//   static const _textMuted = Color(0xFF6B7280);
+//   static const _teal      = Color(0xFF0B6B57);
+//   static const _tealLight = Color(0xFFE1F2EC);
+//   static const _textDark  = Color(0xFF0F1F1B);
+//   static const _textMuted = Color(0xFF5B6B66);
 //
 //   const _WagerCard({
 //     required this.wager,
@@ -2408,7 +2409,7 @@
 //             ),
 //           ),
 //
-//           const Divider(height: 1, thickness: 1, color: Color(0xFFF3F4F6)),
+//           const Divider(height: 1, thickness: 1, color: Color(0xFFF4F6F5)),
 //
 //           // ── Detail rows ─────────────────────────────────────────────────
 //           Padding(
@@ -2445,15 +2446,15 @@
 //                       height: 14,
 //                       child:  CircularProgressIndicator(
 //                         strokeWidth: 2,
-//                         color:       Color(0xFF0C6B64),
+//                         color:       Color(0xFF0B6B57),
 //                       ),
 //                     )
 //                         : const Icon(Icons.login_rounded, size: 16),
 //                     label: Text(clockInLoading ? 'Posting…' : 'Clock In'),
 //                     style: OutlinedButton.styleFrom(
-//                       foregroundColor: const Color(0xFF0C6B64),
+//                       foregroundColor: const Color(0xFF0B6B57),
 //                       side: const BorderSide(
-//                           color: Color(0xFF0C6B64), width: 1.5),
+//                           color: Color(0xFF0B6B57), width: 1.5),
 //                       shape: RoundedRectangleBorder(
 //                           borderRadius: BorderRadius.circular(10)),
 //                       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -2473,15 +2474,15 @@
 //                       height: 14,
 //                       child:  CircularProgressIndicator(
 //                         strokeWidth: 2,
-//                         color:       Color(0xFFDC2626),
+//                         color:       Color(0xFFB42318),
 //                       ),
 //                     )
 //                         : const Icon(Icons.logout_rounded, size: 16),
 //                     label: Text(clockOutLoading ? 'Posting…' : 'Clock Out'),
 //                     style: OutlinedButton.styleFrom(
-//                       foregroundColor: const Color(0xFFDC2626),
+//                       foregroundColor: const Color(0xFFB42318),
 //                       side: const BorderSide(
-//                           color: Color(0xFFDC2626), width: 1.5),
+//                           color: Color(0xFFB42318), width: 1.5),
 //                       shape: RoundedRectangleBorder(
 //                           borderRadius: BorderRadius.circular(10)),
 //                       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -2521,7 +2522,7 @@
 //       child: Row(
 //         crossAxisAlignment: CrossAxisAlignment.start,
 //         children: [
-//           Icon(icon, size: 15, color: const Color(0xFF9CA3AF)),
+//           Icon(icon, size: 15, color: const Color(0xFF7A8984)),
 //           const SizedBox(width: 7),
 //           SizedBox(
 //             width: 82,
@@ -2529,7 +2530,7 @@
 //               label,
 //               style: const TextStyle(
 //                 fontSize:   12,
-//                 color:      Color(0xFF6B7280),
+//                 color:      Color(0xFF5B6B66),
 //                 fontWeight: FontWeight.w500,
 //               ),
 //             ),
@@ -2539,7 +2540,7 @@
 //               value,
 //               style: const TextStyle(
 //                 fontSize:   12,
-//                 color:      Color(0xFF1F2937),
+//                 color:      Color(0xFF0F1F1B),
 //                 fontWeight: FontWeight.w500,
 //               ),
 //               maxLines: 1,
@@ -2564,10 +2565,10 @@
 //         mainAxisSize: MainAxisSize.min,
 //         children: [
 //           CircularProgressIndicator(
-//               color: Color(0xFF0C6B64), strokeWidth: 2.5),
+//               color: Color(0xFF0B6B57), strokeWidth: 2.5),
 //           SizedBox(height: 14),
 //           Text('Loading wagers…',
-//               style: TextStyle(color: Color(0xFF6B7280), fontSize: 13)),
+//               style: TextStyle(color: Color(0xFF5B6B66), fontSize: 13)),
 //         ],
 //       ),
 //     );
@@ -2587,18 +2588,18 @@
 //         child: Column(
 //           mainAxisSize: MainAxisSize.min,
 //           children: [
-//             const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+//             const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF7A8984)),
 //             const SizedBox(height: 12),
 //             Text(message,
 //                 textAlign: TextAlign.center,
-//                 style: const TextStyle(color: Color(0xFF6B7280), fontSize: 14)),
+//                 style: const TextStyle(color: Color(0xFF5B6B66), fontSize: 14)),
 //             const SizedBox(height: 20),
 //             ElevatedButton.icon(
 //               onPressed: onRetry,
 //               icon:  const Icon(Icons.refresh_rounded, size: 18),
 //               label: const Text('Retry'),
 //               style: ElevatedButton.styleFrom(
-//                 backgroundColor: const Color(0xFF0C6B64),
+//                 backgroundColor: const Color(0xFF0B6B57),
 //                 foregroundColor: Colors.white,
 //                 shape: RoundedRectangleBorder(
 //                     borderRadius: BorderRadius.circular(10)),
@@ -2622,10 +2623,10 @@
 //       child: Column(
 //         mainAxisSize: MainAxisSize.min,
 //         children: [
-//           Icon(Icons.search_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+//           Icon(Icons.search_off_rounded, size: 48, color: Color(0xFF7A8984)),
 //           SizedBox(height: 12),
 //           Text('No active wagers found',
-//               style: TextStyle(color: Color(0xFF6B7280), fontSize: 14)),
+//               style: TextStyle(color: Color(0xFF5B6B66), fontSize: 14)),
 //         ],
 //       ),
 //     );
@@ -2659,11 +2660,10 @@ class WagersAttendanceScreen extends StatefulWidget {
 }
 
 class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
-  static const _bg        = Color(0xFFF4F6FB);
-  static const _teal      = Color(0xFF0C6B64);
-  static const _tealLight = Color(0xFFE0F5F3);
-  static const _textDark  = Color(0xFF1F2937);
-  static const _textMuted = Color(0xFF6B7280);
+  static const _bg        = Color(0xFFF4F6F5);
+  static const _teal      = Color(0xFF0B6B57);
+  static const _tealLight = Color(0xFFE1F2EC);
+  static const _textDark  = Color(0xFF0F1F1B);
 
   List<Map<String, dynamic>> _all      = [];
   List<Map<String, dynamic>> _filtered = [];
@@ -3073,7 +3073,7 @@ class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
       debugPrint('❌ [CLOCK-IN] Selfie capture failed or cancelled');
       _showSnack(
         '📸 Selfie required to clock in',
-        const Color(0xFFDC2626),
+        const Color(0xFFB42318),
       );
       return;
     }
@@ -3083,7 +3083,7 @@ class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
       debugPrint('⚠️ [CLOCK-IN] Selfie base64 is ${selfieSizeKB.toStringAsFixed(1)} KB - may be too large');
       _showSnack(
         '⚠️ Selfie too large (${selfieSizeKB.toStringAsFixed(0)} KB). Please try again.',
-        const Color(0xFFD97706),
+        const Color(0xFFB45309),
       );
       return;
     }
@@ -3170,19 +3170,19 @@ class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
 
         _showSnack(
           '✅ $wagerName clocked in at $attendanceInTime with selfie',
-          const Color(0xFF059669),
+          const Color(0xFF1F9D78),
         );
       } else {
         debugPrint('❌ [CLOCK-IN] FAILED — status ${response.statusCode}');
         _showSnack(
           'Clock-in failed (${response.statusCode})',
-          const Color(0xFFDC2626),
+          const Color(0xFFB42318),
         );
       }
     } catch (e, stack) {
       debugPrint('❌ [CLOCK-IN] EXCEPTION: $e');
       debugPrint('❌ [CLOCK-IN] Stack: $stack');
-      _showSnack('Clock-in error: $e', const Color(0xFFDC2626));
+      _showSnack('Clock-in error: $e', const Color(0xFFB42318));
     } finally {
       setState(() => _clockInLoading.remove(wagerId));
       debugPrint('🟢 [CLOCK-IN] ===== END =====');
@@ -3204,7 +3204,7 @@ class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
       debugPrint('❌ [CLOCK-OUT] Selfie capture failed or cancelled');
       _showSnack(
         '📸 Selfie required to clock out',
-        const Color(0xFFDC2626),
+        const Color(0xFFB42318),
       );
       return;
     }
@@ -3214,7 +3214,7 @@ class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
       debugPrint('⚠️ [CLOCK-OUT] Selfie base64 is ${selfieSizeKB.toStringAsFixed(1)} KB - may be too large');
       _showSnack(
         '⚠️ Selfie too large (${selfieSizeKB.toStringAsFixed(0)} KB). Please try again.',
-        const Color(0xFFD97706),
+        const Color(0xFFB45309),
       );
       return;
     }
@@ -3300,19 +3300,19 @@ class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
 
         _showSnack(
           '✅ $wagerName clocked out at $attendanceOutTime (Total: $totalTime) with selfie',
-          const Color(0xFF059669),
+          const Color(0xFF1F9D78),
         );
       } else {
         debugPrint('❌ [CLOCK-OUT] FAILED — status ${response.statusCode}');
         _showSnack(
           'Clock-out failed (${response.statusCode})',
-          const Color(0xFFDC2626),
+          const Color(0xFFB42318),
         );
       }
     } catch (e, stack) {
       debugPrint('❌ [CLOCK-OUT] EXCEPTION: $e');
       debugPrint('❌ [CLOCK-OUT] Stack: $stack');
-      _showSnack('Clock-out error: $e', const Color(0xFFDC2626));
+      _showSnack('Clock-out error: $e', const Color(0xFFB42318));
     } finally {
       setState(() => _clockOutLoading.remove(wagerId));
       debugPrint('🔴 [CLOCK-OUT] ===== END =====');
@@ -3439,7 +3439,7 @@ class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
         children: [
           // ── Gradient Header (same as terminate screen) ─────────────────────
           _WagersGradientHeader(
-            title:    'Wagers Attendance',
+            title:    'Wagers attendance',
             subtitle: '${_filtered.length} active wager(s)',
             icon:     Icons.fact_check_rounded,
             loading:  _loading,
@@ -3505,68 +3505,12 @@ class _WagersGradientHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color(0xFF3DAF93), Color(0xFF1A6E59)], // Navbar colors
-          begin:  Alignment.topLeft,
-          end:    Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.only(
-          bottomLeft:  Radius.circular(28),
-          bottomRight: Radius.circular(28),
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 20),
-          child: Row(
-            children: [
-              // Back button
-              GestureDetector(
-                onTap: () => Get.back(),
-                child: Container(
-                  width: 42, height: 42,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: const Icon(Icons.arrow_back_ios_new_rounded,
-                      color: Colors.white, size: 18),
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Title + subtitle
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title,
-                        style: const TextStyle(
-                            fontSize:   22,
-                            fontWeight: FontWeight.w700,
-                            color:      Colors.white)),
-                    const SizedBox(height: 2),
-                    Text(loading ? 'Fetching records…' : subtitle,
-                        style: const TextStyle(
-                            fontSize: 13, color: Colors.white70)),
-                  ],
-                ),
-              ),
-              // Right icon badge
-              Container(
-                width: 42, height: 42,
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(icon, color: Colors.white, size: 20),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return AppBanner(
+      eyebrow: 'TimeKeeper',
+      title: title,
+      subtitle: subtitle,
+      leading: BannerBackButton(onTap: () => Get.back()),
+      action: loading ? const BannerPill(label: 'Loading…', dot: Color(0xFF93C5FD)) : null,
     );
   }
 }
@@ -3584,18 +3528,18 @@ class _SearchBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
       child: TextField(
         controller: controller,
-        style: const TextStyle(fontSize: 14, color: Color(0xFF1F2937)),
+        style: const TextStyle(fontSize: 14, color: Color(0xFF0F1F1B)),
         decoration: InputDecoration(
           hintText:   'Search by name, father name or ID…',
-          hintStyle:  const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+          hintStyle:  const TextStyle(color: Color(0xFF7A8984), fontSize: 14),
           prefixIcon: const Icon(Icons.search_rounded,
-              color: Color(0xFF6B7280), size: 20),
+              color: Color(0xFF5B6B66), size: 20),
           suffixIcon: ValueListenableBuilder(
             valueListenable: controller,
             builder: (_, v, __) => v.text.isNotEmpty
                 ? IconButton(
               icon: const Icon(Icons.close_rounded,
-                  size: 18, color: Color(0xFF6B7280)),
+                  size: 18, color: Color(0xFF5B6B66)),
               onPressed: () => controller.clear(),
             )
                 : const SizedBox.shrink(),
@@ -3609,11 +3553,11 @@ class _SearchBar extends StatelessWidget {
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide:   const BorderSide(color: Color(0xFFE5E7EB)),
+            borderSide:   const BorderSide(color: Color(0xFFE3E8E6)),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide:   const BorderSide(color: Color(0xFF0C6B64), width: 1.5),
+            borderSide:   const BorderSide(color: Color(0xFF0B6B57), width: 1.5),
           ),
         ),
       ),
@@ -3635,10 +3579,9 @@ class _WagerCard extends StatelessWidget {
   final VoidCallback  onClockIn;
   final VoidCallback  onClockOut;
 
-  static const _teal      = Color(0xFF0C6B64);
-  static const _tealLight = Color(0xFFE0F5F3);
-  static const _textDark  = Color(0xFF1F2937);
-  static const _textMuted = Color(0xFF6B7280);
+  static const _teal      = Color(0xFF0B6B57);
+  static const _tealLight = Color(0xFFE1F2EC);
+  static const _textDark  = Color(0xFF0F1F1B);
 
   const _WagerCard({
     required this.wager,
@@ -3763,7 +3706,7 @@ class _WagerCard extends StatelessWidget {
             ),
           ),
 
-          const Divider(height: 1, thickness: 1, color: Color(0xFFF3F4F6)),
+          const Divider(height: 1, thickness: 1, color: Color(0xFFF4F6F5)),
 
           // ── Detail rows ─────────────────────────────────────────────────
           Padding(
@@ -3800,15 +3743,15 @@ class _WagerCard extends StatelessWidget {
                       height: 14,
                       child:  CircularProgressIndicator(
                         strokeWidth: 2,
-                        color:       Color(0xFF0C6B64),
+                        color:       Color(0xFF0B6B57),
                       ),
                     )
                         : const Icon(Icons.login_rounded, size: 16),
                     label: Text(clockInLoading ? 'Posting…' : 'Clock In'),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF0C6B64),
+                      foregroundColor: const Color(0xFF0B6B57),
                       side: const BorderSide(
-                          color: Color(0xFF0C6B64), width: 1.5),
+                          color: Color(0xFF0B6B57), width: 1.5),
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10)),
                       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -3828,15 +3771,15 @@ class _WagerCard extends StatelessWidget {
                       height: 14,
                       child:  CircularProgressIndicator(
                         strokeWidth: 2,
-                        color:       Color(0xFFDC2626),
+                        color:       Color(0xFFB42318),
                       ),
                     )
                         : const Icon(Icons.logout_rounded, size: 16),
                     label: Text(clockOutLoading ? 'Posting…' : 'Clock Out'),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFFDC2626),
+                      foregroundColor: const Color(0xFFB42318),
                       side: const BorderSide(
-                          color: Color(0xFFDC2626), width: 1.5),
+                          color: Color(0xFFB42318), width: 1.5),
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10)),
                       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -3876,7 +3819,7 @@ class _DetailRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 15, color: const Color(0xFF9CA3AF)),
+          Icon(icon, size: 15, color: const Color(0xFF7A8984)),
           const SizedBox(width: 7),
           SizedBox(
             width: 82,
@@ -3884,7 +3827,7 @@ class _DetailRow extends StatelessWidget {
               label,
               style: const TextStyle(
                 fontSize:   12,
-                color:      Color(0xFF6B7280),
+                color:      Color(0xFF5B6B66),
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -3894,7 +3837,7 @@ class _DetailRow extends StatelessWidget {
               value,
               style: const TextStyle(
                 fontSize:   12,
-                color:      Color(0xFF1F2937),
+                color:      Color(0xFF0F1F1B),
                 fontWeight: FontWeight.w500,
               ),
               maxLines: 1,
@@ -3919,10 +3862,10 @@ class _LoadingView extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           CircularProgressIndicator(
-              color: Color(0xFF0C6B64), strokeWidth: 2.5),
+              color: Color(0xFF0B6B57), strokeWidth: 2.5),
           SizedBox(height: 14),
           Text('Loading wagers…',
-              style: TextStyle(color: Color(0xFF6B7280), fontSize: 13)),
+              style: TextStyle(color: Color(0xFF5B6B66), fontSize: 13)),
         ],
       ),
     );
@@ -3942,18 +3885,18 @@ class _ErrorView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+            const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF7A8984)),
             const SizedBox(height: 12),
             Text(message,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xFF6B7280), fontSize: 14)),
+                style: const TextStyle(color: Color(0xFF5B6B66), fontSize: 14)),
             const SizedBox(height: 20),
             ElevatedButton.icon(
               onPressed: onRetry,
               icon:  const Icon(Icons.refresh_rounded, size: 18),
               label: const Text('Retry'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0C6B64),
+                backgroundColor: const Color(0xFF0B6B57),
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10)),
@@ -3977,10 +3920,10 @@ class _EmptyView extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.search_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+          Icon(Icons.search_off_rounded, size: 48, color: Color(0xFF7A8984)),
           SizedBox(height: 12),
           Text('No active wagers found',
-              style: TextStyle(color: Color(0xFF6B7280), fontSize: 14)),
+              style: TextStyle(color: Color(0xFF5B6B66), fontSize: 14)),
         ],
       ),
     );

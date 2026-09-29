@@ -1,5 +1,6 @@
 // import 'dart:convert';
 // import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 // import 'package:flutter/services.dart';
 // import 'package:http/http.dart' as http;
 // import 'package:shared_preferences/shared_preferences.dart';
@@ -1910,7 +1911,7 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Expense claim submitted successfully!'),
+            content: const Text('Expense claim submitted successfully.'),
             backgroundColor: _primary,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
@@ -1999,6 +2000,107 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen>
     ));
 
     return Scaffold(
+      // Sticky bottom action bar (approved preview) — same Reset / Submit widgets
+      bottomNavigationBar: AppBottomBar(child: Row(
+                      children: [
+                        Expanded(
+                          flex: 4,
+                          child: GestureDetector(
+                            onTapDown: (_) {
+                              HapticFeedback.lightImpact();
+                              setState(() => _resetPressed = true);
+                            },
+                            onTapUp: (_) => setState(() => _resetPressed = false),
+                            onTapCancel: () =>
+                                setState(() => _resetPressed = false),
+                            onTap: _reset,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 100),
+                              height: 52,
+                              decoration: BoxDecoration(
+                                color: _resetPressed
+                                    ? AppColors.cyanMid
+                                    : AppColors.cardBg,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                    color: _borderColor, width: 1.5),
+                              ),
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.replay_rounded,
+                                      color: _textDark, size: 18),
+                                  SizedBox(width: 8),
+                                  Text('Reset',
+                                      style: TextStyle(
+                                          color: _textDark,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          flex: 6,
+                          child: GestureDetector(
+                            onTapDown: (_) {
+                              if (_submitting) return;
+                              HapticFeedback.lightImpact();
+                              setState(() => _submitPressed = true);
+                            },
+                            onTapUp: (_) =>
+                                setState(() => _submitPressed = false),
+                            onTapCancel: () =>
+                                setState(() => _submitPressed = false),
+                            onTap: _submitting ? null : _submit,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 100),
+                              height: 52,
+                              decoration: BoxDecoration(
+                                color: _submitPressed ? _primaryDark : _primary,
+                                borderRadius: BorderRadius.circular(16),
+                                boxShadow: _submitPressed
+                                    ? []
+                                    : [
+                                  BoxShadow(
+                                    color: _primary.withOpacity(0.35),
+                                    blurRadius: 14,
+                                    offset: const Offset(0, 5),
+                                  ),
+                                ],
+                              ),
+                              child: _submitting
+                                  ? const Center(
+                                child: SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    color: AppColors.textOnDark,
+                                    strokeWidth: 2.5,
+                                  ),
+                                ),
+                              )
+                                  : const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.send_rounded,
+                                      color: AppColors.textOnDark, size: 18),
+                                  SizedBox(width: 8),
+                                  Text('Submit',
+                                      style: TextStyle(
+                                          color: AppColors.textOnDark,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 0.2)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )),
       backgroundColor: _bgColor,
       body: FadeTransition(
         opacity: _fadeAnim,
@@ -2288,107 +2390,7 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen>
                     const Divider(color: _borderColor, height: 1),
                     const SizedBox(height: 20),
 
-                    // ── Bottom buttons ─────────────────────────────────
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 4,
-                          child: GestureDetector(
-                            onTapDown: (_) {
-                              HapticFeedback.lightImpact();
-                              setState(() => _resetPressed = true);
-                            },
-                            onTapUp: (_) => setState(() => _resetPressed = false),
-                            onTapCancel: () =>
-                                setState(() => _resetPressed = false),
-                            onTap: _reset,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 100),
-                              height: 52,
-                              decoration: BoxDecoration(
-                                color: _resetPressed
-                                    ? AppColors.cyanMid
-                                    : AppColors.cardBg,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                    color: _borderColor, width: 1.5),
-                              ),
-                              child: const Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.replay_rounded,
-                                      color: _textDark, size: 18),
-                                  SizedBox(width: 8),
-                                  Text('Reset',
-                                      style: TextStyle(
-                                          color: _textDark,
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w700)),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 6,
-                          child: GestureDetector(
-                            onTapDown: (_) {
-                              if (_submitting) return;
-                              HapticFeedback.lightImpact();
-                              setState(() => _submitPressed = true);
-                            },
-                            onTapUp: (_) =>
-                                setState(() => _submitPressed = false),
-                            onTapCancel: () =>
-                                setState(() => _submitPressed = false),
-                            onTap: _submitting ? null : _submit,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 100),
-                              height: 52,
-                              decoration: BoxDecoration(
-                                color: _submitPressed ? _primaryDark : _primary,
-                                borderRadius: BorderRadius.circular(16),
-                                boxShadow: _submitPressed
-                                    ? []
-                                    : [
-                                  BoxShadow(
-                                    color: _primary.withOpacity(0.35),
-                                    blurRadius: 14,
-                                    offset: const Offset(0, 5),
-                                  ),
-                                ],
-                              ),
-                              child: _submitting
-                                  ? const Center(
-                                child: SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child: CircularProgressIndicator(
-                                    color: AppColors.textOnDark,
-                                    strokeWidth: 2.5,
-                                  ),
-                                ),
-                              )
-                                  : const Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.send_rounded,
-                                      color: AppColors.textOnDark, size: 18),
-                                  SizedBox(width: 8),
-                                  Text('Submit',
-                                      style: TextStyle(
-                                          color: AppColors.textOnDark,
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: 0.2)),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+
                   ],
                 ),
               ),
@@ -2401,83 +2403,14 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen>
 
   // ── Header ─────────────────────────────────────────────────────────────
   Widget _buildHeader() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.primary,
-            AppColors.cyan,
-            AppColors.cyanBright,
-            AppColors.greenTeal,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
-      ),
-      child: Stack(
-        children: [
-          Positioned(top: -40, right: -30, child: _decorCircle(160, 0.08)),
-          Positioned(bottom: -40, left: -20, child: _decorCircle(110, 0.06)),
-          SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => Navigator.pop(context),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.18),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.white.withOpacity(0.25)),
-                      ),
-                      child: const Icon(Icons.arrow_back_ios_new_rounded,
-                          color: Colors.white, size: 18),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'New Expense Claim',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        Text(
-                          _empName.isNotEmpty ? _empName : 'Loading…',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            color: Colors.white.withOpacity(0.75),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return AppBanner(
+      eyebrow: 'Requests · Expenses',
+      title: 'New expense claim',
+      subtitle: _empName.isNotEmpty ? _empName : 'Loading…',
+      leading: BannerBackButton(onTap: () => Navigator.pop(context)),
     );
   }
 
-  Widget _decorCircle(double size, double opacity) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-        shape: BoxShape.circle, color: Colors.white.withOpacity(opacity)),
-  );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

@@ -142,7 +142,7 @@ class RouteStatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final onRoute = status.isOnRoute;
 
-    final bgColor   = onRoute ? const Color(0xFF1E8A5E) : const Color(0xFFDC2626);
+    final bgColor   = onRoute ? const Color(0xFF0B6B57) : const Color(0xFFB42318);
     final label     = onRoute ? 'ON ROUTE' : 'OFF ROUTE';
     final icon      = onRoute ? Icons.check_circle_rounded : Icons.error_rounded;
 

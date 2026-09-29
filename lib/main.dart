@@ -4,6 +4,7 @@
 // import 'dart:convert';
 // import 'dart:ui';
 // import 'package:flutter/material.dart';
+import 'AppColors.dart';
 // import 'package:get/get.dart';
 // import 'package:shared_preferences/shared_preferences.dart';
 // import 'package:firebase_core/firebase_core.dart';
@@ -690,6 +691,9 @@ class MyApp extends StatelessWidget {
     return GetMaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'GPS Workforce Monitor',
+      theme: AppColors.lightTheme,
+      defaultTransition: Transition.cupertino,
+      transitionDuration: const Duration(milliseconds: 280),
       initialRoute: loginVM.currentUser.value != null
           ? loginVM.getHomeRoute()
           : routeCodeScreen,

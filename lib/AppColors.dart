@@ -1,99 +1,106 @@
 import 'package:flutter/material.dart';
 
 /// ============================================================
-/// AppColors — GPS Workforce Monitor
-/// Theme aligned with Navbar gradient:
+/// AppColors — GPS Workforce Monitor (approved redesign)
 ///
-///   ① Teal Light (navbar gradient start)  →  #3DAF93
-///   ② Teal Dark  (navbar gradient end)    →  #1A6E59
-///   ③ Green Dot  (sync indicator)         →  #4ADE80
+/// Refined forest-green brand system. Every legacy token name is
+/// preserved so existing screens pick up the new palette without
+/// any logic change.
 ///
-///  Usage rule:
-///   • Gradients & AppBar/headers  → tealLight (#3DAF93) ➜ tealDark (#1A6E59)
-///   • Primary actions/FAB         → tealLight (#3DAF93)
-///   • Success / active / online   → greenDot (#4ADE80)
-///   • Deep anchors / dark text    → tealDark (#1A6E59)
-///   • Surfaces / backgrounds      → very light teal wash
+///   Primary action      → tealLight  (#0B6B57)
+///   Signature banner    → brandGradient (#11624F → #0C5143 → #083C32)
+///   Success / synced    → greenDotDk (#11652F)
+///   Surfaces            → surface (#F4F6F5) / cardBg (#FFFFFF)
 /// ============================================================
 class AppColors {
   AppColors._();
 
-  // ── ① Teal Light  (Navbar gradient start — primary brand color) ───────────
-  static const Color tealLight   = Color(0xFF3DAF93); // navbar gradient start
-  static const Color tealMid     = Color(0xFF2E9E82); // mid teal
-  static const Color tealLighter = Color(0xFF5DC4A8); // lighter teal highlight
-  static const Color tealSurface = Color(0xFFE0F5F1); // very light teal surface
-  static const Color tealTint    = Color(0xFFB2E8DC); // mid tint for chips/badges
+  // ── Primary green ─────────────────────────────────────────────────────────
+  static const Color tealLight   = Color(0xFF0B6B57); // primary action
+  static const Color tealMid     = Color(0xFF0A5F4D); // pressed / deeper primary
+  static const Color tealLighter = Color(0xFF3DAF93); // brand accent
+  static const Color tealSurface = Color(0xFFE1F2EC); // selected surface
+  static const Color tealTint    = Color(0xFFCFE9E0); // chips / badges
 
-  // ── ② Teal Dark  (Navbar gradient end — deep anchor color) ───────────────
-  static const Color tealDark    = Color(0xFF1A6E59); // navbar gradient end
-  static const Color tealDarker  = Color(0xFF124D3E); // darkest shade for text
-  static const Color tealDarkLt  = Color(0xFFD0EEE8); // light surface from dark teal
+  // ── Deep green (banner) ───────────────────────────────────────────────────
+  static const Color tealDark    = Color(0xFF0C5143); // banner mid
+  static const Color tealDarker  = Color(0xFF083C32); // banner end / deep text
+  static const Color tealDarkLt  = Color(0xFFDDF0E9); // light surface
 
-  // ── ③ Green Dot  (Sync/online indicator) ──────────────────────────────────
-  static const Color greenDot    = Color(0xFF4ADE80); // active/online indicator
-  static const Color greenDotDk  = Color(0xFF22C55E); // deeper green for text
-  static const Color greenDotLt  = Color(0xFFDCFCE7); // light green surface
+  // ── Status green (calm) ───────────────────────────────────────────────────
+  static const Color greenDot    = Color(0xFF1F9D78); // live / on-duty dot
+  static const Color greenDotDk  = Color(0xFF11652F); // success text
+  static const Color greenDotLt  = Color(0xFFDDF3E6); // success surface
+
+  // ── Banner tokens ─────────────────────────────────────────────────────────
+  static const Color bannerStart = Color(0xFF11624F);
+  static const Color bannerMid   = Color(0xFF0C5143);
+  static const Color bannerEnd   = Color(0xFF083C32);
+  static const Color bannerGlow  = Color(0xFF4AC4A0);
+  static const Color bannerEyebrow = Color(0xFF8FE3C6);
 
   // ── Gradients ─────────────────────────────────────────────────────────────
-
-  /// 🎨 MAIN brand gradient — matches Navbar exactly (tealLight → tealDark)
+  /// Signature banner gradient (used by AppBanner and all legacy headers)
   static const LinearGradient brandGradient = LinearGradient(
-    colors: [tealLight, tealDark],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
+    colors: [bannerStart, bannerMid, bannerEnd],
+    stops: [0.0, 0.48, 1.0],
+    begin: Alignment(-0.6, -1.0),
+    end: Alignment(0.6, 1.0),
   );
 
-  /// Header / AppBar gradient — same as Navbar
-  static const LinearGradient headerGradient = LinearGradient(
-    colors: [tealLight, tealDark],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
+  static const LinearGradient headerGradient = brandGradient;
 
-  /// Subtle page-bg gradient (very soft teal wash)
+  /// Page background (flat ground)
   static const LinearGradient bgGradient = LinearGradient(
-    colors: [Color(0xFFEAF8F4), Color(0xFFE0F5F1)],
+    colors: [Color(0xFFF4F6F5), Color(0xFFF4F6F5)],
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
   );
 
-  /// Teal Light → Teal Mid  (button/FAB gradient)
+  /// Primary button — solid primary (kept as gradient for compatibility)
   static const LinearGradient primaryButtonGradient = LinearGradient(
-    colors: [tealLight, tealMid],
+    colors: [tealLight, tealLight],
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
   );
 
-  /// GreenDot → TealLight  (success states, clock-in buttons)
+  /// Success — calm deep green
   static const LinearGradient successGradient = LinearGradient(
-    colors: [greenDotDk, greenDot, tealLighter],
+    colors: [bannerStart, tealLight],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   // ── Surface / Background ──────────────────────────────────────────────────
-  static const Color surface   = Color(0xFFEFF9F6); // very light teal-white
+  static const Color surface   = Color(0xFFF4F6F5);
   static const Color cardBg    = Color(0xFFFFFFFF);
-  static const Color divider   = Color(0xFFB2E8DC); // teal-tinted divider
+  static const Color divider   = Color(0xFFE3E8E6);
+  static const Color border    = Color(0xFFD5DDDA);
 
   // ── Text ──────────────────────────────────────────────────────────────────
-  static const Color textPrimary   = Color(0xFF0D2B23); // very dark teal-navy
-  static const Color textSecondary = Color(0xFF4A7A6E); // muted teal-grey
+  static const Color textPrimary   = Color(0xFF0F1F1B);
+  static const Color textSecondary = Color(0xFF5B6B66);
+  static const Color textMuted     = Color(0xFF7A8984);
   static const Color textOnDark    = Color(0xFFFFFFFF);
-  static const Color textTeal      = Color(0xFF1A6E59); // tealDark for labels
+  static const Color textTeal      = Color(0xFF0B6B57);
 
   // ── Status ────────────────────────────────────────────────────────────────
-  static const Color success  = Color(0xFF4ADE80); // greenDot (online/sync)
-  static const Color warning  = Color(0xFFFFA726);
-  static const Color error    = Color(0xFFE53935);
-  static const Color info     = Color(0xFF3DAF93); // tealLight as info
+  static const Color success  = Color(0xFF11652F);
+  static const Color warning  = Color(0xFFB45309);
+  static const Color error    = Color(0xFFB42318);
+  static const Color info     = Color(0xFF1C43A8);
 
-  // ── Icon-background tints  (chips, quick-action tiles) ───────────────────
-  static const Color iconBgTeal      = Color(0xFFB2E8DC); // teal tint
-  static const Color iconBgGreen     = Color(0xFFDCFCE7); // greenDot tint
-  static const Color iconBgDarkTeal  = Color(0xFFD0EEE8); // dark teal tint
-  static const Color iconBgNeutral   = Color(0xFFD0EAE6); // neutral teal
+  static const Color successBg = Color(0xFFDDF3E6);
+  static const Color warningBg = Color(0xFFFDEBCF);
+  static const Color errorBg   = Color(0xFFFBE0E0);
+  static const Color infoBg    = Color(0xFFE1E9FB);
+  static const Color neutralBg = Color(0xFFEDF1EF);
+
+  // ── Icon-background tints ─────────────────────────────────────────────────
+  static const Color iconBgTeal      = Color(0xFFE1F2EC);
+  static const Color iconBgGreen     = Color(0xFFDDF3E6);
+  static const Color iconBgDarkTeal  = Color(0xFFDDF0E9);
+  static const Color iconBgNeutral   = Color(0xFFEDF1EF);
 
   // Back-compat aliases (so existing screens don't break)
   static const Color cyan            = tealLight;
@@ -120,22 +127,24 @@ class AppColors {
   /// Card shadow with teal base
   static List<BoxShadow> get cardShadow => [
     BoxShadow(
-      color: tealLight.withOpacity(0.14),
-      blurRadius: 20,
-      offset: const Offset(0, 8),
+      color: bannerMid.withOpacity(0.10),
+      blurRadius: 30,
+      spreadRadius: -18,
+      offset: const Offset(0, 14),
     ),
     BoxShadow(
-      color: Colors.black.withOpacity(0.04),
-      blurRadius: 6,
-      offset: const Offset(0, 2),
+      color: Colors.black.withOpacity(0.03),
+      blurRadius: 4,
+      offset: const Offset(0, 1),
     ),
   ];
 
   /// Glow for FABs, primary buttons — teal glow
   static List<BoxShadow> get cyanGlow => [
     BoxShadow(
-      color: tealLight.withOpacity(0.40),
-      blurRadius: 24,
+      color: tealLight.withOpacity(0.30),
+      blurRadius: 22,
+      spreadRadius: -10,
       offset: const Offset(0, 10),
     ),
   ];
@@ -143,8 +152,9 @@ class AppColors {
   /// Glow for success/clock-in buttons — green glow
   static List<BoxShadow> get greenGlow => [
     BoxShadow(
-      color: greenDot.withOpacity(0.40),
-      blurRadius: 24,
+      color: greenDot.withOpacity(0.25),
+      blurRadius: 22,
+      spreadRadius: -10,
       offset: const Offset(0, 10),
     ),
   ];
@@ -171,15 +181,105 @@ class AppColors {
       backgroundColor: tealDark,
       foregroundColor: textOnDark,
       elevation: 0,
+      centerTitle: false,
+      titleTextStyle: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: textOnDark, letterSpacing: -0.2),
+    ),
+    cardTheme: const CardThemeData(
+      color: cardBg,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(18)),
+        side: BorderSide(color: divider),
+      ),
+    ),
+    dialogTheme: const DialogThemeData(
+      backgroundColor: cardBg,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(26))),
+      titleTextStyle: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: textPrimary),
+      contentTextStyle: TextStyle(fontSize: 13.5, height: 1.45, color: textSecondary),
+    ),
+    chipTheme: const ChipThemeData(
+      backgroundColor: neutralBg,
+      selectedColor: tealSurface,
+      side: BorderSide.none,
+      labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: textPrimary),
+      shape: StadiumBorder(),
+    ),
+    tabBarTheme: const TabBarThemeData(
+      labelColor: tealLight,
+      unselectedLabelColor: textSecondary,
+      indicatorColor: tealLight,
+      labelStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+      unselectedLabelStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+    ),
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      backgroundColor: tealLight,
+      foregroundColor: Colors.white,
+      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(18))),
+    ),
+    listTileTheme: const ListTileThemeData(
+      iconColor: textSecondary,
+      titleTextStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: textPrimary),
+      subtitleTextStyle: TextStyle(fontSize: 12.5, color: textSecondary),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(14))),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith<Color>((s) => Colors.white),
+      trackColor: WidgetStateProperty.resolveWith<Color>(
+          (s) => s.contains(WidgetState.selected) ? tealLight : const Color(0xFFCFD8D4)),
+      trackOutlineColor: WidgetStateProperty.resolveWith<Color>((s) => Colors.transparent),
+    ),
+    datePickerTheme: const DatePickerThemeData(
+      backgroundColor: cardBg,
+      surfaceTintColor: Colors.transparent,
+      headerBackgroundColor: tealLight,
+      headerForegroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(26))),
+    ),
+    timePickerTheme: const TimePickerThemeData(
+      backgroundColor: cardBg,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(26))),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: cardBg,
+      surfaceTintColor: Colors.transparent,
+      showDragHandle: false,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+    ),
+    snackBarTheme: const SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: textPrimary,
+      contentTextStyle: TextStyle(color: Colors.white, fontSize: 13),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16))),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: textPrimary,
+        minimumSize: const Size(0, 52),
+        side: const BorderSide(color: border),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16))),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: tealLight,
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+      ),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         backgroundColor: tealLight,
         foregroundColor: textOnDark,
-        elevation: 4,
-        shadowColor: tealLight,
+        elevation: 0,
+        minimumSize: const Size(0, 52),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(12)),
+          borderRadius: BorderRadius.all(Radius.circular(16)),
         ),
       ),
     ),
@@ -188,23 +288,23 @@ class AppColors {
       fillColor: cardBg,
       prefixIconColor: tealLight,
       border: OutlineInputBorder(
-        borderRadius: const BorderRadius.all(Radius.circular(10)),
+        borderRadius: const BorderRadius.all(Radius.circular(14)),
         borderSide: BorderSide(color: divider, width: 1.2),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: const BorderRadius.all(Radius.circular(10)),
+        borderRadius: const BorderRadius.all(Radius.circular(14)),
         borderSide: BorderSide(color: divider, width: 1.2),
       ),
       focusedBorder: const OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(10)),
+        borderRadius: BorderRadius.all(Radius.circular(14)),
         borderSide: BorderSide(color: tealLight, width: 2),
       ),
       errorBorder: const OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(10)),
+        borderRadius: BorderRadius.all(Radius.circular(14)),
         borderSide: BorderSide(color: error, width: 1.5),
       ),
       focusedErrorBorder: const OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(10)),
+        borderRadius: BorderRadius.all(Radius.circular(14)),
         borderSide: BorderSide(color: error, width: 2),
       ),
     ),
@@ -220,6 +320,5 @@ class AppColors {
     ),
     progressIndicatorTheme: const ProgressIndicatorThemeData(color: tealLight),
     dividerColor: divider,
-    fontFamily: 'Poppins',
   );
 }

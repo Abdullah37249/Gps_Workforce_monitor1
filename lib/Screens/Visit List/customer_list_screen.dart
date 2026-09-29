@@ -7,6 +7,7 @@ import 'package:GPS_Workforce_Monitor/Screens/HomeScreenComponents/sidebar_drawe
 import 'package:GPS_Workforce_Monitor/Screens/Visit%20List/visits_list_screen.dart';
 
 import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
@@ -64,8 +65,11 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
       key: _scaffoldKey,
       backgroundColor: AppColors.surface,
       appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(80),
+        preferredSize: const Size.fromHeight(AppUi.bannerHeight),
         child: Obx(() => Navbar(
+          title: 'Prospects',
+          eyebrow: 'Field sales',
+          subtitle: 'Your customer list',
           userName: vm.empName.value.isEmpty ? 'Employee' : vm.empName.value,
           userInitials: vm.initials,
           scaffoldKey: _scaffoldKey,
@@ -128,29 +132,20 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
 
   Widget _buildHeader() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Prospects',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppColors.textPrimary, letterSpacing: -0.4)),
-                const SizedBox(height: 4),
-                Obx(() {
-                  final count = vm.customers.length;
-                  final serverCount = vm.customers.where((c) => c.posted).length;
-                  return Text(
-                    '$count customers${serverCount > 0 ? ' · $serverCount synced' : ''}',
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
-                  );
-                }),
-              ],
-            ),
-          ),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: AppCard(
+        lifted: true,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(children: [
+          const IconTile(icon: Icons.insights_rounded, size: 34),
+          const SizedBox(width: 10),
+          Expanded(child: Obx(() {
+            final count = vm.customers.length;
+            final serverCount = vm.customers.where((c) => c.posted).length;
+            return Text('$count customers${serverCount > 0 ? ' · $serverCount synced' : ''}', style: AppUi.title.copyWith(fontSize: 14));
+          })),
           _moduleSwitchButton(context),
-        ],
+        ]),
       ),
     );
   }
@@ -218,36 +213,9 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
   }
 
   Widget _buildLoadingState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              gradient: AppColors.brandGradient,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Padding(
-              padding: EdgeInsets.all(16),
-              child: CircularProgressIndicator(
-                color: Colors.white,
-                strokeWidth: 2.5,
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-          const Text(
-            'Loading customers…',
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      child: AppLoadingList(count: 3, message: 'Loading customers…'),
     );
   }
 
@@ -314,20 +282,11 @@ class _CustomersListScreenState extends State<CustomersListScreen> {
 
   Widget _emptyState() {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.people_outline_rounded, size: 52, color: AppColors.textSecondary.withOpacity(0.4)),
-            const SizedBox(height: 14),
-            const Text('No customers yet',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textPrimary)),
-            const SizedBox(height: 6),
-            Text('Tap + to add your first customer.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary.withOpacity(0.9))),
-          ],
+      child: SingleChildScrollView(
+        child: AppEmptyState(
+          icon: Icons.inbox_rounded,
+          title: 'No customers yet',
+          message: '',
         ),
       ),
     );

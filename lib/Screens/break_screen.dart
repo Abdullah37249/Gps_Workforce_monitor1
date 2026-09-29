@@ -95,6 +95,9 @@ class _BreaksScreenState extends State<BreaksScreen>
       backgroundColor: AppColors.surface,
       // ── Top navbar (same as home) ──────────────────────────────────────
       appBar: Navbar(
+        title: 'Breaks',
+        eyebrow: 'Workday',
+        subtitle: 'Lunch and short breaks',
         userName: _empName,
         userInitials: _empInitials,
         lastSync: 'Just now',
@@ -214,8 +217,7 @@ class _LunchBreakTab extends StatelessWidget {
   final BreakViewModel vm;
   const _LunchBreakTab({required this.vm});
 
-  static const Color _tealLight = Color(0xFF3DAF93);
-  static const Color _tealDark  = Color(0xFF1A6E59);
+  static const Color _tealDark  = Color(0xFF0C5143);
 
   // ── Calculate allowed duration from "12:00 PM - 3:00 PM" type string ──────
   String _calculateAllowedDuration(String scheduleInfo) {
@@ -388,7 +390,7 @@ class _LunchBreakTab extends StatelessWidget {
                   enabled: !isOnBreak && !isLoading,
                   onTap:   () => vm.startBreak(),
                   gradient: const LinearGradient(
-                    colors: [Color(0xFF3DAF93), Color(0xFF1A6E59)],
+                    colors: [AppColors.tealLight, AppColors.tealLight],
                   ),
                 ),
               ),
@@ -402,7 +404,7 @@ class _LunchBreakTab extends StatelessWidget {
                   onTap:   () => vm.endBreak(),
                   gradient: isOnBreak
                       ? const LinearGradient(
-                    colors: [Color(0xFFE05A5A), Color(0xFFE0784E)],
+                    colors: [Color(0xFFB42318), Color(0xFFFCA5A5)],
                   )
                       : LinearGradient(colors: [
                     AppColors.textSecondary.withOpacity(0.3),
@@ -440,8 +442,7 @@ class _SummaryCard extends StatelessWidget {
     required this.totalMinutes,
   });
 
-  static const Color _tealLight = Color(0xFF3DAF93);
-  static const Color _tealDark  = Color(0xFF1A6E59);
+  static const Color _tealDark  = Color(0xFF0C5143);
 
   @override
   Widget build(BuildContext context) {
@@ -449,7 +450,7 @@ class _SummaryCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [_tealLight, _tealDark],
+          colors: [AppColors.tealLight, AppColors.tealLight],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -576,42 +577,83 @@ class _LunchTimerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Approved light clock-card style (same as the Home clock card)
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
+      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
       decoration: BoxDecoration(
-        color: const Color(0xFF0D1321),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.cyan.withOpacity(0.2)),
+        gradient: isOnBreak
+            ? const LinearGradient(
+                colors: [Color(0xFFFDF8EF), Color(0xFFFFFFFF)],
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+              )
+            : null,
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.divider),
         boxShadow: [
           BoxShadow(
-            color: AppColors.cyan.withOpacity(0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 4),
+            color: AppColors.bannerMid.withOpacity(0.18),
+            blurRadius: 40,
+            spreadRadius: -26,
+            offset: const Offset(0, 18),
           ),
         ],
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Row(
+            children: [
+              Container(
+                height: 28,
+                padding: const EdgeInsets.symmetric(horizontal: 11),
+                decoration: BoxDecoration(
+                  color: isOnBreak ? const Color(0xFFFBF3E4) : const Color(0xFFF1F4F3),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                    width: 8, height: 8,
+                    decoration: BoxDecoration(
+                      color: isOnBreak ? const Color(0xFFC98A2B) : const Color(0xFF9AA7A3),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Text(
+                    isOnBreak ? 'On lunch break' : 'Not started',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: isOnBreak ? const Color(0xFF7A4A0E) : const Color(0xFF44544F),
+                    ),
+                  ),
+                ]),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            isOnBreak ? 'Time on break' : 'Lunch timer',
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+          ),
           Text(
             isOnBreak ? breakElapsed : '00:00:00',
             style: TextStyle(
-              color: isOnBreak ? AppColors.cyan : Colors.white,
-              fontSize: 38,
-              fontWeight: FontWeight.w800,
-              fontFamily: 'monospace',
-              letterSpacing: 4,
+              color: isOnBreak ? AppColors.textPrimary : const Color(0xFFB7C2BE),
+              fontSize: 42,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              letterSpacing: -1,
             ),
           ),
           if (isOnBreak) ...[
-            const SizedBox(height: 6),
-            Text(
+            const SizedBox(height: 4),
+            const Text(
               'Break in progress',
-              style: TextStyle(
-                color: AppColors.cyan.withOpacity(0.7),
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-              ),
+              style: TextStyle(color: Color(0xFF7A4A0E), fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ],
         ],
@@ -815,7 +857,7 @@ class _ShortBreaksTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 20),
                 const Text(
-                  'No Short Break Policy',
+                  'No short-break policy',
                   style: TextStyle(
                     color: AppColors.textPrimary,
                     fontSize: 18,
@@ -1039,7 +1081,7 @@ class _ShortBreakCard extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.fromLTRB(24, 28, 24, 22),
           decoration: BoxDecoration(
-            color: const Color(0xFF1A2235),
+            color: const Color(0xFF0F1F1B),
             borderRadius: BorderRadius.circular(22),
             border: Border.all(color: color.withOpacity(0.25), width: 1),
             boxShadow: [
@@ -1071,7 +1113,7 @@ class _ShortBreakCard extends StatelessWidget {
 
               // Title
               const Text(
-                'Start Break?',
+                'Start break?',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 20,
@@ -1145,7 +1187,7 @@ class _ShortBreakCard extends StatelessWidget {
                       ),
                       alignment: Alignment.center,
                       child: const Text(
-                        'Yes, Start',
+                        'Start Break',
                         style: TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w700,
@@ -1165,9 +1207,9 @@ class _ShortBreakCard extends StatelessWidget {
 
   Color _colorForBreakType(String type) {
     final t = type.toLowerCase();
-    if (t.contains('smoke')) return const Color(0xFFE07B39);
+    if (t.contains('smoke')) return const Color(0xFFFCD34D);
     if (t.contains('tea'))   return AppColors.greenTeal;
-    if (t.contains('prayer')) return const Color(0xFF6C5B7B);
+    if (t.contains('prayer')) return const Color(0xFF5B6B66);
     return AppColors.cyan;
   }
 
@@ -1202,20 +1244,20 @@ class _ActiveShortBreakView extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE07B39).withOpacity(0.12),
+                  color: const Color(0xFFFCD34D).withOpacity(0.12),
                   borderRadius: BorderRadius.circular(30),
-                  border: Border.all(color: const Color(0xFFE07B39).withOpacity(0.3)),
+                  border: Border.all(color: const Color(0xFFFCD34D).withOpacity(0.3)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Icon(Icons.coffee_rounded,
-                        size: 16, color: Color(0xFFE07B39)),
+                        size: 16, color: Color(0xFFFCD34D)),
                     const SizedBox(width: 8),
                     Text(
                       vm.activeBreakType.value,
                       style: const TextStyle(
-                        color: Color(0xFFE07B39),
+                        color: Color(0xFFFCD34D),
                         fontWeight: FontWeight.w700,
                         fontSize: 14,
                         letterSpacing: 0.3,
@@ -1318,15 +1360,15 @@ class _ActiveShortBreakView extends StatelessWidget {
                       AppColors.textSecondary.withOpacity(0.2),
                     ])
                         : const LinearGradient(colors: [
-                      Color(0xFFE05A5A),
-                      Color(0xFFE0784E),
+                      Color(0xFFB42318),
+                      Color(0xFFFCA5A5),
                     ]),
                     borderRadius: BorderRadius.circular(16),
                     boxShadow: isEnding
                         ? []
                         : [
                       BoxShadow(
-                        color: const Color(0xFFE05A5A).withOpacity(0.4),
+                        color: const Color(0xFFB42318).withOpacity(0.4),
                         blurRadius: 18,
                         offset: const Offset(0, 6),
                       ),
@@ -1368,7 +1410,7 @@ class _ShortTimerRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const color = Color(0xFFE07B39);
+    const color = Color(0xFFFCD34D);
     return Container(
       width: 180, height: 180,
       decoration: BoxDecoration(

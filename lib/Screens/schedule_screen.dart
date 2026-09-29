@@ -3,6 +3,7 @@
 
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../AppColors.dart';
@@ -64,9 +65,9 @@ class ScheduleScreen extends StatefulWidget {
 
 class _ScheduleScreenState extends State<ScheduleScreen> {
   // ── Design tokens ──────────────────────────────────────────────────────
-  static const _bgPage  = Color(0xFFF5F0E8);
-  static const _teal    = Color(0xFF0C9E8E);
-  static const _tealDark = Color(0xFF0C6B64);
+  static const _bgPage  = Color(0xFFEDF1EF);
+  static const _teal    = Color(0xFF0B6B57);
+  static const _tealDark = Color(0xFF0B6B57);
 
   // ── State ──────────────────────────────────────────────────────────────
   List<Map<String, dynamic>> _routes = [];
@@ -290,27 +291,23 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
     return Scaffold(
       backgroundColor: _bgPage,
-      appBar: AppBar(
-        backgroundColor: _tealDark,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        title: const Text(
-          'Schedule',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
+      body: Column(
+        children: [
+          AppBanner(
+            eyebrow: 'Field operations',
+            title: 'Schedule',
+            subtitle: 'Your assigned sites',
+            leading: BannerBackButton(onTap: () => Navigator.maybePop(context)),
+            action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _loadEmployeeAndFetch),
           ),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-            onPressed: _loadEmployeeAndFetch,
-            tooltip: 'Refresh',
+          Expanded(
+            child: Transform.translate(
+              offset: const Offset(0, -36),
+              child: _buildBody(),
+            ),
           ),
         ],
       ),
-      body: _buildBody(),
     );
   }
 
@@ -318,7 +315,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     if (_isLoading) {
       return const Center(
         child: CircularProgressIndicator(
-          color: Color(0xFF0C9E8E),
+          color: Color(0xFF0B6B57),
           strokeWidth: 3,
         ),
       );
@@ -386,22 +383,45 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     final filtered = _applyPeriodFilter(_routes);
 
     if (filtered.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.event_busy_rounded,
-                color: _teal.withOpacity(0.5), size: 56),
-            const SizedBox(height: 16),
-            Text(
-              'No routes for ${(widget.periodFilter ?? 'Daily').toLowerCase()} view',
-              style: const TextStyle(
-                  color: Colors.black45,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500),
+      final label = 'No routes for ${(widget.periodFilter ?? 'Daily').toLowerCase()} view';
+      // Adapts to the available height (this list is also embedded in the
+      // Schedule hub with very little room) — never overflows.
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxHeight < 160) {
+            return Center(
+              child: SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.event_busy_rounded, color: AppColors.textMuted, size: 20),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          label,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: AppColors.textSecondary, fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
+          return Center(
+            child: SingleChildScrollView(
+              child: AppEmptyState(
+                icon: Icons.event_busy_rounded,
+                title: label,
+                message: '',
+              ),
             ),
-          ],
-        ),
+          );
+        },
       );
     }
 
@@ -525,8 +545,8 @@ class _RouteCard extends StatelessWidget {
     required this.totalWaypoints,
   });
 
-  static const _teal     = Color(0xFF0C9E8E);
-  static const _tealDark = Color(0xFF0C6B64);
+  static const _teal     = Color(0xFF0B6B57);
+  static const _tealDark = Color(0xFF0B6B57);
 
   @override
   Widget build(BuildContext context) {
@@ -566,7 +586,7 @@ class _RouteCard extends StatelessWidget {
                     horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [_teal, _tealDark],
+                    colors: [AppColors.tealLight, AppColors.tealLight],
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                   ),
@@ -593,7 +613,7 @@ class _RouteCard extends StatelessWidget {
             style: const TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF1F2937),
+              color: Color(0xFF0F1F1B),
             ),
           ),
 
@@ -603,7 +623,7 @@ class _RouteCard extends StatelessWidget {
               desc,
               style: const TextStyle(
                 fontSize: 11.5,
-                color: Color(0xFF9CA3AF),
+                color: Color(0xFF7A8984),
                 fontWeight: FontWeight.w500,
               ),
               maxLines: 2,
@@ -617,13 +637,13 @@ class _RouteCard extends StatelessWidget {
             Row(
               children: [
                 const Icon(Icons.access_time_rounded,
-                    size: 14, color: Color(0xFF9CA3AF)),
+                    size: 14, color: Color(0xFF7A8984)),
                 const SizedBox(width: 5),
                 Text(
                   timeRange,
                   style: const TextStyle(
                     fontSize: 12,
-                    color: Color(0xFF6B7280),
+                    color: Color(0xFF5B6B66),
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -641,7 +661,7 @@ class _RouteCard extends StatelessWidget {
                       ? _travelModeIcon(travelMode)
                       : Icons.alt_route_rounded,
                   size: 14,
-                  color: const Color(0xFF9CA3AF),
+                  color: const Color(0xFF7A8984),
                 ),
                 const SizedBox(width: 5),
                 Expanded(
@@ -649,7 +669,7 @@ class _RouteCard extends StatelessWidget {
                     statsLine,
                     style: const TextStyle(
                       fontSize: 12,
-                      color: Color(0xFF6B7280),
+                      color: Color(0xFF5B6B66),
                       fontWeight: FontWeight.w500,
                     ),
                     maxLines: 1,
@@ -699,16 +719,16 @@ class _KanbanColumn extends StatelessWidget {
     required this.children,
   });
 
-  static const _teal     = Color(0xFF0C9E8E);
-  static const _tealDark = Color(0xFF0C6B64);
+  static const _teal     = Color(0xFF0B6B57);
+  static const _tealDark = Color(0xFF0B6B57);
 
   Color get _dotColor {
     switch (title.toLowerCase()) {
       case 'approved':
-        return const Color(0xFF1E8A5E);
+        return const Color(0xFF0B6B57);
       case 'rejected':
       case 'cancelled':
-        return const Color(0xFFDC2626);
+        return const Color(0xFFB42318);
       default:
         return _tealDark;
     }
@@ -720,7 +740,7 @@ class _KanbanColumn extends StatelessWidget {
       width: 280,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xFFEDE3D2).withOpacity(0.55),
+        color: const Color(0xFFFDEBCF).withOpacity(0.55),
         borderRadius: BorderRadius.circular(18),
       ),
       child: Column(
@@ -740,7 +760,7 @@ class _KanbanColumn extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF1F2937),
+                    color: Color(0xFF0F1F1B),
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -805,7 +825,7 @@ class _GpsViewButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
-            colors: [AppColors.primary, AppColors.cyan],
+            colors: [AppColors.tealLight, AppColors.tealLight],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
@@ -853,28 +873,28 @@ class _StatusBadge extends StatelessWidget {
 
     switch (status.toLowerCase()) {
       case 'approved':
-        bg    = const Color(0xFFD1FAE5);
-        fg    = const Color(0xFF065F46);
+        bg    = const Color(0xFFDDF3E6);
+        fg    = const Color(0xFF0B6B57);
         label = 'Approved';
         break;
       case 'pending':
-        bg    = const Color(0xFFFEF3C7);
-        fg    = const Color(0xFF92400E);
+        bg    = const Color(0xFFFDEBCF);
+        fg    = const Color(0xFFB45309);
         label = 'Pending';
         break;
       case 'rejected':
-        bg    = const Color(0xFFFEE2E2);
-        fg    = const Color(0xFFB91C1C);
+        bg    = const Color(0xFFFBE0E0);
+        fg    = const Color(0xFFB42318);
         label = 'Rejected';
         break;
       case 'cancelled':
-        bg    = const Color(0xFFFEE2E2);
-        fg    = const Color(0xFFB91C1C);
+        bg    = const Color(0xFFFBE0E0);
+        fg    = const Color(0xFFB42318);
         label = 'Cancelled';
         break;
       default:
-        bg    = const Color(0xFFF3F4F6);
-        fg    = const Color(0xFF6B7280);
+        bg    = const Color(0xFFF4F6F5);
+        fg    = const Color(0xFF5B6B66);
         label = status;
     }
 

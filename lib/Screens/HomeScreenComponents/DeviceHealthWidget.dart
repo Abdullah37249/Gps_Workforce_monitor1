@@ -335,7 +335,7 @@
 //             _healthRow(
 //               icon: Icons.battery_charging_full_rounded,
 //               iconColor: AppColors.warning,
-//               iconBg: const Color(0xFFFFF3E0),
+//               iconBg: const Color(0xFFFDF0DC),
 //               title: 'Battery Optimization',
 //               subtitle: _batterySubtitle,
 //               isGood: _batteryOptGood,
@@ -433,7 +433,7 @@
 //             Container(
 //               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
 //               decoration: BoxDecoration(
-//                 color: isGood ? AppColors.tealSurface : const Color(0xFFFFEBEB),
+//                 color: isGood ? AppColors.tealSurface : const Color(0xFFF4F6F5),
 //                 borderRadius: BorderRadius.circular(20),
 //                 border: Border.all(
 //                     color: isGood
@@ -681,7 +681,7 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
     return Container(
       // ── Outer white card (screenshot jaisa — light border, subtle shadow)
       decoration: BoxDecoration(
-        color: const Color(0xFFF7FAF9), // very light teal-white, screenshot jaisa bg
+        color: const Color(0xFFF4F6F5), // very light teal-white, screenshot jaisa bg
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.divider, width: 1),
         boxShadow: AppColors.cardShadow,
@@ -699,14 +699,14 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
                 Container(
                   width: 32, height: 32,
                   decoration: BoxDecoration(
-                    color: Color(0xFF3DAF93),
+                    color: Color(0xFF0B6B57),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Icon(Icons.phone_android_rounded,
                       size: 16, color: Colors.white),
                 ),
                 const SizedBox(width: 10),
-                const Text('Device Health',
+                const Text('Device health',
                     style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
@@ -721,7 +721,7 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
                 Flexible(
                   child: GestureDetector(
                     onTap: () => openAppSettings(),
-                    child: Text('View Device Details →',
+                    child: Text('View device details',
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             fontSize: 11.5,
@@ -756,7 +756,7 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
               children: [
                 _healthRow(
                   icon: Icons.gps_fixed_rounded,
-                  iconBg: Color(0xFF3DAF93),
+                  iconBg: Color(0xFF0B6B57),
                   title: 'GPS Permission',
                   subtitle: _gpsSubtitle,
                   isGood: _gpsGood,
@@ -765,7 +765,7 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
                 _divider(),
                 _healthRow(
                   icon: Icons.diamond_outlined,
-                  iconBg: Color(0xFF3DAF93),
+                  iconBg: Color(0xFF0B6B57),
                   title: 'Background Location',
                   subtitle: _bgSubtitle,
                   isGood: _bgLocationAllowed,
@@ -785,7 +785,7 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
                 _divider(),
                 _healthRow(
                   icon: Icons.wifi_rounded,
-                  iconBg: Color(0xFF3DAF93),
+                  iconBg: Color(0xFF0B6B57),
                   title: 'Internet',
                   subtitle: _internetSubtitle,
                   isGood: _isOnline,
@@ -868,7 +868,7 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
               decoration: BoxDecoration(
-                color: isGood ? AppColors.tealSurface : const Color(0xFFFFEBEB),
+                color: isGood ? AppColors.tealSurface : const Color(0xFFF4F6F5),
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
                     color: isGood

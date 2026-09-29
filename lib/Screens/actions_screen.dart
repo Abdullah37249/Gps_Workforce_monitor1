@@ -58,7 +58,7 @@
 // //   static const _textDark     = AppColors.textPrimary;
 // //   static const _textGray     = AppColors.textSecondary;
 // //   static const _pillBg       = AppColors.cyanLight;
-// //   static const _pendingBg    = Color(0xFFFFF3E0);
+// //   static const _pendingBg    = Color(0xFFFDF0DC);
 // //   static const _pendingText  = AppColors.warning;
 // //   static const _historyBg    = AppColors.surface;
 // //
@@ -440,7 +440,7 @@
 // //   static const _borderColor = AppColors.divider;
 // //   static const _historyBg   = AppColors.surface;
 // //   static const _historyPres = AppColors.cyanMid;
-// //   static const _pendingBg   = Color(0xFFFFF3E0);
+// //   static const _pendingBg   = Color(0xFFFDF0DC);
 // //   static const _pendingText = AppColors.warning;
 // //
 // //   void _openHistory(BuildContext context) {
@@ -777,7 +777,7 @@
 //   static const _textDark     = AppColors.textPrimary;
 //   static const _textGray     = AppColors.textSecondary;
 //   static const _pillBg       = AppColors.cyanLight;
-//   static const _pendingBg    = Color(0xFFFFF3E0);
+//   static const _pendingBg    = Color(0xFFFDF0DC);
 //   static const _pendingText  = AppColors.warning;
 //   static const _historyBg    = AppColors.surface;
 //
@@ -1168,7 +1168,7 @@
 //   static const _borderColor = AppColors.divider;
 //   static const _historyBg   = AppColors.surface;
 //   static const _historyPres = AppColors.cyanMid;
-//   static const _pendingBg   = Color(0xFFFFF3E0);
+//   static const _pendingBg   = Color(0xFFFDF0DC);
 //   static const _pendingText = AppColors.warning;
 //
 //   void _openHistory(BuildContext context) {
@@ -1502,10 +1502,9 @@ class _ActionsScreenState extends State<ActionsScreen> {
   static const _primary      = AppColors.cyan;
   static const _cardBg       = AppColors.cardBg;
   static const _borderColor  = AppColors.divider;
-  static const _textDark     = AppColors.textPrimary;
   static const _textGray     = AppColors.textSecondary;
   static const _pillBg       = AppColors.cyanLight;
-  static const _pendingBg    = Color(0xFFFFF3E0);
+  static const _pendingBg    = Color(0xFFFDF0DC);
   static const _pendingText  = AppColors.warning;
   static const _historyBg    = AppColors.surface;
 
@@ -1609,6 +1608,9 @@ class _ActionsScreenState extends State<ActionsScreen> {
       key:             _scaffoldKey,
       backgroundColor: _bgColor,
       appBar: Navbar(
+        title: 'Requests',
+        eyebrow: 'Requests',
+        subtitle: 'Leave, expenses and feedback',
         userName:     _empName,
         userInitials: _empName.trim().split(' ').length >= 2
             ? '${_empName.trim().split(' ')[0][0]}${_empName.trim().split(' ')[1][0]}'.toUpperCase()
@@ -1633,16 +1635,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
                 child: Row(
                   children: [
-                    const Text(
-                      'Actions',
-                      style: TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w800,
-                        color: _textDark,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
+                    const Spacer(),
                     Container(
                       padding: const EdgeInsets.all(3),
                       decoration: BoxDecoration(
@@ -1891,12 +1884,11 @@ class _ActionCardWidgetState extends State<_ActionCardWidget> {
   bool _historyPressed = false;
 
   static const _primary     = AppColors.cyan;
-  static const _primaryDark = AppColors.primaryDark;
   static const _cardBg      = AppColors.cardBg;
   static const _borderColor = AppColors.divider;
   static const _historyBg   = AppColors.surface;
   static const _historyPres = AppColors.cyanMid;
-  static const _pendingBg   = Color(0xFFFFF3E0);
+  static const _pendingBg   = Color(0xFFFDF0DC);
   static const _pendingText = AppColors.warning;
 
   void _openHistory(BuildContext context) {
@@ -2086,7 +2078,7 @@ class _ActionCardWidgetState extends State<_ActionCardWidget> {
                       gradient: _newPressed
                           ? null
                           : LinearGradient(
-                        colors: [_primaryDark, _primary],
+                        colors: [AppColors.tealLight, AppColors.tealLight],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),

@@ -1,6 +1,7 @@
 // // import 'dart:async';
 // // import 'package:connectivity_plus/connectivity_plus.dart';
 // // import 'package:flutter/material.dart';
+import '../AppColors.dart';
 // // import 'package:get/get.dart';
 // // import 'package:intl/intl.dart';
 // //
@@ -171,14 +172,14 @@
 // //
 // //   // ── Color palette (exact HTML CSS vars) ──────────────────────────────────────
 // //   static const _cardBg      = Color(0xFFFFFFFF); // --surface
-// //   static const _border      = Color(0xFFE7E5D9); // --border
-// //   static const _textPri     = Color(0xFF1F2937); // --text
-// //   static const _textSec     = Color(0xFF475569); // --text-2
-// //   static const _primary     = Color(0xFF0F766E); // --primary
-// //   static const _warning     = Color(0xFFF59E0B); // --warning
-// //   static const _softSuccess = Color(0xFFDCFCE7); // --soft-success
-// //   static const _softWarn    = Color(0xFFFEF3C7); // --soft-warning
-// //   static const _onlineTxt   = Color(0xFF15803D);
+// //   static const _border      = Color(0xFFD5DDDA); // --border
+// //   static const _textPri     = Color(0xFF0F1F1B); // --text
+// //   static const _textSec     = Color(0xFF1C43A8); // --text-2
+// //   static const _primary     = Color(0xFF0B6B57); // --primary
+// //   static const _warning     = Color(0xFFB45309); // --warning
+// //   static const _softSuccess = Color(0xFFDDF3E6); // --soft-success
+// //   static const _softWarn    = Color(0xFFFDEBCF); // --soft-warning
+// //   static const _onlineTxt   = Color(0xFF11652F);
 // //   static const _offlineTxt  = Color(0xFFB45309);
 // //
 // //   @override
@@ -234,7 +235,7 @@
 // //               ),
 // //               boxShadow: [
 // //                 BoxShadow(
-// //                   color: const Color(0xFF0F766E).withOpacity(0.07),
+// //                   color: const Color(0xFF0B6B57).withOpacity(0.07),
 // //                   blurRadius: 14,
 // //                   offset: const Offset(0, 4),
 // //                 ),
@@ -424,7 +425,7 @@
 // //         content: Container(
 // //           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
 // //           decoration: BoxDecoration(
-// //             color: const Color(0xFFFFFBEB),
+// //             color: const Color(0xFFFDF8EF),
 // //             borderRadius: BorderRadius.circular(12),
 // //             border: Border.all(color: _warning.withOpacity(0.4)),
 // //             boxShadow: [
@@ -503,7 +504,7 @@
 // //             gradient: syncing
 // //                 ? null
 // //                 : const LinearGradient(
-// //               colors: [Color(0xFF0F766E), Color(0xFF14B8A6)],
+// //               colors: [Color(0xFF0B6B57), Color(0xFF0B6B57)],
 // //             ),
 // //             color: syncing ? _border : null,
 // //             borderRadius: BorderRadius.circular(10),
@@ -723,14 +724,14 @@
 //
 //   // ── Color palette (exact HTML CSS vars) ──────────────────────────────────────
 //   static const _cardBg      = Color(0xFFFFFFFF); // --surface
-//   static const _border      = Color(0xFFE7E5D9); // --border
-//   static const _textPri     = Color(0xFF1F2937); // --text
-//   static const _textSec     = Color(0xFF475569); // --text-2
-//   static const _primary     = Color(0xFF0F766E); // --primary
-//   static const _warning     = Color(0xFFF59E0B); // --warning
-//   static const _softSuccess = Color(0xFFDCFCE7); // --soft-success
-//   static const _softWarn    = Color(0xFFFEF3C7); // --soft-warning
-//   static const _onlineTxt   = Color(0xFF15803D);
+//   static const _border      = Color(0xFFD5DDDA); // --border
+//   static const _textPri     = Color(0xFF0F1F1B); // --text
+//   static const _textSec     = Color(0xFF1C43A8); // --text-2
+//   static const _primary     = Color(0xFF0B6B57); // --primary
+//   static const _warning     = Color(0xFFB45309); // --warning
+//   static const _softSuccess = Color(0xFFDDF3E6); // --soft-success
+//   static const _softWarn    = Color(0xFFFDEBCF); // --soft-warning
+//   static const _onlineTxt   = Color(0xFF11652F);
 //   static const _offlineTxt  = Color(0xFFB45309);
 //
 //   @override
@@ -786,7 +787,7 @@
 //               ),
 //               boxShadow: [
 //                 BoxShadow(
-//                   color: const Color(0xFF0F766E).withOpacity(0.07),
+//                   color: const Color(0xFF0B6B57).withOpacity(0.07),
 //                   blurRadius: 14,
 //                   offset: const Offset(0, 4),
 //                 ),
@@ -976,7 +977,7 @@
 //         content: Container(
 //           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
 //           decoration: BoxDecoration(
-//             color: const Color(0xFFFFFBEB),
+//             color: const Color(0xFFFDF8EF),
 //             borderRadius: BorderRadius.circular(12),
 //             border: Border.all(color: _warning.withOpacity(0.4)),
 //             boxShadow: [
@@ -1055,7 +1056,7 @@
 //             gradient: syncing
 //                 ? null
 //                 : const LinearGradient(
-//               colors: [Color(0xFF0F766E), Color(0xFF14B8A6)],
+//               colors: [Color(0xFF0B6B57), Color(0xFF0B6B57)],
 //             ),
 //             color: syncing ? _border : null,
 //             borderRadius: BorderRadius.circular(10),
@@ -1310,18 +1311,15 @@ class SyncStatusCard extends StatefulWidget {
 class _SyncStatusCardState extends State<SyncStatusCard>
     with SingleTickerProviderStateMixin {
   static const _cardBg      = Color(0xFFFFFFFF);
-  static const _border      = Color(0xFFE7E5D9);
-  static const _textPri     = Color(0xFF1F2937);
-  static const _textSec     = Color(0xFF475569);
-  static const _primary     = Color(0xFF0F766E);
-  static const _softSuccess = Color(0xFFDCFCE7);
-  static const _softWarn    = Color(0xFFFEF3C7);
-  static const _softErr     = Color(0xFFFEE2E2);
-  static const _softVerified= Color(0xFFBBF7D0);
-  static const _onlineTxt   = Color(0xFF15803D);
-  static const _verifiedTxt = Color(0xFF166534);
+  static const _border      = Color(0xFFD5DDDA);
+  static const _textPri     = Color(0xFF0F1F1B);
+  static const _textSec     = Color(0xFF1C43A8);
+  static const _primary     = Color(0xFF0B6B57);
+  static const _softSuccess = Color(0xFFDDF3E6);
+  static const _softWarn    = Color(0xFFFDEBCF);
+  static const _onlineTxt   = Color(0xFF11652F);
   static const _offlineTxt  = Color(0xFFB45309);
-  static const _errTxt      = Color(0xFFB91C1C);
+  static const _errTxt      = Color(0xFFB42318);
 
   late final AnimationController _pulse;
   bool _expanded = false;
@@ -1402,7 +1400,7 @@ class _SyncStatusCardState extends State<SyncStatusCard>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Sync Status',
+                        const Text('Sync status',
                             style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _textPri)),
                         Text(
                           c.lastVerifiedAt.value.isEmpty
@@ -1441,7 +1439,7 @@ class _SyncStatusCardState extends State<SyncStatusCard>
                           child: LinearProgressIndicator(
                             value: total == 0 ? 1 : synced / total,
                             minHeight: 8,
-                            backgroundColor: const Color(0xFFE2E8F0),
+                            backgroundColor: const Color(0xFFEDF1EF),
                             valueColor: AlwaysStoppedAnimation<Color>(
                                 failed > 0 ? _errTxt : (pct == 100 ? _onlineTxt : _primary)),
                           ),
@@ -1464,7 +1462,7 @@ class _SyncStatusCardState extends State<SyncStatusCard>
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
               child: Row(
                 children: [
-                  _stat('Total',    total,    _textPri,     const Color(0xFFF1F5F9)),
+                  _stat('Total',    total,    _textPri,     const Color(0xFFF4F6F5)),
                   _stat('Synced',   synced,   _onlineTxt,   _softSuccess),
                   _stat('Pending',  pending,  _offlineTxt,  _softWarn),
                 ],
@@ -1612,7 +1610,7 @@ class _SyncStatusCardState extends State<SyncStatusCard>
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
           gradient: enabled
-              ? const LinearGradient(colors: [Color(0xFF0F766E), Color(0xFF14B8A6)])
+              ? const LinearGradient(colors: [AppColors.tealLight, AppColors.tealLight])
               : null,
           color: enabled ? null : _border,
           borderRadius: BorderRadius.circular(10),

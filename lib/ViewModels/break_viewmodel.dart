@@ -661,7 +661,7 @@ class BreakViewModel extends GetxController {
         'You must clock in before starting a break.',
         snackPosition: SnackPosition.TOP,
         duration: const Duration(seconds: 4),
-        backgroundColor: const Color(0xFFE05A5A).withOpacity(0.93),
+        backgroundColor: const Color(0xFFB42318).withOpacity(0.93),
         colorText: Colors.white,
         icon: const Icon(Icons.login_rounded, color: Colors.white),
       );

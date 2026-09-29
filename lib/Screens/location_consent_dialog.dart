@@ -61,7 +61,7 @@ class LocationConsentDialog {
                 Icon(Icons.location_on_rounded, color: AppColors.cyan),
                 const SizedBox(width: 8),
                 const Expanded(
-                  child: Text('Location Consent', style: TextStyle(fontSize: 18)),
+                  child: Text('Location access consent', style: TextStyle(fontSize: 18)),
                 ),
               ],
             ),
@@ -84,7 +84,7 @@ class LocationConsentDialog {
                   _showFinalWarningDialog(context, onConsentGranted: onConsentGranted);
                 },
                 child: Text(
-                  'I Do Not Agree',
+                  'Decline',
                   style: TextStyle(color: AppColors.textSecondary),
                 ),
               ),
@@ -126,7 +126,7 @@ class LocationConsentDialog {
                 Icon(Icons.warning_amber_rounded, color: Colors.orange),
                 SizedBox(width: 8),
                 Expanded(
-                  child: Text('Consent Required', style: TextStyle(fontSize: 18)),
+                  child: Text('Consent required', style: TextStyle(fontSize: 18)),
                 ),
               ],
             ),

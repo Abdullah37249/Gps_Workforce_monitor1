@@ -31,16 +31,16 @@ class AttendanceSyncDialog extends StatefulWidget {
 class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
   // Palette (matches SyncStatusCard)
   static const _bg        = Color(0xFFFFFFFF);
-  static const _border    = Color(0xFFE7E5D9);
-  static const _textPri   = Color(0xFF1F2937);
-  static const _textSec   = Color(0xFF475569);
-  static const _primary   = Color(0xFF0F766E);
-  static const _green     = Color(0xFF15803D);
-  static const _greenSoft = Color(0xFFDCFCE7);
-  static const _red       = Color(0xFFB91C1C);
-  static const _redSoft   = Color(0xFFFEE2E2);
+  static const _border    = Color(0xFFD5DDDA);
+  static const _textPri   = Color(0xFF0F1F1B);
+  static const _textSec   = Color(0xFF1C43A8);
+  static const _primary   = Color(0xFF0B6B57);
+  static const _green     = Color(0xFF11652F);
+  static const _greenSoft = Color(0xFFDDF3E6);
+  static const _red       = Color(0xFFB42318);
+  static const _redSoft   = Color(0xFFFBE0E0);
   static const _amber     = Color(0xFFB45309);
-  static const _amberSoft = Color(0xFFFEF3C7);
+  static const _amberSoft = Color(0xFFFDEBCF);
 
   final _svc = AttendanceSyncService.instance;
 
@@ -256,7 +256,7 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Attendance Sync',
+                Text('Attendance sync',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _textPri)),
                 Text('All pending records • today\'s synced records',
                     style: TextStyle(fontSize: 11.5, color: _textSec)),
@@ -302,7 +302,7 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
         children: [
           Row(
             children: [
-              chip('Total',   _total,   _textPri, const Color(0xFFF1F5F9)),
+              chip('Total',   _total,   _textPri, const Color(0xFFF4F6F5)),
               chip('Synced',  _synced,  _green,   _greenSoft),
               chip('Pending', _pending, _amber,   _amberSoft),
             ],
@@ -333,7 +333,7 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
                   child: LinearProgressIndicator(
                     value: _total == 0 ? 1 : _synced / _total,
                     minHeight: 8,
-                    backgroundColor: const Color(0xFFE2E8F0),
+                    backgroundColor: const Color(0xFFEDF1EF),
                     valueColor: AlwaysStoppedAnimation<Color>(
                         _pct == 100 ? _green : _primary),
                   ),
@@ -393,7 +393,7 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
             child: LinearProgressIndicator(
               value: p.total == 0 ? 1 : p.done / p.total,
               minHeight: 6,
-              backgroundColor: const Color(0xFFE2E8F0),
+              backgroundColor: const Color(0xFFEDF1EF),
               valueColor: const AlwaysStoppedAnimation<Color>(_primary),
             ),
           ),
@@ -512,9 +512,9 @@ class _SessionTile extends StatelessWidget {
   final bool active;
   const _SessionTile({required this.session, required this.active});
 
-  static const _textPri = Color(0xFF1F2937);
-  static const _textSec = Color(0xFF475569);
-  static const _border  = Color(0xFFE7E5D9);
+  static const _textPri = Color(0xFF0F1F1B);
+  static const _textSec = Color(0xFF1C43A8);
+  static const _border  = Color(0xFFD5DDDA);
 
   @override
   Widget build(BuildContext context) {
@@ -523,9 +523,9 @@ class _SessionTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
-        color: active ? const Color(0xFFF0FDFA) : Colors.white,
+        color: active ? const Color(0xFFF4F6F5) : Colors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: active ? const Color(0xFF14B8A6) : _border),
+        border: Border.all(color: active ? const Color(0xFF0B6B57) : _border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -590,7 +590,7 @@ class _SessionTile extends StatelessWidget {
               child: Text(
                 'Error: ${s.inStatus == RecordSync.failed ? s.inError : s.outError}',
                 maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 10, color: Color(0xFFB91C1C)),
+                style: const TextStyle(fontSize: 10, color: Color(0xFFB42318)),
               ),
             ),
         ],
@@ -614,7 +614,7 @@ class _SessionTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
+        color: const Color(0xFFF4F6F5),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
@@ -630,17 +630,17 @@ class _SessionTile extends StatelessWidget {
           Text(time, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _textPri)),
           if (serverTime != null && serverTime.isNotEmpty && serverTime != time)
             Text('Server: $serverTime',
-                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF166534))),
+                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF0B6B57))),
           if (lat != null && lng != null && lat.isNotEmpty)
             Text('${_short(lat)}, ${_short(lng)}',
                 style: const TextStyle(fontSize: 10, color: _textSec)),
           Row(
             children: [
               Icon(selfie ? Icons.photo_camera_rounded : Icons.no_photography_outlined,
-                  size: 11, color: selfie ? const Color(0xFF15803D) : _textSec),
+                  size: 11, color: selfie ? const Color(0xFF11652F) : _textSec),
               const SizedBox(width: 3),
               Text(selfie ? 'Selfie' : 'No selfie',
-                  style: TextStyle(fontSize: 10, color: selfie ? const Color(0xFF15803D) : _textSec)),
+                  style: TextStyle(fontSize: 10, color: selfie ? const Color(0xFF11652F) : _textSec)),
             ],
           ),
         ],
@@ -665,7 +665,7 @@ class _SessionTile extends StatelessWidget {
   static Widget _statusIcon(RecordSync st) {
     switch (st) {
       case RecordSync.verified:
-        return const Icon(Icons.check_circle_rounded, color: Color(0xFF15803D), size: 20);
+        return const Icon(Icons.check_circle_rounded, color: Color(0xFF11652F), size: 20);
       case RecordSync.synced:
       case RecordSync.failed:
       case RecordSync.pending:
@@ -678,7 +678,7 @@ class _SessionTile extends StatelessWidget {
   static Widget _miniStatus(RecordSync st) {
     switch (st) {
       case RecordSync.verified:
-        return const Icon(Icons.check_rounded, color: Color(0xFF15803D), size: 14);
+        return const Icon(Icons.check_rounded, color: Color(0xFF11652F), size: 14);
       case RecordSync.synced:
       case RecordSync.failed:
       case RecordSync.pending:
@@ -691,11 +691,11 @@ class _SessionTile extends StatelessWidget {
   static Widget _statusChip(RecordSync st) {
     late final String text; late final Color fg; late final Color bg;
     switch (st) {
-      case RecordSync.verified: text = 'Synced';  fg = const Color(0xFF15803D); bg = const Color(0xFFDCFCE7); break;
-      case RecordSync.synced:   text = 'Pending'; fg = const Color(0xFFB45309); bg = const Color(0xFFFEF3C7); break; // posted, awaiting server confirmation
-      case RecordSync.failed:   text = 'Pending'; fg = const Color(0xFFB45309); bg = const Color(0xFFFEF3C7); break; // will retry
-      case RecordSync.pending:  text = 'Pending'; fg = const Color(0xFFB45309); bg = const Color(0xFFFEF3C7); break;
-      case RecordSync.missing: text = '—';       fg = _textSec;                bg = const Color(0xFFF1F5F9); break;
+      case RecordSync.verified: text = 'Synced';  fg = const Color(0xFF11652F); bg = const Color(0xFFDDF3E6); break;
+      case RecordSync.synced:   text = 'Pending'; fg = const Color(0xFFB45309); bg = const Color(0xFFFDEBCF); break; // posted, awaiting server confirmation
+      case RecordSync.failed:   text = 'Pending'; fg = const Color(0xFFB45309); bg = const Color(0xFFFDEBCF); break; // will retry
+      case RecordSync.pending:  text = 'Pending'; fg = const Color(0xFFB45309); bg = const Color(0xFFFDEBCF); break;
+      case RecordSync.missing: text = '—';       fg = _textSec;                bg = const Color(0xFFF4F6F5); break;
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

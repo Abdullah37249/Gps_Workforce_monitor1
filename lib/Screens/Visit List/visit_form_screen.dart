@@ -4,6 +4,7 @@
 // // import 'package:GPS_Workforce_Monitor/Screens/Visit%20List/visit_model.dart';
 // // import 'package:GPS_Workforce_Monitor/Screens/Visit%20List/visit_view_model.dart';
 // // import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 // // import 'package:flutter/services.dart';
 // // import 'package:get/get.dart';
 // // import 'package:image_picker/image_picker.dart';
@@ -521,7 +522,7 @@
 // //       decoration: const BoxDecoration(
 // //         gradient: AppColors.headerGradient,
 // //         borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
-// //         boxShadow: [BoxShadow(color: Color(0x331A6E59), blurRadius: 20, offset: Offset(0, 8))],
+// //         boxShadow: [BoxShadow(color: Color(0x330C5143), blurRadius: 20, offset: Offset(0, 8))],
 // //       ),
 // //       child: SafeArea(
 // //         bottom: false,
@@ -837,7 +838,7 @@
 // //       bg = AppColors.greenDotLt;
 // //     } else if (status == 'Outside Location') {
 // //       fg = AppColors.warning;
-// //       bg = const Color(0xFFFFF3E0);
+// //       bg = const Color(0xFFFDF0DC);
 // //       icon = Icons.location_off_rounded;
 // //     }
 // //     return Container(
@@ -1557,7 +1558,7 @@
 //       decoration: const BoxDecoration(
 //         gradient: AppColors.headerGradient,
 //         borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
-//         boxShadow: [BoxShadow(color: Color(0x331A6E59), blurRadius: 20, offset: Offset(0, 8))],
+//         boxShadow: [BoxShadow(color: Color(0x330C5143), blurRadius: 20, offset: Offset(0, 8))],
 //       ),
 //       child: SafeArea(
 //         bottom: false,
@@ -1871,7 +1872,7 @@
 //       bg = AppColors.greenDotLt;
 //     } else if (status == 'Outside Location') {
 //       fg = AppColors.warning;
-//       bg = const Color(0xFFFFF3E0);
+//       bg = const Color(0xFFFDF0DC);
 //       icon = Icons.location_off_rounded;
 //     }
 //     return Container(
@@ -2527,46 +2528,11 @@ class _VisitFormScreenState extends State<VisitFormScreen> {
   // ── Header ───────────────────────────────────────────────────────────
   Widget _buildHeader() {
     if (draft == null) return const SizedBox.shrink();
-
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: AppColors.headerGradient,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
-        boxShadow: [BoxShadow(color: Color(0x331A6E59), blurRadius: 20, offset: Offset(0, 8))],
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-          child: Row(
-            children: [
-              GestureDetector(
-                onTap: () => Navigator.pop(context),
-                child: Container(
-                  width: 44, height: 44,
-                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.18),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: Colors.white.withOpacity(0.25))),
-                  child: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(isNew ? 'New Customer Visit' : 'Edit Customer Visit',
-                        style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 2),
-                    Text(isNew ? 'Record a planned or completed visit' : draft!.visitNo,
-                        style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 12)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return AppBanner(
+      eyebrow: 'Field sales',
+      title: isNew ? 'New visit' : 'Edit visit',
+      subtitle: isNew ? 'Pre-sale customer visit' : draft!.visitNo,
+      leading: BannerBackButton(onTap: () => Navigator.pop(context)),
     );
   }
 
@@ -2946,7 +2912,7 @@ class _VisitFormScreenState extends State<VisitFormScreen> {
       bg = AppColors.greenDotLt;
     } else if (status == 'Outside Location') {
       fg = AppColors.warning;
-      bg = const Color(0xFFFFF3E0);
+      bg = const Color(0xFFFDF0DC);
       icon = Icons.location_off_rounded;
     }
     return Container(
@@ -2976,20 +2942,20 @@ class _VisitFormScreenState extends State<VisitFormScreen> {
       setState(() => gpsResult = result);
 
       if (result['status'] == 'Verified') {
-        Get.snackbar('✅ GPS Verified',
+        Get.snackbar('GPS verified',
             'Location verified at ${result['lat']}, ${result['lng']} (±${result['acc']}m).',
             snackPosition: SnackPosition.TOP,
             backgroundColor: AppColors.greenDotDk,
             colorText: Colors.white);
       } else {
-        Get.snackbar('⚠️ GPS Captured',
+        Get.snackbar('GPS captured — low accuracy',
             'Location captured but not verified. Please ensure you are at the location.',
             snackPosition: SnackPosition.TOP,
             backgroundColor: AppColors.warning,
             colorText: Colors.white);
       }
     } else {
-      Get.snackbar('❌ GPS Failed',
+      Get.snackbar('GPS verification failed',
           'Could not capture location. Please try again.',
           snackPosition: SnackPosition.TOP,
           backgroundColor: AppColors.error,

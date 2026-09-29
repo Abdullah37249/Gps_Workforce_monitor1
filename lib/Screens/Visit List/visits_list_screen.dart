@@ -5,6 +5,7 @@
 // import 'package:GPS_Workforce_Monitor/Screens/Visit%20List/visit_outcome_screen.dart';
 // import 'package:GPS_Workforce_Monitor/Screens/Visit%20List/visit_view_model.dart';
 // import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 // import 'package:flutter/services.dart';
 // import 'package:get/get.dart';
 //
@@ -447,9 +448,9 @@
 //   final map = {
 //     'Planned': [AppColors.info, AppColors.tealSurface],
 //     'Completed': [AppColors.greenDotDk, AppColors.greenDotLt],
-//     'Cancelled': [AppColors.error, const Color(0xFFFDECEC)],
-//     'Missed': [AppColors.error, const Color(0xFFFDECEC)],
-//     'In Progress': [AppColors.warning, const Color(0xFFFFF3E0)],
+//     'Cancelled': [AppColors.error, const Color(0xFFEDF1EF)],
+//     'Missed': [AppColors.error, const Color(0xFFEDF1EF)],
+//     'In Progress': [AppColors.warning, const Color(0xFFFDF0DC)],
 //   };
 //   final colors = map[status] ?? [AppColors.textSecondary, AppColors.surface];
 //   return _pill(status, colors[0] as Color, colors[1] as Color);
@@ -457,8 +458,8 @@
 //
 // Widget _interestBadge(String interest) {
 //   final map = {
-//     'Hot': [AppColors.error, const Color(0xFFFDECEC)],
-//     'Warm': [AppColors.warning, const Color(0xFFFFF3E0)],
+//     'Hot': [AppColors.error, const Color(0xFFEDF1EF)],
+//     'Warm': [AppColors.warning, const Color(0xFFFDF0DC)],
 //     'Cold': [AppColors.info, AppColors.tealSurface],
 //   };
 //   final colors = map[interest] ?? [AppColors.textSecondary, AppColors.surface];
@@ -470,7 +471,7 @@
 //     return _pill('Verified', AppColors.greenDotDk, AppColors.greenDotLt, icon: Icons.satellite_alt_rounded);
 //   }
 //   if (status == 'Outside Location') {
-//     return _pill('Outside Location', AppColors.warning, const Color(0xFFFFF3E0), icon: Icons.location_off_rounded);
+//     return _pill('Outside Location', AppColors.warning, const Color(0xFFFDF0DC), icon: Icons.location_off_rounded);
 //   }
 //   return _pill('Not Captured', AppColors.textSecondary, AppColors.surface, icon: Icons.satellite_alt_rounded);
 // }
@@ -1036,8 +1037,11 @@ class _VisitsListScreenState extends State<VisitsListScreen> {
       key: _scaffoldKey,
       backgroundColor: AppColors.surface,
       appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(80),
+        preferredSize: const Size.fromHeight(AppUi.bannerHeight),
         child: Obx(() => Navbar(
+          title: 'Customer visits',
+          eyebrow: 'Field sales',
+          subtitle: 'Pre-sale customer visits',
           userName: vm.empName.value.isEmpty ? 'Employee' : vm.empName.value,
           userInitials: vm.initials,
           scaffoldKey: _scaffoldKey,
@@ -1101,37 +1105,16 @@ class _VisitsListScreenState extends State<VisitsListScreen> {
   // ── Header ───────────────────────────────────────────────────────────
   Widget _buildHeader() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Customer Visits',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Obx(() => Text(
-                  '${vm.visits.length} visits · ${vm.gpsVerifiedCount} GPS verified',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
-                  ),
-                )),
-              ],
-            ),
-          ),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: AppCard(
+        lifted: true,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(children: [
+          const IconTile(icon: Icons.insights_rounded, size: 34),
+          const SizedBox(width: 10),
+          Expanded(child: Obx(() => Text('${vm.visits.length} visits · ${vm.gpsVerifiedCount} GPS verified', style: AppUi.title.copyWith(fontSize: 14)))),
           _moduleSwitchButton(context),
-        ],
+        ]),
       ),
     );
   }
@@ -1272,22 +1255,11 @@ class _VisitsListScreenState extends State<VisitsListScreen> {
 
   Widget _emptyState() {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.route_rounded, size: 52, color: AppColors.textSecondary.withOpacity(0.4)),
-            const SizedBox(height: 14),
-            const Text('No visits found',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textPrimary)),
-            const SizedBox(height: 6),
-            Text(
-              'Try a different search or filter.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary.withOpacity(0.9)),
-            ),
-          ],
+      child: SingleChildScrollView(
+        child: AppEmptyState(
+          icon: Icons.inbox_rounded,
+          title: 'No visits found',
+          message: 'Try a different search or filter.',
         ),
       ),
     );
@@ -1430,9 +1402,9 @@ Widget _statusBadge(String status) {
   final map = {
     'Planned': [AppColors.info, AppColors.tealSurface],
     'Completed': [AppColors.greenDotDk, AppColors.greenDotLt],
-    'Cancelled': [AppColors.error, const Color(0xFFFDECEC)],
-    'Missed': [AppColors.error, const Color(0xFFFDECEC)],
-    'In Progress': [AppColors.warning, const Color(0xFFFFF3E0)],
+    'Cancelled': [AppColors.error, const Color(0xFFEDF1EF)],
+    'Missed': [AppColors.error, const Color(0xFFEDF1EF)],
+    'In Progress': [AppColors.warning, const Color(0xFFFDF0DC)],
   };
   final colors = map[status] ?? [AppColors.textSecondary, AppColors.surface];
   return _pill(status, colors[0] as Color, colors[1] as Color);
@@ -1440,8 +1412,8 @@ Widget _statusBadge(String status) {
 
 Widget _interestBadge(String interest) {
   final map = {
-    'Hot': [AppColors.error, const Color(0xFFFDECEC)],
-    'Warm': [AppColors.warning, const Color(0xFFFFF3E0)],
+    'Hot': [AppColors.error, const Color(0xFFEDF1EF)],
+    'Warm': [AppColors.warning, const Color(0xFFFDF0DC)],
     'Cold': [AppColors.info, AppColors.tealSurface],
   };
   final colors = map[interest] ?? [AppColors.textSecondary, AppColors.surface];
@@ -1453,7 +1425,7 @@ Widget _gpsBadge(String status) {
     return _pill('Verified', AppColors.greenDotDk, AppColors.greenDotLt, icon: Icons.satellite_alt_rounded);
   }
   if (status == 'Outside Location') {
-    return _pill('Outside Location', AppColors.warning, const Color(0xFFFFF3E0), icon: Icons.location_off_rounded);
+    return _pill('Outside Location', AppColors.warning, const Color(0xFFFDF0DC), icon: Icons.location_off_rounded);
   }
   return _pill('Not Captured', AppColors.textSecondary, AppColors.surface, icon: Icons.satellite_alt_rounded);
 }

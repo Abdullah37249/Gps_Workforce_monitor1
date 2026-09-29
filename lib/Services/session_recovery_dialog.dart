@@ -16,10 +16,10 @@ import '../ViewModels/attendance_out_view_model.dart';
 class SessionRecoveryDialog {
   SessionRecoveryDialog._();
 
-  static const _primary = Color(0xFF0F766E);
+  static const _primary = Color(0xFF0B6B57);
   static const _amber   = Color(0xFFB45309);
-  static const _amberSoft = Color(0xFFFEF3C7);
-  static const _textPri = Color(0xFF1F2937);
+  static const _amberSoft = Color(0xFFFDEBCF);
+  static const _textPri = Color(0xFF0F1F1B);
   static const _textSec = Color(0xFF475569);
   static const _border  = Color(0xFFE7E5D9);
 

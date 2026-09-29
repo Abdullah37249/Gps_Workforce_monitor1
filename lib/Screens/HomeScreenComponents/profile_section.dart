@@ -70,7 +70,7 @@
 // //           ),
 // //         ],
 // //         border: Border.all(
-// //           color: const Color(0xFF3DAF93).withOpacity(0.25), // teal accent border
+// //           color: const Color(0xFF0B6B57).withOpacity(0.25), // teal accent border
 // //           width: 1,
 // //         ),
 // //       ),
@@ -131,7 +131,7 @@
 // //               Icon(
 // //                 Icons.calendar_today_rounded,
 // //                 size: 13,
-// //                 color: const Color(0xFF3DAF93).withOpacity(0.70),
+// //                 color: const Color(0xFF0B6B57).withOpacity(0.70),
 // //               ),
 // //               const SizedBox(width: 6),
 // //               Text(
@@ -151,10 +151,10 @@
 // // }
 // //
 // // // ── Sidebar-matched colour palette ──────────────────────────────────────────
-// // const _kTealLight  = Color(0xFF3DAF93); // navbar _tealLight / sidebar greenTeal
-// // const _kTealDark   = Color(0xFF1A6E59); // navbar _tealDark  / sidebar primary
-// // const _kChipBg     = Color(0xFFE8F7F3); // very light teal surface
-// // const _kChipBorder = Color(0xFFB2DFD4); // soft teal border
+// // const _kTealLight  = Color(0xFF0B6B57); // navbar _tealLight / sidebar greenTeal
+// // const _kTealDark   = Color(0xFF0C5143); // navbar _tealDark  / sidebar primary
+// // const _kChipBg     = Color(0xFFEDF1EF); // very light teal surface
+// // const _kChipBorder = Color(0xFF3DAF93); // soft teal border
 // //
 // // class _InfoChip extends StatelessWidget {
 // //   final IconData icon;
@@ -272,7 +272,7 @@
 //           ),
 //         ],
 //         border: Border.all(
-//           color: const Color(0xFF3DAF93).withOpacity(0.25), // teal accent border
+//           color: const Color(0xFF0B6B57).withOpacity(0.25), // teal accent border
 //           width: 1,
 //         ),
 //       ),
@@ -340,7 +340,7 @@
 //               Icon(
 //                 Icons.calendar_today_rounded,
 //                 size: 13,
-//                 color: const Color(0xFF3DAF93).withOpacity(0.70),
+//                 color: const Color(0xFF0B6B57).withOpacity(0.70),
 //               ),
 //               const SizedBox(width: 6),
 //               Text(
@@ -360,10 +360,10 @@
 // }
 //
 // // ── Sidebar-matched colour palette ──────────────────────────────────────────
-// const _kTealLight  = Color(0xFF3DAF93); // navbar _tealLight / sidebar greenTeal
-// const _kTealDark   = Color(0xFF1A6E59); // navbar _tealDark  / sidebar primary
-// const _kChipBg     = Color(0xFFE8F7F3); // very light teal surface
-// const _kChipBorder = Color(0xFFB2DFD4); // soft teal border
+// const _kTealLight  = Color(0xFF0B6B57); // navbar _tealLight / sidebar greenTeal
+// const _kTealDark   = Color(0xFF0C5143); // navbar _tealDark  / sidebar primary
+// const _kChipBg     = Color(0xFFEDF1EF); // very light teal surface
+// const _kChipBorder = Color(0xFF3DAF93); // soft teal border
 //
 // class _InfoChip extends StatelessWidget {
 //   final IconData icon;
@@ -497,7 +497,7 @@ class _ProfileSectionState extends State<ProfileSection> {
           ),
         ],
         border: Border.all(
-          color: const Color(0xFF3DAF93).withOpacity(0.25), // teal accent border
+          color: const Color(0xFF0B6B57).withOpacity(0.25), // teal accent border
           width: 1,
         ),
       ),
@@ -565,7 +565,7 @@ class _ProfileSectionState extends State<ProfileSection> {
               Icon(
                 Icons.calendar_today_rounded,
                 size: 13,
-                color: const Color(0xFF3DAF93).withOpacity(0.70),
+                color: const Color(0xFF0B6B57).withOpacity(0.70),
               ),
               const SizedBox(width: 6),
               Text(
@@ -585,10 +585,10 @@ class _ProfileSectionState extends State<ProfileSection> {
 }
 
 // ── Sidebar-matched colour palette ──────────────────────────────────────────
-const _kTealLight  = Color(0xFF3DAF93); // navbar _tealLight / sidebar greenTeal
-const _kTealDark   = Color(0xFF1A6E59); // navbar _tealDark  / sidebar primary
-const _kChipBg     = Color(0xFFE8F7F3); // very light teal surface
-const _kChipBorder = Color(0xFFB2DFD4); // soft teal border
+const _kTealLight  = Color(0xFF0B6B57); // navbar _tealLight / sidebar greenTeal
+const _kTealDark   = Color(0xFF0C5143); // navbar _tealDark  / sidebar primary
+const _kChipBg     = Color(0xFFEDF1EF); // very light teal surface
+const _kChipBorder = Color(0xFF3DAF93); // soft teal border
 
 class _InfoChip extends StatelessWidget {
   final IconData icon;

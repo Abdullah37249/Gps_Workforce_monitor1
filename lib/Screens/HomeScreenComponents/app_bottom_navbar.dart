@@ -41,11 +41,12 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     with TickerProviderStateMixin {
 
   // ── Design Tokens ──────────────────────────────────────────────────────
-  static const _bgColor    = Colors.white60;
-  static const _activeBg   = Color(0xFF14B8A6);
-  static const _activeGlow = Color(0xFF14B8A6);
-  static const _mutedIcon  = Color(0xFF4B5563);
-  static const _activeIcon = Colors.white;
+  static const _bgColor    = Colors.white;
+  static const _activeBg   = Color(0xFFDDF0E9); // selected pill
+  static const _mutedIcon  = Color(0xFF5B6B66);
+  static const _activeIcon = Color(0xFF0B4F42);
+
+
 
   // ── All possible tabs ──────────────────────────────────────────────────
   // Index mapping:
@@ -64,7 +65,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
 
   static const _allTabs = [
     _NavTab(icon: Icons.home_outlined,           activeIcon: Icons.home_rounded,        label: 'Home'),
-    _NavTab(icon: Icons.bolt_outlined,           activeIcon: Icons.bolt_rounded,         label: 'Actions'),
+    _NavTab(icon: Icons.bolt_outlined,           activeIcon: Icons.bolt_rounded,         label: 'Requests'),
     _NavTab(icon: Icons.calendar_month_outlined, activeIcon: Icons.calendar_month,       label: 'Schedule'),
     _NavTab(icon: Icons.checklist_outlined,      activeIcon: Icons.checklist_rounded,    label: 'Tasks'),
     _NavTab(icon: Icons.coffee_outlined,         activeIcon: Icons.coffee_rounded,       label: 'Breaks'),
@@ -123,6 +124,8 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
         .toList();
 
     _scrollController.addListener(_onScroll);
+    // Evaluate the edge hints once the bar has laid out (presentation only)
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onScroll());
   }
 
   void _onScroll() {
@@ -577,74 +580,6 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     widget.onTap(allTabIndex);
   }
 
-  /// Builds a single arrow hint widget
-  Widget _buildArrowHint(bool showLeft) {
-    return Positioned(
-      left: showLeft ? 0 : null,
-      right: showLeft ? null : 0,
-      top: 0,
-      bottom: 0,
-      child: IgnorePointer(
-        child: Row(
-          children: [
-            if (showLeft)
-              Container(
-                width: 30,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    colors: [
-                      _bgColor.withOpacity(0.95),
-                      _bgColor.withOpacity(0.0),
-                    ],
-                  ),
-                ),
-              ),
-            Container(
-              width: 22,
-              height: 22,
-              margin: EdgeInsets.only(
-                left: showLeft ? 6 : 0,
-                right: showLeft ? 0 : 6,
-              ),
-              decoration: BoxDecoration(
-                color: _activeBg,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: _activeGlow.withOpacity(0.35),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Icon(
-                showLeft ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
-                size: 16,
-                color: Colors.white,
-              ),
-            ),
-            if (!showLeft)
-              Container(
-                width: 30,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    colors: [
-                      _bgColor.withOpacity(0.0),
-                      _bgColor.withOpacity(0.95),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final bottomPadding = MediaQuery.of(context).padding.bottom;
@@ -652,32 +587,67 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
 
     return Obx(() {
       final tabs = _visibleTabs(loginVM.isTimekeeper.value, loginVM.isCrmEnabled.value, loginVM.isShopVisitEnabled.value);
-
-      WidgetsBinding.instance.addPostFrameCallback((_) => _onScroll());
+      final double slotWidth = tabs.length <= 5
+          ? (MediaQuery.of(context).size.width - 16) / tabs.length
+          : 74;
 
       return Container(
-        color: _bgColor,
-        padding: EdgeInsets.only(
-          top: 8,
-          bottom: bottomPadding > 0 ? bottomPadding : 12,
+        decoration: BoxDecoration(
+          color: _bgColor,
+          border: const Border(top: BorderSide(color: Color(0xFFE3E8E6))),
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 20, offset: const Offset(0, -6))],
         ),
+        padding: EdgeInsets.only(top: 8, bottom: bottomPadding > 0 ? bottomPadding : 10),
         child: Stack(
           children: [
+            // Full tab bar — all visible tabs, horizontally scrollable when there are many
             SingleChildScrollView(
               controller: _scrollController,
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Row(
-                children: List.generate(tabs.length, (i) => _buildTab(i, tabs)),
+                children: [
+                  for (var i = 0; i < tabs.length; i++)
+                    SizedBox(width: slotWidth, child: _buildTab(i, tabs)),
+                ],
               ),
             ),
-
-            // ── Left arrow hint ──────────────────────────────────────────
-            if (_canScrollLeft) _buildArrowHint(true),
-
-            // ── Right arrow hint ─────────────────────────────────────────
-            if (_canScrollRight) _buildArrowHint(false),
+            // Soft edge hints when more tabs are available
+            if (tabs.length > 5 && _canScrollLeft)
+              Positioned(
+                left: 0, top: 0, bottom: 0,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 28,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft, end: Alignment.centerRight,
+                        colors: [_bgColor, _bgColor.withOpacity(0)],
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(Icons.chevron_left_rounded, size: 18, color: _mutedIcon),
+                  ),
+                ),
+              ),
+            if (tabs.length > 5 && _canScrollRight)
+              Positioned(
+                right: 0, top: 0, bottom: 0,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 28,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerRight, end: Alignment.centerLeft,
+                        colors: [_bgColor, _bgColor.withOpacity(0)],
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(Icons.chevron_right_rounded, size: 18, color: _mutedIcon),
+                  ),
+                ),
+              ),
           ],
         ),
       );
@@ -688,83 +658,75 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     final tab         = tabs[visibleIndex];
     final allTabIndex = _allTabs.indexOf(tab);
     final isActive    = widget.currentIndex == allTabIndex;
+    return _buildSlot(
+      icon: tab.icon,
+      activeIcon: tab.activeIcon,
+      label: tab.label,
+      active: isActive,
+      onTap: () => _handleTap(visibleIndex, tabs),
+      pressIdx: allTabIndex,
+      badge: (tab.hasChat && widget.chatBadgeCount > 0) ? widget.chatBadgeCount : 0,
+    );
+  }
 
-    return AnimatedBuilder(
-      animation: _pressAnimations[allTabIndex],
-      builder: (context, child) => Transform.scale(
-        scale: _pressAnimations[allTabIndex].value,
-        child: child,
-      ),
-      child: GestureDetector(
-        onTap: () => _handleTap(visibleIndex, tabs),
-        behavior: HitTestBehavior.opaque,
-        child: SizedBox(
-          width: 60,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // ── Circle bubble ──────────────────────────────────────────
-              AnimatedBuilder(
-                animation: _bubbleAnimations[allTabIndex],
-                builder: (context, _) {
-                  final t = _bubbleAnimations[allTabIndex].value;
-                  return Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Color.lerp(Colors.transparent, _activeBg, t),
-                          boxShadow: t > 0.1
-                              ? [
-                            BoxShadow(
-                              color: _activeGlow.withOpacity(0.50 * t),
-                              blurRadius: 18,
-                              spreadRadius: 0,
-                              offset: const Offset(0, 4),
-                            ),
-                          ]
-                              : [],
-                        ),
-                        child: Icon(
-                          isActive ? tab.activeIcon : tab.icon,
-                          size: 20,
-                          color: Color.lerp(_mutedIcon, _activeIcon, t),
-                        ),
-                      ),
-                      if (tab.hasChat && widget.chatBadgeCount > 0)
-                        Positioned(
-                          top: 2,
-                          right: 6,
-                          child: _ChatBadge(count: widget.chatBadgeCount),
-                        ),
-                    ],
-                  );
-                },
-              ),
-
-              const SizedBox(height: 5),
-
-              // ── Label ──────────────────────────────────────────────────
-              AnimatedDefaultTextStyle(
-                duration: const Duration(milliseconds: 200),
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
-                  color: isActive ? _activeBg : _mutedIcon,
-                  letterSpacing: 0.1,
-                  height: 1.0,
+  Widget _buildSlot({
+    required IconData icon,
+    required IconData activeIcon,
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+    required int? pressIdx,
+    int badge = 0,
+  }) {
+    final content = GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Semantics(
+        button: true,
+        selected: active,
+        label: label,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  width: active ? 56 : 44,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: active ? _activeBg : Colors.transparent,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Icon(active ? activeIcon : icon, size: 22, color: active ? _activeIcon : _mutedIcon),
                 ),
-                child: Text(tab.label, textAlign: TextAlign.center),
+                if (badge > 0)
+                  Positioned(top: -2, right: -2, child: _ChatBadge(count: badge)),
+              ],
+            ),
+            const SizedBox(height: 4),
+            AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 200),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                color: active ? _activeIcon : _mutedIcon,
+                height: 1.0,
               ),
-
-              const SizedBox(height: 2),
-            ],
-          ),
+              child: Text(label, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ],
         ),
       ),
+    );
+    if (pressIdx == null) return content;
+    return AnimatedBuilder(
+      animation: _pressAnimations[pressIdx],
+      builder: (context, child) => Transform.scale(scale: _pressAnimations[pressIdx].value, child: child),
+      child: content,
     );
   }
 }
@@ -812,11 +774,11 @@ class _ChatBadgeState extends State<_ChatBadge>
           padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 1.5),
           constraints: const BoxConstraints(minWidth: 15, minHeight: 15),
           decoration: BoxDecoration(
-            color: const Color(0xFFEF4444),
+            color: const Color(0xFFB42318),
             borderRadius: BorderRadius.circular(8),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFFEF4444).withOpacity(0.4),
+                color: const Color(0xFFB42318).withOpacity(0.4),
                 blurRadius: 6,
                 offset: const Offset(0, 2),
               ),

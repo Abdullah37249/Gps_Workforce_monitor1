@@ -1,5 +1,6 @@
 // // import 'dart:convert';
 // // import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 // // import 'package:flutter/services.dart';
 // // import 'package:http/http.dart' as http;
 // // import 'package:shared_preferences/shared_preferences.dart';
@@ -2475,7 +2476,6 @@ class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> {
   static const _textDark = AppColors.textPrimary;
   static const _textGray = AppColors.textSecondary;
   static const _errorRed = AppColors.error;
-  static const _successGreen = Color(0xFF16A34A);
 
   // ── Form State ─────────────────────────────────────────────────────────
   final _reasonController = TextEditingController();
@@ -2779,7 +2779,7 @@ class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Loan request submitted successfully!'),
+            content: const Text('Loan request submitted successfully.'),
             backgroundColor: _primary,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
@@ -2811,9 +2811,119 @@ class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // Sticky bottom action bar (approved preview) — same Reset / Submit widgets
+      bottomNavigationBar: AppBottomBar(child: Row(
+                children: [
+                  // Reset
+                  Expanded(
+                    flex: 4,
+                    child: GestureDetector(
+                      onTapDown: (_) {
+                        HapticFeedback.lightImpact();
+                        setState(() => _resetPressed = true);
+                      },
+                      onTapUp: (_) => setState(() => _resetPressed = false),
+                      onTapCancel: () =>
+                          setState(() => _resetPressed = false),
+                      onTap: _reset,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 100),
+                        height: 52,
+                        decoration: BoxDecoration(
+                          color: _resetPressed
+                              ? AppColors.cyanMid
+                              : AppColors.cardBg,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                              color: _borderColor, width: 1.5),
+                        ),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.replay_rounded,
+                                color: _textDark, size: 18),
+                            SizedBox(width: 8),
+                            Text('Reset',
+                                style: TextStyle(
+                                    color: _textDark,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(width: 12),
+
+                  // Submit
+                  Expanded(
+                    flex: 6,
+                    child: GestureDetector(
+                      onTapDown: (_) {
+                        if (_submitting) return;
+                        HapticFeedback.lightImpact();
+                        setState(() => _submitPressed = true);
+                      },
+                      onTapUp: (_) =>
+                          setState(() => _submitPressed = false),
+                      onTapCancel: () =>
+                          setState(() => _submitPressed = false),
+                      onTap: _submitting ? null : _submit,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 100),
+                        height: 52,
+                        decoration: BoxDecoration(
+                          color: _submitPressed ? _primaryDark : _primary,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: _submitPressed
+                              ? []
+                              : [
+                            BoxShadow(
+                              color: _primary.withOpacity(0.35),
+                              blurRadius: 14,
+                              offset: const Offset(0, 5),
+                            ),
+                          ],
+                        ),
+                        child: _submitting
+                            ? const Center(
+                          child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                              color: AppColors.textOnDark,
+                              strokeWidth: 2.5,
+                            ),
+                          ),
+                        )
+                            : const Row(
+                          mainAxisAlignment:
+                          MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.send_rounded,
+                                color: AppColors.textOnDark,
+                                size: 18),
+                            SizedBox(width: 8),
+                            Text('Submit',
+                                style: TextStyle(
+                                    color: AppColors.textOnDark,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.2)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              )),
       key: _scaffoldKey,
       backgroundColor: _bgColor,
       appBar: Navbar(
+        title: 'Loan & advance',
+        eyebrow: 'Requests · Loans',
+        subtitle: 'Submitted for HR approval',
         userName: _empName,
         userInitials: _empName.trim().split(' ').length >= 2
             ? '${_empName.trim().split(' ')[0][0]}${_empName.trim().split(' ')[1][0]}'
@@ -3067,113 +3177,7 @@ class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> {
               const Divider(color: _borderColor, height: 1),
               const SizedBox(height: 20),
 
-              // ── Bottom buttons ───────────────────────────────────────────
-              Row(
-                children: [
-                  // Reset
-                  Expanded(
-                    flex: 4,
-                    child: GestureDetector(
-                      onTapDown: (_) {
-                        HapticFeedback.lightImpact();
-                        setState(() => _resetPressed = true);
-                      },
-                      onTapUp: (_) => setState(() => _resetPressed = false),
-                      onTapCancel: () =>
-                          setState(() => _resetPressed = false),
-                      onTap: _reset,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 100),
-                        height: 52,
-                        decoration: BoxDecoration(
-                          color: _resetPressed
-                              ? AppColors.cyanMid
-                              : AppColors.cardBg,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                              color: _borderColor, width: 1.5),
-                        ),
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.replay_rounded,
-                                color: _textDark, size: 18),
-                            SizedBox(width: 8),
-                            Text('Reset',
-                                style: TextStyle(
-                                    color: _textDark,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
 
-                  const SizedBox(width: 12),
-
-                  // Submit
-                  Expanded(
-                    flex: 6,
-                    child: GestureDetector(
-                      onTapDown: (_) {
-                        if (_submitting) return;
-                        HapticFeedback.lightImpact();
-                        setState(() => _submitPressed = true);
-                      },
-                      onTapUp: (_) =>
-                          setState(() => _submitPressed = false),
-                      onTapCancel: () =>
-                          setState(() => _submitPressed = false),
-                      onTap: _submitting ? null : _submit,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 100),
-                        height: 52,
-                        decoration: BoxDecoration(
-                          color: _submitPressed ? _primaryDark : _primary,
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: _submitPressed
-                              ? []
-                              : [
-                            BoxShadow(
-                              color: _primary.withOpacity(0.35),
-                              blurRadius: 14,
-                              offset: const Offset(0, 5),
-                            ),
-                          ],
-                        ),
-                        child: _submitting
-                            ? const Center(
-                          child: SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              color: AppColors.textOnDark,
-                              strokeWidth: 2.5,
-                            ),
-                          ),
-                        )
-                            : const Row(
-                          mainAxisAlignment:
-                          MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.send_rounded,
-                                color: AppColors.textOnDark,
-                                size: 18),
-                            SizedBox(width: 8),
-                            Text('Submit',
-                                style: TextStyle(
-                                    color: AppColors.textOnDark,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.2)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ],
           ),
         ),

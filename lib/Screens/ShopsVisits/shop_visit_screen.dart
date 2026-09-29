@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
@@ -50,7 +51,7 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
   static const _brandDark = AppColors.primaryDark;
   static const _ink       = AppColors.textPrimary;
   static const _muted     = AppColors.textSecondary;
-  static const _fieldFill = Color(0xFFF8FAFB);
+  static const _fieldFill = Color(0xFFF4F6F5);
   static const _divider   = AppColors.divider;
   static const _danger    = AppColors.error;
 
@@ -416,6 +417,9 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
       key: _scaffoldKey,
       backgroundColor: AppColors.surface,
       appBar: Navbar(
+        title: 'Shop visit',
+        eyebrow: 'Shops',
+        subtitle: 'Select a shop to log a visit',
         userName: _empName,
         userInitials: _initials(_empName),
         scaffoldKey: _scaffoldKey,
@@ -470,63 +474,18 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
   }
 
   Widget _header(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: _brand.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: const Icon(Icons.storefront, color: _brand, size: 24),
-          ),
-          const SizedBox(width: 14),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Shop Visit',
-                  style: TextStyle(
-                    color: _ink,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  'Select a shop to log a visit',
-                  style: TextStyle(color: _muted, fontSize: 13),
-                ),
-              ],
-            ),
-          ),
-          if (_visits.isNotEmpty) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: _brand.withOpacity(0.12),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                '${_visits.length} today',
-                style: const TextStyle(
-                  color: _brandDark,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-          ],
-          // History button (UI only — opens ShopVisitHistoryScreen)
-          _historyButton(),
-        ],
-      ),
+    return AppCard(
+      lifted: true,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Row(children: [
+        const IconTile(icon: Icons.storefront_rounded, size: 36),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(_visits.isNotEmpty ? '${_visits.length} visits today' : 'No visits logged today',
+              style: AppUi.title.copyWith(fontSize: 14)),
+        ),
+        _historyButton(),
+      ]),
     );
   }
 
@@ -538,7 +497,7 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
         border: Border.all(color: _divider, width: 1.2),
       ),
       child: IconButton(
-        tooltip: 'Visit History',
+        tooltip: 'Visit history',
         icon: const Icon(Icons.history_rounded, color: _brand, size: 22),
         onPressed: () => Navigator.push(
           context,
@@ -1097,7 +1056,7 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
       height: 54,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: const LinearGradient(colors: [_brand, _brandDark]),
+          gradient: const LinearGradient(colors: [AppColors.tealLight, AppColors.tealLight]),
           borderRadius: BorderRadius.circular(15),
           boxShadow: [
             BoxShadow(
@@ -1143,41 +1102,13 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
 
   // ── Recent visits ─────────────────────────────────────────────────────────
   Widget _emptyState() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: _divider, width: 1.1),
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 58,
-            height: 58,
-            decoration: BoxDecoration(
-              color: _brand.withOpacity(0.10),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.store_mall_directory_outlined,
-                color: _brand, size: 28),
-          ),
-          const SizedBox(height: 14),
-          const Text(
-            'No visits logged yet',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: _ink,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Logged visits will appear here.',
-            style: TextStyle(fontSize: 13, color: _muted),
-          ),
-        ],
+    return Center(
+      child: SingleChildScrollView(
+        child: AppEmptyState(
+          icon: Icons.inbox_rounded,
+          title: 'No visits logged yet',
+          message: 'Logged visits will appear here.',
+        ),
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -40,8 +41,8 @@ class _ShopVisitHistoryScreenState extends State<ShopVisitHistoryScreen> {
   static const _muted     = AppColors.textSecondary;
   static const _divider   = AppColors.divider;
   static const _danger    = AppColors.error;
-  static const _syncedColor  = Color(0xFF1E9E5A);
-  static const _pendingColor = Color(0xFFE08A00);
+  static const _syncedColor  = Color(0xFF0B6B57);
+  static const _pendingColor = Color(0xFFB45309);
 
   static const String _cacheKey = 'gps_visit_history_v1';
 
@@ -372,61 +373,36 @@ class _ShopVisitHistoryScreenState extends State<ShopVisitHistoryScreen> {
 
   // Gradient header with back, title, company icon, segmented toggle, search.
   Widget _topArea(int count) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [_brand, _brandDark],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+    return Column(
+      children: [
+        AppBanner(
+          eyebrow: 'Shops',
+          title: 'Visit history',
+          subtitle: _loading ? 'Loading…' : '$count visit${count == 1 ? '' : 's'}  •  $_company',
+          leading: BannerBackButton(onTap: () => Navigator.maybePop(context)),
+          action: Row(mainAxisSize: MainAxisSize.min, children: [
+            BannerIconButton(icon: Icons.business_rounded, tooltip: 'Company', onTap: _changeCompany),
+            const SizedBox(width: 8),
+            BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _loading ? null : _refresh),
+          ]),
         ),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 16, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  IconButton(
-                    onPressed: () => Navigator.maybePop(context),
-                    icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                        color: Colors.white, size: 20),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Visit History',
-                            style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.3)),
-                        const SizedBox(height: 2),
-                        Text(
-                          _loading ? 'Loading…' : '$count visit${count == 1 ? '' : 's'}  •  $_company',
-                          style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 12.5),
-                        ),
-                      ],
-                    ),
-                  ),
-                  _roundIcon(Icons.business_rounded, _changeCompany),
-                  const SizedBox(width: 8),
-                  _roundIcon(Icons.refresh_rounded, _loading ? null : _refresh),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Padding(
-                padding: const EdgeInsets.only(left: 8),
+        Transform.translate(
+          offset: const Offset(0, -36),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(children: [
+              Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.divider),
+                  boxShadow: AppUi.liftShadow,
+                ),
                 child: _search(),
               ),
-            ],
+            ]),
           ),
         ),
-      ),
+      ],
     );
   }
 
@@ -528,19 +504,6 @@ class _ShopVisitHistoryScreenState extends State<ShopVisitHistoryScreen> {
     );
   }
 
-  Widget _roundIcon(IconData icon, VoidCallback? onTap) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.16),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: IconButton(
-        onPressed: onTap,
-        icon: Icon(icon, color: Colors.white, size: 20),
-        visualDensity: VisualDensity.compact,
-      ),
-    );
-  }
 
   Widget _segmented() {
     // Single mode (My visits) — kept as a static label pill.
@@ -634,16 +597,16 @@ class _ShopVisitHistoryScreenState extends State<ShopVisitHistoryScreen> {
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF7E6),
+        color: const Color(0xFFFDEBCF),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFFFD48A)),
+        border: Border.all(color: const Color(0xFFFCD34D)),
       ),
       child: const Row(
         children: [
-          Icon(Icons.wifi_off_rounded, size: 16, color: Color(0xFFB26A00)),
+          Icon(Icons.wifi_off_rounded, size: 16, color: Color(0xFFB45309)),
           SizedBox(width: 8),
           Text('Offline — showing last saved list',
-              style: TextStyle(fontSize: 12.5, color: Color(0xFFB26A00), fontWeight: FontWeight.w600)),
+              style: TextStyle(fontSize: 12.5, color: Color(0xFFB45309), fontWeight: FontWeight.w600)),
         ],
       ),
     );
@@ -1143,7 +1106,7 @@ class _ShopVisitHistoryScreenState extends State<ShopVisitHistoryScreen> {
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(14),
-          child: Container(height: 130, width: double.infinity, color: const Color(0xFFF8FAFB), child: inner),
+          child: Container(height: 130, width: double.infinity, color: const Color(0xFFF4F6F5), child: inner),
         ),
         const SizedBox(height: 5),
         Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _muted)),

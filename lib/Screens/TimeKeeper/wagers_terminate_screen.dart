@@ -1,6 +1,7 @@
 //
 // import 'dart:convert';
 // import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 // import 'package:get/get.dart';
 // import 'package:http/http.dart' as http;
 // import 'package:http/io_client.dart';
@@ -23,14 +24,14 @@
 // class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
 //
 //   // ── Palette ─────────────────────────────────────────────────────────────────
-//   static const _bg        = Color(0xFFE8F5F3);   // same as register screen
-//   static const _teal      = Color(0xFF0C6B64);
-//   static const _tealLight = Color(0xFFE0F5F3);
-//   static const _red       = Color(0xFFDC2626);
-//   static const _redLight  = Color(0xFFFEF2F2);
-//   static const _textDark  = Color(0xFF1F2937);
-//   static const _textMuted = Color(0xFF6B7280);
-//   static const _border    = Color(0xFFE5E7EB);
+//   static const _bg        = Color(0xFFE1F2EC);   // same as register screen
+//   static const _teal      = Color(0xFF0B6B57);
+//   static const _tealLight = Color(0xFFE1F2EC);
+//   static const _red       = Color(0xFFB42318);
+//   static const _redLight  = Color(0xFFF4F6F5);
+//   static const _textDark  = Color(0xFF0F1F1B);
+//   static const _textMuted = Color(0xFF5B6B66);
+//   static const _border    = Color(0xFFE3E8E6);
 //
 //   // ── State ───────────────────────────────────────────────────────────────────
 //   List<Map<String, dynamic>> _wagers        = [];
@@ -177,7 +178,7 @@
 //   //       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
 //   //       title: const Row(
 //   //         children: [
-//   //           Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626), size: 22),
+//   //           Icon(Icons.warning_amber_rounded, color: Color(0xFFB42318), size: 22),
 //   //           SizedBox(width: 8),
 //   //           Text(
 //   //             'Confirm Termination',
@@ -187,12 +188,12 @@
 //   //       ),
 //   //       content: Text(
 //   //         'Kya aap "$_selectedName" ko terminate karna chahte hain?\n\nYeh action undo nahi ho sakti.',
-//   //         style: const TextStyle(fontSize: 14, color: Color(0xFF4B5563)),
+//   //         style: const TextStyle(fontSize: 14, color: Color(0xFF44544F)),
 //   //       ),
 //   //       actions: [
 //   //         TextButton(
 //   //           onPressed: () => Navigator.pop(context, false),
-//   //           child: const Text('Cancel', style: TextStyle(color: Color(0xFF6B7280))),
+//   //           child: const Text('Cancel', style: TextStyle(color: Color(0xFF5B6B66))),
 //   //         ),
 //   //         ElevatedButton(
 //   //           onPressed: () => Navigator.pop(context, true),
@@ -257,7 +258,7 @@
 //         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
 //         title: const Row(
 //           children: [
-//             Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626), size: 22),
+//             Icon(Icons.warning_amber_rounded, color: Color(0xFFB42318), size: 22),
 //             SizedBox(width: 8),
 //             Text(
 //               'Confirm Termination',
@@ -267,12 +268,12 @@
 //         ),
 //         content: Text(
 //           'Kya aap "$_selectedName" ko terminate karna chahte hain?\n\nYeh action undo nahi ho sakti.',
-//           style: const TextStyle(fontSize: 14, color: Color(0xFF4B5563)),
+//           style: const TextStyle(fontSize: 14, color: Color(0xFF44544F)),
 //         ),
 //         actions: [
 //           TextButton(
 //             onPressed: () => Navigator.pop(context, false),
-//             child: const Text('Cancel', style: TextStyle(color: Color(0xFF6B7280))),
+//             child: const Text('Cancel', style: TextStyle(color: Color(0xFF5B6B66))),
 //           ),
 //           ElevatedButton(
 //             onPressed: () => Navigator.pop(context, true),
@@ -507,7 +508,7 @@
 //               padding: EdgeInsets.symmetric(horizontal: 4),
 //               child: Text(
 //                 'Employee select karein...',
-//                 style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+//                 style: TextStyle(color: Color(0xFF7A8984), fontSize: 14),
 //               ),
 //             ),
 //             isExpanded:   true,
@@ -650,7 +651,7 @@
 //               padding: EdgeInsets.symmetric(horizontal: 4),
 //               child: Text(
 //                 'Termination reason select karein...',
-//                 style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+//                 style: TextStyle(color: Color(0xFF7A8984), fontSize: 14),
 //               ),
 //             ),
 //             isExpanded:   true,
@@ -737,7 +738,7 @@
 //               width:  36,
 //               height: 36,
 //               decoration: BoxDecoration(
-//                 color:        hasDate ? const Color(0xFFFEF2F2) : const Color(0xFFF3F4F6),
+//                 color:        hasDate ? const Color(0xFFF4F6F5) : const Color(0xFFF4F6F5),
 //                 borderRadius: BorderRadius.circular(9),
 //               ),
 //               child: Icon(
@@ -767,7 +768,7 @@
 //                     style: TextStyle(
 //                       fontSize:   14,
 //                       fontWeight: hasDate ? FontWeight.w700 : FontWeight.w400,
-//                       color:      hasDate ? _textDark : const Color(0xFF9CA3AF),
+//                       color:      hasDate ? _textDark : const Color(0xFF7A8984),
 //                     ),
 //                   ),
 //                 ],
@@ -807,7 +808,7 @@
 //         style: const TextStyle(fontSize: 14, color: _textDark),
 //         decoration: InputDecoration(
 //           hintText:    'Termination ke bare mein remarks likhein...',
-//           hintStyle:   const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+//           hintStyle:   const TextStyle(color: Color(0xFF7A8984), fontSize: 14),
 //           prefixIcon: const Padding(
 //             padding: EdgeInsets.only(left: 12, top: 12),
 //             child: Icon(Icons.edit_note_rounded, color: _textMuted, size: 20),
@@ -882,7 +883,7 @@
 //         child: Column(
 //           mainAxisSize: MainAxisSize.min,
 //           children: [
-//             const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+//             const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF7A8984)),
 //             const SizedBox(height: 12),
 //             Text(
 //               _fetchError,
@@ -930,7 +931,7 @@
 // //     return Container(
 // //       decoration: const BoxDecoration(
 // //         gradient: LinearGradient(
-// //           colors: [Color(0xFF0C6B64), Color(0xFF1AAD9E)],
+// //           colors: [Color(0xFF0B6B57), Color(0xFF0B6B57)],
 // //           begin:  Alignment.topLeft,
 // //           end:    Alignment.bottomRight,
 // //         ),
@@ -1013,7 +1014,7 @@
 //     return Container(
 //       decoration: const BoxDecoration(
 //         gradient: LinearGradient(
-//           colors: [Color(0xFF3DAF93), Color(0xFF1A6E59)], // 👈 Changed to match Navbar
+//           colors: [Color(0xFF0B6B57), Color(0xFF0C5143)], // 👈 Changed to match Navbar
 //           begin:  Alignment.topLeft,
 //           end:    Alignment.bottomRight,
 //         ),
@@ -1089,14 +1090,14 @@
 //   Widget build(BuildContext context) {
 //     return Row(
 //       children: [
-//         Icon(icon, size: 14, color: const Color(0xFF9CA3AF)),
+//         Icon(icon, size: 14, color: const Color(0xFF7A8984)),
 //         const SizedBox(width: 6),
 //         Text(
 //           label,
 //           style: const TextStyle(
 //             fontSize:      11,
 //             fontWeight:    FontWeight.w700,
-//             color:         Color(0xFF6B7280),
+//             color:         Color(0xFF5B6B66),
 //             letterSpacing: 1.0,
 //           ),
 //         ),
@@ -1127,7 +1128,7 @@
 //       child: Row(
 //         crossAxisAlignment: CrossAxisAlignment.start,
 //         children: [
-//           Icon(icon, size: 14, color: const Color(0xFF9CA3AF)),
+//           Icon(icon, size: 14, color: const Color(0xFF7A8984)),
 //           const SizedBox(width: 7),
 //           SizedBox(
 //             width: 78,
@@ -1135,7 +1136,7 @@
 //               label,
 //               style: const TextStyle(
 //                 fontSize:   12,
-//                 color:      Color(0xFF6B7280),
+//                 color:      Color(0xFF5B6B66),
 //                 fontWeight: FontWeight.w500,
 //               ),
 //             ),
@@ -1145,7 +1146,7 @@
 //               value,
 //               style: const TextStyle(
 //                 fontSize:   12,
-//                 color:      Color(0xFF1F2937),
+//                 color:      Color(0xFF0F1F1B),
 //                 fontWeight: FontWeight.w600,
 //               ),
 //               maxLines: 1,
@@ -1183,14 +1184,13 @@ class WagersTerminateScreen extends StatefulWidget {
 class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
 
   // ── Palette ─────────────────────────────────────────────────────────────────
-  static const _bg        = Color(0xFFE8F5F3);   // same as register screen
-  static const _teal      = Color(0xFF0C6B64);
-  static const _tealLight = Color(0xFFE0F5F3);
-  static const _red       = Color(0xFFDC2626);
-  static const _redLight  = Color(0xFFFEF2F2);
-  static const _textDark  = Color(0xFF1F2937);
-  static const _textMuted = Color(0xFF6B7280);
-  static const _border    = Color(0xFFE5E7EB);
+  static const _bg        = Color(0xFFE1F2EC);   // same as register screen
+  static const _teal      = Color(0xFF0B6B57);
+  static const _tealLight = Color(0xFFE1F2EC);
+  static const _red       = Color(0xFFB42318);
+  static const _textDark  = Color(0xFF0F1F1B);
+  static const _textMuted = Color(0xFF5B6B66);
+  static const _border    = Color(0xFFE3E8E6);
 
   // ── State ───────────────────────────────────────────────────────────────────
   List<Map<String, dynamic>> _wagers        = [];
@@ -1349,7 +1349,7 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
   //       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
   //       title: const Row(
   //         children: [
-  //           Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626), size: 22),
+  //           Icon(Icons.warning_amber_rounded, color: Color(0xFFB42318), size: 22),
   //           SizedBox(width: 8),
   //           Text(
   //             'Confirm Termination',
@@ -1359,12 +1359,12 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
   //       ),
   //       content: Text(
   //         'Kya aap "$_selectedName" ko terminate karna chahte hain?\n\nYeh action undo nahi ho sakti.',
-  //         style: const TextStyle(fontSize: 14, color: Color(0xFF4B5563)),
+  //         style: const TextStyle(fontSize: 14, color: Color(0xFF44544F)),
   //       ),
   //       actions: [
   //         TextButton(
   //           onPressed: () => Navigator.pop(context, false),
-  //           child: const Text('Cancel', style: TextStyle(color: Color(0xFF6B7280))),
+  //           child: const Text('Cancel', style: TextStyle(color: Color(0xFF5B6B66))),
   //         ),
   //         ElevatedButton(
   //           onPressed: () => Navigator.pop(context, true),
@@ -1429,22 +1429,22 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626), size: 22),
+            Icon(Icons.warning_amber_rounded, color: Color(0xFFB42318), size: 22),
             SizedBox(width: 8),
             Text(
-              'Confirm Termination',
+              'Confirm termination',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
           ],
         ),
         content: Text(
-          'Kya aap "$_selectedName" ko terminate karna chahte hain?\n\nYeh action undo nahi ho sakti.',
-          style: const TextStyle(fontSize: 14, color: Color(0xFF4B5563)),
+          'Terminate "$_selectedName"?\n\nThis action can’t be undone.',
+          style: const TextStyle(fontSize: 14, color: Color(0xFF44544F)),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel', style: TextStyle(color: Color(0xFF6B7280))),
+            child: const Text('Cancel', style: TextStyle(color: Color(0xFF5B6B66))),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
@@ -1608,8 +1608,8 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
 
           // ── Gradient Header (same style as Register screen) ─────────────────
           _WagersGradientHeader(
-            title:    'Wager Terminate',
-            subtitle: 'Active wager ko terminate karein',
+            title:    'Terminate wager',
+            subtitle: 'End an active wager’s engagement',
             icon:     Icons.gavel_rounded,
             rightIconBg: Colors.white.withOpacity(0.2),
           ),
@@ -1678,8 +1678,8 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
             hint: const Padding(
               padding: EdgeInsets.symmetric(horizontal: 4),
               child: Text(
-                'Employee select karein...',
-                style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+                'Select wager…',
+                style: TextStyle(color: Color(0xFF7A8984), fontSize: 14),
               ),
             ),
             isExpanded:   true,
@@ -1821,8 +1821,8 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
             hint: const Padding(
               padding: EdgeInsets.symmetric(horizontal: 4),
               child: Text(
-                'Termination reason select karein...',
-                style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+                'Select termination reason…',
+                style: TextStyle(color: Color(0xFF7A8984), fontSize: 14),
               ),
             ),
             isExpanded:   true,
@@ -1909,7 +1909,7 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
               width:  36,
               height: 36,
               decoration: BoxDecoration(
-                color:        hasDate ? const Color(0xFFFEF2F2) : const Color(0xFFF3F4F6),
+                color:        hasDate ? const Color(0xFFF4F6F5) : const Color(0xFFF4F6F5),
                 borderRadius: BorderRadius.circular(9),
               ),
               child: Icon(
@@ -1939,7 +1939,7 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
                     style: TextStyle(
                       fontSize:   14,
                       fontWeight: hasDate ? FontWeight.w700 : FontWeight.w400,
-                      color:      hasDate ? _textDark : const Color(0xFF9CA3AF),
+                      color:      hasDate ? _textDark : const Color(0xFF7A8984),
                     ),
                   ),
                 ],
@@ -1978,8 +1978,8 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
         textInputAction: TextInputAction.newline,
         style: const TextStyle(fontSize: 14, color: _textDark),
         decoration: InputDecoration(
-          hintText:    'Termination ke bare mein remarks likhein...',
-          hintStyle:   const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+          hintText:    'Add remarks about the termination…',
+          hintStyle:   const TextStyle(color: Color(0xFF7A8984), fontSize: 14),
           prefixIcon: const Padding(
             padding: EdgeInsets.only(left: 12, top: 12),
             child: Icon(Icons.edit_note_rounded, color: _textMuted, size: 20),
@@ -2032,18 +2032,9 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
 
   // ── Loading / Error states ───────────────────────────────────────────────────
   Widget _buildLoading() {
-    return const Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          CircularProgressIndicator(color: _teal, strokeWidth: 2.5),
-          SizedBox(height: 14),
-          Text(
-            'Active wagers load ho rahe hain...',
-            style: TextStyle(color: _textMuted, fontSize: 13),
-          ),
-        ],
-      ),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      child: AppLoadingList(count: 3, message: 'Loading active wagers…'),
     );
   }
 
@@ -2054,7 +2045,7 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+            const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF7A8984)),
             const SizedBox(height: 12),
             Text(
               _fetchError,
@@ -2065,7 +2056,7 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
             ElevatedButton.icon(
               onPressed: _fetchWagers,
               icon:  const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('Dobara try karein'),
+              label: const Text('Try again'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: _teal,
                 foregroundColor: Colors.white,
@@ -2102,7 +2093,7 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
 //     return Container(
 //       decoration: const BoxDecoration(
 //         gradient: LinearGradient(
-//           colors: [Color(0xFF0C6B64), Color(0xFF1AAD9E)],
+//           colors: [Color(0xFF0B6B57), Color(0xFF0B6B57)],
 //           begin:  Alignment.topLeft,
 //           end:    Alignment.bottomRight,
 //         ),
@@ -2182,68 +2173,11 @@ class _WagersGradientHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color(0xFF3DAF93), Color(0xFF1A6E59)], // 👈 Changed to match Navbar
-          begin:  Alignment.topLeft,
-          end:    Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.only(
-          bottomLeft:  Radius.circular(28),
-          bottomRight: Radius.circular(28),
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 20),
-          child: Row(
-            children: [
-              // Back button
-              GestureDetector(
-                onTap: () => Get.back(),
-                child: Container(
-                  width: 42, height: 42,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: const Icon(Icons.arrow_back_ios_new_rounded,
-                      color: Colors.white, size: 18),
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Title + subtitle
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title,
-                        style: const TextStyle(
-                            fontSize:   22,
-                            fontWeight: FontWeight.w700,
-                            color:      Colors.white)),
-                    const SizedBox(height: 2),
-                    Text(subtitle,
-                        style: const TextStyle(
-                            fontSize: 13, color: Colors.white70)),
-                  ],
-                ),
-              ),
-              // Right icon badge
-              Container(
-                width: 42, height: 42,
-                decoration: BoxDecoration(
-                  color: rightIconBg,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(icon, color: Colors.white, size: 20),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return AppBanner(
+      eyebrow: 'TimeKeeper',
+      title: title,
+      subtitle: subtitle,
+      leading: BannerBackButton(onTap: () => Get.back()),
     );
   }
 }
@@ -2261,14 +2195,14 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 14, color: const Color(0xFF9CA3AF)),
+        Icon(icon, size: 14, color: const Color(0xFF7A8984)),
         const SizedBox(width: 6),
         Text(
           label,
           style: const TextStyle(
             fontSize:      11,
             fontWeight:    FontWeight.w700,
-            color:         Color(0xFF6B7280),
+            color:         Color(0xFF5B6B66),
             letterSpacing: 1.0,
           ),
         ),
@@ -2299,7 +2233,7 @@ class _InfoRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 14, color: const Color(0xFF9CA3AF)),
+          Icon(icon, size: 14, color: const Color(0xFF7A8984)),
           const SizedBox(width: 7),
           SizedBox(
             width: 78,
@@ -2307,7 +2241,7 @@ class _InfoRow extends StatelessWidget {
               label,
               style: const TextStyle(
                 fontSize:   12,
-                color:      Color(0xFF6B7280),
+                color:      Color(0xFF5B6B66),
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -2317,7 +2251,7 @@ class _InfoRow extends StatelessWidget {
               value,
               style: const TextStyle(
                 fontSize:   12,
-                color:      Color(0xFF1F2937),
+                color:      Color(0xFF0F1F1B),
                 fontWeight: FontWeight.w600,
               ),
               maxLines: 1,

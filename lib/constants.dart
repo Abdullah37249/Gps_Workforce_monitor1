@@ -4,8 +4,8 @@
 // // Colors
 // const kPrimaryColor = Colors.blue;
 // const kPrimaryLightColor = Colors.white;
-// final Color darkText = const Color(0xFF1F2937);
-// final Color subText = const Color(0xFF1F2937).withValues(alpha: 0.5);
+// final Color darkText = const Color(0xFF0F1F1B);
+// final Color subText = const Color(0xFF0F1F1B).withValues(alpha: 0.5);
 // final Color bgColor = const Color(0xFFF8F9FA);
 //
 // // SINGLE API ENDPOINTS for all companies
@@ -75,8 +75,8 @@ import 'package:flutter/material.dart';
 // Colors
 const kPrimaryColor = Colors.blue;
 const kPrimaryLightColor = Colors.white;
-final Color darkText = const Color(0xFF1F2937);
-final Color subText = const Color(0xFF1F2937).withValues(alpha: 0.5);
+final Color darkText = const Color(0xFF0F1F1B);
+final Color subText = const Color(0xFF0F1F1B).withValues(alpha: 0.5);
 final Color bgColor = const Color(0xFFF8F9FA);
 
 // ⚠️ IMPORTANT: API URLs are NO LONGER hardcoded here!

@@ -1,6 +1,7 @@
 import 'package:GPS_Workforce_Monitor/Screens/Visit%20List/visit_constants.dart';
 import 'package:GPS_Workforce_Monitor/Screens/Visit%20List/visit_model.dart';
 import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -70,8 +71,11 @@ class _FollowupsListScreenState extends State<FollowupsListScreen> {
       key: _scaffoldKey,
       backgroundColor: AppColors.surface,
       appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(80),
+        preferredSize: const Size.fromHeight(AppUi.bannerHeight),
         child: Obx(() => Navbar(
+          title: 'Follow-ups',
+          eyebrow: 'Field sales',
+          subtitle: 'Scheduled customer follow-ups',
           userName: vm.empName.value.isEmpty ? 'Employee' : vm.empName.value,
           userInitials: vm.initials,
           scaffoldKey: _scaffoldKey,
@@ -135,43 +139,23 @@ class _FollowupsListScreenState extends State<FollowupsListScreen> {
 
   Widget _buildHeader() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Follow-ups',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppColors.textPrimary, letterSpacing: -0.4)),
-                const SizedBox(height: 4),
-                Obx(() {
-                  final due = vm.dueTodayCount;
-                  return Text(
-                    '${vm.followups.length} scheduled${due > 0 ? ' · $due due' : ''}',
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
-                  );
-                }),
-              ],
-            ),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: AppCard(
+        lifted: true,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(children: [
+          const IconTile(icon: Icons.insights_rounded, size: 34),
+          const SizedBox(width: 10),
+          Expanded(child: Obx(() {
+            final due = vm.dueTodayCount;
+            return Text('${vm.followups.length} scheduled${due > 0 ? ' · $due due' : ''}', style: AppUi.title.copyWith(fontSize: 14));
+          })),
+          TextButton.icon(
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.route_rounded, size: 16),
+            label: const Text('Pre-sale visits'),
           ),
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => Navigator.pop(context),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(color: AppColors.iconBgTeal, borderRadius: BorderRadius.circular(12)),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.route_rounded, size: 16, color: AppColors.tealDark),
-                  SizedBox(width: 6),
-                  Text('Pre-sale Visits', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.tealDark)),
-                ],
-              ),
-            ),
-          ),
-        ],
+        ]),
       ),
     );
   }
@@ -240,36 +224,9 @@ class _FollowupsListScreenState extends State<FollowupsListScreen> {
   }
 
   Widget _buildLoadingState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              gradient: AppColors.brandGradient,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Padding(
-              padding: EdgeInsets.all(16),
-              child: CircularProgressIndicator(
-                color: Colors.white,
-                strokeWidth: 2.5,
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-          const Text(
-            'Loading follow-ups…',
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      child: AppLoadingList(count: 3, message: 'Loading follow-ups…'),
     );
   }
 
@@ -336,18 +293,11 @@ class _FollowupsListScreenState extends State<FollowupsListScreen> {
 
   Widget _emptyState() {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.notifications_off_rounded, size: 52, color: AppColors.textSecondary.withOpacity(0.4)),
-            const SizedBox(height: 14),
-            const Text('No follow-ups here', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textPrimary)),
-            const SizedBox(height: 6),
-            Text('Try a different tab or search, or tap + to schedule one.',
-                textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary.withOpacity(0.9))),
-          ],
+      child: SingleChildScrollView(
+        child: AppEmptyState(
+          icon: Icons.inbox_rounded,
+          title: 'No follow-ups here',
+          message: 'Try a different tab or search, or tap + to schedule one.',
         ),
       ),
     );
@@ -405,7 +355,7 @@ class _FollowupCard extends StatelessWidget {
                 Container(
                   width: 38,
                   height: 38,
-                  decoration: BoxDecoration(color: const Color(0xFFFFF3E0), borderRadius: BorderRadius.circular(11)),
+                  decoration: BoxDecoration(color: const Color(0xFFFDF0DC), borderRadius: BorderRadius.circular(11)),
                   alignment: Alignment.center,
                   child: const Icon(Icons.notifications_active_rounded, color: AppColors.warning, size: 18),
                 ),
@@ -461,8 +411,8 @@ Widget _fuStatusBadge(String status) {
   final map = {
     'Pending': [AppColors.info, AppColors.tealSurface],
     'Completed': [AppColors.greenDotDk, AppColors.greenDotLt],
-    'Rescheduled': [const Color(0xFF7C3AED), const Color(0xFFF5F3FF)],
-    'Missed': [AppColors.error, const Color(0xFFFDECEC)],
+    'Rescheduled': [const Color(0xFF93C5FD), const Color(0xFFF4F6F5)],
+    'Missed': [AppColors.error, const Color(0xFFEDF1EF)],
     'Cancelled': [AppColors.textSecondary, AppColors.surface],
   };
   final colors = map[status] ?? [AppColors.textSecondary, AppColors.surface];
@@ -575,7 +525,7 @@ class _FollowupDetailSheetState extends State<_FollowupDetailSheet> {
                   children: [
                     Container(
                       width: 44, height: 44,
-                      decoration: BoxDecoration(color: const Color(0xFFFFF3E0), borderRadius: BorderRadius.circular(12)),
+                      decoration: BoxDecoration(color: const Color(0xFFFDF0DC), borderRadius: BorderRadius.circular(12)),
                       alignment: Alignment.center,
                       child: const Icon(Icons.notifications_active_rounded, color: AppColors.warning),
                     ),
@@ -793,7 +743,7 @@ class _FollowupDetailSheetState extends State<_FollowupDetailSheet> {
                 const Icon(Icons.flag_rounded, color: AppColors.greenDotDk),
                 const SizedBox(width: 10),
                 const Expanded(
-                  child: Text('Complete Follow-up',
+                  child: Text('Complete follow-up',
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                 ),
                 IconButton(
@@ -905,7 +855,7 @@ class _FollowupDetailSheetState extends State<_FollowupDetailSheet> {
                 child: ElevatedButton.icon(
                   onPressed: _selectedResult == null ? null : _confirmComplete,
                   icon: const Icon(Icons.check_rounded, color: Colors.white),
-                  label: const Text('Confirm Complete'),
+                  label: const Text('Confirm'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.greenDotDk,
                     foregroundColor: Colors.white,
@@ -968,7 +918,7 @@ class _FollowupDetailSheetState extends State<_FollowupDetailSheet> {
                 const Icon(Icons.cancel_rounded, color: AppColors.error),
                 const SizedBox(width: 10),
                 const Expanded(
-                  child: Text('Cancel Follow-up',
+                  child: Text('Cancel follow-up',
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                 ),
                 IconButton(

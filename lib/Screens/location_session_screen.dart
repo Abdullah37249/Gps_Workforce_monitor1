@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
@@ -293,83 +294,26 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
 
   Widget _buildError() {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.location_off_rounded, size: 64, color: AppColors.textSecondary.withOpacity(0.4)),
-            const SizedBox(height: 16),
-            Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary, fontSize: 14, height: 1.5)),
-            const SizedBox(height: 24),
-            ElevatedButton.icon(
-              onPressed: _fetchLocations,
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Retry'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-          ],
+      child: SingleChildScrollView(
+        child: AppEmptyState(
+          icon: Icons.wifi_off_rounded,
+          title: 'Retry',
+          message: '',
+          actionLabel: 'Try Again',
+          actionIcon: Icons.refresh_rounded,
+          onAction: _fetchLocations,
         ),
       ),
     );
   }
 
   Widget _buildHeader() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.primary, AppColors.cyan, AppColors.cyanBright, AppColors.greenTeal],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.only(bottomLeft: Radius.circular(36), bottomRight: Radius.circular(36)),
-      ),
-      child: Stack(
-        children: [
-          Positioned(top: -50, right: -30, child: _decorCircle(180, AppColors.greenTeal, 0.12)),
-          Positioned(bottom: -40, left: -20, child: _decorCircle(130, Colors.white, 0.10)),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => Get.back(),
-                    child: Container(
-                      width: 42, height: 42,
-                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.20), borderRadius: BorderRadius.circular(12)),
-                      child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 18),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
-                        Text('Select Location', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
-                        SizedBox(height: 2),
-                        Text('Choose your work site', style: TextStyle(color: Colors.white70, fontSize: 12)),
-                      ],
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: _fetchLocations,
-                    child: Container(
-                      width: 42, height: 42,
-                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.20), borderRadius: BorderRadius.circular(12)),
-                      child: const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return AppBanner(
+      eyebrow: 'Field operations',
+      title: 'Select location',
+      subtitle: 'Choose your work site',
+      leading: BannerBackButton(onTap: () => Get.back()),
+      action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _fetchLocations),
     );
   }
 
@@ -595,10 +539,6 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
     );
   }
 
-  Widget _decorCircle(double size, Color color, double opacity) => Container(
-    width: size, height: size,
-    decoration: BoxDecoration(shape: BoxShape.circle, color: color.withOpacity(opacity)),
-  );
 }
 
 class _InfoPill extends StatelessWidget {

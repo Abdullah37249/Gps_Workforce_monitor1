@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
@@ -65,7 +66,7 @@ class _AddShopScreenState extends State<AddShopScreen> {
   static const _brandDark  = AppColors.primaryDark;
   static const _ink        = AppColors.textPrimary;
   static const _muted      = AppColors.textSecondary;
-  static const _fieldFill  = Color(0xFFF8FAFB);
+  static const _fieldFill  = Color(0xFFF4F6F5);
   static const _divider    = AppColors.divider;
   static const _danger     = AppColors.error;
 
@@ -814,6 +815,9 @@ class _AddShopScreenState extends State<AddShopScreen> {
       key: _scaffoldKey,
       backgroundColor: AppColors.surface,
       appBar: Navbar(
+        title: 'Add shop',
+        eyebrow: 'Shops',
+        subtitle: 'Register a new shop',
         userName: _empName,
         userInitials: _initials(_empName),
         scaffoldKey: _scaffoldKey,
@@ -994,45 +998,15 @@ class _AddShopScreenState extends State<AddShopScreen> {
   }
 
   Widget _header(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: _brand.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: const Icon(Icons.add_business_rounded, color: _brand, size: 24),
-          ),
-          const SizedBox(width: 14),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Add Shop',
-                  style: TextStyle(
-                    color: _ink,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  'Register a new shop',
-                  style: TextStyle(color: _muted, fontSize: 13),
-                ),
-              ],
-            ),
-          ),
-          // History button (UI only — opens AddShopHistoryScreen)
-          _historyButton(),
-        ],
-      ),
+    return AppCard(
+      lifted: true,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Row(children: [
+        const IconTile(icon: Icons.add_business_rounded, size: 36),
+        const SizedBox(width: 10),
+        Expanded(child: Text('Register a new shop', style: AppUi.title.copyWith(fontSize: 14))),
+        _historyButton(),
+      ]),
     );
   }
 
@@ -1044,7 +1018,7 @@ class _AddShopScreenState extends State<AddShopScreen> {
         border: Border.all(color: _divider, width: 1.2),
       ),
       child: IconButton(
-        tooltip: 'Shop History',
+        tooltip: 'Shop history',
         icon: const Icon(Icons.history_rounded, color: _brand, size: 22),
         onPressed: () => Navigator.push(
           context,
@@ -1523,7 +1497,7 @@ class _AddShopScreenState extends State<AddShopScreen> {
       height: 54,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: const LinearGradient(colors: [_brand, _brandDark]),
+          gradient: const LinearGradient(colors: [AppColors.tealLight, AppColors.tealLight]),
           borderRadius: BorderRadius.circular(15),
           boxShadow: [
             BoxShadow(

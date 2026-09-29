@@ -1,6 +1,7 @@
 import '../../AppColors.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -408,77 +409,17 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
   }
 
   Widget _buildAppBar() {
-    return SliverAppBar(
-      expandedHeight: 155,
-      pinned: true,
-      stretch: true,
-      backgroundColor: Colors.transparent,
-      leading: IconButton(
-        icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
-        onPressed: () => Navigator.pop(context),
-      ),
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
-          onPressed: _initAndFetch,
-        ),
-        const SizedBox(width: 8),
-      ],
-      flexibleSpace: FlexibleSpaceBar(
-        stretchModes: const [StretchMode.zoomBackground],
-        background: Stack(fit: StackFit.expand, children: [
-          Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [AppColors.primary, AppColors.cyan, AppColors.cyanBright, AppColors.greenTeal],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-            ),
-          ),
-          Positioned(
-            top: -50, right: -30,
-            child: Container(
-              width: 200, height: 200,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.greenTeal.withOpacity(0.12),
-              ),
-            ),
-          ),
-          Positioned(
-            bottom: -40, left: -20,
-            child: Container(
-              width: 140, height: 140,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withOpacity(0.10),
-              ),
-            ),
-          ),
-          Positioned(
-            bottom: 20, left: 0, right: 0,
-            child: Column(children: [
-              const Text(
-                'Attendance Report',
-                style: TextStyle(
-                  color: Colors.white, fontSize: 18,
-                  fontWeight: FontWeight.w700, letterSpacing: 0.3,
-                ),
-              ),
-              const SizedBox(height: 4),
-              if (_resolvedId.isNotEmpty)
-                Text(
-                  isLoading
-                      ? 'ID: $_resolvedId'
-                      : 'ID: $_resolvedId  •  ${_filtered.length} of ${records.length} records',
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.60), fontSize: 11,
-                  ),
-                ),
-            ]),
-          ),
-        ]),
+    return SliverToBoxAdapter(
+      child: AppBanner(
+        eyebrow: 'My account',
+        title: 'Attendance report',
+        subtitle: _resolvedId.isEmpty
+            ? ''
+            : (records.isEmpty
+                ? 'ID: $_resolvedId'
+                : 'ID: $_resolvedId  •  ${_filtered.length} of ${records.length} records'),
+        leading: BannerBackButton(onTap: () => Navigator.pop(context)),
+        action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _initAndFetch),
       ),
     );
   }
@@ -527,7 +468,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
           ),
           const SizedBox(height: 20),
           const Text(
-            'Could not load attendance',
+            'Couldn’t load attendance',
             style: TextStyle(
               color: AppColors.textPrimary, fontSize: 17,
               fontWeight: FontWeight.w600,
@@ -742,36 +683,17 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
   }
 
   Widget _noFilterResults() {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 48),
-      decoration: BoxDecoration(
-        color: AppColors.cardBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.divider),
+    return Center(
+      child: SingleChildScrollView(
+        child: AppEmptyState(
+          icon: Icons.inbox_rounded,
+          title: 'No records in selected range',
+          message: '',
+          actionLabel: 'Clear filter',
+          actionIcon: Icons.add_rounded,
+          onAction: _clearFilter,
+        ),
       ),
-      child: Column(children: [
-        Icon(Icons.search_off_rounded, size: 48, color: AppColors.cyanMid),
-        const SizedBox(height: 12),
-        const Text(
-          'No records in selected range',
-          style: TextStyle(
-            color: AppColors.textSecondary, fontSize: 13,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(height: 4),
-        GestureDetector(
-          onTap: _clearFilter,
-          child: const Text(
-            'Clear filter',
-            style: TextStyle(
-              color: AppColors.cyan, fontSize: 12,
-              fontWeight: FontWeight.w600,
-              decoration: TextDecoration.underline,
-            ),
-          ),
-        ),
-      ]),
     );
   }
 

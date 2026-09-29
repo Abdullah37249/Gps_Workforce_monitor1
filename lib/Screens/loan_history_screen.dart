@@ -1,5 +1,6 @@
 // // import 'dart:convert';
 // // import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 // // import 'package:flutter/services.dart';
 // // import 'package:http/http.dart' as http;
 // // import 'package:shared_preferences/shared_preferences.dart';
@@ -226,7 +227,7 @@
 // //   // ── Status colours ─────────────────────────────────────────────────────
 // //   Color _statusColor(String s) {
 // //     switch (s.toLowerCase()) {
-// //       case 'approved':  return const Color(0xFF16A34A);
+// //       case 'approved':  return const Color(0xFF11652F);
 // //       case 'rejected':  return AppColors.error;
 // //       case 'completed': return AppColors.cyan;
 // //       case 'cancelled': return AppColors.textSecondary;
@@ -236,11 +237,11 @@
 // //
 // //   Color _statusBg(String s) {
 // //     switch (s.toLowerCase()) {
-// //       case 'approved':  return const Color(0xFFDCFCE7);
-// //       case 'rejected':  return const Color(0xFFFFEBEB);
+// //       case 'approved':  return const Color(0xFFDDF3E6);
+// //       case 'rejected':  return const Color(0xFFF4F6F5);
 // //       case 'completed': return AppColors.cyanLight;
-// //       case 'cancelled': return const Color(0xFFF3F4F6);
-// //       default:          return const Color(0xFFFFF3E0);    // Pending
+// //       case 'cancelled': return const Color(0xFFF4F6F5);
+// //       default:          return const Color(0xFFFDF0DC);    // Pending
 // //     }
 // //   }
 // //
@@ -759,7 +760,7 @@
 // //             Container(
 // //               width: 68, height: 68,
 // //               decoration: BoxDecoration(
-// //                 color: const Color(0xFFFFEBEB),
+// //                 color: const Color(0xFFF4F6F5),
 // //                 borderRadius: BorderRadius.circular(20),
 // //               ),
 // //               child: const Icon(Icons.wifi_off_rounded,
@@ -860,7 +861,7 @@
 // //     return Container(
 // //       margin: const EdgeInsets.only(top: 80),
 // //       decoration: const BoxDecoration(
-// //         color: Color(0xFFFCFAF7),
+// //         color: Color(0xFFF4F6F5),
 // //         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
 // //       ),
 // //       child: Column(
@@ -887,7 +888,7 @@
 // //                   style: TextStyle(
 // //                     fontSize: 20,
 // //                     fontWeight: FontWeight.w800,
-// //                     color: Color(0xFF1C2340),
+// //                     color: Color(0xFF1C43A8),
 // //                   ),
 // //                 ),
 // //                 const Spacer(),
@@ -896,31 +897,31 @@
 // //                   child: Container(
 // //                     width: 36, height: 36,
 // //                     decoration: BoxDecoration(
-// //                       color: const Color(0xFFEFECE6),
+// //                       color: const Color(0xFFEDF1EF),
 // //                       borderRadius: BorderRadius.circular(18),
 // //                     ),
 // //                     child: const Icon(Icons.close_rounded,
-// //                         size: 18, color: Color(0xFF1C2340)),
+// //                         size: 18, color: Color(0xFF1C43A8)),
 // //                   ),
 // //                 ),
 // //               ],
 // //             ),
 // //           ),
-// //           const Divider(height: 1, color: Color(0xFFE8E3DC)),
+// //           const Divider(height: 1, color: Color(0xFFEDF1EF)),
 // //           // ── Rows ────────────────────────────────────────────────────
 // //           _row('Reason',
 // //               record.reason.isNotEmpty ? record.reason : '—'),
-// //           const Divider(height: 1, color: Color(0xFFE8E3DC)),
+// //           const Divider(height: 1, color: Color(0xFFEDF1EF)),
 // //           _row('Amount',
 // //               'PKR ${fmtAmt(record.loanAmount)}'),
-// //           const Divider(height: 1, color: Color(0xFFE8E3DC)),
+// //           const Divider(height: 1, color: Color(0xFFEDF1EF)),
 // //           _row('Return Policy',
 // //               record.deductionMethod.isNotEmpty
 // //                   ? record.deductionMethod
 // //                   : '—'),
-// //           const Divider(height: 1, color: Color(0xFFE8E3DC)),
+// //           const Divider(height: 1, color: Color(0xFFEDF1EF)),
 // //           _row('Status', record.status),
-// //           const Divider(height: 1, color: Color(0xFFE8E3DC)),
+// //           const Divider(height: 1, color: Color(0xFFEDF1EF)),
 // //           _row('Submitted', record.displayDateTime),
 // //           const SizedBox(height: 36),
 // //         ],
@@ -937,7 +938,7 @@
 // //           Text(label,
 // //             style: const TextStyle(
 // //               fontSize: 14,
-// //               color: Color(0xFF9CA3AF),
+// //               color: Color(0xFF7A8984),
 // //               fontWeight: FontWeight.w500,
 // //             ),
 // //           ),
@@ -948,7 +949,7 @@
 // //               style: const TextStyle(
 // //                 fontSize: 14,
 // //                 fontWeight: FontWeight.w700,
-// //                 color: Color(0xFF1C2340),
+// //                 color: Color(0xFF1C43A8),
 // //               ),
 // //               textAlign: TextAlign.end,
 // //             ),
@@ -1197,7 +1198,7 @@
 //   // ── Status colours ─────────────────────────────────────────────────────
 //   Color _statusColor(String s) {
 //     switch (s.toLowerCase()) {
-//       case 'approved':  return const Color(0xFF16A34A);
+//       case 'approved':  return const Color(0xFF11652F);
 //       case 'rejected':  return AppColors.error;
 //       case 'completed': return AppColors.cyan;
 //       case 'cancelled': return AppColors.textSecondary;
@@ -1207,11 +1208,11 @@
 //
 //   Color _statusBg(String s) {
 //     switch (s.toLowerCase()) {
-//       case 'approved':  return const Color(0xFFDCFCE7);
-//       case 'rejected':  return const Color(0xFFFFEBEB);
+//       case 'approved':  return const Color(0xFFDDF3E6);
+//       case 'rejected':  return const Color(0xFFF4F6F5);
 //       case 'completed': return AppColors.cyanLight;
-//       case 'cancelled': return const Color(0xFFF3F4F6);
-//       default:          return const Color(0xFFFFF3E0);
+//       case 'cancelled': return const Color(0xFFF4F6F5);
+//       default:          return const Color(0xFFFDF0DC);
 //     }
 //   }
 //
@@ -1390,7 +1391,7 @@
 //               Icons.check_circle_rounded, AppColors.greenTeal),
 //           const SizedBox(width: 10),
 //           _summaryCard('Pending', pending,
-//               Icons.hourglass_empty_rounded, const Color(0xFFE8A020)),
+//               Icons.hourglass_empty_rounded, const Color(0xFFB45309)),
 //           const SizedBox(width: 10),
 //           _summaryCard('Rejected', rejected,
 //               Icons.cancel_rounded, AppColors.warning),
@@ -2418,17 +2419,17 @@ class _LoanHistoryScreenState extends State<LoanHistoryScreen>
       case 'rejected':  return AppColors.error;
       case 'completed': return AppColors.cyan;
       case 'cancelled': return AppColors.textSecondary;
-      default:          return const Color(0xFFE8A020);
+      default:          return const Color(0xFFB45309);
     }
   }
 
   Color _statusBg(String s) {
     switch (s.toLowerCase()) {
-      case 'approved':  return const Color(0xFFE8F5E9);
-      case 'rejected':  return const Color(0xFFFFEBEE);
+      case 'approved':  return const Color(0xFFDDF3E6);
+      case 'rejected':  return const Color(0xFFFBE0E0);
       case 'completed': return AppColors.cyanLight;
-      case 'cancelled': return const Color(0xFFF3F4F6);
-      default:          return const Color(0xFFFFF3E0);
+      case 'cancelled': return const Color(0xFFF4F6F5);
+      default:          return const Color(0xFFFDF0DC);
     }
   }
 
@@ -2477,103 +2478,15 @@ class _LoanHistoryScreenState extends State<LoanHistoryScreen>
 
   // ── Header ─────────────────────────────────────────────────────────────
   Widget _buildHeader() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.primary,
-            AppColors.cyan,
-            AppColors.cyanBright,
-            AppColors.greenTeal,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
-      ),
-      child: Stack(
-        children: [
-          Positioned(top: -40, right: -30, child: _decorCircle(160, 0.08)),
-          Positioned(bottom: -40, left: -20, child: _decorCircle(110, 0.06)),
-          SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => Navigator.pop(context),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.18),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.white.withOpacity(0.25)),
-                      ),
-                      child: const Icon(Icons.arrow_back_ios_new_rounded,
-                          color: Colors.white, size: 18),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Loan & Advance History',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        Text(
-                          _empName.isNotEmpty ? _empName : 'Loading…',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            color: Colors.white.withOpacity(0.75),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: _loading ? null : _loadAndFetch,
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.18),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.white.withOpacity(0.25)),
-                      ),
-                      child: _loading
-                          ? const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: CircularProgressIndicator(
-                            color: Colors.white, strokeWidth: 2),
-                      )
-                          : const Icon(Icons.refresh_rounded,
-                          color: Colors.white, size: 20),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return AppBanner(
+      eyebrow: 'Requests · Loans',
+      title: 'Loan & advance history',
+      subtitle: _empName.isNotEmpty ? _empName : 'Loading…',
+      leading: BannerBackButton(onTap: () => Navigator.pop(context)),
+      action: BannerIconButton(icon: _loading ? Icons.hourglass_top_rounded : Icons.refresh_rounded, tooltip: 'Refresh', onTap: _loading ? null : _loadAndFetch),
     );
   }
 
-  Widget _decorCircle(double size, double opacity) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-        shape: BoxShape.circle, color: Colors.white.withOpacity(opacity)),
-  );
 
   // ── List ────────────────────────────────────────────────────────────────
   Widget _buildList() {
@@ -2619,30 +2532,7 @@ class _LoanHistoryScreenState extends State<LoanHistoryScreen>
             ),
             child: Row(
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        AppColors.warning.withOpacity(0.9),
-                        AppColors.warning.withOpacity(0.6),
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.warning.withOpacity(0.30),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: const Icon(Icons.attach_money_rounded,
-                      color: Colors.white, size: 20),
-                ),
+                DateBlock(date: r.requestDate, fallbackIcon: Icons.attach_money_rounded, color: AppColors.warning),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -2847,98 +2737,23 @@ class _LoanHistoryScreenState extends State<LoanHistoryScreen>
 
   // ── Loading State ─────────────────────────────────────────────────────
   Widget _buildLoadingState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AppColors.primary, AppColors.cyan],
-              ),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Padding(
-              padding: EdgeInsets.all(16),
-              child: CircularProgressIndicator(
-                  color: Colors.white, strokeWidth: 2.5),
-            ),
-          ),
-          const SizedBox(height: 18),
-          const Text(
-            'Loading loan records…',
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      child: AppLoadingList(count: 3, message: 'Loading loan records…'),
     );
   }
 
   // ── Error State ────────────────────────────────────────────────────────
   Widget _buildErrorState() {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: AppColors.error.withOpacity(0.10),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Icon(Icons.wifi_off_rounded,
-                  size: 36, color: AppColors.error),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              _error ?? 'Failed to load loan records.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 14,
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 20),
-            GestureDetector(
-              onTap: _loadAndFetch,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 24, vertical: 12),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [AppColors.primary, AppColors.cyan],
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.refresh_rounded,
-                        color: Colors.white, size: 18),
-                    SizedBox(width: 8),
-                    Text(
-                      'Try Again',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+      child: SingleChildScrollView(
+        child: AppEmptyState(
+          icon: Icons.wifi_off_rounded,
+          title: 'Try Again',
+          message: '',
+          actionLabel: 'Try Again',
+          actionIcon: Icons.refresh_rounded,
+          onAction: _loadAndFetch,
         ),
       ),
     );
@@ -2947,38 +2762,12 @@ class _LoanHistoryScreenState extends State<LoanHistoryScreen>
   // ── Empty State ────────────────────────────────────────────────────────
   Widget _buildEmptyState() {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 80,
-            height: 80,
-            decoration: BoxDecoration(
-              color: AppColors.cyan.withOpacity(0.08),
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child: Icon(Icons.attach_money_rounded,
-                size: 40, color: AppColors.cyan.withOpacity(0.50)),
-          ),
-          const SizedBox(height: 18),
-          const Text(
-            'No Loan Records Found',
-            style: TextStyle(
-              color: AppColors.textPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'You have not requested any loan or advance yet.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 13,
-            ),
-          ),
-        ],
+      child: SingleChildScrollView(
+        child: AppEmptyState(
+          icon: Icons.inbox_rounded,
+          title: 'No loan records',
+          message: 'You haven’t requested a loan or advance yet.',
+        ),
       ),
     );
   }

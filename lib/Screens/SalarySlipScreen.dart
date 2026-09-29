@@ -5,6 +5,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:pdf/pdf.dart';
@@ -17,9 +18,9 @@ import '../Models/salary_slip_model.dart';
 import '../ViewModels/salary_slip_view_model.dart';
 
 // ── Document colour palette — brand gradient theme ───────────────────────────
-const _kDocBg      = Color(0xFFEAF8F8);   // light cyan-tinted background
-const _kDocRow1    = Color(0xFFD6F0F0);   // alternate row — soft cyan tint
-const _kDocDivider = Color(0xFF9FD8D8);   // divider — muted cyan
+const _kDocBg      = Color(0xFFEDF1EF);   // light cyan-tinted background
+const _kDocRow1    = Color(0xFFE1F2EC);   // alternate row — soft cyan tint
+const _kDocDivider = Color(0xFF3DAF93);   // divider — muted cyan
 
 // Semantic aliases that map to AppColors brand tokens
 // (keeps all widget references working without touching widget code)
@@ -88,165 +89,17 @@ class _SalaryHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.primary,
-            AppColors.cyan,
-            AppColors.cyanBright,
-            AppColors.greenTeal,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(28),
-          bottomRight: Radius.circular(28),
-        ),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-              top: -40,
-              right: -20,
-              child: _circle(160, AppColors.greenTeal, 0.15)),
-          Positioned(
-              bottom: -30,
-              left: -10,
-              child: _circle(100, Colors.white, 0.10)),
-          SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      GestureDetector(
-                        onTap: () => Get.back(),
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.15),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                                color: Colors.white.withOpacity(0.20)),
-                          ),
-                          child: const Icon(Icons.arrow_back_ios_new_rounded,
-                              color: Colors.white, size: 18),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Salary Slips',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.2,
-                                )),
-                            Text('Monthly payroll records',
-                                style: TextStyle(
-                                  color: Colors.white60,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w400,
-                                )),
-                          ],
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: vm.fetchSalarySlips,
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.15),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                                color: Colors.white.withOpacity(0.20)),
-                          ),
-                          child: const Icon(Icons.refresh_rounded,
-                              color: Colors.white, size: 20),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Obx(() {
-                    if (vm.slips.isEmpty) return const SizedBox.shrink();
-                    final total = vm.slips.fold<double>(
-                        0, (sum, s) => sum + s.netPayableAmount);
-                    return Row(
-                      children: [
-                        _statChip(Icons.receipt_long_rounded,
-                            '${vm.slips.length}', 'Payslips'),
-                        const SizedBox(width: 10),
-                        Flexible(
-                          child: _statChip(
-                              Icons.account_balance_wallet_rounded,
-                              'PKR ${_fmt(total)}',
-                              'Total Net Payable'),
-                        ),
-                      ],
-                    );
-                  }),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return AppBanner(
+      eyebrow: 'My account',
+      title: 'Salary slips',
+      subtitle: 'Monthly payroll records',
+      leading: BannerBackButton(onTap: () => Get.back()),
+      action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: vm.fetchSalarySlips),
     );
   }
 
-  Widget _statChip(IconData icon, String value, String label) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.15),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.white.withOpacity(0.20)),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: Colors.white, size: 16),
-          const SizedBox(width: 6),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(value,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                  )),
-              Text(label,
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.70),
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w500,
-                  )),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 
-  Widget _circle(double size, Color color, double opacity) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: color.withOpacity(opacity),
-    ),
-  );
+
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -443,8 +296,8 @@ class _SlipRow extends StatelessWidget {
                 label: 'SAL. PAID',
                 value: _fmt(slip.totalSalaryPaid),
                 color: slip.totalSalaryPaid > 0
-                    ? const Color(0xFF1B8A4C)
-                    : const Color(0xFFD32F2F),
+                    ? const Color(0xFF0B6B57)
+                    : const Color(0xFFB42318),
                 align: CrossAxisAlignment.end,
                 bold: true,
               ),
@@ -938,191 +791,21 @@ class _DetailHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.primary,
-            AppColors.cyan,
-            AppColors.cyanBright,
-            AppColors.greenTeal,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(28),
-          bottomRight: Radius.circular(28),
-        ),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-              top: -30, right: -10, child: _circle(130, AppColors.greenTeal, 0.13)),
-          Positioned(
-              bottom: -20, left: -10, child: _circle(80, Colors.white, 0.10)),
-          SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 22),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // ── Back | Title | PDF button | ID badge ──────────────
-                  Row(
-                    children: [
-                      // Back button
-                      GestureDetector(
-                        onTap: () => Get.back(),
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.15),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                                color: Colors.white.withOpacity(0.20)),
-                          ),
-                          child: const Icon(Icons.arrow_back_ios_new_rounded,
-                              color: Colors.white, size: 18),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      // Title
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Salary Slip',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.2,
-                                )),
-                            Text('Payroll document',
-                                style: TextStyle(
-                                  color: Colors.white60,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w400,
-                                )),
-                          ],
-                        ),
-                      ),
-                      // ── PDF Download button ──────────────────────────
-                      GestureDetector(
-                        onTap: pdfGenerating ? null : onDownloadPdf,
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.15),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                                color: Colors.white.withOpacity(0.20)),
-                          ),
-                          child: pdfGenerating
-                              ? const Padding(
-                            padding: EdgeInsets.all(10),
-                            child: CircularProgressIndicator(
-                              color: Colors.white,
-                              strokeWidth: 2,
-                            ),
-                          )
-                              : const Icon(Icons.picture_as_pdf_rounded,
-                              color: Colors.white, size: 20),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      // Slip ID badge
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                              color: Colors.white.withOpacity(0.20)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text('SL-${slip.id}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                )),
-                            Text(slip.month,
-                                style: TextStyle(
-                                  color: Colors.white.withOpacity(0.70),
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w500,
-                                )),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // Quick summary chips
-                  Row(
-                    children: [
-                      Flexible(
-                        child: _chip(Icons.person_rounded, slip.employeeName),
-                      ),
-                      const SizedBox(width: 8),
-                      _chip(Icons.account_balance_wallet_rounded,
-                          'PKR ${_fmt(slip.netPayableAmount)}'),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+    return AppBanner(
+      eyebrow: 'Payroll document',
+      title: 'Salary slip',
+      subtitle: 'SL-${slip.id}',
+      leading: BannerBackButton(onTap: () => Get.back()),
+      action: BannerIconButton(
+        icon: pdfGenerating ? Icons.hourglass_top_rounded : Icons.picture_as_pdf_rounded,
+        tooltip: 'Download PDF',
+        onTap: pdfGenerating ? null : onDownloadPdf,
       ),
     );
   }
 
-  Widget _chip(IconData icon, String text) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-    decoration: BoxDecoration(
-      color: Colors.white.withOpacity(0.15),
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: Colors.white.withOpacity(0.20)),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, color: Colors.white, size: 14),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            text,
-            overflow: TextOverflow.ellipsis,
-            maxLines: 1,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
 
-  Widget _circle(double size, Color color, double opacity) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: color.withOpacity(opacity),
-    ),
-  );
+
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -1202,7 +885,7 @@ class _TitleSection extends StatelessWidget {
                 const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [AppColors.primary, AppColors.cyan],
+                    colors: [AppColors.tealLight, AppColors.tealLight],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
@@ -1232,7 +915,7 @@ class _TitleSection extends StatelessWidget {
             height: 3,
             decoration: const BoxDecoration(
               gradient: LinearGradient(
-                colors: [AppColors.primary, AppColors.cyan, AppColors.greenTeal],
+                colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight],
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
               ),
@@ -1304,7 +987,7 @@ class _EmployeeInfoSection extends StatelessWidget {
             height: 1,
             decoration: const BoxDecoration(
               gradient: LinearGradient(
-                colors: [AppColors.primary, AppColors.cyan, AppColors.greenTeal],
+                colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight],
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
               ),
@@ -1432,11 +1115,7 @@ class _TableBlock extends StatelessWidget {
             width: double.infinity,
             decoration: const BoxDecoration(
               gradient: LinearGradient(
-                colors: [
-                  AppColors.primary,
-                  AppColors.cyan,
-                  AppColors.greenTeal,
-                ],
+                colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight],
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
               ),
@@ -1458,7 +1137,7 @@ class _TableBlock extends StatelessWidget {
             final i = e.key;
             final row = e.value;
             return Container(
-              color: i.isEven ? _kDocRow1 : const Color(0xFFF0FBFB),
+              color: i.isEven ? _kDocRow1 : const Color(0xFFF4F6F5),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               child: Row(
                 children: [
@@ -1500,12 +1179,7 @@ class _NetSummaryBar extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(14, 14, 14, 0),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [
-            AppColors.primary,
-            AppColors.cyan,
-            AppColors.cyanBright,
-            AppColors.greenTeal,
-          ],
+          colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight, AppColors.tealLight],
           begin: Alignment.centerLeft,
           end: Alignment.centerRight,
         ),
@@ -1641,7 +1315,7 @@ class _BottomDetailTable extends StatelessWidget {
             final isLast = i == rows.length - 1;
             return Container(
               decoration: BoxDecoration(
-                color: i.isEven ? _kDocRow1 : const Color(0xFFF0FBFB),
+                color: i.isEven ? _kDocRow1 : const Color(0xFFF4F6F5),
                 borderRadius: isLast
                     ? const BorderRadius.vertical(bottom: Radius.circular(7))
                     : null,
@@ -1725,7 +1399,7 @@ class _ErrorView extends StatelessWidget {
                 color: Colors.red, size: 34),
           ),
           const SizedBox(height: 14),
-          const Text('Could not load data',
+          const Text('Couldn’t load data',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -1791,7 +1465,7 @@ class _EmptyView extends StatelessWidget {
                 color: AppColors.cyan.withOpacity(0.40), size: 38),
           ),
           const SizedBox(height: 16),
-          const Text('No salary slips found',
+          const Text('No salary slips yet',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,

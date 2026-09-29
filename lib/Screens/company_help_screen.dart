@@ -50,13 +50,13 @@
 //
 // class _CompanyHelpTabState extends State<CompanyHelpTab> {
 //   // ── Design tokens — mirrors CompanyScreen's palette for visual consistency ──
-//   static const _bgCream     = Color(0xFFFCF3E7);
-//   static const _teal        = Color(0xFF14B8A6);
-//   static const _tealDark    = Color(0xFF0F766E);
-//   static const _tealLight   = Color(0xFFD9F5EE);
-//   static const _borderColor = Color(0xFFEAE0CF);
-//   static const _textDark    = Color(0xFF1F2A37);
-//   static const _textGray    = Color(0xFF6B7280);
+//   static const _bgCream     = Color(0xFFFDEBCF);
+//   static const _teal        = Color(0xFF0B6B57);
+//   static const _tealDark    = Color(0xFF0B6B57);
+//   static const _tealLight   = Color(0xFFE1F2EC);
+//   static const _borderColor = Color(0xFFFDEBCF);
+//   static const _textDark    = Color(0xFF0F1F1B);
+//   static const _textGray    = Color(0xFF5B6B66);
 //
 //   final TextEditingController _searchController = TextEditingController();
 //   String _query = '';
@@ -711,13 +711,13 @@ class CompanyHelpTab extends StatefulWidget {
 
 class _CompanyHelpTabState extends State<CompanyHelpTab> {
   // ── Design tokens — mirrors CompanyScreen's palette for visual consistency ──
-  static const _bgCream     = Color(0xFFFCF3E7);
-  static const _teal        = Color(0xFF14B8A6);
-  static const _tealDark    = Color(0xFF0F766E);
-  static const _tealLight   = Color(0xFFD9F5EE);
-  static const _borderColor = Color(0xFFEAE0CF);
-  static const _textDark    = Color(0xFF1F2A37);
-  static const _textGray    = Color(0xFF6B7280);
+  static const _bgCream     = Color(0xFFFDEBCF);
+  static const _teal        = Color(0xFF0B6B57);
+  static const _tealDark    = Color(0xFF0B6B57);
+  static const _tealLight   = Color(0xFFE1F2EC);
+  static const _borderColor = Color(0xFFFDEBCF);
+  static const _textDark    = Color(0xFF0F1F1B);
+  static const _textGray    = Color(0xFF5B6B66);
 
   final TextEditingController _searchController = TextEditingController();
   String _query = '';

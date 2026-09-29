@@ -31,15 +31,15 @@ class _LocationAccuracyIndicatorState extends State<LocationAccuracyIndicator>
   late Animation<double>   _pulseAnim;
 
   // ── Design constants (matched to TimerCard theme) ────────────────────────────
-  static const Color _bg          = Color(0xFF0A2B20);  // same as _timerBox
-  static const Color _labelClr    = Color(0xFF7EC8B0);  // same as TimerCard
-  static const Color _barInactive = Color(0xFF235C48);  // divider tone
+  static const Color _bg          = Color(0xFF0B6B57);  // same as _timerBox
+  static const Color _labelClr    = Color(0xFF3DAF93);  // same as TimerCard
+  static const Color _barInactive = Color(0xFF0B6B57);  // divider tone
 
-  static const Color _clrExcellent = Color(0xFF4ADE80); // green
-  static const Color _clrGood      = Color(0xFF86EFAC); // light green
-  static const Color _clrFair      = Color(0xFFFBBF24); // amber
-  static const Color _clrPoor      = Color(0xFFEF4444); // red
-  static const Color _clrUnknown   = Color(0xFF7EC8B0); // muted teal
+  static const Color _clrExcellent = Color(0xFF1F9D78); // green
+  static const Color _clrGood      = Color(0xFF3DAF93); // light green
+  static const Color _clrFair      = Color(0xFFFCD34D); // amber
+  static const Color _clrPoor      = Color(0xFFB42318); // red
+  static const Color _clrUnknown   = Color(0xFF3DAF93); // muted teal
 
   // ══════════════════════════════════════════════════════════════════════════
   // LIFECYCLE
@@ -248,7 +248,7 @@ class _LocationAccuracyIndicatorState extends State<LocationAccuracyIndicator>
                     style: TextStyle(
                       fontSize   : 11,
                       fontWeight : FontWeight.w600,
-                      color      : Color(0xFFEF4444),
+                      color      : Color(0xFFB42318),
                     ),
                   )
                 else if (_isAcquiring)
@@ -366,7 +366,7 @@ class _SignalBars extends StatelessWidget {
             decoration: BoxDecoration(
               color: isActive
                   ? activeColor
-                  : const Color(0xFF235C48), // _barInactive
+                  : const Color(0xFF0B6B57), // _barInactive
               borderRadius: BorderRadius.circular(1.5),
             ),
           ),

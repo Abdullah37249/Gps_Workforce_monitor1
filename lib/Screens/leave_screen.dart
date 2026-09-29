@@ -1,5 +1,6 @@
 // import 'dart:typed_data';
 // import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 // import 'package:flutter/services.dart';
 // import 'package:get/get.dart';
 // import 'package:image_picker/image_picker.dart';
@@ -712,6 +713,7 @@ class LeaveScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    _sectionNo = 0;
     SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.light,
@@ -851,13 +853,33 @@ class LeaveScreen extends StatelessWidget {
                       ? _buildAttachmentPreview()
                       : _buildAttachmentPicker()),
 
-                  const SizedBox(height: 40),
-
-                  // Submit Button
-                  _buildSubmitButton(),
+                  const SizedBox(height: 24),
                 ],
               ),
             ),
+          ),
+          // Sticky bottom action bar (approved preview)
+          AppBottomBar(
+            summary: Obx(() {
+              final type = vm.selectedLeaveType.value;
+              final days = vm.totalDays.value;
+              return Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      type.isEmpty ? 'Select a leave type to continue' : type,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppUi.caption.copyWith(fontSize: 12),
+                    ),
+                  ),
+                  Text(
+                    days > 0 ? '$days ${days == 1 ? 'day' : 'days'}' : '',
+                    style: AppUi.title.copyWith(fontSize: 13),
+                  ),
+                ],
+              );
+            }),
+            child: _buildSubmitButton(),
           ),
         ],
       ),
@@ -866,97 +888,37 @@ class LeaveScreen extends StatelessWidget {
 
   // ====================== HEADER ======================
   Widget _buildHeader() {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppColors.primaryDark, AppColors.primary, AppColors.cyan],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
-        boxShadow: [
-          BoxShadow(color: AppColors.primary.withOpacity(0.25), blurRadius: 20, offset: const Offset(0, 8)),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Positioned(top: -40, right: -30, child: _decorCircle(160, 0.08)),
-          Positioned(bottom: -40, left: -20, child: _decorCircle(110, 0.06)),
-          SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => Get.back(),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.18),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.white.withOpacity(0.25)),
-                      ),
-                      child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 18),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Leave Application',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        Obx(() => Text(
-                          vm.selectedLeaveType.value.isEmpty
-                              ? 'Apply for leave'
-                              : vm.selectedLeaveType.value,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            color: Colors.white.withOpacity(0.75),
-                          ),
-                        )),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+    return Obx(() => AppBanner(
+      eyebrow: 'Requests · Leave',
+      title: 'Leave application',
+      subtitle: vm.selectedLeaveType.value.isEmpty ? 'Submitted for manager approval' : vm.selectedLeaveType.value,
+      leading: BannerBackButton(onTap: () => Get.back()),
+    ));
   }
 
   // ====================== SHARED HELPERS ======================
+  // Numbered section header (approved preview). Presentation only.
+  int _sectionNo = 0;
   Widget _sectionHeader(String title, IconData icon, Color color) {
+    _sectionNo += 1;
     return Row(
       children: [
-        Container(width: 5, height: 22, decoration: BoxDecoration(color: AppColors.greenTeal, borderRadius: BorderRadius.circular(3))),
-        const SizedBox(width: 10),
         Container(
-          padding: const EdgeInsets.all(7),
-          decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(9)),
-          child: Icon(icon, size: 17, color: color),
+          width: 22,
+          height: 22,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: AppColors.tealSurface, borderRadius: BorderRadius.circular(7)),
+          child: Text('$_sectionNo',
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.tealLight)),
         ),
-        const SizedBox(width: 12),
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
-            letterSpacing: 0.2,
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
           ),
         ),
+        Icon(icon, size: 16, color: AppColors.textMuted),
       ],
     );
   }
@@ -1322,7 +1284,7 @@ class LeaveScreen extends StatelessWidget {
           height: 58,
           decoration: BoxDecoration(
             gradient: enabled
-                ? const LinearGradient(colors: [AppColors.primaryDark, AppColors.primary, AppColors.cyan])
+                ? const LinearGradient(colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight])
                 : null,
             color: enabled ? null : AppColors.divider,
             borderRadius: BorderRadius.circular(16),
@@ -1339,7 +1301,7 @@ class LeaveScreen extends StatelessWidget {
                 Icon(Icons.send_rounded, color: enabled ? Colors.white : AppColors.textSecondary, size: 20),
                 const SizedBox(width: 10),
                 Text(
-                  'Submit Leave Application',
+                  'Submit Application',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -1354,9 +1316,4 @@ class LeaveScreen extends StatelessWidget {
     });
   }
 
-  Widget _decorCircle(double size, double opacity) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withOpacity(opacity)),
-  );
 }

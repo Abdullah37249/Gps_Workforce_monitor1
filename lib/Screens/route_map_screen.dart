@@ -21,8 +21,8 @@ class RouteMapScreen extends StatefulWidget {
 class _RouteMapScreenState extends State<RouteMapScreen>
     with TickerProviderStateMixin {
   // ── Design tokens ──────────────────────────────────────────────────────
-  static const _tealDark = Color(0xFF0C6B64);
-  static const _teal     = Color(0xFF0C9E8E);
+  static const _tealDark = Color(0xFF0B6B57);
+  static const _teal     = Color(0xFF0B6B57);
 
   // ── Controllers ────────────────────────────────────────────────────────
   final MapController _mapController = MapController();
@@ -552,7 +552,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF111827),
+                    color: Color(0xFF0F1F1B),
                   ),
                 ),
               ),
@@ -736,7 +736,7 @@ class _ZoomBtn extends StatelessWidget {
                 offset: const Offset(0, 2)),
           ],
         ),
-        child: Icon(icon, size: 22, color: const Color(0xFF374151)),
+        child: Icon(icon, size: 22, color: const Color(0xFF2B3B36)),
       ),
     );
   }
@@ -814,7 +814,7 @@ class _LocationRow extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF6B7280),
+                color: Color(0xFF5B6B66),
                 letterSpacing: 0.5,
               ),
             ),
@@ -823,7 +823,7 @@ class _LocationRow extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w500,
-                color: Color(0xFF1F2937),
+                color: Color(0xFF0F1F1B),
               ),
             ),
           ],

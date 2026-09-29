@@ -28,10 +28,9 @@ class ScheduleHubScreen extends StatefulWidget {
 }
 
 class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
-  static const _bgPage = Color(0xFFF5F0E8);
-  static const _teal = Color(0xFF0C9E8E);
-  static const _tealDark = Color(0xFF0C6B64);
-  static const _pillBg = Color(0xFFEDE3D2);
+  static const _teal = Color(0xFF0B6B57);
+  static const _tealDark = Color(0xFF0B6B57);
+  static const _pillBg = Color(0xFFFDEBCF);
 
   // ✅ GPS-accuracy tolerance for rectangle/polygon geofence checks (meters)
   static const double _geofenceBufferMeters = 10.0;
@@ -775,10 +774,10 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     final isClockedIn = await _isUserClockedIn();
     if (!isClockedIn) {
       _showStatusSnackBar(
-        title: '⛔ Not Clocked In',
+        title: 'Not clocked in',
         subtitle: 'Please clock in first before starting a location.',
         icon: Icons.timer_off_rounded,
-        color: const Color(0xFFDC2626),
+        color: const Color(0xFFB42318),
       );
       return;
     }
@@ -794,7 +793,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Error',
         subtitle: 'Schedule No not found for this location.',
         icon: Icons.error_outline_rounded,
-        color: const Color(0xFFDC2626),
+        color: const Color(0xFFB42318),
       );
       return;
     }
@@ -804,7 +803,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Location Not Configured',
         subtitle: 'No geo-fence boundary is set up for "$name". Please contact your administrator.',
         icon: Icons.location_off_rounded,
-        color: const Color(0xFF6B7280),
+        color: const Color(0xFF5B6B66),
       );
       return;
     }
@@ -816,10 +815,10 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     if (perm == LocationPermission.deniedForever ||
         perm == LocationPermission.denied) {
       _showStatusSnackBar(
-        title: 'Location Permission Required',
+        title: 'Location permission required',
         subtitle: 'Please allow location access so we can verify you are on-site.',
         icon: Icons.location_disabled_rounded,
-        color: const Color(0xFFDC2626),
+        color: const Color(0xFFB42318),
       );
       return;
     }
@@ -829,7 +828,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Location Services Disabled',
         subtitle: 'Please turn on device location/GPS to continue.',
         icon: Icons.location_off_rounded,
-        color: const Color(0xFFDC2626),
+        color: const Color(0xFFB42318),
       );
       return;
     }
@@ -874,7 +873,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
             title: 'Started Successfully',
             subtitle: 'You have checked in at "$name" on ${DateTime.now().toString().substring(0, 19)}.',
             icon: Icons.check_circle_rounded,
-            color: const Color(0xFF1E8A5E),
+            color: const Color(0xFF0B6B57),
           );
           _updateLocationStatus(loc, 'Started');
           await _fetchLocationStatuses();
@@ -884,7 +883,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
             title: 'Started (Offline)',
             subtitle: 'You have checked in at "$name". Your action will sync when online.',
             icon: Icons.cloud_off_rounded,
-            color: const Color(0xFFF59E0B),
+            color: const Color(0xFFB45309),
           );
           _updateLocationStatus(loc, 'Started');
         }
@@ -894,7 +893,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
             title: 'Outside Location Range',
             subtitle: 'You must be inside the marked boundary of "$name" to start.',
             icon: Icons.wrong_location_rounded,
-            color: const Color(0xFFDC2626),
+            color: const Color(0xFFB42318),
             duration: const Duration(seconds: 4),
           );
         } else {
@@ -906,7 +905,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
             subtitle: 'You must be within ${geoRadius.toStringAsFixed(0)} m of "$name" to start. '
                 'You are currently ${distanceM.toStringAsFixed(0)} m away.',
             icon: Icons.wrong_location_rounded,
-            color: const Color(0xFFDC2626),
+            color: const Color(0xFFB42318),
             duration: const Duration(seconds: 4),
           );
         }
@@ -916,7 +915,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Location Unavailable',
         subtitle: 'Unable to get your current location. Please try again.',
         icon: Icons.gps_off_rounded,
-        color: const Color(0xFFDC2626),
+        color: const Color(0xFFB42318),
       );
     }
   }
@@ -925,10 +924,10 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     final isClockedIn = await _isUserClockedIn();
     if (!isClockedIn) {
       _showStatusSnackBar(
-        title: '⛔ Not Clocked In',
+        title: 'Not clocked in',
         subtitle: 'Please clock in first before completing a location.',
         icon: Icons.timer_off_rounded,
-        color: const Color(0xFFDC2626),
+        color: const Color(0xFFB42318),
       );
       return;
     }
@@ -941,7 +940,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Error',
         subtitle: 'Schedule No not found for this location.',
         icon: Icons.error_outline_rounded,
-        color: const Color(0xFFDC2626),
+        color: const Color(0xFFB42318),
       );
       return;
     }
@@ -963,7 +962,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF1E8A5E),
+              backgroundColor: const Color(0xFF0B6B57),
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
@@ -993,7 +992,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Completed Successfully',
         subtitle: 'You have completed your visit to "$name" on ${DateTime.now().toString().substring(0, 19)}.',
         icon: Icons.check_circle_rounded,
-        color: const Color(0xFF1E8A5E),
+        color: const Color(0xFF0B6B57),
       );
 
       _updateLocationStatus(loc, 'Completed');
@@ -1007,7 +1006,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Completed (Offline)',
         subtitle: 'Your completion of "$name" will sync when online.',
         icon: Icons.cloud_off_rounded,
-        color: const Color(0xFFF59E0B),
+        color: const Color(0xFFB45309),
       );
       _updateLocationStatus(loc, 'Completed');
       if (mounted) {
@@ -1044,6 +1043,9 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
       key: _scaffoldKey,
       backgroundColor: AppColors.surface,
       appBar: Navbar(
+        title: 'Schedule',
+        eyebrow: 'Field operations',
+        subtitle: 'Your assigned sites and routes',
         userName: _empName,
         userInitials: _empInitials,
         lastSync: 'Just now',
@@ -1051,20 +1053,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
       ),
       body: Column(
         children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Schedule',
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF1F2937),
-                ),
-              ),
-            ),
-          ),
+          const SizedBox(height: 16),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: _buildPeriodTabs(),
@@ -1142,7 +1131,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: isActive ? _teal : const Color(0xFF6B7280),
+                    color: isActive ? _teal : const Color(0xFF5B6B66),
                   ),
                 ),
               ),
@@ -1312,7 +1301,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         await _fetchLocationStatuses();
       },
       child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        padding: const EdgeInsets.fromLTRB(12, 0, 16, 24),
         itemCount: filtered.length + 1,
         itemBuilder: (context, index) {
           if (index == filtered.length) {
@@ -1349,9 +1338,44 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
           final showStart = !isStarted && !isCompleted && !isApproved;
           final showComplete = isStarted && !isCompleted && !isApproved;
 
+          // Approved timeline rail: status node + connector beside each site card
+          final Color nodeColor = isCompleted
+              ? const Color(0xFF1F9D78)
+              : (isStarted ? const Color(0xFF1C43A8) : const Color(0xFF9AA7A3));
+          final bool isLast = index == filtered.length - 1;
           return Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: _LocationCard(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 26,
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 18),
+                      Container(
+                        width: 14,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: (isCompleted || isStarted) ? nodeColor : Colors.white,
+                          border: Border.all(color: nodeColor, width: 2),
+                        ),
+                      ),
+                      if (!isLast)
+                        Expanded(
+                          child: Container(
+                            width: 2,
+                            margin: const EdgeInsets.only(top: 4),
+                            color: const Color(0xFFD5DDDA),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _LocationCard(
               date: _getScheduleDate(loc),
               status: status,
               title: _getLocationTitle(loc),
@@ -1362,6 +1386,9 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
               showComplete: showComplete,
               onStartTap: showStart ? () => _handleStartTap(loc) : null,
               onCompleteTap: showComplete ? () => _handleCompleteTap(loc) : null,
+                  ),
+                ),
+              ],
             ),
           );
         },
@@ -1396,7 +1423,7 @@ class _ToggleButton extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: active
               ? const LinearGradient(
-            colors: [AppColors.primary, AppColors.cyan],
+            colors: [AppColors.tealLight, AppColors.tealLight],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           )
@@ -1466,8 +1493,8 @@ class _LocationCard extends StatelessWidget {
     this.onCompleteTap,
   });
 
-  static const _teal = Color(0xFF0C9E8E);
-  static const _tealDark = Color(0xFF0C6B64);
+  static const _teal = Color(0xFF0B6B57);
+  static const _tealDark = Color(0xFF0B6B57);
 
   @override
   Widget build(BuildContext context) {
@@ -1482,38 +1509,38 @@ class _LocationCard extends StatelessWidget {
 
     switch (statusLower) {
       case 'approved':
-        statusBg = const Color(0xFFD1FAE5);
-        statusFg = const Color(0xFF065F46);
+        statusBg = const Color(0xFFDDF3E6);
+        statusFg = const Color(0xFF0B6B57);
         statusLabel = 'Approved';
         break;
       case 'started':
-        statusBg = const Color(0xFFFEF3C7);
-        statusFg = const Color(0xFF92400E);
+        statusBg = const Color(0xFFFDEBCF);
+        statusFg = const Color(0xFFB45309);
         statusLabel = 'Started';
         break;
       case 'completed':
-        statusBg = const Color(0xFFD1FAE5);
-        statusFg = const Color(0xFF065F46);
+        statusBg = const Color(0xFFDDF3E6);
+        statusFg = const Color(0xFF0B6B57);
         statusLabel = 'Completed';
         break;
       case 'pending':
-        statusBg = const Color(0xFFFEF3C7);
-        statusFg = const Color(0xFF92400E);
+        statusBg = const Color(0xFFFDEBCF);
+        statusFg = const Color(0xFFB45309);
         statusLabel = 'Pending';
         break;
       case 'rejected':
-        statusBg = const Color(0xFFFEE2E2);
-        statusFg = const Color(0xFFB91C1C);
+        statusBg = const Color(0xFFFBE0E0);
+        statusFg = const Color(0xFFB42318);
         statusLabel = 'Rejected';
         break;
       case 'cancelled':
-        statusBg = const Color(0xFFFEE2E2);
-        statusFg = const Color(0xFFB91C1C);
+        statusBg = const Color(0xFFFBE0E0);
+        statusFg = const Color(0xFFB42318);
         statusLabel = 'Cancelled';
         break;
       default:
-        statusBg = const Color(0xFFF3F4F6);
-        statusFg = const Color(0xFF6B7280);
+        statusBg = const Color(0xFFF4F6F5);
+        statusFg = const Color(0xFF5B6B66);
         statusLabel = status;
     }
 
@@ -1540,7 +1567,7 @@ class _LocationCard extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [_teal, _tealDark],
+                    colors: [AppColors.tealLight, AppColors.tealLight],
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                   ),
@@ -1612,7 +1639,7 @@ class _LocationCard extends StatelessWidget {
             style: const TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF1F2937),
+              color: Color(0xFF0F1F1B),
             ),
           ),
 
@@ -1623,7 +1650,7 @@ class _LocationCard extends StatelessWidget {
               notes,
               style: const TextStyle(
                 fontSize: 12,
-                color: Color(0xFF6B7280),
+                color: Color(0xFF5B6B66),
                 fontWeight: FontWeight.w500,
               ),
               maxLines: 2,
@@ -1636,13 +1663,13 @@ class _LocationCard extends StatelessWidget {
           Row(
             children: [
               const Icon(Icons.access_time_rounded,
-                  size: 14, color: Color(0xFF9CA3AF)),
+                  size: 14, color: Color(0xFF7A8984)),
               const SizedBox(width: 5),
               Text(
                 time,
                 style: const TextStyle(
                   fontSize: 12,
-                  color: Color(0xFF6B7280),
+                  color: Color(0xFF5B6B66),
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -1672,9 +1699,9 @@ class _LocationCard extends StatelessWidget {
                   label: 'Complete',
                   filled: false,
                   onTap: onCompleteTap,
-                  iconColor: const Color(0xFF1E8A5E),
-                  textColor: const Color(0xFF1E8A5E),
-                  bgColor: const Color(0xFFD1FAE5),
+                  iconColor: const Color(0xFF0B6B57),
+                  textColor: const Color(0xFF0B6B57),
+                  bgColor: const Color(0xFFDDF3E6),
                 ),
             ],
           ),
@@ -1718,7 +1745,7 @@ class _PillButton extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: filled
               ? const LinearGradient(
-            colors: [AppColors.primary, AppColors.cyan],
+            colors: [AppColors.tealLight, AppColors.tealLight],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           )
@@ -1728,7 +1755,7 @@ class _PillButton extends StatelessWidget {
               : (bgColor ?? (isStart
               ? AppColors.primary.withOpacity(0.10)
               : (isComplete
-              ? const Color(0xFFD1FAE5)
+              ? const Color(0xFFDDF3E6)
               : AppColors.primary.withOpacity(0.10)))),
           borderRadius: BorderRadius.circular(11),
           boxShadow: filled
@@ -1752,7 +1779,7 @@ class _PillButton extends StatelessWidget {
                   : (iconColor ?? (isStart
                   ? AppColors.primary
                   : (isComplete
-                  ? const Color(0xFF1E8A5E)
+                  ? const Color(0xFF0B6B57)
                   : AppColors.primary))),
             ),
             const SizedBox(width: 6),
@@ -1764,7 +1791,7 @@ class _PillButton extends StatelessWidget {
                     : (textColor ?? (isStart
                     ? AppColors.primary
                     : (isComplete
-                    ? const Color(0xFF1E8A5E)
+                    ? const Color(0xFF0B6B57)
                     : AppColors.primary))),
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
@@ -1793,7 +1820,7 @@ class _PageIndicator extends StatelessWidget {
             width: 24,
             height: 6,
             decoration: BoxDecoration(
-              color: const Color(0xFF0C6B64),
+              color: const Color(0xFF0B6B57),
               borderRadius: BorderRadius.circular(3),
             ),
           ),
@@ -1802,7 +1829,7 @@ class _PageIndicator extends StatelessWidget {
             width: 6,
             height: 6,
             decoration: const BoxDecoration(
-              color: Color(0xFFD1D5DB),
+              color: Color(0xFFD5DDDA),
               shape: BoxShape.circle,
             ),
           ),
@@ -1831,8 +1858,8 @@ class _MiniCalendar extends StatefulWidget {
 }
 
 class _MiniCalendarState extends State<_MiniCalendar> {
-  static const _teal = Color(0xFF0C9E8E);
-  static const _tealDark = Color(0xFF0C6B64);
+  static const _teal = Color(0xFF0B6B57);
+  static const _tealDark = Color(0xFF0B6B57);
 
   static const _monthNames = [
     'January', 'February', 'March', 'April', 'May', 'June',
@@ -1910,7 +1937,7 @@ class _MiniCalendarState extends State<_MiniCalendar> {
                     style: const TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w800,
-                      color: Color(0xFF1F2937),
+                      color: Color(0xFF0F1F1B),
                     ),
                   ),
                 ),
@@ -1934,7 +1961,7 @@ class _MiniCalendarState extends State<_MiniCalendar> {
                   style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
-                    color: Color(0xFF9CA3AF),
+                    color: Color(0xFF7A8984),
                   ),
                 ),
               ),
@@ -1975,7 +2002,7 @@ class _MiniCalendarState extends State<_MiniCalendar> {
                             decoration: BoxDecoration(
                               gradient: isSelected
                                   ? const LinearGradient(
-                                colors: [_teal, _tealDark],
+                                colors: [AppColors.tealLight, AppColors.tealLight],
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
                               )
@@ -1999,7 +2026,7 @@ class _MiniCalendarState extends State<_MiniCalendar> {
                                         ? Colors.white
                                         : (isToday
                                         ? _tealDark
-                                        : const Color(0xFF374151)),
+                                        : const Color(0xFF2B3B36)),
                                   ),
                                 ),
                                 if (hasEvent)

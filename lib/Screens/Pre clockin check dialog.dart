@@ -56,16 +56,16 @@ enum _Row { pending, checking, pass, warn, fail }
 
 class _State extends State<PreClockInCheckDialog> with SingleTickerProviderStateMixin {
   static const _bg      = Color(0xFFFFFFFF);
-  static const _border  = Color(0xFFE7E5D9);
-  static const _textPri = Color(0xFF1F2937);
-  static const _textSec = Color(0xFF475569);
-  static const _primary = Color(0xFF0F766E);
-  static const _green   = Color(0xFF15803D);
-  static const _greenSoft = Color(0xFFDCFCE7);
+  static const _border  = Color(0xFFD5DDDA);
+  static const _textPri = Color(0xFF0F1F1B);
+  static const _textSec = Color(0xFF1C43A8);
+  static const _primary = Color(0xFF0B6B57);
+  static const _green   = Color(0xFF11652F);
+  static const _greenSoft = Color(0xFFDDF3E6);
   static const _amber   = Color(0xFFB45309);
-  static const _amberSoft = Color(0xFFFEF3C7);
-  static const _red     = Color(0xFFB91C1C);
-  static const _redSoft = Color(0xFFFEE2E2);
+  static const _amberSoft = Color(0xFFFDEBCF);
+  static const _red     = Color(0xFFB42318);
+  static const _redSoft = Color(0xFFFBE0E0);
 
   late final List<_Row> _rows;
   late final List<CheckOutcome?> _outcomes;
@@ -195,7 +195,7 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Pre-Clock-In Validation',
+                    const Text('Checking your device',
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _textPri)),
                     Text(
                       !_done ? 'Checking your device and session…'
@@ -218,7 +218,7 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
               duration: const Duration(milliseconds: 300),
               builder: (_, v, __) => LinearProgressIndicator(
                 value: v, minHeight: 6,
-                backgroundColor: const Color(0xFFE2E8F0),
+                backgroundColor: const Color(0xFFEDF1EF),
                 valueColor: AlwaysStoppedAnimation<Color>(failed ? _red : _primary),
               ),
             ),
@@ -235,12 +235,12 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
     Color fg; Color bg; Widget trailing; String label;
     switch (r) {
       case _Row.pending:
-        fg = _textSec; bg = const Color(0xFFF8FAFC);
-        trailing = const Icon(Icons.radio_button_unchecked_rounded, size: 18, color: Color(0xFFCBD5E1));
+        fg = _textSec; bg = const Color(0xFFF4F6F5);
+        trailing = const Icon(Icons.radio_button_unchecked_rounded, size: 18, color: Color(0xFFE1E9FB));
         label = 'Waiting';
         break;
       case _Row.checking:
-        fg = _primary; bg = const Color(0xFFF0FDFA);
+        fg = _primary; bg = const Color(0xFFF4F6F5);
         trailing = const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: _primary));
         label = 'Checking…';
         break;

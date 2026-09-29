@@ -514,7 +514,10 @@ class AttendanceSyncService {
       return (verified: verified, requeued: requeued, error: null);
     } catch (e) {
       debugPrint('❌ [AttendanceVerify] $e');
-      return (verified: verified, requeued: requeued, error: 'Verification failed: $e');
+      final String friendly = e is TimeoutException
+          ? 'Verification timed out. Will retry automatically.'
+          : 'Verification failed. Will retry automatically.';
+      return (verified: verified, requeued: requeued, error: friendly);
     }
   }
 

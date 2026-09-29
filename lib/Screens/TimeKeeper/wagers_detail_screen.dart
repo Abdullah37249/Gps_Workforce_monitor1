@@ -1,6 +1,7 @@
 // //
 // // import 'dart:convert';
 // // import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 // // import 'package:get/get.dart';
 // // import 'package:http/http.dart' as http;
 // // import 'package:http/io_client.dart';
@@ -25,11 +26,11 @@
 // //   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 // //
 // //   // ── Palette (matches TimekeeperScreen teal) ─────────────────────────────────
-// //   static const _bg         = Color(0xFFF4F6FB);
-// //   static const _teal       = Color(0xFF0C6B64);
-// //   static const _tealLight  = Color(0xFFE0F5F3);
-// //   static const _textDark   = Color(0xFF1F2937);
-// //   static const _textMuted  = Color(0xFF6B7280);
+// //   static const _bg         = Color(0xFFF4F6F5);
+// //   static const _teal       = Color(0xFF0B6B57);
+// //   static const _tealLight  = Color(0xFFE1F2EC);
+// //   static const _textDark   = Color(0xFF0F1F1B);
+// //   static const _textMuted  = Color(0xFF5B6B66);
 // //   static const _cardWhite  = Colors.white;
 // //
 // //   // ── State ───────────────────────────────────────────────────────────────────
@@ -234,7 +235,7 @@
 // //       width:   double.infinity,
 // //       padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
 // //       decoration: const BoxDecoration(
-// //         color: Color(0xFF0C6B64),
+// //         color: Color(0xFF0B6B57),
 // //         borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
 // //       ),
 // //       child: Column(
@@ -258,7 +259,7 @@
 // //           Text(
 // //             loading ? 'Fetching records…' : '$count registered wager(s)',
 // //             style: const TextStyle(
-// //               color:    Color(0xFFB2DDD9),
+// //               color:    Color(0xFF3DAF93),
 // //               fontSize: 13,
 // //             ),
 // //           ),
@@ -281,16 +282,16 @@
 // //       padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
 // //       child: TextField(
 // //         controller:  controller,
-// //         style: const TextStyle(fontSize: 14, color: Color(0xFF1F2937)),
+// //         style: const TextStyle(fontSize: 14, color: Color(0xFF0F1F1B)),
 // //         decoration: InputDecoration(
 // //           hintText:       'Search wagers…',
-// //           hintStyle:      const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
-// //           prefixIcon:     const Icon(Icons.search_rounded, color: Color(0xFF6B7280), size: 20),
+// //           hintStyle:      const TextStyle(color: Color(0xFF7A8984), fontSize: 14),
+// //           prefixIcon:     const Icon(Icons.search_rounded, color: Color(0xFF5B6B66), size: 20),
 // //           suffixIcon: ValueListenableBuilder(
 // //             valueListenable: controller,
 // //             builder: (_, v, __) => v.text.isNotEmpty
 // //                 ? IconButton(
-// //               icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF6B7280)),
+// //               icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF5B6B66)),
 // //               onPressed: () => controller.clear(),
 // //             )
 // //                 : const SizedBox.shrink(),
@@ -304,11 +305,11 @@
 // //           ),
 // //           enabledBorder: OutlineInputBorder(
 // //             borderRadius: BorderRadius.circular(12),
-// //             borderSide:   const BorderSide(color: Color(0xFFE5E7EB)),
+// //             borderSide:   const BorderSide(color: Color(0xFFE3E8E6)),
 // //           ),
 // //           focusedBorder: OutlineInputBorder(
 // //             borderRadius: BorderRadius.circular(12),
-// //             borderSide:   const BorderSide(color: Color(0xFF0C6B64), width: 1.5),
+// //             borderSide:   const BorderSide(color: Color(0xFF0B6B57), width: 1.5),
 // //           ),
 // //         ),
 // //       ),
@@ -330,10 +331,10 @@
 // //     required this.valFn,
 // //   });
 // //
-// //   static const _teal      = Color(0xFF0C6B64);
-// //   static const _tealLight = Color(0xFFE0F5F3);
-// //   static const _textDark  = Color(0xFF1F2937);
-// //   static const _textMuted = Color(0xFF6B7280);
+// //   static const _teal      = Color(0xFF0B6B57);
+// //   static const _tealLight = Color(0xFFE1F2EC);
+// //   static const _textDark  = Color(0xFF0F1F1B);
+// //   static const _textMuted = Color(0xFF5B6B66);
 // //
 // //   @override
 // //   Widget build(BuildContext context) {
@@ -359,8 +360,8 @@
 // //     // Status badge color
 // //     final isActive = status.toLowerCase() == 'active' ||
 // //         status == '1' || status.toLowerCase() == 'true';
-// //     final statusColor  = isActive ? const Color(0xFF059669) : const Color(0xFFD97706);
-// //     final statusBg     = isActive ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB);
+// //     final statusColor  = isActive ? const Color(0xFF1F9D78) : const Color(0xFFB45309);
+// //     final statusBg     = isActive ? const Color(0xFFEDF1EF) : const Color(0xFFFDF8EF);
 // //     final statusLabel  = status == '—' ? 'Unknown' : (isActive ? 'Active' : 'Inactive');
 // //
 // //     // Avatar initials
@@ -466,7 +467,7 @@
 // //           ),
 // //
 // //           // ── Divider ─────────────────────────────────────────────────────
-// //           const Divider(height: 1, thickness: 1, color: Color(0xFFF3F4F6)),
+// //           const Divider(height: 1, thickness: 1, color: Color(0xFFF4F6F5)),
 // //
 // //           // ── Detail rows ─────────────────────────────────────────────────
 // //           Padding(
@@ -512,7 +513,7 @@
 // //       child: Row(
 // //         crossAxisAlignment: CrossAxisAlignment.start,
 // //         children: [
-// //           Icon(icon, size: 15, color: const Color(0xFF9CA3AF)),
+// //           Icon(icon, size: 15, color: const Color(0xFF7A8984)),
 // //           const SizedBox(width: 7),
 // //           SizedBox(
 // //             width: 82,
@@ -520,7 +521,7 @@
 // //               label,
 // //               style: const TextStyle(
 // //                 fontSize:   12,
-// //                 color:      Color(0xFF6B7280),
+// //                 color:      Color(0xFF5B6B66),
 // //                 fontWeight: FontWeight.w500,
 // //               ),
 // //             ),
@@ -530,7 +531,7 @@
 // //               value,
 // //               style: const TextStyle(
 // //                 fontSize:   12,
-// //                 color:      Color(0xFF1F2937),
+// //                 color:      Color(0xFF0F1F1B),
 // //                 fontWeight: FontWeight.w500,
 // //               ),
 // //               maxLines: 1,
@@ -555,13 +556,13 @@
 // //         mainAxisSize: MainAxisSize.min,
 // //         children: [
 // //           CircularProgressIndicator(
-// //             color:       Color(0xFF0C6B64),
+// //             color:       Color(0xFF0B6B57),
 // //             strokeWidth: 2.5,
 // //           ),
 // //           SizedBox(height: 14),
 // //           Text(
 // //             'Loading wagers…',
-// //             style: TextStyle(color: Color(0xFF6B7280), fontSize: 13),
+// //             style: TextStyle(color: Color(0xFF5B6B66), fontSize: 13),
 // //           ),
 // //         ],
 // //       ),
@@ -582,12 +583,12 @@
 // //         child: Column(
 // //           mainAxisSize: MainAxisSize.min,
 // //           children: [
-// //             const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+// //             const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF7A8984)),
 // //             const SizedBox(height: 12),
 // //             Text(
 // //               message,
 // //               textAlign: TextAlign.center,
-// //               style: const TextStyle(color: Color(0xFF6B7280), fontSize: 14),
+// //               style: const TextStyle(color: Color(0xFF5B6B66), fontSize: 14),
 // //             ),
 // //             const SizedBox(height: 20),
 // //             ElevatedButton.icon(
@@ -595,7 +596,7 @@
 // //               icon:  const Icon(Icons.refresh_rounded, size: 18),
 // //               label: const Text('Retry'),
 // //               style: ElevatedButton.styleFrom(
-// //                 backgroundColor: const Color(0xFF0C6B64),
+// //                 backgroundColor: const Color(0xFF0B6B57),
 // //                 foregroundColor: Colors.white,
 // //                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
 // //                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
@@ -617,11 +618,11 @@
 // //       child: Column(
 // //         mainAxisSize: MainAxisSize.min,
 // //         children: [
-// //           Icon(Icons.search_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+// //           Icon(Icons.search_off_rounded, size: 48, color: Color(0xFF7A8984)),
 // //           SizedBox(height: 12),
 // //           Text(
 // //             'No wagers found',
-// //             style: TextStyle(color: Color(0xFF6B7280), fontSize: 14),
+// //             style: TextStyle(color: Color(0xFF5B6B66), fontSize: 14),
 // //           ),
 // //         ],
 // //       ),
@@ -657,11 +658,11 @@
 //   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 //
 //   // ── Palette (matches TimekeeperScreen teal) ─────────────────────────────────
-//   static const _bg         = Color(0xFFF4F6FB);
-//   static const _teal       = Color(0xFF0C6B64);
-//   static const _tealLight  = Color(0xFFE0F5F3);
-//   static const _textDark   = Color(0xFF1F2937);
-//   static const _textMuted  = Color(0xFF6B7280);
+//   static const _bg         = Color(0xFFF4F6F5);
+//   static const _teal       = Color(0xFF0B6B57);
+//   static const _tealLight  = Color(0xFFE1F2EC);
+//   static const _textDark   = Color(0xFF0F1F1B);
+//   static const _textMuted  = Color(0xFF5B6B66);
 //   static const _cardWhite  = Colors.white;
 //
 //   // ── State ───────────────────────────────────────────────────────────────────
@@ -924,7 +925,7 @@
 //       width:   double.infinity,
 //       padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
 //       decoration: const BoxDecoration(
-//         color: Color(0xFF0C6B64),
+//         color: Color(0xFF0B6B57),
 //         borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
 //       ),
 //       child: Column(
@@ -948,7 +949,7 @@
 //           Text(
 //             loading ? 'Fetching records…' : '$count registered wager(s)',
 //             style: const TextStyle(
-//               color:    Color(0xFFB2DDD9),
+//               color:    Color(0xFF3DAF93),
 //               fontSize: 13,
 //             ),
 //           ),
@@ -971,16 +972,16 @@
 //       padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
 //       child: TextField(
 //         controller:  controller,
-//         style: const TextStyle(fontSize: 14, color: Color(0xFF1F2937)),
+//         style: const TextStyle(fontSize: 14, color: Color(0xFF0F1F1B)),
 //         decoration: InputDecoration(
 //           hintText:       'Search wagers…',
-//           hintStyle:      const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
-//           prefixIcon:     const Icon(Icons.search_rounded, color: Color(0xFF6B7280), size: 20),
+//           hintStyle:      const TextStyle(color: Color(0xFF7A8984), fontSize: 14),
+//           prefixIcon:     const Icon(Icons.search_rounded, color: Color(0xFF5B6B66), size: 20),
 //           suffixIcon: ValueListenableBuilder(
 //             valueListenable: controller,
 //             builder: (_, v, __) => v.text.isNotEmpty
 //                 ? IconButton(
-//               icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF6B7280)),
+//               icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF5B6B66)),
 //               onPressed: () => controller.clear(),
 //             )
 //                 : const SizedBox.shrink(),
@@ -994,11 +995,11 @@
 //           ),
 //           enabledBorder: OutlineInputBorder(
 //             borderRadius: BorderRadius.circular(12),
-//             borderSide:   const BorderSide(color: Color(0xFFE5E7EB)),
+//             borderSide:   const BorderSide(color: Color(0xFFE3E8E6)),
 //           ),
 //           focusedBorder: OutlineInputBorder(
 //             borderRadius: BorderRadius.circular(12),
-//             borderSide:   const BorderSide(color: Color(0xFF0C6B64), width: 1.5),
+//             borderSide:   const BorderSide(color: Color(0xFF0B6B57), width: 1.5),
 //           ),
 //         ),
 //       ),
@@ -1018,9 +1019,9 @@
 //       margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
 //       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
 //       decoration: BoxDecoration(
-//         color:        const Color(0xFFFFFBEB),
+//         color:        const Color(0xFFFDF8EF),
 //         borderRadius: BorderRadius.circular(10),
-//         border:       Border.all(color: const Color(0xFFFDE68A)),
+//         border:       Border.all(color: const Color(0xFFFCD34D)),
 //       ),
 //       child: Row(
 //         children: const [
@@ -1056,10 +1057,10 @@
 //     required this.valFn,
 //   });
 //
-//   static const _teal      = Color(0xFF0C6B64);
-//   static const _tealLight = Color(0xFFE0F5F3);
-//   static const _textDark  = Color(0xFF1F2937);
-//   static const _textMuted = Color(0xFF6B7280);
+//   static const _teal      = Color(0xFF0B6B57);
+//   static const _tealLight = Color(0xFFE1F2EC);
+//   static const _textDark  = Color(0xFF0F1F1B);
+//   static const _textMuted = Color(0xFF5B6B66);
 //
 //   @override
 //   Widget build(BuildContext context) {
@@ -1085,8 +1086,8 @@
 //     // Status badge color
 //     final isActive = status.toLowerCase() == 'active' ||
 //         status == '1' || status.toLowerCase() == 'true';
-//     final statusColor  = isActive ? const Color(0xFF059669) : const Color(0xFFD97706);
-//     final statusBg     = isActive ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB);
+//     final statusColor  = isActive ? const Color(0xFF1F9D78) : const Color(0xFFB45309);
+//     final statusBg     = isActive ? const Color(0xFFEDF1EF) : const Color(0xFFFDF8EF);
 //     final statusLabel  = status == '—' ? 'Unknown' : (isActive ? 'Active' : 'Inactive');
 //
 //     // Avatar initials
@@ -1192,7 +1193,7 @@
 //           ),
 //
 //           // ── Divider ─────────────────────────────────────────────────────
-//           const Divider(height: 1, thickness: 1, color: Color(0xFFF3F4F6)),
+//           const Divider(height: 1, thickness: 1, color: Color(0xFFF4F6F5)),
 //
 //           // ── Detail rows ─────────────────────────────────────────────────
 //           Padding(
@@ -1238,7 +1239,7 @@
 //       child: Row(
 //         crossAxisAlignment: CrossAxisAlignment.start,
 //         children: [
-//           Icon(icon, size: 15, color: const Color(0xFF9CA3AF)),
+//           Icon(icon, size: 15, color: const Color(0xFF7A8984)),
 //           const SizedBox(width: 7),
 //           SizedBox(
 //             width: 82,
@@ -1246,7 +1247,7 @@
 //               label,
 //               style: const TextStyle(
 //                 fontSize:   12,
-//                 color:      Color(0xFF6B7280),
+//                 color:      Color(0xFF5B6B66),
 //                 fontWeight: FontWeight.w500,
 //               ),
 //             ),
@@ -1256,7 +1257,7 @@
 //               value,
 //               style: const TextStyle(
 //                 fontSize:   12,
-//                 color:      Color(0xFF1F2937),
+//                 color:      Color(0xFF0F1F1B),
 //                 fontWeight: FontWeight.w500,
 //               ),
 //               maxLines: 1,
@@ -1281,13 +1282,13 @@
 //         mainAxisSize: MainAxisSize.min,
 //         children: [
 //           CircularProgressIndicator(
-//             color:       Color(0xFF0C6B64),
+//             color:       Color(0xFF0B6B57),
 //             strokeWidth: 2.5,
 //           ),
 //           SizedBox(height: 14),
 //           Text(
 //             'Loading wagers…',
-//             style: TextStyle(color: Color(0xFF6B7280), fontSize: 13),
+//             style: TextStyle(color: Color(0xFF5B6B66), fontSize: 13),
 //           ),
 //         ],
 //       ),
@@ -1308,12 +1309,12 @@
 //         child: Column(
 //           mainAxisSize: MainAxisSize.min,
 //           children: [
-//             const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+//             const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF7A8984)),
 //             const SizedBox(height: 12),
 //             Text(
 //               message,
 //               textAlign: TextAlign.center,
-//               style: const TextStyle(color: Color(0xFF6B7280), fontSize: 14),
+//               style: const TextStyle(color: Color(0xFF5B6B66), fontSize: 14),
 //             ),
 //             const SizedBox(height: 20),
 //             ElevatedButton.icon(
@@ -1321,7 +1322,7 @@
 //               icon:  const Icon(Icons.refresh_rounded, size: 18),
 //               label: const Text('Retry'),
 //               style: ElevatedButton.styleFrom(
-//                 backgroundColor: const Color(0xFF0C6B64),
+//                 backgroundColor: const Color(0xFF0B6B57),
 //                 foregroundColor: Colors.white,
 //                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
 //                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
@@ -1343,11 +1344,11 @@
 //       child: Column(
 //         mainAxisSize: MainAxisSize.min,
 //         children: [
-//           Icon(Icons.search_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+//           Icon(Icons.search_off_rounded, size: 48, color: Color(0xFF7A8984)),
 //           SizedBox(height: 12),
 //           Text(
 //             'No wagers found',
-//             style: TextStyle(color: Color(0xFF6B7280), fontSize: 14),
+//             style: TextStyle(color: Color(0xFF5B6B66), fontSize: 14),
 //           ),
 //         ],
 //       ),
@@ -1379,12 +1380,11 @@ class WagersDetailScreen extends StatefulWidget {
 
 class _WagersDetailScreenState extends State<WagersDetailScreen> {
   // ── Palette ─────────────────────────────────────────────────────────────────
-  static const _bg         = Color(0xFFF4F6FB);
-  static const _teal       = Color(0xFF0C6B64);
-  static const _tealLight  = Color(0xFFE0F5F3);
-  static const _textDark   = Color(0xFF1F2937);
-  static const _textMuted  = Color(0xFF6B7280);
-  static const _cardWhite  = Colors.white;
+  static const _bg         = Color(0xFFF4F6F5);
+  static const _teal       = Color(0xFF0B6B57);
+  static const _tealLight  = Color(0xFFE1F2EC);
+  static const _textDark   = Color(0xFF0F1F1B);
+  static const _textMuted  = Color(0xFF5B6B66);
 
   // ── State ───────────────────────────────────────────────────────────────────
   List<Map<String, dynamic>> _wagers = [];
@@ -1558,7 +1558,7 @@ class _WagersDetailScreenState extends State<WagersDetailScreen> {
         children: [
           // ── Gradient Header (same as terminate screen) ─────────────────────
           _WagersGradientHeader(
-            title:    'Wagers Detail',
+            title:    'Wagers detail',
             subtitle: '${_filtered.length} registered wager(s)',
             icon:     Icons.bar_chart_rounded,
             loading:  _loading,
@@ -1621,68 +1621,12 @@ class _WagersGradientHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color(0xFF3DAF93), Color(0xFF1A6E59)], // Navbar colors
-          begin:  Alignment.topLeft,
-          end:    Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.only(
-          bottomLeft:  Radius.circular(28),
-          bottomRight: Radius.circular(28),
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 20),
-          child: Row(
-            children: [
-              // Back button
-              GestureDetector(
-                onTap: () => Get.back(),
-                child: Container(
-                  width: 42, height: 42,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: const Icon(Icons.arrow_back_ios_new_rounded,
-                      color: Colors.white, size: 18),
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Title + subtitle
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title,
-                        style: const TextStyle(
-                            fontSize:   22,
-                            fontWeight: FontWeight.w700,
-                            color:      Colors.white)),
-                    const SizedBox(height: 2),
-                    Text(loading ? 'Fetching records…' : subtitle,
-                        style: const TextStyle(
-                            fontSize: 13, color: Colors.white70)),
-                  ],
-                ),
-              ),
-              // Right icon badge
-              Container(
-                width: 42, height: 42,
-                decoration: BoxDecoration(
-                  color: rightIconBg,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(icon, color: Colors.white, size: 20),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return AppBanner(
+      eyebrow: 'TimeKeeper',
+      title: title,
+      subtitle: subtitle,
+      leading: BannerBackButton(onTap: () => Get.back()),
+      action: loading ? const BannerPill(label: 'Loading…', dot: Color(0xFF93C5FD)) : null,
     );
   }
 }
@@ -1700,16 +1644,16 @@ class _SearchBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
       child: TextField(
         controller:  controller,
-        style: const TextStyle(fontSize: 14, color: Color(0xFF1F2937)),
+        style: const TextStyle(fontSize: 14, color: Color(0xFF0F1F1B)),
         decoration: InputDecoration(
           hintText:       'Search wagers…',
-          hintStyle:      const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
-          prefixIcon:     const Icon(Icons.search_rounded, color: Color(0xFF6B7280), size: 20),
+          hintStyle:      const TextStyle(color: Color(0xFF7A8984), fontSize: 14),
+          prefixIcon:     const Icon(Icons.search_rounded, color: Color(0xFF5B6B66), size: 20),
           suffixIcon: ValueListenableBuilder(
             valueListenable: controller,
             builder: (_, v, __) => v.text.isNotEmpty
                 ? IconButton(
-              icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF6B7280)),
+              icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF5B6B66)),
               onPressed: () => controller.clear(),
             )
                 : const SizedBox.shrink(),
@@ -1723,11 +1667,11 @@ class _SearchBar extends StatelessWidget {
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide:   const BorderSide(color: Color(0xFFE5E7EB)),
+            borderSide:   const BorderSide(color: Color(0xFFE3E8E6)),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide:   const BorderSide(color: Color(0xFF0C6B64), width: 1.5),
+            borderSide:   const BorderSide(color: Color(0xFF0B6B57), width: 1.5),
           ),
         ),
       ),
@@ -1747,9 +1691,9 @@ class _OfflineBanner extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
-        color:        const Color(0xFFFFFBEB),
+        color:        const Color(0xFFFDF8EF),
         borderRadius: BorderRadius.circular(10),
-        border:       Border.all(color: const Color(0xFFFDE68A)),
+        border:       Border.all(color: const Color(0xFFFCD34D)),
       ),
       child: Row(
         children: const [
@@ -1785,10 +1729,10 @@ class _WagerCard extends StatelessWidget {
     required this.valFn,
   });
 
-  static const _teal      = Color(0xFF0C6B64);
-  static const _tealLight = Color(0xFFE0F5F3);
-  static const _textDark  = Color(0xFF1F2937);
-  static const _textMuted = Color(0xFF6B7280);
+  static const _teal      = Color(0xFF0B6B57);
+  static const _tealLight = Color(0xFFE1F2EC);
+  static const _textDark  = Color(0xFF0F1F1B);
+  static const _textMuted = Color(0xFF5B6B66);
 
   @override
   Widget build(BuildContext context) {
@@ -1808,8 +1752,8 @@ class _WagerCard extends StatelessWidget {
 
     final isActive = status.toLowerCase() == 'active' ||
         status == '1' || status.toLowerCase() == 'true';
-    final statusColor  = isActive ? const Color(0xFF059669) : const Color(0xFFD97706);
-    final statusBg     = isActive ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB);
+    final statusColor  = isActive ? const Color(0xFF1F9D78) : const Color(0xFFB45309);
+    final statusBg     = isActive ? const Color(0xFFEDF1EF) : const Color(0xFFFDF8EF);
     final statusLabel  = status == '—' ? 'Unknown' : (isActive ? 'Active' : 'Inactive');
 
     final nameParts  = name.trim().split(' ');
@@ -1909,7 +1853,7 @@ class _WagerCard extends StatelessWidget {
               ],
             ),
           ),
-          const Divider(height: 1, thickness: 1, color: Color(0xFFF3F4F6)),
+          const Divider(height: 1, thickness: 1, color: Color(0xFFF4F6F5)),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
             child: Column(
@@ -1953,7 +1897,7 @@ class _DetailRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 15, color: const Color(0xFF9CA3AF)),
+          Icon(icon, size: 15, color: const Color(0xFF7A8984)),
           const SizedBox(width: 7),
           SizedBox(
             width: 82,
@@ -1961,7 +1905,7 @@ class _DetailRow extends StatelessWidget {
               label,
               style: const TextStyle(
                 fontSize:   12,
-                color:      Color(0xFF6B7280),
+                color:      Color(0xFF5B6B66),
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -1971,7 +1915,7 @@ class _DetailRow extends StatelessWidget {
               value,
               style: const TextStyle(
                 fontSize:   12,
-                color:      Color(0xFF1F2937),
+                color:      Color(0xFF0F1F1B),
                 fontWeight: FontWeight.w500,
               ),
               maxLines: 1,
@@ -1996,13 +1940,13 @@ class _LoadingView extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           CircularProgressIndicator(
-            color:       Color(0xFF0C6B64),
+            color:       Color(0xFF0B6B57),
             strokeWidth: 2.5,
           ),
           SizedBox(height: 14),
           Text(
             'Loading wagers…',
-            style: TextStyle(color: Color(0xFF6B7280), fontSize: 13),
+            style: TextStyle(color: Color(0xFF5B6B66), fontSize: 13),
           ),
         ],
       ),
@@ -2023,12 +1967,12 @@ class _ErrorView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+            const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF7A8984)),
             const SizedBox(height: 12),
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Color(0xFF6B7280), fontSize: 14),
+              style: const TextStyle(color: Color(0xFF5B6B66), fontSize: 14),
             ),
             const SizedBox(height: 20),
             ElevatedButton.icon(
@@ -2036,7 +1980,7 @@ class _ErrorView extends StatelessWidget {
               icon:  const Icon(Icons.refresh_rounded, size: 18),
               label: const Text('Retry'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0C6B64),
+                backgroundColor: const Color(0xFF0B6B57),
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
@@ -2058,11 +2002,11 @@ class _EmptyView extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.search_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+          Icon(Icons.search_off_rounded, size: 48, color: Color(0xFF7A8984)),
           SizedBox(height: 12),
           Text(
             'No wagers found',
-            style: TextStyle(color: Color(0xFF6B7280), fontSize: 14),
+            style: TextStyle(color: Color(0xFF5B6B66), fontSize: 14),
           ),
         ],
       ),

@@ -1,6 +1,7 @@
 // import 'dart:convert';
 // import 'dart:io';
 // import 'package:flutter/material.dart';
+import '../../../ui/app_ui.dart';
 // import 'package:get/get.dart';
 // import 'package:http/io_client.dart';
 // import 'package:intl/intl.dart';
@@ -21,10 +22,10 @@
 // }
 //
 // class _WagersLeaveReportScreenState extends State<WagersLeaveReportScreen> {
-//   static const _primary = Color(0xFF1A6E59);
-//   static const _bg = Color(0xFFF4F6FB);
-//   static const _textDark = Color(0xFF1F2937);
-//   static const _textMuted = Color(0xFF6B7280);
+//   static const _primary = Color(0xFF0C5143);
+//   static const _bg = Color(0xFFF4F6F5);
+//   static const _textDark = Color(0xFF0F1F1B);
+//   static const _textMuted = Color(0xFF5B6B66);
 //
 //   // ── State ───────────────────────────────────────────────────────────────────
 //   List<Map<String, dynamic>> _allLeaves = [];
@@ -179,12 +180,12 @@
 //   Color _getStatusColor(String status) {
 //     switch (status.toUpperCase()) {
 //       case 'APPROVED':
-//         return const Color(0xFF059669);
+//         return const Color(0xFF1F9D78);
 //       case 'REJECTED':
-//         return const Color(0xFFDC2626);
+//         return const Color(0xFFB42318);
 //       case 'PENDING':
 //       default:
-//         return const Color(0xFFD97706);
+//         return const Color(0xFFB45309);
 //     }
 //   }
 //
@@ -338,19 +339,19 @@
 //                     _buildStatChip(
 //                       label: 'Pending',
 //                       count: pendingCount,
-//                       color: const Color(0xFFD97706),
+//                       color: const Color(0xFFB45309),
 //                     ),
 //                     const SizedBox(width: 8),
 //                     _buildStatChip(
 //                       label: 'Approved',
 //                       count: _getStatusCount('APPROVED'),
-//                       color: const Color(0xFF059669),
+//                       color: const Color(0xFF1F9D78),
 //                     ),
 //                     const SizedBox(width: 8),
 //                     _buildStatChip(
 //                       label: 'Rejected',
 //                       count: _getStatusCount('REJECTED'),
-//                       color: const Color(0xFFDC2626),
+//                       color: const Color(0xFFB42318),
 //                     ),
 //                   ],
 //                 ),
@@ -369,13 +370,13 @@
 //                     style: const TextStyle(fontSize: 14, color: _textDark),
 //                     decoration: InputDecoration(
 //                       hintText: 'Search by name, ID...',
-//                       hintStyle: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
-//                       prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF6B7280), size: 20),
+//                       hintStyle: const TextStyle(color: Color(0xFF7A8984), fontSize: 14),
+//                       prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF5B6B66), size: 20),
 //                       suffixIcon: ValueListenableBuilder(
 //                         valueListenable: _searchCtrl,
 //                         builder: (_, v, __) => v.text.isNotEmpty
 //                             ? IconButton(
-//                           icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF6B7280)),
+//                           icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF5B6B66)),
 //                           onPressed: () => _searchCtrl.clear(),
 //                         )
 //                             : const SizedBox.shrink(),
@@ -389,7 +390,7 @@
 //                       ),
 //                       enabledBorder: OutlineInputBorder(
 //                         borderRadius: BorderRadius.circular(12),
-//                         borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+//                         borderSide: const BorderSide(color: Color(0xFFE3E8E6)),
 //                       ),
 //                       focusedBorder: OutlineInputBorder(
 //                         borderRadius: BorderRadius.circular(12),
@@ -455,9 +456,9 @@
 //               child: Column(
 //                 mainAxisSize: MainAxisSize.min,
 //                 children: [
-//                   CircularProgressIndicator(color: Color(0xFF1A6E59), strokeWidth: 2.5),
+//                   CircularProgressIndicator(color: Color(0xFF0C5143), strokeWidth: 2.5),
 //                   SizedBox(height: 14),
-//                   Text('Loading leave records...', style: TextStyle(color: Color(0xFF6B7280), fontSize: 13)),
+//                   Text('Loading leave records...', style: TextStyle(color: Color(0xFF5B6B66), fontSize: 13)),
 //                 ],
 //               ),
 //             )
@@ -468,9 +469,9 @@
 //               child: Column(
 //                 mainAxisSize: MainAxisSize.min,
 //                 children: [
-//                   Icon(Icons.inbox_outlined, size: 48, color: Color(0xFF9CA3AF)),
+//                   Icon(Icons.inbox_outlined, size: 48, color: Color(0xFF7A8984)),
 //                   SizedBox(height: 12),
-//                   Text('No leave records found', style: TextStyle(color: Color(0xFF6B7280), fontSize: 14)),
+//                   Text('No leave records found', style: TextStyle(color: Color(0xFF5B6B66), fontSize: 14)),
 //                 ],
 //               ),
 //             )
@@ -543,7 +544,7 @@
 //       decoration: BoxDecoration(
 //         color: Colors.white,
 //         borderRadius: BorderRadius.circular(8),
-//         border: Border.all(color: const Color(0xFFE5E7EB)),
+//         border: Border.all(color: const Color(0xFFE3E8E6)),
 //       ),
 //       child: DropdownButton<String>(
 //         value: value,
@@ -569,12 +570,12 @@
 //         child: Column(
 //           mainAxisSize: MainAxisSize.min,
 //           children: [
-//             const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+//             const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF7A8984)),
 //             const SizedBox(height: 12),
 //             Text(
 //               _error,
 //               textAlign: TextAlign.center,
-//               style: const TextStyle(color: Color(0xFF6B7280), fontSize: 13),
+//               style: const TextStyle(color: Color(0xFF5B6B66), fontSize: 13),
 //             ),
 //             const SizedBox(height: 20),
 //             ElevatedButton.icon(
@@ -616,7 +617,7 @@
 //     return Container(
 //       decoration: const BoxDecoration(
 //         gradient: LinearGradient(
-//           colors: [Color(0xFF3DAF93), Color(0xFF1A6E59)],
+//           colors: [Color(0xFF0B6B57), Color(0xFF0C5143)],
 //           begin: Alignment.topLeft,
 //           end: Alignment.bottomRight,
 //         ),
@@ -774,7 +775,7 @@
 //                       style: const TextStyle(
 //                         fontSize: 15,
 //                         fontWeight: FontWeight.w700,
-//                         color: Color(0xFF1F2937),
+//                         color: Color(0xFF0F1F1B),
 //                       ),
 //                     ),
 //                   ),
@@ -805,17 +806,17 @@
 //                 children: [
 //                   Row(
 //                     children: [
-//                       const Icon(Icons.calendar_today, size: 14, color: Color(0xFF6B7280)),
+//                       const Icon(Icons.calendar_today, size: 14, color: Color(0xFF5B6B66)),
 //                       const SizedBox(width: 6),
 //                       Text(
 //                         '${formatDate(getValue(leave, 'FROM_DATE'))} → ${formatDate(getValue(leave, 'TO_DATE'))}',
-//                         style: const TextStyle(fontSize: 13, color: Color(0xFF1F2937)),
+//                         style: const TextStyle(fontSize: 13, color: Color(0xFF0F1F1B)),
 //                       ),
 //                       const Spacer(),
 //                       Container(
 //                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
 //                         decoration: BoxDecoration(
-//                           color: const Color(0xFFE8F5F3),
+//                           color: const Color(0xFFE1F2EC),
 //                           borderRadius: BorderRadius.circular(10),
 //                         ),
 //                         child: Text(
@@ -823,7 +824,7 @@
 //                           style: const TextStyle(
 //                             fontSize: 12,
 //                             fontWeight: FontWeight.w600,
-//                             color: Color(0xFF1A6E59),
+//                             color: Color(0xFF0C5143),
 //                           ),
 //                         ),
 //                       ),
@@ -832,29 +833,29 @@
 //                   const SizedBox(height: 6),
 //                   Row(
 //                     children: [
-//                       const Icon(Icons.assignment_outlined, size: 14, color: Color(0xFF6B7280)),
+//                       const Icon(Icons.assignment_outlined, size: 14, color: Color(0xFF5B6B66)),
 //                       const SizedBox(width: 6),
 //                       Text(
 //                         getValue(leave, 'LEAVE_TYPE', defaultValue: 'N/A'),
-//                         style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+//                         style: const TextStyle(fontSize: 12, color: Color(0xFF5B6B66)),
 //                       ),
 //                       const SizedBox(width: 16),
-//                       const Icon(Icons.person_outline, size: 14, color: Color(0xFF6B7280)),
+//                       const Icon(Icons.person_outline, size: 14, color: Color(0xFF5B6B66)),
 //                       const SizedBox(width: 6),
 //                       Text(
 //                         'ID: ${getValue(leave, 'WAGER_ID', defaultValue: 'N/A')}',
-//                         style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+//                         style: const TextStyle(fontSize: 12, color: Color(0xFF5B6B66)),
 //                       ),
 //                     ],
 //                   ),
 //                   const SizedBox(height: 6),
 //                   Row(
 //                     children: [
-//                       const Icon(Icons.person_2_outlined, size: 12, color: Color(0xFF6B7280)),
+//                       const Icon(Icons.person_2_outlined, size: 12, color: Color(0xFF5B6B66)),
 //                       const SizedBox(width: 4),
 //                       Text(
 //                         'By: ${getValue(leave, 'TIMEKEEPER_NAME', defaultValue: 'N/A')}',
-//                         style: const TextStyle(fontSize: 11, color: Color(0xFF6B7280)),
+//                         style: const TextStyle(fontSize: 11, color: Color(0xFF5B6B66)),
 //                       ),
 //                     ],
 //                   ),
@@ -870,12 +871,12 @@
 //                       ),
 //                       child: Row(
 //                         children: [
-//                           const Icon(Icons.note_outlined, size: 14, color: Color(0xFF6B7280)),
+//                           const Icon(Icons.note_outlined, size: 14, color: Color(0xFF5B6B66)),
 //                           const SizedBox(width: 6),
 //                           Expanded(
 //                             child: Text(
 //                               getValue(leave, 'ADDITIONAL_NOTE'),
-//                               style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563)),
+//                               style: const TextStyle(fontSize: 12, color: Color(0xFF44544F)),
 //                               maxLines: 2,
 //                               overflow: TextOverflow.ellipsis,
 //                             ),
@@ -925,7 +926,7 @@
 //               label,
 //               style: const TextStyle(
 //                 fontSize: 12,
-//                 color: Color(0xFF6B7280),
+//                 color: Color(0xFF5B6B66),
 //                 fontWeight: FontWeight.w500,
 //               ),
 //             ),
@@ -952,7 +953,7 @@
 //               value,
 //               style: const TextStyle(
 //                 fontSize: 12,
-//                 color: Color(0xFF1F2937),
+//                 color: Color(0xFF0F1F1B),
 //               ),
 //             ),
 //           ),
@@ -986,10 +987,10 @@ class WagersLeaveReportScreen extends StatefulWidget {
 }
 
 class _WagersLeaveReportScreenState extends State<WagersLeaveReportScreen> {
-  static const _primary = Color(0xFF1A6E59);
-  static const _bg = Color(0xFFF4F6FB);
-  static const _textDark = Color(0xFF1F2937);
-  static const _textMuted = Color(0xFF6B7280);
+  static const _primary = Color(0xFF0C5143);
+  static const _bg = Color(0xFFF4F6F5);
+  static const _textDark = Color(0xFF0F1F1B);
+  static const _textMuted = Color(0xFF5B6B66);
 
   // ── State ───────────────────────────────────────────────────────────────────
   List<Map<String, dynamic>> _allLeaves = [];
@@ -1188,12 +1189,12 @@ class _WagersLeaveReportScreenState extends State<WagersLeaveReportScreen> {
   Color _getStatusColor(String status) {
     switch (status.toUpperCase()) {
       case 'APPROVED':
-        return const Color(0xFF059669);
+        return const Color(0xFF1F9D78);
       case 'REJECTED':
-        return const Color(0xFFDC2626);
+        return const Color(0xFFB42318);
       case 'PENDING':
       default:
-        return const Color(0xFFD97706);
+        return const Color(0xFFB45309);
     }
   }
 
@@ -1324,7 +1325,7 @@ class _WagersLeaveReportScreenState extends State<WagersLeaveReportScreen> {
         children: [
           // ── Gradient Header (same style as other screens) ─────────────────
           _LeaveReportGradientHeader(
-            title: 'Leave Report',
+            title: 'Leave report',
             subtitle: '${_filteredLeaves.length} leave record(s)',
             icon: Icons.assessment_rounded,
             loading: _loading,
@@ -1351,19 +1352,19 @@ class _WagersLeaveReportScreenState extends State<WagersLeaveReportScreen> {
                     _buildStatChip(
                       label: 'Pending',
                       count: pendingCount,
-                      color: const Color(0xFFD97706),
+                      color: const Color(0xFFB45309),
                     ),
                     const SizedBox(width: 8),
                     _buildStatChip(
                       label: 'Approved',
                       count: _getStatusCount('APPROVED'),
-                      color: const Color(0xFF059669),
+                      color: const Color(0xFF1F9D78),
                     ),
                     const SizedBox(width: 8),
                     _buildStatChip(
                       label: 'Rejected',
                       count: _getStatusCount('REJECTED'),
-                      color: const Color(0xFFDC2626),
+                      color: const Color(0xFFB42318),
                     ),
                   ],
                 ),
@@ -1382,13 +1383,13 @@ class _WagersLeaveReportScreenState extends State<WagersLeaveReportScreen> {
                     style: const TextStyle(fontSize: 14, color: _textDark),
                     decoration: InputDecoration(
                       hintText: 'Search by name, ID...',
-                      hintStyle: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
-                      prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF6B7280), size: 20),
+                      hintStyle: const TextStyle(color: Color(0xFF7A8984), fontSize: 14),
+                      prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF5B6B66), size: 20),
                       suffixIcon: ValueListenableBuilder(
                         valueListenable: _searchCtrl,
                         builder: (_, v, __) => v.text.isNotEmpty
                             ? IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF6B7280)),
+                          icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF5B6B66)),
                           onPressed: () => _searchCtrl.clear(),
                         )
                             : const SizedBox.shrink(),
@@ -1402,7 +1403,7 @@ class _WagersLeaveReportScreenState extends State<WagersLeaveReportScreen> {
                       ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                        borderSide: const BorderSide(color: Color(0xFFE3E8E6)),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -1468,9 +1469,9 @@ class _WagersLeaveReportScreenState extends State<WagersLeaveReportScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  CircularProgressIndicator(color: Color(0xFF1A6E59), strokeWidth: 2.5),
+                  CircularProgressIndicator(color: Color(0xFF0C5143), strokeWidth: 2.5),
                   SizedBox(height: 14),
-                  Text('Loading leave records...', style: TextStyle(color: Color(0xFF6B7280), fontSize: 13)),
+                  Text('Loading leave records...', style: TextStyle(color: Color(0xFF5B6B66), fontSize: 13)),
                 ],
               ),
             )
@@ -1481,9 +1482,9 @@ class _WagersLeaveReportScreenState extends State<WagersLeaveReportScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.inbox_outlined, size: 48, color: Color(0xFF9CA3AF)),
+                  Icon(Icons.inbox_outlined, size: 48, color: Color(0xFF7A8984)),
                   SizedBox(height: 12),
-                  Text('No leave records found', style: TextStyle(color: Color(0xFF6B7280), fontSize: 14)),
+                  Text('No leave records found', style: TextStyle(color: Color(0xFF5B6B66), fontSize: 14)),
                 ],
               ),
             )
@@ -1556,7 +1557,7 @@ class _WagersLeaveReportScreenState extends State<WagersLeaveReportScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
+        border: Border.all(color: const Color(0xFFE3E8E6)),
       ),
       child: DropdownButton<String>(
         value: value,
@@ -1582,12 +1583,12 @@ class _WagersLeaveReportScreenState extends State<WagersLeaveReportScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF9CA3AF)),
+            const Icon(Icons.wifi_off_rounded, size: 48, color: Color(0xFF7A8984)),
             const SizedBox(height: 12),
             Text(
               _error,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Color(0xFF6B7280), fontSize: 13),
+              style: const TextStyle(color: Color(0xFF5B6B66), fontSize: 13),
             ),
             const SizedBox(height: 20),
             ElevatedButton.icon(
@@ -1626,90 +1627,18 @@ class _LeaveReportGradientHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color(0xFF3DAF93), Color(0xFF1A6E59)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(28),
-          bottomRight: Radius.circular(28),
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 20),
-          child: Row(
-            children: [
-              // Back button
-              GestureDetector(
-                onTap: () => Get.back(),
-                child: Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: const Icon(Icons.arrow_back_ios_new_rounded,
-                      color: Colors.white, size: 18),
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Title + subtitle
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title,
-                        style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white)),
-                    const SizedBox(height: 2),
-                    Text(loading ? 'Fetching records…' : subtitle,
-                        style: const TextStyle(
-                            fontSize: 13, color: Colors.white70)),
-                  ],
-                ),
-              ),
-              // Right icon with refresh
-              Row(
-                children: [
-                  GestureDetector(
-                    onTap: () {
-                      final state = context.findAncestorStateOfType<_WagersLeaveReportScreenState>();
-                      state?._fetchAllLeaves();
-                    },
-                    child: Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(13),
-                      ),
-                      child: const Icon(Icons.refresh_rounded,
-                          color: Colors.white, size: 20),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: Icon(icon, color: Colors.white, size: 20),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+    return AppBanner(
+      eyebrow: 'TimeKeeper · Reports',
+      title: title,
+      subtitle: subtitle,
+      leading: BannerBackButton(onTap: () => Get.back()),
+      action: BannerIconButton(
+        icon: loading ? Icons.hourglass_top_rounded : Icons.refresh_rounded,
+        tooltip: 'Refresh',
+        onTap: () {
+          final state = context.findAncestorStateOfType<_WagersLeaveReportScreenState>();
+          state?._fetchAllLeaves();
+        },
       ),
     );
   }
@@ -1727,9 +1656,9 @@ class _OfflineBanner extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFFBEB),
+        color: const Color(0xFFFDF8EF),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFFDE68A)),
+        border: Border.all(color: const Color(0xFFFCD34D)),
       ),
       child: Row(
         children: const [
@@ -1822,7 +1751,7 @@ class _LeaveCard extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
-                        color: Color(0xFF1F2937),
+                        color: Color(0xFF0F1F1B),
                       ),
                     ),
                   ),
@@ -1853,17 +1782,17 @@ class _LeaveCard extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.calendar_today, size: 14, color: Color(0xFF6B7280)),
+                      const Icon(Icons.calendar_today, size: 14, color: Color(0xFF5B6B66)),
                       const SizedBox(width: 6),
                       Text(
                         '${formatDate(getValue(leave, 'FROM_DATE'))} → ${formatDate(getValue(leave, 'TO_DATE'))}',
-                        style: const TextStyle(fontSize: 13, color: Color(0xFF1F2937)),
+                        style: const TextStyle(fontSize: 13, color: Color(0xFF0F1F1B)),
                       ),
                       const Spacer(),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFE8F5F3),
+                          color: const Color(0xFFE1F2EC),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
@@ -1871,7 +1800,7 @@ class _LeaveCard extends StatelessWidget {
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: Color(0xFF1A6E59),
+                            color: Color(0xFF0C5143),
                           ),
                         ),
                       ),
@@ -1880,29 +1809,29 @@ class _LeaveCard extends StatelessWidget {
                   const SizedBox(height: 6),
                   Row(
                     children: [
-                      const Icon(Icons.assignment_outlined, size: 14, color: Color(0xFF6B7280)),
+                      const Icon(Icons.assignment_outlined, size: 14, color: Color(0xFF5B6B66)),
                       const SizedBox(width: 6),
                       Text(
                         getValue(leave, 'LEAVE_TYPE', defaultValue: 'N/A'),
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+                        style: const TextStyle(fontSize: 12, color: Color(0xFF5B6B66)),
                       ),
                       const SizedBox(width: 16),
-                      const Icon(Icons.person_outline, size: 14, color: Color(0xFF6B7280)),
+                      const Icon(Icons.person_outline, size: 14, color: Color(0xFF5B6B66)),
                       const SizedBox(width: 6),
                       Text(
                         'ID: ${getValue(leave, 'WAGER_ID', defaultValue: 'N/A')}',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+                        style: const TextStyle(fontSize: 12, color: Color(0xFF5B6B66)),
                       ),
                     ],
                   ),
                   const SizedBox(height: 6),
                   Row(
                     children: [
-                      const Icon(Icons.person_2_outlined, size: 12, color: Color(0xFF6B7280)),
+                      const Icon(Icons.person_2_outlined, size: 12, color: Color(0xFF5B6B66)),
                       const SizedBox(width: 4),
                       Text(
                         'By: ${getValue(leave, 'TIMEKEEPER_NAME', defaultValue: 'N/A')}',
-                        style: const TextStyle(fontSize: 11, color: Color(0xFF6B7280)),
+                        style: const TextStyle(fontSize: 11, color: Color(0xFF5B6B66)),
                       ),
                     ],
                   ),
@@ -1918,12 +1847,12 @@ class _LeaveCard extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.note_outlined, size: 14, color: Color(0xFF6B7280)),
+                          const Icon(Icons.note_outlined, size: 14, color: Color(0xFF5B6B66)),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               getValue(leave, 'ADDITIONAL_NOTE'),
-                              style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563)),
+                              style: const TextStyle(fontSize: 12, color: Color(0xFF44544F)),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -1973,7 +1902,7 @@ class _DetailTile extends StatelessWidget {
               label,
               style: const TextStyle(
                 fontSize: 12,
-                color: Color(0xFF6B7280),
+                color: Color(0xFF5B6B66),
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -2000,7 +1929,7 @@ class _DetailTile extends StatelessWidget {
               value,
               style: const TextStyle(
                 fontSize: 12,
-                color: Color(0xFF1F2937),
+                color: Color(0xFF0F1F1B),
               ),
             ),
           ),

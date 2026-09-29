@@ -35,48 +35,48 @@
 // class _TimekeeperScreenState extends State<TimekeeperScreen> {
 //   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 //
-//   static const _bg       = Color(0xFFF4F6FB);
-//   static const _textMuted = Color(0xFF6B7280);
+//   static const _bg       = Color(0xFFF4F6F5);
+//   static const _textMuted = Color(0xFF5B6B66);
 //
 //   static const _actions = [
 //     _QuickAction(
 //       label:    'Wagers Register',
 //       subtitle: 'Enroll new wager',
 //       icon:     Icons.person_add_alt_1_rounded,
-//       color:    Color(0xFF0C6B64),
-//       accent:   Color(0xFFE0F5F3),
+//       color:    Color(0xFF0B6B57),
+//       accent:   Color(0xFFE1F2EC),
 //       route:    '/timekeeperRegister',
 //     ),
 //     _QuickAction(
 //       label:    'Wagers Attendance',
 //       subtitle: 'Mark daily attendance',
 //       icon:     Icons.fact_check_rounded,
-//       color:    Color(0xFF2563EB),
-//       accent:   Color(0xFFEFF6FF),
+//       color:    Color(0xFF1C43A8),
+//       accent:   Color(0xFFF4F6F5),
 //       route:    '/timekeeperAttendance',
 //     ),
 //     _QuickAction(
 //       label:    'Wagers Leave',
 //       subtitle: 'Submit leave request',  // 👈 Added
 //       icon:     Icons.beach_access_rounded,
-//       color:    Color(0xFF0891B2),
-//       accent:   Color(0xFFECFEFF),
+//       color:    Color(0xFF1C43A8),
+//       accent:   Color(0xFFF4F6F5),
 //       route:    '/timekeeperLeave',
 //     ),
 //     _QuickAction(
 //       label:    'Wagers Terminate',
 //       subtitle: 'Terminate Wagers',
 //       icon:     Icons.event_busy_rounded,
-//       color:    Color(0xFFD97706),
-//       accent:   Color(0xFFFFFBEB),
+//       color:    Color(0xFFB45309),
+//       accent:   Color(0xFFFDF8EF),
 //       route:    '/timekeeperTerminate',
 //     ),
 //     _QuickAction(
 //       label:    'Wagers Detail',
 //       subtitle: 'View wagers detail',
 //       icon:     Icons.bar_chart_rounded,
-//       color:    Color(0xFF7C3AED),
-//       accent:   Color(0xFFF5F3FF),
+//       color:    Color(0xFF93C5FD),
+//       accent:   Color(0xFFF4F6F5),
 //       route:    '/timekeeperReports',
 //     ),
 //   ];
@@ -240,7 +240,7 @@
 //                       style: const TextStyle(
 //                         fontSize:   15,
 //                         fontWeight: FontWeight.w700,
-//                         color:      Color(0xFF1F2937),
+//                         color:      Color(0xFF0F1F1B),
 //                         height:     1.2,
 //                       ),
 //                     ),
@@ -250,7 +250,7 @@
 //                       style: const TextStyle(
 //                         fontSize:   12,
 //                         fontWeight: FontWeight.w400,
-//                         color:      Color(0xFF6B7280),
+//                         color:      Color(0xFF5B6B66),
 //                       ),
 //                     ),
 //                   ],
@@ -338,59 +338,59 @@ class TimekeeperScreen extends StatefulWidget {
 class _TimekeeperScreenState extends State<TimekeeperScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  static const _bg        = Color(0xFFF4F6FB);
-  static const _textMuted = Color(0xFF6B7280);
+  static const _bg        = Color(0xFFF4F6F5);
+  static const _textMuted = Color(0xFF5B6B66);
 
   static const _actions = [
     _QuickAction(
-      label:    'Wagers Register',
+      label:    'Register wager',
       subtitle: 'Enroll new wager',
       icon:     Icons.person_add_alt_1_rounded,
-      color:    Color(0xFF0C6B64),
-      accent:   Color(0xFFE0F5F3),
+      color:    Color(0xFF0B6B57),
+      accent:   Color(0xFFE1F2EC),
       route:    '/timekeeperRegister',
     ),
     _QuickAction(
-      label:    'Wagers Attendance',
+      label:    'Wagers attendance',
       subtitle: 'Mark daily attendance',
       icon:     Icons.fact_check_rounded,
-      color:    Color(0xFF2563EB),
-      accent:   Color(0xFFEFF6FF),
+      color:    Color(0xFF1C43A8),
+      accent:   Color(0xFFF4F6F5),
       route:    '/timekeeperAttendance',
     ),
     _QuickAction(
-      label:    'Wagers Leave',
+      label:    'Wager leave',
       subtitle: 'Submit leave request',
       icon:     Icons.beach_access_rounded,
-      color:    Color(0xFF0891B2),
-      accent:   Color(0xFFECFEFF),
+      color:    Color(0xFF1C43A8),
+      accent:   Color(0xFFF4F6F5),
       route:    '/timekeeperLeave',
     ),
     _QuickAction(
-      label:    'Wagers Terminate',
+      label:    'Terminate wager',
       subtitle: 'Terminate Wagers',
       icon:     Icons.event_busy_rounded,
-      color:    Color(0xFFD97706),
-      accent:   Color(0xFFFFFBEB),
+      color:    Color(0xFFB45309),
+      accent:   Color(0xFFFDF8EF),
       route:    '/timekeeperTerminate',
     ),
   ];
 
   static const _reportActions = [
     _QuickAction(
-      label:    'Wagers Detail',
+      label:    'Wagers detail',
       subtitle: 'View wagers detail',
       icon:     Icons.bar_chart_rounded,
-      color:    Color(0xFF7C3AED),
-      accent:   Color(0xFFF5F3FF),
+      color:    Color(0xFF93C5FD),
+      accent:   Color(0xFFF4F6F5),
       route:    '/timekeeperReports',
     ),
     _QuickAction(
-      label:    'Leave Report',
+      label:    'Leave report',
       subtitle: 'View all leave requests',
       icon:     Icons.assessment_rounded,
-      color:    Color(0xFFDB2777),
-      accent:   Color(0xFFFDF2F8),
+      color:    Color(0xFFB42318),
+      accent:   Color(0xFFF4F6F5),
       route:    '/timekeeperLeaveReport',
     ),
   ];
@@ -409,6 +409,9 @@ class _TimekeeperScreenState extends State<TimekeeperScreen> {
       key:             _scaffoldKey,
       backgroundColor: _bg,
       appBar: Navbar(
+        title: 'TimeKeeper',
+        eyebrow: 'TimeKeeper',
+        subtitle: 'Manage daily-wage workers',
         userName:     name,
         userInitials: initials,
         scaffoldKey:  _scaffoldKey,
@@ -581,7 +584,7 @@ class _ActionCardState extends State<_ActionCard>
                       style: const TextStyle(
                         fontSize:   14.5,
                         fontWeight: FontWeight.w700,
-                        color:      Color(0xFF1F2937),
+                        color:      Color(0xFF0F1F1B),
                         height:     1.2,
                       ),
                     ),
@@ -591,7 +594,7 @@ class _ActionCardState extends State<_ActionCard>
                       style: const TextStyle(
                         fontSize:   11.5,
                         fontWeight: FontWeight.w400,
-                        color:      Color(0xFF6B7280),
+                        color:      Color(0xFF5B6B66),
                       ),
                     ),
                   ],
@@ -727,7 +730,7 @@ class _ActionBoxState extends State<_ActionBox>
                 style: const TextStyle(
                   fontSize:   13.5,
                   fontWeight: FontWeight.w700,
-                  color:      Color(0xFF1F2937),
+                  color:      Color(0xFF0F1F1B),
                   height:     1.2,
                 ),
               ),
@@ -740,7 +743,7 @@ class _ActionBoxState extends State<_ActionBox>
                 style: const TextStyle(
                   fontSize:   11,
                   fontWeight: FontWeight.w400,
-                  color:      Color(0xFF6B7280),
+                  color:      Color(0xFF5B6B66),
                 ),
               ),
             ],

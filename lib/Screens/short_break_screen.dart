@@ -1,6 +1,7 @@
 // lib/Screens/short_break_screen.dart
 
 import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
@@ -47,109 +48,14 @@ class ShortBreakScreen extends StatelessWidget {
 class _ShortBreakHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.primary,
-            AppColors.cyan,
-            AppColors.cyanBright,
-            AppColors.greenTeal,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.only(
-          bottomLeft:  Radius.circular(30),
-          bottomRight: Radius.circular(30),
-        ),
-      ),
-      child: Stack(
-        children: [
-          // Decorative circles
-          Positioned(
-            top: -40, right: -20,
-            child: _decorCircle(160, AppColors.greenTeal, 0.12),
-          ),
-          Positioned(
-            bottom: -30, left: -10,
-            child: _decorCircle(100, Colors.white, 0.08),
-          ),
-          SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-              child: Row(
-                children: [
-                  // Back button
-                  GestureDetector(
-                    onTap: () => Get.back(),
-                    child: Container(
-                      width: 42, height: 42,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.white.withOpacity(0.2)),
-                      ),
-                      child: const Icon(Icons.arrow_back_ios_new_rounded,
-                          color: Colors.white, size: 18),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-
-                  // Title
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Short Break',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        Text(
-                          'Select and manage your break',
-                          style: TextStyle(
-                            color: Colors.white.withOpacity(0.65),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w400,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Break icon
-                  Container(
-                    width: 48, height: 48,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: Colors.white.withOpacity(0.25)),
-                    ),
-                    child: const Icon(Icons.coffee_rounded,
-                        color: Colors.white, size: 24),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return AppBanner(
+      eyebrow: 'Workday',
+      title: 'Short break',
+      subtitle: 'Select and manage your break',
+      leading: BannerBackButton(onTap: () => Get.back()),
     );
   }
 
-  Widget _decorCircle(double size, Color color, double opacity) => Container(
-    width: size, height: size,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: color.withOpacity(opacity),
-    ),
-  );
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -196,7 +102,7 @@ class _BreakSelectionView extends StatelessWidget {
                 ),
                 const SizedBox(height: 20),
                 const Text(
-                  'No Short Break Policy',
+                  'No short-break policy',
                   style: TextStyle(
                     color: AppColors.textPrimary,
                     fontSize: 18,
@@ -412,7 +318,7 @@ class _BreakCard extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.fromLTRB(24, 28, 24, 22),
           decoration: BoxDecoration(
-            color: const Color(0xFF1A2235),
+            color: const Color(0xFF0F1F1B),
             borderRadius: BorderRadius.circular(22),
             border: Border.all(color: color.withOpacity(0.25), width: 1),
             boxShadow: [
@@ -444,7 +350,7 @@ class _BreakCard extends StatelessWidget {
 
               // Title
               const Text(
-                'Start Break?',
+                'Start break?',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 20,
@@ -518,7 +424,7 @@ class _BreakCard extends StatelessWidget {
                       ),
                       alignment: Alignment.center,
                       child: const Text(
-                        'Yes, Start',
+                        'Start Break',
                         style: TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w700,
@@ -538,7 +444,7 @@ class _BreakCard extends StatelessWidget {
 
   Color _colorForBreakType(String type) {
     final t = type.toLowerCase();
-    if (t.contains('smoke')) return const Color(0xFFE07B39);
+    if (t.contains('smoke')) return const Color(0xFFFCD34D);
     if (t.contains('tea'))   return AppColors.greenTeal;
     return AppColors.cyan;
   }
@@ -690,15 +596,15 @@ class _ActiveBreakView extends StatelessWidget {
                       AppColors.textSecondary.withOpacity(0.2),
                     ])
                         : const LinearGradient(colors: [
-                      Color(0xFFE05A5A),
-                      Color(0xFFE0784E),
+                      Color(0xFFB42318),
+                      Color(0xFFFCA5A5),
                     ]),
                     borderRadius: BorderRadius.circular(16),
                     boxShadow: isEnding
                         ? []
                         : [
                       BoxShadow(
-                        color: const Color(0xFFE05A5A).withOpacity(0.4),
+                        color: const Color(0xFFB42318).withOpacity(0.4),
                         blurRadius: 18,
                         offset: const Offset(0, 6),
                       ),

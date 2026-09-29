@@ -1,6 +1,7 @@
 import 'dart:convert';
 import '../../Repositories/LoginRepositories/login_repository.dart';
 import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -244,76 +245,48 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
   }
 
   Widget _buildAppBar() {
-    return SliverAppBar(
-      expandedHeight: 215,
-      pinned: true,
-      stretch: true,
-      backgroundColor: Colors.transparent,
-      leading: IconButton(
-        icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
-        onPressed: () => Navigator.pop(context),
-      ),
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
-          onPressed: _initAndFetch,
-        ),
-        const SizedBox(width: 8),
-      ],
-      flexibleSpace: FlexibleSpaceBar(
-        stretchModes: const [StretchMode.zoomBackground],
-        background: Stack(fit: StackFit.expand, children: [
-          Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [AppColors.primary, AppColors.cyan, AppColors.cyanBright, AppColors.greenTeal],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+    return SliverToBoxAdapter(
+      child: Column(
+        children: [
+          AppBanner(
+            eyebrow: 'My account',
+            title: 'My profile',
+            subtitle: 'Your employee record',
+            leading: BannerBackButton(onTap: () => Navigator.pop(context)),
+            action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _initAndFetch),
+          ),
+          Transform.translate(
+            offset: const Offset(0, -36),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: AppCard(
+                lifted: true,
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    _buildAvatar(),
+                    if (!isLoading && errorMessage.isEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(_empName, textAlign: TextAlign.center, style: AppUi.title.copyWith(fontSize: 19, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 2),
+                      Text(_job, textAlign: TextAlign.center, style: AppUi.caption),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          if (_empId.isNotEmpty) StatusChip(label: _empId, icon: Icons.badge_outlined),
+                          if (_email.isNotEmpty) StatusChip(label: _email, icon: Icons.mail_outline_rounded),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
-          Positioned(top: -50, right: -30,
-              child: Container(width: 200, height: 200,
-                  decoration: BoxDecoration(shape: BoxShape.circle,
-                      color: AppColors.greenTeal.withOpacity(0.12)))),
-          Positioned(bottom: -40, left: -20,
-              child: Container(width: 140, height: 140,
-                  decoration: BoxDecoration(shape: BoxShape.circle,
-                      color: Colors.white.withOpacity(0.10)))),
-          Positioned(
-            bottom: 18, left: 0, right: 0,
-            child: Column(children: [
-              _buildAvatar(),
-              const SizedBox(height: 8),
-              if (!isLoading && errorMessage.isEmpty) ...[
-                Text(_empName,
-                    style: const TextStyle(
-                        color: Colors.white, fontSize: 17,
-                        fontWeight: FontWeight.w700, letterSpacing: 0.3),
-                    textAlign: TextAlign.center),
-                const SizedBox(height: 2),
-                Text(_job,
-                    style: TextStyle(
-                        color: Colors.white.withOpacity(0.72),
-                        fontSize: 12, letterSpacing: 0.4)),
-                const SizedBox(height: 5),
-                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  const Icon(Icons.mail_outline_rounded,
-                      size: 11, color: Colors.white54),
-                  const SizedBox(width: 4),
-                  Text(_email,
-                      style: const TextStyle(color: Colors.white54, fontSize: 10)),
-                  const SizedBox(width: 14),
-                  const Icon(Icons.badge_outlined,
-                      size: 11, color: Colors.white54),
-                  const SizedBox(width: 3),
-                  Text(_empId,
-                      style: const TextStyle(color: Colors.white54, fontSize: 10)),
-                ]),
-              ],
-            ]),
-          ),
-        ]),
+        ],
       ),
     );
   }
@@ -326,7 +299,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: const LinearGradient(
-          colors: [AppColors.cyan, AppColors.cyanBright, AppColors.greenTeal],
+          colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -393,7 +366,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
             child: const Icon(Icons.error_outline_rounded,
                 color: AppColors.error, size: 34)),
         const SizedBox(height: 20),
-        const Text('Could not load profile',
+        const Text('Couldn’t load your profile',
             style: TextStyle(color: AppColors.textPrimary, fontSize: 17,
                 fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
@@ -514,7 +487,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
       Container(
           width: 4, height: 20,
           decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [AppColors.cyan, AppColors.greenTeal], begin: Alignment.topCenter, end: Alignment.bottomCenter), borderRadius: BorderRadius.circular(2))),
+              gradient: const LinearGradient(colors: [AppColors.tealLight, AppColors.tealLight], begin: Alignment.topCenter, end: Alignment.bottomCenter), borderRadius: BorderRadius.circular(2))),
       const SizedBox(width: 8),
       Container(
         width: 28, height: 28,
@@ -615,7 +588,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
         padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 13),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
-            colors: [AppColors.cyan, AppColors.cyanBright, AppColors.greenTeal],
+            colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),

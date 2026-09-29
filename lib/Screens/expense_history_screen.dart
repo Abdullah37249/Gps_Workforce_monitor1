@@ -1,5 +1,6 @@
 // import 'dart:convert';
 // import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 // import 'package:flutter/services.dart';
 // import 'package:http/http.dart' as http;
 // import 'package:shared_preferences/shared_preferences.dart';
@@ -279,9 +280,9 @@
 //           child: Container(
 //             padding: const EdgeInsets.all(4),
 //             decoration: BoxDecoration(
-//               color: const Color(0xFFF5EFE7),
+//               color: const Color(0xFFEDF1EF),
 //               borderRadius: BorderRadius.circular(16),
-//               border: Border.all(color: const Color(0xFFEAE4DC)),
+//               border: Border.all(color: const Color(0xFFEDF1EF)),
 //             ),
 //             child: Row(
 //               children: [
@@ -314,12 +315,12 @@
 //               decoration: BoxDecoration(
 //                 color: _activeFilter != null
 //                     ? AppColors.cyan.withOpacity(0.08)
-//                     : const Color(0xFFF5EFE7),
+//                     : const Color(0xFFEDF1EF),
 //                 borderRadius: BorderRadius.circular(16),
 //                 border: Border.all(
 //                   color: _activeFilter != null
 //                       ? AppColors.cyan.withOpacity(0.4)
-//                       : const Color(0xFFEAE4DC),
+//                       : const Color(0xFFEDF1EF),
 //                 ),
 //               ),
 //               child: Row(
@@ -418,7 +419,7 @@
 //             child: Container(
 //               width: 40, height: 4,
 //               decoration: BoxDecoration(
-//                 color: const Color(0xFFE0D8D0),
+//                 color: const Color(0xFFD5DDDA),
 //                 borderRadius: BorderRadius.circular(2),
 //               ),
 //             ),
@@ -439,18 +440,18 @@
 //             final isSelected = current == filterVal;
 //
 //             Color chipFg = AppColors.textSecondary;
-//             Color chipBg = const Color(0xFFF5EFE7);
+//             Color chipBg = const Color(0xFFEDF1EF);
 //             if (!isAll) {
 //               switch (opt.toLowerCase()) {
 //                 case 'approved':
 //                   chipFg = AppColors.greenTeal;
-//                   chipBg = const Color(0xFFE8F5E9);
+//                   chipBg = const Color(0xFFDDF3E6);
 //                 case 'pending':
 //                   chipFg = AppColors.warning;
-//                   chipBg = const Color(0xFFFFF3E0);
+//                   chipBg = const Color(0xFFFDF0DC);
 //                 case 'rejected':
 //                   chipFg = AppColors.error;
-//                   chipBg = const Color(0xFFFFEBEE);
+//                   chipBg = const Color(0xFFFBE0E0);
 //               }
 //             }
 //
@@ -466,7 +467,7 @@
 //                   border: Border.all(
 //                     color: isSelected
 //                         ? chipFg.withOpacity(0.4)
-//                         : const Color(0xFFEAE4DC),
+//                         : const Color(0xFFEDF1EF),
 //                     width: isSelected ? 1.5 : 1,
 //                   ),
 //                 ),
@@ -637,9 +638,9 @@
 //
 //   Color get _statusBg {
 //     switch (record.status.toLowerCase()) {
-//       case 'approved': return const Color(0xFFE8F5E9);
-//       case 'rejected': return const Color(0xFFFFEBEE);
-//       case 'pending':  return const Color(0xFFFFF3E0);
+//       case 'approved': return const Color(0xFFDDF3E6);
+//       case 'rejected': return const Color(0xFFFBE0E0);
+//       case 'pending':  return const Color(0xFFFDF0DC);
 //       default:         return AppColors.cyanLight;
 //     }
 //   }
@@ -663,7 +664,7 @@
 //         decoration: BoxDecoration(
 //           color: Colors.white,
 //           borderRadius: BorderRadius.circular(16),
-//           border: Border.all(color: const Color(0xFFEAE4DC)),
+//           border: Border.all(color: const Color(0xFFEDF1EF)),
 //           boxShadow: [
 //             BoxShadow(
 //               color: Colors.black.withOpacity(0.03),
@@ -783,9 +784,9 @@
 //
 //   Color get _statusBg {
 //     switch (record.status.toLowerCase()) {
-//       case 'approved': return const Color(0xFFE8F5E9);
-//       case 'rejected': return const Color(0xFFFFEBEE);
-//       case 'pending':  return const Color(0xFFFFF3E0);
+//       case 'approved': return const Color(0xFFDDF3E6);
+//       case 'rejected': return const Color(0xFFFBE0E0);
+//       case 'pending':  return const Color(0xFFFDF0DC);
 //       default:         return AppColors.cyanLight;
 //     }
 //   }
@@ -835,7 +836,7 @@
 //             child: Container(
 //               width: 40, height: 4,
 //               decoration: BoxDecoration(
-//                 color: const Color(0xFFE0D8D0),
+//                 color: const Color(0xFFD5DDDA),
 //                 borderRadius: BorderRadius.circular(2),
 //               ),
 //             ),
@@ -917,7 +918,7 @@
 //           ),
 //
 //           const SizedBox(height: 20),
-//           const Divider(color: Color(0xFFEAE4DC), height: 1),
+//           const Divider(color: Color(0xFFEDF1EF), height: 1),
 //           const SizedBox(height: 20),
 //
 //           // ── Detail rows ────────────────────────────────────────────
@@ -954,7 +955,7 @@
 //
 //           if (record.description.isNotEmpty) ...[
 //             const SizedBox(height: 4),
-//             const Divider(color: Color(0xFFEAE4DC), height: 1),
+//             const Divider(color: Color(0xFFEDF1EF), height: 1),
 //             const SizedBox(height: 14),
 //             Row(
 //               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1000,9 +1001,9 @@
 //               width: double.infinity,
 //               padding: const EdgeInsets.symmetric(vertical: 15),
 //               decoration: BoxDecoration(
-//                 color: const Color(0xFFF5EFE7),
+//                 color: const Color(0xFFEDF1EF),
 //                 borderRadius: BorderRadius.circular(14),
-//                 border: Border.all(color: const Color(0xFFEAE4DC)),
+//                 border: Border.all(color: const Color(0xFFEDF1EF)),
 //               ),
 //               child: const Center(
 //                 child: Text(
@@ -1092,9 +1093,9 @@
 //
 //   Color get _statusBg {
 //     switch (record.status.toLowerCase()) {
-//       case 'approved': return const Color(0xFFE8F5E9);
-//       case 'rejected': return const Color(0xFFFFEBEE);
-//       case 'pending':  return const Color(0xFFFFF3E0);
+//       case 'approved': return const Color(0xFFDDF3E6);
+//       case 'rejected': return const Color(0xFFFBE0E0);
+//       case 'pending':  return const Color(0xFFFDF0DC);
 //       default:         return AppColors.cyanLight;
 //     }
 //   }
@@ -1133,7 +1134,7 @@
 //       decoration: BoxDecoration(
 //         color: Colors.white,
 //         borderRadius: BorderRadius.circular(16),
-//         border: Border.all(color: const Color(0xFFEAE4DC)),
+//         border: Border.all(color: const Color(0xFFEDF1EF)),
 //         boxShadow: [
 //           BoxShadow(
 //             color: Colors.black.withOpacity(0.03),
@@ -1227,7 +1228,7 @@
 //           ),
 //
 //           const SizedBox(height: 14),
-//           const Divider(color: Color(0xFFEAE4DC), height: 1),
+//           const Divider(color: Color(0xFFEDF1EF), height: 1),
 //           const SizedBox(height: 14),
 //
 //           // ── Info grid ─────────────────────────────────────────────
@@ -1293,7 +1294,7 @@
 //
 //           if (record.description.isNotEmpty) ...[
 //             const SizedBox(height: 14),
-//             const Divider(color: Color(0xFFEAE4DC), height: 1),
+//             const Divider(color: Color(0xFFEDF1EF), height: 1),
 //             const SizedBox(height: 12),
 //             Row(
 //               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1352,9 +1353,9 @@
 //     return Container(
 //       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
 //       decoration: BoxDecoration(
-//         color: const Color(0xFFFAF7F3),
+//         color: const Color(0xFFF4F6F5),
 //         borderRadius: BorderRadius.circular(10),
-//         border: Border.all(color: const Color(0xFFEAE4DC)),
+//         border: Border.all(color: const Color(0xFFEDF1EF)),
 //       ),
 //       child: Row(
 //         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1458,7 +1459,7 @@
 //               width: 70,
 //               height: 70,
 //               decoration: BoxDecoration(
-//                 color: const Color(0xFFF5EFE7),
+//                 color: const Color(0xFFEDF1EF),
 //                 borderRadius: BorderRadius.circular(20),
 //               ),
 //               child: const Icon(Icons.filter_alt_off_rounded,
@@ -1733,16 +1734,16 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen>
     switch (s.toLowerCase()) {
       case 'approved':  return AppColors.greenTeal;
       case 'rejected':  return AppColors.error;
-      case 'pending':   return const Color(0xFFE8A020);
+      case 'pending':   return const Color(0xFFB45309);
       default:          return AppColors.textSecondary;
     }
   }
 
   Color _statusBg(String s) {
     switch (s.toLowerCase()) {
-      case 'approved':  return const Color(0xFFE8F5E9);
-      case 'rejected':  return const Color(0xFFFFEBEE);
-      case 'pending':   return const Color(0xFFFFF3E0);
+      case 'approved':  return const Color(0xFFDDF3E6);
+      case 'rejected':  return const Color(0xFFFBE0E0);
+      case 'pending':   return const Color(0xFFFDF0DC);
       default:          return AppColors.cyanLight;
     }
   }
@@ -1792,103 +1793,15 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen>
 
   // ── Header ─────────────────────────────────────────────────────────────
   Widget _buildHeader() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.primary,
-            AppColors.cyan,
-            AppColors.cyanBright,
-            AppColors.greenTeal,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
-      ),
-      child: Stack(
-        children: [
-          Positioned(top: -40, right: -30, child: _decorCircle(160, 0.08)),
-          Positioned(bottom: -40, left: -20, child: _decorCircle(110, 0.06)),
-          SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => Navigator.pop(context),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.18),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.white.withOpacity(0.25)),
-                      ),
-                      child: const Icon(Icons.arrow_back_ios_new_rounded,
-                          color: Colors.white, size: 18),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Expense History',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        Text(
-                          _empName.isNotEmpty ? _empName : 'Loading…',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            color: Colors.white.withOpacity(0.75),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: _loading ? null : _loadAndFetch,
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.18),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.white.withOpacity(0.25)),
-                      ),
-                      child: _loading
-                          ? const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: CircularProgressIndicator(
-                            color: Colors.white, strokeWidth: 2),
-                      )
-                          : const Icon(Icons.refresh_rounded,
-                          color: Colors.white, size: 20),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return AppBanner(
+      eyebrow: 'Requests · Expenses',
+      title: 'Expense history',
+      subtitle: _empName.isNotEmpty ? _empName : 'Loading…',
+      leading: BannerBackButton(onTap: () => Navigator.pop(context)),
+      action: BannerIconButton(icon: _loading ? Icons.hourglass_top_rounded : Icons.refresh_rounded, tooltip: 'Refresh', onTap: _loading ? null : _loadAndFetch),
     );
   }
 
-  Widget _decorCircle(double size, double opacity) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-        shape: BoxShape.circle, color: Colors.white.withOpacity(opacity)),
-  );
 
   // ── List ────────────────────────────────────────────────────────────────
   Widget _buildList() {
@@ -1933,30 +1846,7 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen>
             ),
             child: Row(
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        AppColors.cyan.withOpacity(0.9),
-                        AppColors.cyan.withOpacity(0.6),
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.cyan.withOpacity(0.30),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: const Icon(Icons.receipt_long_rounded,
-                      color: Colors.white, size: 20),
-                ),
+                DateBlock(date: r.requestDate, fallbackIcon: Icons.receipt_long_rounded, color: AppColors.tealLight),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -2106,98 +1996,23 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen>
 
   // ── Loading State ─────────────────────────────────────────────────────
   Widget _buildLoadingState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AppColors.primary, AppColors.cyan],
-              ),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Padding(
-              padding: EdgeInsets.all(16),
-              child: CircularProgressIndicator(
-                  color: Colors.white, strokeWidth: 2.5),
-            ),
-          ),
-          const SizedBox(height: 18),
-          const Text(
-            'Loading expense records…',
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      child: AppLoadingList(count: 3, message: 'Loading expense records…'),
     );
   }
 
   // ── Error State ────────────────────────────────────────────────────────
   Widget _buildErrorState() {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: AppColors.error.withOpacity(0.10),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Icon(Icons.wifi_off_rounded,
-                  size: 36, color: AppColors.error),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              _error ?? 'Failed to load expense records.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 14,
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 20),
-            GestureDetector(
-              onTap: _loadAndFetch,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 24, vertical: 12),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [AppColors.primary, AppColors.cyan],
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.refresh_rounded,
-                        color: Colors.white, size: 18),
-                    SizedBox(width: 8),
-                    Text(
-                      'Try Again',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+      child: SingleChildScrollView(
+        child: AppEmptyState(
+          icon: Icons.wifi_off_rounded,
+          title: 'Try Again',
+          message: '',
+          actionLabel: 'Try Again',
+          actionIcon: Icons.refresh_rounded,
+          onAction: _loadAndFetch,
         ),
       ),
     );
@@ -2206,38 +2021,12 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen>
   // ── Empty State ────────────────────────────────────────────────────────
   Widget _buildEmptyState() {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 80,
-            height: 80,
-            decoration: BoxDecoration(
-              color: AppColors.cyan.withOpacity(0.08),
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child: Icon(Icons.receipt_long_rounded,
-                size: 40, color: AppColors.cyan.withOpacity(0.50)),
-          ),
-          const SizedBox(height: 18),
-          const Text(
-            'No Expense Records Found',
-            style: TextStyle(
-              color: AppColors.textPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'You have not submitted any expense claims yet.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 13,
-            ),
-          ),
-        ],
+      child: SingleChildScrollView(
+        child: AppEmptyState(
+          icon: Icons.inbox_rounded,
+          title: 'No expense claims',
+          message: 'You haven’t submitted any expense claims yet.',
+        ),
       ),
     );
   }

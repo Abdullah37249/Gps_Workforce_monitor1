@@ -1,5 +1,6 @@
 // import 'dart:convert';
 // import 'package:flutter/material.dart';
+import '../ui/app_ui.dart';
 // import 'package:http/http.dart' as http;
 // import 'package:shared_preferences/shared_preferences.dart';
 // import '../AppColors.dart';
@@ -92,7 +93,7 @@
 //           behavior: SnackBarBehavior.floating,
 //           margin: const EdgeInsets.fromLTRB(16, 0, 16, 20),
 //           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-//           backgroundColor: const Color(0xFF1C1C2E),
+//           backgroundColor: const Color(0xFF0F1F1B),
 //           shape: RoundedRectangleBorder(
 //               borderRadius: BorderRadius.circular(14)),
 //           elevation: 10,
@@ -485,8 +486,6 @@ class _SuggestionScreenState extends State<SuggestionScreen>
 
   static const _bgColor     = AppColors.surface;
   static const _borderColor = AppColors.divider;
-  static const _textDark    = AppColors.textPrimary;
-  static const _textGray    = AppColors.textSecondary;
   static const _primary     = AppColors.cyan;
 
   @override
@@ -550,7 +549,7 @@ class _SuggestionScreenState extends State<SuggestionScreen>
           behavior: SnackBarBehavior.floating,
           margin: const EdgeInsets.fromLTRB(16, 0, 16, 20),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-          backgroundColor: const Color(0xFF1C1C2E),
+          backgroundColor: const Color(0xFF0F1F1B),
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14)),
           elevation: 10,
@@ -615,7 +614,7 @@ class _SuggestionScreenState extends State<SuggestionScreen>
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: const Text('Suggestion submitted successfully!'),
+              content: const Text('Suggestion submitted successfully.'),
               backgroundColor: _primary,
               behavior: SnackBarBehavior.floating,
               shape: RoundedRectangleBorder(
@@ -642,6 +641,83 @@ class _SuggestionScreenState extends State<SuggestionScreen>
     ));
 
     return Scaffold(
+      // Sticky bottom action bar (approved preview) — same Reset / Submit widgets
+      bottomNavigationBar: AppBottomBar(child: Row(
+                      children: [
+                        Expanded(
+                          flex: 4,
+                          child: GestureDetector(
+                            onTap: _reset,
+                            child: Container(
+                              height: 52,
+                              decoration: BoxDecoration(
+                                color: AppColors.cardBg,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: _borderColor),
+                              ),
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.refresh_rounded,
+                                      color: AppColors.textPrimary, size: 18),
+                                  SizedBox(width: 6),
+                                  Text('Reset',
+                                      style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textPrimary)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          flex: 6,
+                          child: GestureDetector(
+                            onTap: _submitting ? null : _submit,
+                            child: Container(
+                              height: 52,
+                              decoration: BoxDecoration(
+                                color: _primary,
+                                borderRadius: BorderRadius.circular(14),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: _primary.withOpacity(0.3),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: _submitting
+                                  ? const Center(
+                                child: SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                    strokeWidth: 2.5,
+                                  ),
+                                ),
+                              )
+                                  : const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.send_rounded,
+                                      color: Colors.white, size: 18),
+                                  SizedBox(width: 8),
+                                  Text('Submit',
+                                      style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.white)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )),
       backgroundColor: _bgColor,
       body: FadeTransition(
         opacity: _fadeAnim,
@@ -722,83 +798,7 @@ class _SuggestionScreenState extends State<SuggestionScreen>
 
                     const SizedBox(height: 30),
 
-                    // ── Bottom buttons ─────────────────────────────────
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 4,
-                          child: GestureDetector(
-                            onTap: _reset,
-                            child: Container(
-                              height: 52,
-                              decoration: BoxDecoration(
-                                color: AppColors.cardBg,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: _borderColor),
-                              ),
-                              child: const Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.refresh_rounded,
-                                      color: AppColors.textPrimary, size: 18),
-                                  SizedBox(width: 6),
-                                  Text('Reset',
-                                      style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.textPrimary)),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 6,
-                          child: GestureDetector(
-                            onTap: _submitting ? null : _submit,
-                            child: Container(
-                              height: 52,
-                              decoration: BoxDecoration(
-                                color: _primary,
-                                borderRadius: BorderRadius.circular(14),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: _primary.withOpacity(0.3),
-                                    blurRadius: 12,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: _submitting
-                                  ? const Center(
-                                child: SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child: CircularProgressIndicator(
-                                    color: Colors.white,
-                                    strokeWidth: 2.5,
-                                  ),
-                                ),
-                              )
-                                  : const Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.send_rounded,
-                                      color: Colors.white, size: 18),
-                                  SizedBox(width: 8),
-                                  Text('Submit',
-                                      style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w700,
-                                          color: Colors.white)),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+
                   ],
                 ),
               ),
@@ -811,83 +811,14 @@ class _SuggestionScreenState extends State<SuggestionScreen>
 
   // ── Header ─────────────────────────────────────────────────────────────
   Widget _buildHeader() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.primary,
-            AppColors.cyan,
-            AppColors.cyanBright,
-            AppColors.greenTeal,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
-      ),
-      child: Stack(
-        children: [
-          Positioned(top: -40, right: -30, child: _decorCircle(160, 0.08)),
-          Positioned(bottom: -40, left: -20, child: _decorCircle(110, 0.06)),
-          SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => Navigator.pop(context),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.18),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.white.withOpacity(0.25)),
-                      ),
-                      child: const Icon(Icons.arrow_back_ios_new_rounded,
-                          color: Colors.white, size: 18),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'New Suggestion Request',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        Text(
-                          _empName.isNotEmpty ? _empName : 'Loading…',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            color: Colors.white.withOpacity(0.75),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return AppBanner(
+      eyebrow: 'Requests',
+      title: 'New suggestion',
+      subtitle: _empName.isNotEmpty ? _empName : 'Loading…',
+      leading: BannerBackButton(onTap: () => Navigator.pop(context)),
     );
   }
 
-  Widget _decorCircle(double size, double opacity) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-        shape: BoxShape.circle, color: Colors.white.withOpacity(opacity)),
-  );
 }
 
 // ── Breadcrumb ──────────────────────────────────────────────────────────────

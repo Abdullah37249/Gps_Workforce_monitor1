@@ -1,6 +1,7 @@
 import 'package:GPS_Workforce_Monitor/Screens/code_screen.dart';
 import '../../Repositories/LoginRepositories/login_repository.dart';
 import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../AppColors.dart';
@@ -187,178 +188,16 @@ class _AppDrawerState extends State<AppDrawer>
 
   // ── Header ────────────────────────────────────────────────────────────────
   Widget _buildHeader() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.primary, AppColors.cyan, AppColors.cyanBright, AppColors.greenTeal],
-          begin:  Alignment.topLeft,
-          end:    Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.only(
-          topRight:    Radius.circular(28),
-          bottomLeft:  Radius.circular(28),
-          bottomRight: Radius.circular(28),
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 10),
-
-            // Logo
-            Center(
-              child: Container(
-                width: 72, height: 72,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color:      AppColors.cyan.withOpacity(0.35),
-                      blurRadius: 16,
-                      offset:     const Offset(0, 6),
-                    ),
-                    BoxShadow(
-                      color:      AppColors.greenTeal.withOpacity(0.20),
-                      blurRadius: 8,
-                      offset:     const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Image.asset(
-                    'assets/images/applogo.png',
-                    fit: BoxFit.contain,
-                  ),
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            Row(
-              children: [
-                // Avatar
-                GestureDetector(
-                  onTap: () {
-                    Get.back();
-                    Get.to(() => const EmployeeProfileScreen());
-                  },
-                  child: Stack(
-                    children: [
-                      Container(
-                        width: 62, height: 62,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: const LinearGradient(
-                            colors: [AppColors.cyan, AppColors.cyanBright, AppColors.greenTeal],
-                            begin:  Alignment.topLeft,
-                            end:    Alignment.bottomRight,
-                          ),
-                          border: Border.all(color: Colors.white, width: 2.5),
-                          boxShadow: [
-                            BoxShadow(
-                              color:      AppColors.cyan.withOpacity(0.35),
-                              blurRadius: 12,
-                              offset:     const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: ClipOval(
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              Container(
-                                decoration: const BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: [AppColors.cyanLight, AppColors.cyanMid, AppColors.iconBgGreenTeal],
-                                    begin:  Alignment.topLeft,
-                                    end:    Alignment.bottomRight,
-                                  ),
-                                ),
-                              ),
-                              Image.asset(
-                                'assets/icons/download (2)-removebg-preview.jpg',
-                                fit:           BoxFit.cover,
-                                color:         AppColors.surface.withOpacity(0.0),
-                                colorBlendMode: BlendMode.dstATop,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        bottom: 2, right: 2,
-                        child: Container(
-                          width: 14, height: 14,
-                          decoration: BoxDecoration(
-                            color:  AppColors.success,
-                            shape:  BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 2),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 14),
-
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(_empName,
-                          style: const TextStyle(
-                            color:         Colors.white,
-                            fontSize:      15,
-                            fontWeight:    FontWeight.w800,
-                            letterSpacing: 0.2,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis),
-                      const SizedBox(height: 3),
-                      Text(_empRole,
-                          style: TextStyle(
-                              color:    Colors.white.withOpacity(0.72),
-                              fontSize: 12)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 14),
-
-            // Employee ID badge
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color:        Colors.white.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.badge_rounded,
-                      size:  13,
-                      color: Colors.white.withOpacity(0.8)),
-                  const SizedBox(width: 5),
-                  Text('ID: $_empId',
-                      style: TextStyle(
-                          color:         Colors.white.withOpacity(0.9),
-                          fontSize:      11,
-                          fontWeight:    FontWeight.w500,
-                          letterSpacing: 0.4)),
-                ],
-              ),
-            ),
-          ],
-        ),
+    return AppBanner(
+      eyebrow: 'Signed in',
+      title: _empName.isNotEmpty ? _empName : 'Employee',
+      subtitle: [if (_empId.isNotEmpty) 'ID: $_empId', if (_empRole.isNotEmpty) _empRole].join(' · '),
+      leading: GestureDetector(
+        onTap: () {
+          Get.back();
+          Get.to(() => const EmployeeProfileScreen());
+        },
+        child: AppAvatar(name: _empName.isNotEmpty ? _empName : 'Employee', size: 44, dark: true),
       ),
     );
   }
@@ -556,7 +395,7 @@ class _AppDrawerState extends State<AppDrawer>
             });
           }
           _showResultSnackbar(
-            title:   'Biometric Login Disabled',
+            title:   'Biometric sign-in turned off',
             message: 'You will need to sign in with your password next time.',
             isError: false,
           );
@@ -588,7 +427,7 @@ class _AppDrawerState extends State<AppDrawer>
           );
         } else {
           _showResultSnackbar(
-            title:   'Setup Failed',
+            title:   'Setup failed',
             message: error,
             isError: true,
           );
@@ -630,7 +469,7 @@ class _AppDrawerState extends State<AppDrawer>
 
             // Title
             const Text(
-              'Choose Login Method',
+              'Choose sign-in method',
               style: TextStyle(
                 fontSize:   18,
                 fontWeight: FontWeight.w800,
@@ -704,7 +543,7 @@ class _AppDrawerState extends State<AppDrawer>
                 width: 48, height: 48,
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [AppColors.cyan, AppColors.greenTeal],
+                    colors: [AppColors.tealLight, AppColors.tealLight],
                     begin:  Alignment.topLeft,
                     end:    Alignment.bottomRight,
                   ),
@@ -862,7 +701,7 @@ class _AppDrawerState extends State<AppDrawer>
     if (attendanceViewModel.isClockedIn.value) {
       // Show error message if user is clocked in
       Get.snackbar(
-        'Cannot Logout',
+        'Can’t sign out yet',
         'Please clock out before logging out',
         backgroundColor: AppColors.error,
         colorText: Colors.white,
@@ -883,7 +722,7 @@ class _AppDrawerState extends State<AppDrawer>
       title: 'Logout',
       titleStyle: const TextStyle(
           fontWeight: FontWeight.w700, color: AppColors.primary, fontSize: 18),
-      middleText: 'Are you sure you want to logout?',
+      middleText: 'You’ll need your password or biometrics to sign in again.',
       middleTextStyle: TextStyle(color: AppColors.textSecondary),
       textCancel:       'Cancel',
       textConfirm:      'Logout',

@@ -3,6 +3,7 @@
 // import 'dart:convert';
 // import 'dart:io';
 // import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 // import 'package:flutter/services.dart';
 // import 'package:get/get.dart';
 // import 'package:http/http.dart' as http;
@@ -28,8 +29,8 @@
 //   bool  _isSubmitting = false;
 //   bool  _loadingEmpId = true;
 //
-//   static const _primary = Color(0xFF1A6E59); // Updated to Navbar dark teal
-//   static const _bg      = Color(0xFFE8F5F3);
+//   static const _primary = Color(0xFF0C5143); // Updated to Navbar dark teal
+//   static const _bg      = Color(0xFFE1F2EC);
 //
 //   // ── Controllers ──────────────────────────────────────────────────────────────
 //   final _empIdCtrl      = TextEditingController();   // read-only, auto-filled
@@ -306,7 +307,7 @@
 //           Container(
 //             decoration: const BoxDecoration(
 //               gradient: LinearGradient(
-//                 colors: [Color(0xFF3DAF93), Color(0xFF1A6E59)], // Navbar colors
+//                 colors: [Color(0xFF0B6B57), Color(0xFF0C5143)], // Navbar colors
 //                 begin:  Alignment.topLeft,
 //                 end:    Alignment.bottomRight,
 //               ),
@@ -519,7 +520,7 @@
 //                     Expanded(
 //                       child: _DropdownCard(
 //                         topLabel:      'Gender',
-//                         topLabelColor: const Color(0xFF1A6E59), // Updated to Navbar dark teal
+//                         topLabelColor: const Color(0xFF0C5143), // Updated to Navbar dark teal
 //                         value:         _selectedGender,
 //                         icon:          Icons.wc_rounded,
 //                         items:         const ['Male', 'Female', 'Other'],
@@ -644,7 +645,7 @@
 //         Container(
 //           width: 4, height: 26,
 //           decoration: BoxDecoration(
-//             color: const Color(0xFF1A6E59), // Updated to Navbar dark teal
+//             color: const Color(0xFF0C5143), // Updated to Navbar dark teal
 //             borderRadius: BorderRadius.circular(4),
 //           ),
 //         ),
@@ -652,10 +653,10 @@
 //         Container(
 //           width: 32, height: 32,
 //           decoration: BoxDecoration(
-//             color: const Color(0xFFD4F0ED),
+//             color: const Color(0xFFDDF0E9),
 //             borderRadius: BorderRadius.circular(9),
 //           ),
-//           child: Icon(icon, color: const Color(0xFF1A6E59), size: 17), // Updated to Navbar dark teal
+//           child: Icon(icon, color: const Color(0xFF0C5143), size: 17), // Updated to Navbar dark teal
 //         ),
 //         const SizedBox(width: 10),
 //         Flexible(
@@ -664,7 +665,7 @@
 //             overflow: TextOverflow.ellipsis,
 //             style: const TextStyle(
 //               fontSize: 16, fontWeight: FontWeight.w700,
-//               color: Color(0xFF1A6E59), // Updated to Navbar dark teal
+//               color: Color(0xFF0C5143), // Updated to Navbar dark teal
 //             ),
 //           ),
 //         ),
@@ -691,8 +692,8 @@
 //   final bool                       showLock;
 //   final bool                       isOptional;
 //
-//   static const _primary  = Color(0xFF1A6E59); // Updated to Navbar dark teal
-//   static const _textDark = Color(0xFF1A2E2C);
+//   static const _primary  = Color(0xFF0C5143); // Updated to Navbar dark teal
+//   static const _textDark = Color(0xFF0F1F1B);
 //
 //   const _FieldCard({
 //     required this.label,
@@ -716,10 +717,10 @@
 //       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
 //       decoration: BoxDecoration(
 //         color: readOnly && showLock
-//             ? const Color(0xFFF5FFFE)
+//             ? const Color(0xFFF4F6F5)
 //             : Colors.white,
 //         borderRadius: BorderRadius.circular(14),
-//         border: Border.all(color: const Color(0xFFD4F0ED), width: 1),
+//         border: Border.all(color: const Color(0xFFDDF0E9), width: 1),
 //       ),
 //       child: Row(
 //         crossAxisAlignment: CrossAxisAlignment.center,
@@ -738,7 +739,7 @@
 //                       overflow: TextOverflow.ellipsis,
 //                       style: const TextStyle(
 //                         fontSize: 12, fontWeight: FontWeight.w500,
-//                         color: Color(0xFF6B7280),
+//                         color: Color(0xFF5B6B66),
 //                       ),
 //                     ),
 //                   ),
@@ -748,12 +749,12 @@
 //                       padding: const EdgeInsets.symmetric(
 //                           horizontal: 5, vertical: 1),
 //                       decoration: BoxDecoration(
-//                         color: const Color(0xFFE5F7F5),
+//                         color: const Color(0xFFEDF1EF),
 //                         borderRadius: BorderRadius.circular(4),
 //                       ),
 //                       child: const Text('Optional',
 //                           style: TextStyle(
-//                             fontSize: 9, color: Color(0xFF1A6E59),
+//                             fontSize: 9, color: Color(0xFF0C5143),
 //                             fontWeight: FontWeight.w500,
 //                           )),
 //                     ),
@@ -771,14 +772,14 @@
 //                   style: TextStyle(
 //                     fontSize: 15, fontWeight: FontWeight.w600,
 //                     color: readOnly && showLock
-//                         ? const Color(0xFF1A6E59)
+//                         ? const Color(0xFF0C5143)
 //                         : _textDark,
 //                   ),
 //                   decoration: InputDecoration(
 //                     hintText:  hint,
 //                     hintStyle: const TextStyle(
 //                       fontSize: 15, fontWeight: FontWeight.w400,
-//                       color: Color(0xFFB0BAC7),
+//                       color: Color(0xFF9AA7A3),
 //                     ),
 //                     isDense: true,
 //                     border:  InputBorder.none,
@@ -791,13 +792,13 @@
 //           ),
 //           if (showArrow)
 //             const Icon(Icons.chevron_right_rounded,
-//                 color: Color(0xFFB0BAC7), size: 22)
+//                 color: Color(0xFF9AA7A3), size: 22)
 //           else if (showLock)
 //             const Icon(Icons.lock_rounded,
-//                 color: Color(0xFF1A6E59), size: 16)
+//                 color: Color(0xFF0C5143), size: 16)
 //           else
 //             const Icon(Icons.lock_outline_rounded,
-//                 color: Color(0xFFCDD5DC), size: 18),
+//                 color: Color(0xFFD5DDDA), size: 18),
 //         ],
 //       ),
 //     );
@@ -816,7 +817,7 @@
 //   final ValueChanged<String?>      onChanged;
 //   final String? Function(String?)? validator;
 //
-//   static const _textDark = Color(0xFF1A2E2C);
+//   static const _textDark = Color(0xFF0F1F1B);
 //
 //   const _DropdownCard({
 //     required this.topLabel,
@@ -835,7 +836,7 @@
 //       decoration: BoxDecoration(
 //         color: Colors.white,
 //         borderRadius: BorderRadius.circular(14),
-//         border: Border.all(color: const Color(0xFFD4F0ED), width: 1),
+//         border: Border.all(color: const Color(0xFFDDF0E9), width: 1),
 //       ),
 //       child: Column(
 //         crossAxisAlignment: CrossAxisAlignment.start,
@@ -868,7 +869,7 @@
 //               errorStyle: const TextStyle(fontSize: 11),
 //             ),
 //             icon: const Icon(Icons.keyboard_arrow_down_rounded,
-//                 color: Color(0xFFD97706), size: 20),
+//                 color: Color(0xFFB45309), size: 20),
 //             dropdownColor: Colors.white,
 //             borderRadius:  BorderRadius.circular(12),
 //             items: items
@@ -930,8 +931,8 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
   bool  _isSubmitting = false;
   bool  _loadingEmpId = true;
 
-  static const _primary = Color(0xFF1A6E59); // Updated to Navbar dark teal
-  static const _bg      = Color(0xFFE8F5F3);
+  static const _primary = Color(0xFF0C5143); // Updated to Navbar dark teal
+  static const _bg      = Color(0xFFE1F2EC);
 
   // ── Controllers ──────────────────────────────────────────────────────────────
   final _empIdCtrl      = TextEditingController();   // read-only, auto-filled
@@ -1288,64 +1289,11 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
       body: Column(
         children: [
 
-          // ── Gradient Header with Navbar colors ────────────────────────────
-          Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Color(0xFF3DAF93), Color(0xFF1A6E59)], // Navbar colors
-                begin:  Alignment.topLeft,
-                end:    Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.only(
-                bottomLeft:  Radius.circular(28),
-                bottomRight: Radius.circular(28),
-              ),
-            ),
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 20),
-                child: Row(
-                  children: [
-                    GestureDetector(
-                      onTap: () => Get.back(),
-                      child: Container(
-                        width: 42, height: 42,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.2),
-                          borderRadius: BorderRadius.circular(13),
-                        ),
-                        child: const Icon(Icons.arrow_back_ios_new_rounded,
-                            color: Colors.white, size: 18),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Wagers Register',
-                              style: TextStyle(fontSize: 22,
-                                  fontWeight: FontWeight.w700, color: Colors.white)),
-                          SizedBox(height: 2),
-                          Text('Enroll a new Wagers',
-                              style: TextStyle(fontSize: 13, color: Colors.white70)),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      width: 42, height: 42,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(13),
-                      ),
-                      child: const Icon(Icons.person_add_alt_1_rounded,
-                          color: Colors.white, size: 20),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          AppBanner(
+            eyebrow: 'TimeKeeper',
+            title: 'Register wager',
+            subtitle: 'Enroll a new wager',
+            leading: BannerBackButton(onTap: () => Get.back()),
           ),
 
           // ── Form ──────────────────────────────────────────────────────
@@ -1392,7 +1340,7 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFD4F0ED), width: 1),
+                      border: Border.all(color: const Color(0xFFDDF0E9), width: 1),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1401,7 +1349,7 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
                           'Department',
                           style: TextStyle(
                             fontSize: 12, fontWeight: FontWeight.w500,
-                            color: Color(0xFF6B7280),
+                            color: Color(0xFF5B6B66),
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -1417,7 +1365,7 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
                               SizedBox(width: 10),
                               Text('Loading departments...',
                                   style: TextStyle(
-                                    fontSize: 14, color: Color(0xFFB0BAC7),
+                                    fontSize: 14, color: Color(0xFF9AA7A3),
                                   )),
                             ],
                           ),
@@ -1427,10 +1375,10 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
                           isExpanded: true,
                           isDense:    true,
                           icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                              color: Color(0xFF1A6E59), size: 20),
+                              color: Color(0xFF0C5143), size: 20),
                           style: const TextStyle(
                             fontSize: 15, fontWeight: FontWeight.w600,
-                            color: Color(0xFF1A2E2C),
+                            color: Color(0xFF0F1F1B),
                           ),
                           decoration: const InputDecoration(
                             isDense: true,
@@ -1439,7 +1387,7 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
                             hintText: 'Select department',
                             hintStyle: TextStyle(
                               fontSize: 15, fontWeight: FontWeight.w400,
-                              color: Color(0xFFB0BAC7),
+                              color: Color(0xFF9AA7A3),
                             ),
                             errorStyle: TextStyle(fontSize: 11),
                           ),
@@ -1587,7 +1535,7 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
                     Expanded(
                       child: _DropdownCard(
                         topLabel:      'Gender',
-                        topLabelColor: const Color(0xFF1A6E59), // Updated to Navbar dark teal
+                        topLabelColor: const Color(0xFF0C5143), // Updated to Navbar dark teal
                         value:         _selectedGender,
                         icon:          Icons.wc_rounded,
                         items:         const ['Male', 'Female', 'Other'],
@@ -1712,7 +1660,7 @@ class _SectionHeader extends StatelessWidget {
         Container(
           width: 4, height: 26,
           decoration: BoxDecoration(
-            color: const Color(0xFF1A6E59), // Updated to Navbar dark teal
+            color: const Color(0xFF0C5143), // Updated to Navbar dark teal
             borderRadius: BorderRadius.circular(4),
           ),
         ),
@@ -1720,10 +1668,10 @@ class _SectionHeader extends StatelessWidget {
         Container(
           width: 32, height: 32,
           decoration: BoxDecoration(
-            color: const Color(0xFFD4F0ED),
+            color: const Color(0xFFDDF0E9),
             borderRadius: BorderRadius.circular(9),
           ),
-          child: Icon(icon, color: const Color(0xFF1A6E59), size: 17), // Updated to Navbar dark teal
+          child: Icon(icon, color: const Color(0xFF0C5143), size: 17), // Updated to Navbar dark teal
         ),
         const SizedBox(width: 10),
         Flexible(
@@ -1732,7 +1680,7 @@ class _SectionHeader extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 16, fontWeight: FontWeight.w700,
-              color: Color(0xFF1A6E59), // Updated to Navbar dark teal
+              color: Color(0xFF0C5143), // Updated to Navbar dark teal
             ),
           ),
         ),
@@ -1759,8 +1707,8 @@ class _FieldCard extends StatelessWidget {
   final bool                       showLock;
   final bool                       isOptional;
 
-  static const _primary  = Color(0xFF1A6E59); // Updated to Navbar dark teal
-  static const _textDark = Color(0xFF1A2E2C);
+  static const _primary  = Color(0xFF0C5143); // Updated to Navbar dark teal
+  static const _textDark = Color(0xFF0F1F1B);
 
   const _FieldCard({
     required this.label,
@@ -1784,10 +1732,10 @@ class _FieldCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: readOnly && showLock
-            ? const Color(0xFFF5FFFE)
+            ? const Color(0xFFF4F6F5)
             : Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFD4F0ED), width: 1),
+        border: Border.all(color: const Color(0xFFDDF0E9), width: 1),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -1806,7 +1754,7 @@ class _FieldCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 12, fontWeight: FontWeight.w500,
-                        color: Color(0xFF6B7280),
+                        color: Color(0xFF5B6B66),
                       ),
                     ),
                   ),
@@ -1816,12 +1764,12 @@ class _FieldCard extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 5, vertical: 1),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFE5F7F5),
+                        color: const Color(0xFFEDF1EF),
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: const Text('Optional',
                           style: TextStyle(
-                            fontSize: 9, color: Color(0xFF1A6E59),
+                            fontSize: 9, color: Color(0xFF0C5143),
                             fontWeight: FontWeight.w500,
                           )),
                     ),
@@ -1839,14 +1787,14 @@ class _FieldCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 15, fontWeight: FontWeight.w600,
                     color: readOnly && showLock
-                        ? const Color(0xFF1A6E59)
+                        ? const Color(0xFF0C5143)
                         : _textDark,
                   ),
                   decoration: InputDecoration(
                     hintText:  hint,
                     hintStyle: const TextStyle(
                       fontSize: 15, fontWeight: FontWeight.w400,
-                      color: Color(0xFFB0BAC7),
+                      color: Color(0xFF9AA7A3),
                     ),
                     isDense: true,
                     border:  InputBorder.none,
@@ -1859,13 +1807,13 @@ class _FieldCard extends StatelessWidget {
           ),
           if (showArrow)
             const Icon(Icons.chevron_right_rounded,
-                color: Color(0xFFB0BAC7), size: 22)
+                color: Color(0xFF9AA7A3), size: 22)
           else if (showLock)
             const Icon(Icons.lock_rounded,
-                color: Color(0xFF1A6E59), size: 16)
+                color: Color(0xFF0C5143), size: 16)
           else
             const Icon(Icons.lock_outline_rounded,
-                color: Color(0xFFCDD5DC), size: 18),
+                color: Color(0xFFD5DDDA), size: 18),
         ],
       ),
     );
@@ -1884,7 +1832,7 @@ class _DropdownCard extends StatelessWidget {
   final ValueChanged<String?>      onChanged;
   final String? Function(String?)? validator;
 
-  static const _textDark = Color(0xFF1A2E2C);
+  static const _textDark = Color(0xFF0F1F1B);
 
   const _DropdownCard({
     required this.topLabel,
@@ -1903,7 +1851,7 @@ class _DropdownCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFD4F0ED), width: 1),
+        border: Border.all(color: const Color(0xFFDDF0E9), width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1936,7 +1884,7 @@ class _DropdownCard extends StatelessWidget {
               errorStyle: const TextStyle(fontSize: 11),
             ),
             icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                color: Color(0xFFD97706), size: 20),
+                color: Color(0xFFB45309), size: 20),
             dropdownColor: Colors.white,
             borderRadius:  BorderRadius.circular(12),
             items: items

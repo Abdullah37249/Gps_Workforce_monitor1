@@ -5,6 +5,7 @@ import 'package:GPS_Workforce_Monitor/Screens/HomeScreenComponents/navbar.dart';
 import 'package:GPS_Workforce_Monitor/Screens/HomeScreenComponents/sidebar_drawer.dart';
 
 import 'package:flutter/material.dart';
+import '../../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
@@ -66,8 +67,11 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
       key: _scaffoldKey,
       backgroundColor: AppColors.surface,
       appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(80),
+        preferredSize: const Size.fromHeight(AppUi.bannerHeight),
         child: Obx(() => Navbar(
+          title: 'New prospect',
+          eyebrow: 'Field sales',
+          subtitle: 'Add a prospect to your CRM',
           userName: vm.empName.value.isEmpty ? 'Employee' : vm.empName.value,
           userInitials: vm.initials,
           scaffoldKey: _scaffoldKey,
