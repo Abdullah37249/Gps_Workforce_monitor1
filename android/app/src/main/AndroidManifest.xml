@@ -61,14 +61,14 @@
             android:name=".OvertimeMonitorService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="location" />
+            android:foregroundServiceType="location|shortService" />
 
         <!-- ✅ Native Location Monitor Service (MERGED: Location + MQTT) -->
         <service
             android:name=".LocationMonitorService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="location"
+            android:foregroundServiceType="location|shortService"
             android:stopWithTask="false" />
 
         <!-- ✅ GEOFENCE VIOLATION NOTIFICATION SERVICE

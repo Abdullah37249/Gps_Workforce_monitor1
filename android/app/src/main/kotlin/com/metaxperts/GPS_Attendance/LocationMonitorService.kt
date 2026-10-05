@@ -50,6 +50,40 @@ import java.util.Locale
 import io.flutter.plugin.common.MethodChannel
 
 class LocationMonitorService : Service() {
+
+    // v10.10 (audit P3): start in the foreground even when Android 14+ refuses the location type
+    // (no "Allow all the time", app in the background). A short service (API 34+, ≤3 min, no
+    // permission) is enough to write the automatic clock-out — before, the start failed and the
+    // shift-end / overtime clock-out was silently lost.
+    private var runningAsShortService = false
+
+    private fun startForegroundSafely(id: Int, notif: android.app.Notification): Boolean {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(id, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            } else {
+                startForeground(id, notif)
+            }
+            runningAsShortService = false
+            return true
+        } catch (e: Exception) {
+            android.util.Log.w("LocationMonitor", "startForeground(location) refused: ${e.message}")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                startForeground(id, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
+                runningAsShortService = true
+                return true
+            } catch (e: Exception) {
+                android.util.Log.w("LocationMonitor", "startForeground(shortService) refused: ${e.message}")
+            }
+        }
+        return false
+    }
+
+    // A short service must stop before its time limit, or Android stops the app.
+    override fun onTimeout(startId: Int) { stopSelf() }
+    override fun onTimeout(startId: Int, fgsType: Int) { stopSelf() }
     private val CHANNEL_ID           = "location_monitor_channel"
     private val URGENT_CHANNEL_ID    = "urgent_auto_clockout_channel"
     private val SHIFT_END_CHANNEL_ID = "shift_end_alarm_channel_v2" // ✅ v2 = fresh channel with USAGE_ALARM attrs (bypasses Flutter channel that lacks alarm AudioAttributes)
@@ -253,7 +287,7 @@ class LocationMonitorService : Service() {
                 val shiftIntent = Intent(context, LocationMonitorService::class.java).apply {
                     putExtra(EXTRA_SHIFT_END_TRIGGER, true)
                 }
-                val pi = PendingIntent.getService(
+                val pi = PendingIntent.getForegroundService(
                     context,
                     SHIFT_END_ALARM_REQ,
                     shiftIntent,
@@ -271,7 +305,7 @@ class LocationMonitorService : Service() {
         private fun cancelRestartAlarm(context: Context) {
             try {
                 val restartIntent = Intent(context, LocationMonitorService::class.java)
-                val pi = PendingIntent.getService(
+                val pi = PendingIntent.getForegroundService(
                     context,
                     1,
                     restartIntent,
@@ -453,23 +487,23 @@ class LocationMonitorService : Service() {
             "⚙️ [CONFIG] BULK_CAPTURE=${getDynamicCaptureIntervalMs()}ms(dynamic)  BULK_POST=${BULK_POST_MS}ms  " +
                     "MIN_ACCURACY=${MIN_ACCURACY_METERS}m  DISTANCE_FILTER=DISABLED(stationary safe)")
 
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    NOTIFICATION_ID, buildNotification("Initialising..."),
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, buildNotification("Initialising..."))
+        val isShiftEndTrigger = intent?.getBooleanExtra(EXTRA_SHIFT_END_TRIGGER, false) ?: false
+        if (!startForegroundSafely(NOTIFICATION_ID, buildNotification("Initialising..."))) {
+            android.util.Log.d("LocationMonitor", "startForeground failed")
+            // v10.10 (audit P3): the deadline clock-out is only prefs writes — do it anyway
+            if (isShiftEndTrigger && prefs.getBoolean(KEY_IS_CLOCKED_IN, false)) {
+                try { handleCriticalEvent(autoClockOutReason(prefs)) } catch (_: Exception) {}
             }
-        } catch (e: Exception) {
-            android.util.Log.d("LocationMonitor", "startForeground failed: ${e.message}")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (runningAsShortService && !isShiftEndTrigger) {
+            // no location permission for background tracking: nothing to do but close cleanly
             stopSelf()
             return START_NOT_STICKY
         }
 
         // ✅ BACKGROUND ALARM FIX: Service was started by AlarmManager at exact shift-end time
-        val isShiftEndTrigger = intent?.getBooleanExtra(EXTRA_SHIFT_END_TRIGGER, false) ?: false
         if (isShiftEndTrigger) {
             android.util.Log.d("LocationMonitor", "⏰ [SHIFT END ALARM] Triggered by AlarmManager — firing clockout")
             val clk = prefs.getBoolean(KEY_IS_CLOCKED_IN, false)
@@ -2076,7 +2110,7 @@ class LocationMonitorService : Service() {
                 putExtra(EXTRA_COMPANY_CODE, companyCode)
                 putExtra(EXTRA_EMP_NAME,     empName)
             }
-            val pi = PendingIntent.getService(applicationContext, 1, restartIntent, PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
+            val pi = PendingIntent.getForegroundService(applicationContext, 1, restartIntent, PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
             val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val triggerTime  = android.os.SystemClock.elapsedRealtime() + 1000L
 
@@ -2117,7 +2151,7 @@ class LocationMonitorService : Service() {
                 putExtra(EXTRA_COMPANY_CODE,      companyCode)
                 putExtra(EXTRA_EMP_NAME,          empName)
             }
-            val pi = PendingIntent.getService(
+            val pi = PendingIntent.getForegroundService(
                 applicationContext,
                 SHIFT_END_ALARM_REQ,
                 shiftIntent,
@@ -2159,7 +2193,7 @@ class LocationMonitorService : Service() {
             val shiftIntent = Intent(applicationContext, LocationMonitorService::class.java).apply {
                 putExtra(EXTRA_SHIFT_END_TRIGGER, true)
             }
-            val pi = PendingIntent.getService(
+            val pi = PendingIntent.getForegroundService(
                 applicationContext,
                 SHIFT_END_ALARM_REQ,
                 shiftIntent,

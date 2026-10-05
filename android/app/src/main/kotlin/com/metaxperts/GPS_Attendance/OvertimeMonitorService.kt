@@ -73,6 +73,40 @@ import java.util.Locale
 
 class OvertimeMonitorService : Service() {
 
+    // v10.10 (audit P3): start in the foreground even when Android 14+ refuses the location type
+    // (no "Allow all the time", app in the background). A short service (API 34+, ≤3 min, no
+    // permission) is enough to write the automatic clock-out — before, the start failed and the
+    // shift-end / overtime clock-out was silently lost.
+    private var runningAsShortService = false
+
+    private fun startForegroundSafely(id: Int, notif: android.app.Notification): Boolean {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(id, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            } else {
+                startForeground(id, notif)
+            }
+            runningAsShortService = false
+            return true
+        } catch (e: Exception) {
+            android.util.Log.w("OvertimeMonitor", "startForeground(location) refused: ${e.message}")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                startForeground(id, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
+                runningAsShortService = true
+                return true
+            } catch (e: Exception) {
+                android.util.Log.w("OvertimeMonitor", "startForeground(shortService) refused: ${e.message}")
+            }
+        }
+        return false
+    }
+
+    // A short service must stop before its time limit, or Android stops the app.
+    override fun onTimeout(startId: Int) { stopSelf() }
+    override fun onTimeout(startId: Int, fgsType: Int) { stopSelf() }
+
     // ════════════════════════════════════════════════════════════════════════
     // CONSTANTS
     // ════════════════════════════════════════════════════════════════════════
@@ -165,7 +199,7 @@ class OvertimeMonitorService : Service() {
                 val otIntent = Intent(context, OvertimeMonitorService::class.java).apply {
                     putExtra(EXTRA_OT_ALARM_TRIGGER, true)
                 }
-                PendingIntent.getService(
+                PendingIntent.getForegroundService(
                     context,
                     STATIC_ALARM_REQ_CODE,
                     otIntent,
@@ -176,7 +210,7 @@ class OvertimeMonitorService : Service() {
                 }
 
                 val restartIntent = Intent(context, OvertimeMonitorService::class.java)
-                PendingIntent.getService(
+                PendingIntent.getForegroundService(
                     context,
                     STATIC_ALARM_REQ_CODE + 1,
                     restartIntent,
@@ -247,11 +281,7 @@ class OvertimeMonitorService : Service() {
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(NOTIF_ID, initialNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-            } else {
-                startForeground(NOTIF_ID, initialNotif)
-            }
+            startForegroundSafely(NOTIF_ID, initialNotif)
             Log.d(TAG, "✅ [OT] startForeground() called in onCreate() — 5-sec timer satisfied")
         } catch (e: Exception) {
             Log.e(TAG, "❌ [OT] startForeground() in onCreate() failed: ${e.message}")
@@ -267,19 +297,17 @@ class OvertimeMonitorService : Service() {
 
         // Channels already created and startForeground() already called in onCreate().
         // Call again here to attach the proper content intent and update the text.
-        try {
-            val notif = buildStatusNotification("Starting overtime monitor…")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-            } else {
-                startForeground(NOTIF_ID, notif)
+        val otAlarmFired = intent?.getBooleanExtra(EXTRA_OT_ALARM_TRIGGER, false) ?: false
+        if (!startForegroundSafely(NOTIF_ID, buildStatusNotification("Starting overtime monitor…"))) {
+            Log.e(TAG, "❌ [OT] startForeground() failed")
+            // v10.10 (audit P3): the overtime clock-out is only prefs writes — do it anyway
+            if (otAlarmFired) {
+                try { triggerOvertimeClockout() } catch (_: Exception) {}
             }
-            Log.d(TAG, "✅ [OT] startForeground() OK")
-        } catch (e: Exception) {
-            Log.e(TAG, "❌ [OT] startForeground() failed: ${e.message}")
             stopSelf()
             return START_NOT_STICKY
         }
+        Log.d(TAG, "✅ [OT] startForeground() OK (short=$runningAsShortService)")
 
         // ✅ FIX: Process the stop action safely AFTER startForeground has been called.
         if (intent?.action == ACTION_STOP_SERVICE) {
@@ -450,7 +478,7 @@ class OvertimeMonitorService : Service() {
         if (clocked && !frozen) {
             try {
                 val restartIntent = Intent(applicationContext, OvertimeMonitorService::class.java)
-                val pi = PendingIntent.getService(
+                val pi = PendingIntent.getForegroundService(
                     applicationContext, ALARM_REQ_CODE + 1, restartIntent,
                     PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
                 )
@@ -810,7 +838,7 @@ class OvertimeMonitorService : Service() {
                 putExtra(EXTRA_COMPANY_CODE,     companyCode)
                 putExtra(EXTRA_EMP_NAME,         empName)
             }
-            val pi = PendingIntent.getService(
+            val pi = PendingIntent.getForegroundService(
                 applicationContext, ALARM_REQ_CODE, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -841,7 +869,7 @@ class OvertimeMonitorService : Service() {
             val intent = Intent(applicationContext, OvertimeMonitorService::class.java).apply {
                 putExtra(EXTRA_OT_ALARM_TRIGGER, true)
             }
-            val pi = PendingIntent.getService(
+            val pi = PendingIntent.getForegroundService(
                 applicationContext, ALARM_REQ_CODE, intent,
                 PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
             )
