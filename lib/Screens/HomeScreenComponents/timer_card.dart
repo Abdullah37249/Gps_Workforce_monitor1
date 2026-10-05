@@ -52,7 +52,6 @@ import '../../Services/gps_fraud_detection_service.dart';
 import '../../ui/app_toast.dart';
 import '../../Services/wf_fresh_fix.dart';
 import 'clock_out_progress.dart';
-import '../location_consent_dialog.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart' show FlutterForegroundTask;
 import '../../Repositories/attendance_out_repository.dart';
 import '../../ui/app_ui.dart' show AppDialog, AppButton, AppButtonKind, ChipTone;
@@ -2528,15 +2527,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   }
 
   Future<void> _handleClockIn(BuildContext context) async {
-    // v10.10 (spec X8): "Not now" on the consent notice keeps the app usable, but clocking in
-    // is being tracked — so clock-in waits for the notice to be accepted
-    if (!await LocationConsentDialog.ensureAccepted(context)) {
-      AppToast.getSnackbar('Clock-in needs your consent',
-          'Clocking in records your location. Accept the notice to clock in, or speak to your manager.',
-          snackPosition: SnackPosition.TOP);
-      return;
-    }
-    if (!context.mounted) return;
     debugPrint('🎯 [TIMERCARD] ===== CLOCK-IN STARTED =====');
     final clockInStart = DateTime.now();
 
