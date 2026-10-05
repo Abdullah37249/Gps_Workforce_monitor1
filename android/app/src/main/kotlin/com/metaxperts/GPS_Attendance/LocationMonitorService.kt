@@ -1818,6 +1818,42 @@ class LocationMonitorService : Service() {
         try { appOpsCallback?.let { appOpsManager?.stopWatchingMode(it) }; appOpsCallback = null } catch (_: Exception) {}
     }
 
+    // v10.10 (audit S5/V5): location switched off/on and airplane mode during a shift are reported
+    // as events (§9.2 LOCATION_OFF / LOCATION_ON / AIRPLANE). Before, nothing reached the server.
+    private var lastReportedLocationOn: Boolean? = null
+
+    private fun reportLocationSwitch() {
+        try {
+            val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean(KEY_IS_CLOCKED_IN, false)) return
+            val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            val on = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) lm.isLocationEnabled
+                     else lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+            if (on == lastReportedLocationOn) return
+            lastReportedLocationOn = on
+            WfNative.enqueueEvent(applicationContext, if (on) "LOCATION_ON" else "LOCATION_OFF", org.json.JSONObject())
+        } catch (e: Exception) {
+            android.util.Log.w("LocationMonitor", "reportLocationSwitch: ${e.message}")
+        }
+    }
+
+    private fun reportAirplane(on: Boolean) {
+        try {
+            val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean(KEY_IS_CLOCKED_IN, false)) return
+            // one episode id for the on/off pair, so the server can join them into one row
+            val episode = if (on) java.util.UUID.randomUUID().toString().also {
+                prefs.edit().putString("flutter.wf_airplane_episode", it).apply()
+            } else prefs.getString("flutter.wf_airplane_episode", "") ?: ""
+            WfNative.enqueueEvent(applicationContext, "AIRPLANE", org.json.JSONObject().apply {
+                put("phase", if (on) "on" else "off")
+                put("episodeId", episode)
+            })
+        } catch (e: Exception) {
+            android.util.Log.w("LocationMonitor", "reportAirplane: ${e.message}")
+        }
+    }
+
     private fun registerReceivers() {
         // ✅ FIX: Wrapped in try-catch — Android 14+ (API 34) requires RECEIVER_EXPORTED for
         // system broadcasts. Without this, the service crashes in onCreate() and ALL background
@@ -1825,20 +1861,23 @@ class LocationMonitorService : Service() {
         try {
             locationModeReceiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
-                    if (intent?.action == LocationManager.MODE_CHANGED_ACTION) {
-                        handler.post { checkLocationAndPermission() }
+                    when (intent?.action) {
+                        LocationManager.MODE_CHANGED_ACTION -> {
+                            reportLocationSwitch()
+                            handler.post { checkLocationAndPermission() }
+                        }
+                        Intent.ACTION_AIRPLANE_MODE_CHANGED -> reportAirplane(intent.getBooleanExtra("state", false))
                     }
                 }
             }
+            val filter = IntentFilter(LocationManager.MODE_CHANGED_ACTION).apply {
+                addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 // Android 14+: system broadcasts require RECEIVER_EXPORTED flag
-                registerReceiver(
-                    locationModeReceiver,
-                    IntentFilter(LocationManager.MODE_CHANGED_ACTION),
-                    Context.RECEIVER_EXPORTED
-                )
+                registerReceiver(locationModeReceiver, filter, Context.RECEIVER_EXPORTED)
             } else {
-                registerReceiver(locationModeReceiver, IntentFilter(LocationManager.MODE_CHANGED_ACTION))
+                registerReceiver(locationModeReceiver, filter)
             }
         } catch (e: Exception) {
             android.util.Log.e("LocationMonitor", "registerReceivers error: ${e.message}")
