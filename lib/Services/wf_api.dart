@@ -40,6 +40,7 @@ import 'package:uuid/uuid.dart';
 import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'fcm_service.dart';
 import 'wf_auth.dart';
+import 'wf_late_selfie.dart';
 import 'wf_auth_state.dart';
 import 'wf_shift_clock.dart';
 import 'wf_visit_actions.dart';
@@ -793,11 +794,17 @@ class WfApi {
       'locationId': loc?['id'],
       'visitId': null,
       'selfieFileId': fileId,
+      // v10.10 (§7.6): photo taken but not uploaded → accepted with "selfie_missing"; sent later
+      if (b64.isNotEmpty && fileId == null) 'selfieTaken': true,
       'batteryPct': await _battery(),
       'offline': offline,
       'checks': await lastChecks(when),
     };
     var r = await post('/attendance/clock-in', body);
+    if (r.statusCode == 200 && body['selfieTaken'] == true) {
+      await WfLateSelfie.add(clientRef: '${body['clientRef']}', kind: 'selfie_in', seed: seed,
+          bytes: base64Decode(b64), at: when);
+    }
     r = await _confirmIfDuplicate(r, body['clientRef']?.toString());   // v9.5
     if (r.statusCode == 200) {
       try {
@@ -942,11 +949,16 @@ class WfApi {
       'location': fix == null ? null : {'lat': fix.lat, 'lng': fix.lng, 'accuracyM': fix.accuracy, 'mock': fix.mock, 'provider': 'fused'},
       'locationId': loc?['id'],
       'selfieFileId': fileId,
+      if (b64.isNotEmpty && fileId == null) 'selfieTaken': true,   // v10.10 (§7.6)
       'batteryPct': await _battery(),
       'offline': offline,
       'distanceKm': _d(p['total_distance']),
     };
     var r = await post('/attendance/clock-out', body);
+    if (r.statusCode == 200 && body['selfieTaken'] == true) {
+      await WfLateSelfie.add(clientRef: '${body['clientRef']}', kind: 'selfie_out', seed: 'out|$id',
+          bytes: base64Decode(b64), at: when);
+    }
     r = await _confirmIfDuplicate(r, body['clientRef']?.toString());   // v9.5
     if (r.statusCode == 200 || errorCode(r) == 'NOT_CLOCKED_IN') {
       if (sessionId != null) await prefs.setString(kLastSessionId, sessionId);   // v10.5: for POST_SHIFT_SELFIE
@@ -1085,6 +1097,7 @@ class WfApi {
     }
     // Events the native (Kotlin) services queued while the app was closed.
     unawaited(drainNativeOutbox());
+    unawaited(WfLateSelfie.drain());   // v10.10 (§7.6)
     // Clocked in: the tracker must run (also after the app was closed and reopened)
     // and every queued point — also the ones the native service queued — is uploaded.
     if (clockedIn) unawaited(LocationBulkTracker.instance.start());   // also starts the live feed (v10.3)

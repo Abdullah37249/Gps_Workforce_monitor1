@@ -63,6 +63,8 @@ class WfOutbox {
 
   /// Routes a send-only token may use (MOBILE_API.md §19.8) — the only requests captured.
   static const captured = {'/locations', '/events', '/attendance/clock-in', '/attendance/clock-out',
+    // v10.10 (§7.6): a late selfie for a clock record made before the sign-out
+    '/attendance/selfie',
     // v10.1 (D-94 for D-98): Field Operations records made before the sign-out
     '/field-ops/shops', '/field-ops/visits',
     // v10.2 (D-100): Start / End Travel made before the sign-out
