@@ -59,9 +59,21 @@ class WfBreaks {
   }
 
   /// [type] lunch | short; [plannedEnd] when the break should end (lunch: the scheduled end).
-  static Future<void> start({required String type, required String name, DateTime? plannedEnd, Position? at}) async {
+  /// v10.10 (audit P17): returns false when a break is already running. Reads the shared prefs
+  /// fresh and runs one start at a time, so two quick taps (or both break screens) cannot start
+  /// two breaks — and callers show "on break" only when this returned true.
+  static Future<bool> start({required String type, required String name, DateTime? plannedEnd, Position? at}) {
+    final run = _startLock.then((_) => _start(type: type, name: name, plannedEnd: plannedEnd, at: at));
+    _startLock = run.then((_) {}, onError: (_) {});
+    return run;
+  }
+
+  static Future<void> _startLock = Future.value();
+
+  static Future<bool> _start({required String type, required String name, DateTime? plannedEnd, Position? at}) async {
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(kOnBreak) ?? false) return;
+    try { await prefs.reload(); } catch (_) {}
+    if (prefs.getBool(kOnBreak) ?? false) return false;
     final now = DateTime.now();
     final pos = at ?? await _fix();
     final seed = WfApi.newRef();
@@ -71,6 +83,7 @@ class WfBreaks {
     await _enqueue({'type': 'BREAK_START', 'at': now.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
       'seed': 'break|$seed|start', 'data': {'breakType': type, 'name': name}});
     unawaited(syncQueue());
+    return true;
   }
 
   /// Ends the running break (no-op when none). [selfie] JPEG for short breaks that need one.

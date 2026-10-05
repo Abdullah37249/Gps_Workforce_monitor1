@@ -343,8 +343,19 @@ class ShortBreakViewModel extends GetxController {
     _startLat = pos?.latitude  ?? 0;
     _startLng = pos?.longitude ?? 0;
 
+    final startedAt = DateTime.now();
+    // v10.5 (§7.3, audit 13): BREAK_START through the break queue (stable clientRef, offline-safe);
+    // attendance stays open, the tracker pauses during the break
+    // v10.10 (audit P17): the screen shows the break only when it really started
+    final started = await WfBreaks.start(type: 'short', name: breakModel.breakType,
+        plannedEnd: startedAt.add(breakModel.maxDuration), at: pos);
+    if (!started) {
+      statusMessage.value = 'A break is already running — end it first.';
+      return;
+    }
+
     _activeBreak       = breakModel;
-    _breakStartTime    = DateTime.now();
+    _breakStartTime    = startedAt;
     _startTimestamp    = _breakStartTime!.toIso8601String();
     _remainingSeconds  = breakModel.maxDuration.inSeconds;
     _elapsedSeconds    = 0;
@@ -355,11 +366,6 @@ class ShortBreakViewModel extends GetxController {
 
     // ── Persist session so timer survives app kill / background ───────────────
     await _saveActiveSession();
-
-    // v10.5 (§7.3, audit 13): BREAK_START through the break queue (stable clientRef, offline-safe);
-    // attendance stays open, the tracker pauses during the break
-    await WfBreaks.start(type: 'short', name: breakModel.breakType,
-        plannedEnd: _breakStartTime!.add(breakModel.maxDuration), at: pos);
 
     // ── Start countdown timer ──────────────────────────────────────────────
     _startCountdownTimer();

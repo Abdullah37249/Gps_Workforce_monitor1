@@ -628,13 +628,19 @@ class BreakViewModel extends GetxController {
         startLng: position?.longitude ?? 0.0,
       );
 
+      // v10.5: BREAK_START through the break queue (stable clientRef, sent offline later)
+      // v10.10 (audit P17): the screen shows "on break" only when the break really started
+      final started = await WfBreaks.start(type: 'lunch', name: 'Lunch break', plannedEnd: _scheduledEndToday(), at: position);
+      if (!started) {
+        AppToast.getSnackbar('Already on a break', 'End the running break first.',
+            snackPosition: SnackPosition.TOP);
+        return;
+      }
+
       _breakStartTime = now;
       activeBreak.value = record;
       isOnBreak.value = true;
       await _saveStateLocally();
-
-      // v10.5: BREAK_START through the break queue (stable clientRef, sent offline later)
-      await WfBreaks.start(type: 'lunch', name: 'Lunch break', plannedEnd: _scheduledEndToday(), at: position);
 
       // 🔔 NEW: schedule break-end notification — fires even when app is killed
       await _scheduleBreakEndNotification();
