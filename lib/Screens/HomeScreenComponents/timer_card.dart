@@ -123,6 +123,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
   DateTime? _localClockInTime;
   String _localElapsedTime = '00:00:00';
+  // v10.10 (audit H11): the running time is its own small listenable — the 1-second tick used to
+  // setState() the whole card (and Obx rebuilt it a second time) every second
+  final RxString _elapsedRx = '00:00:00'.obs;
 
   double _currentDistance = 0.0;
   int _notificationId = 0;
@@ -465,6 +468,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       debugPrint('🚨 [CRITICAL EVENT] Found pending event on startup');
 
       _localElapsedTime = '00:00:00';
+      _elapsedRx.value = '00:00:00';
       attendanceViewModel.elapsedTime.value = '00:00:00';
       attendanceViewModel.isClockedIn.value = false;
       locationViewModel.isClockedIn.value = false;
@@ -1127,6 +1131,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           _localElapsedTime = '00:00:00';
+          _elapsedRx.value = '00:00:00';
           _currentDistance = 0.0;
           _localClockInTime = null;
         });
@@ -1601,6 +1606,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
     if (isFrozen) {
       _localElapsedTime = '00:00:00';
+      _elapsedRx.value = '00:00:00';
       attendanceViewModel.elapsedTime.value = '00:00:00';
       locationViewModel.isClockedIn.value = false;
       attendanceViewModel.isClockedIn.value = false;
@@ -1626,6 +1632,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // and all related local fields are zeroed — prevents stale state from a
       // previous session that did not clean up SharedPreferences correctly.
       _localElapsedTime = '00:00:00';
+      _elapsedRx.value = '00:00:00';
       _localClockInTime = null;
       attendanceViewModel.elapsedTime.value = '00:00:00';
       debugPrint('✅ [INIT] Clean state — not clocked in');
@@ -1649,6 +1656,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
       if (isFrozen) {
         _localElapsedTime = '00:00:00';
+        _elapsedRx.value = '00:00:00';
         attendanceViewModel.elapsedTime.value = '00:00:00';
         locationViewModel.isClockedIn.value = false;
         attendanceViewModel.isClockedIn.value = false;
@@ -1676,6 +1684,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         _localBackupTimer = null;
         _localClockInTime = null;
         _localElapsedTime = '00:00:00';
+        _elapsedRx.value = '00:00:00';
         attendanceViewModel.elapsedTime.value = '00:00:00';
         attendanceViewModel.isClockedIn.value = false;
         locationViewModel.isClockedIn.value = false;
@@ -1706,12 +1715,17 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           // which runs AFTER the timer body — so even when isFrozen=true the elapsed
           // time display got updated for one extra tick before cancelling.
           // Using async/await makes the frozen check happen FIRST, before any UI update.
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.reload();
-          final isFrozen = prefs.getBool(KEY_IS_TIMER_FROZEN) ?? false;
-          if (isFrozen) {
-            timer.cancel();
-            return;
+          // v10.10 (audit H11): the disk is read every 10 s (was every second) — a native
+          // clock-out freezes the timer; 10 s late on screen is fine, the clock-out time is not
+          // taken from here
+          if (timer.tick % 10 == 1) {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.reload();
+            final isFrozen = prefs.getBool(KEY_IS_TIMER_FROZEN) ?? false;
+            if (isFrozen) {
+              timer.cancel();
+              return;
+            }
           }
 
           if (_localClockInTime == null) return;
@@ -1724,12 +1738,17 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
               duration.inSeconds.remainder(60))}';
 
           attendanceViewModel.elapsedTime.value = _localElapsedTime;
+          _elapsedRx.value = _localElapsedTime;
 
-          SharedPreferences.getInstance().then((prefs) {
-            prefs.setString('elapsed_time', _localElapsedTime);
-          });
+          // v10.10 (audit H11): saved every 30 s (was a disk write every second)
+          if (timer.tick % 30 == 0) {
+            SharedPreferences.getInstance().then((prefs) {
+              prefs.setString('elapsed_time', _localElapsedTime);
+            });
+          }
 
-          if (mounted) setState(() {});
+          // the rest of the card (shift ring, time left) changes by the minute
+          if (mounted && duration.inSeconds % 60 == 0) setState(() {});
         });
 
     debugPrint('✅ [BACKUP TIMER] Started');
@@ -2867,6 +2886,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // ── 10. UI UPDATE ──────────────────────────────────────────────────────
       setState(() {
         _localElapsedTime = '00:00:00';
+        _elapsedRx.value = '00:00:00';
         locationViewModel.isClockedIn.value = true;
         attendanceViewModel.isClockedIn.value = true;
       });
@@ -3236,6 +3256,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
     setState(() {
       _localElapsedTime = '00:00:00';
+      _elapsedRx.value = '00:00:00';
       _currentDistance = 0.0;
     });
 
@@ -3557,11 +3578,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     return Obx(() {
       final isClockedIn = attendanceViewModel.isClockedIn.value;
 
-      // ── Elapsed display time ─────────────────────────────────────────────
-      String displayTime = _localElapsedTime;
-      if (displayTime == '00:00:00' && isClockedIn) {
-        displayTime = attendanceViewModel.elapsedTime.value;
-      }
+      // ── Elapsed display time: read only inside the small Obx around the clock text (H11) ──
 
       // ── Shift progress (display only) ────────────────────────────────────
       final now = DateTime.now();
@@ -3726,7 +3743,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                               FittedBox(
                                 fit: BoxFit.scaleDown,
                                 alignment: Alignment.centerLeft,
-                                child: Text(
+                                child: Obx(() {
+                                  var displayTime = _elapsedRx.value;
+                                  if (displayTime == '00:00:00') displayTime = attendanceViewModel.elapsedTime.value;
+                                  return Text(
                                   isClockedIn ? displayTime : DateFormat('hh:mm a').format(now),
                                   style: const TextStyle(
                                     fontSize: 46,
@@ -3736,7 +3756,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                     height: 1.1,
                                     fontFeatures: [FontFeature.tabularFigures()],
                                   ),
-                                ),
+                                );
+                                }),
                               ),
                             ],
                           ),
@@ -3763,7 +3784,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
-                                    shiftGone == null ? '—' : '${(shiftGone * 100).round()}%',
+                                    shiftGone == null ? '—' : shiftGone >= 1 ? 'Done' : '${(shiftGone * 100).round()}%',
                                     style: const TextStyle(
                                       fontSize: 18,
                                       fontWeight: FontWeight.w700,
@@ -3771,7 +3792,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                     ),
                                   ),
                                   Text(
-                                    'shift gone',
+                                    (shiftGone ?? 0) >= 1 ? 'shift over' : 'shift gone',   // v10.10: was "100% shift gone" in overtime
                                     style: TextStyle(
                                       fontSize: 9.5,
                                       color: Colors.white.withOpacity(0.75),
