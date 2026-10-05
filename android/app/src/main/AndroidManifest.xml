@@ -9,38 +9,33 @@
     <!-- Location Permissions -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
-    <!-- Storage Permissions -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <!-- v10.10 (audit L2): no storage, contacts, phone-number or phone-state permissions — nothing
+         in the app uses them, and Play review asks why they are requested -->
+    <!-- a plugin adds READ_EXTERNAL_STORAGE: only up to Android 12L (photo picking on old phones) -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"
+        tools:node="replace" />
     <!--    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />-->
 
     <!-- Other Permissions -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- System Permissions for Background Operation -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
-    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />  <!-- chat voice notes -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
     <!--    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />-->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- ✅ MQTT: Exact alarm for service restart -->
+    <!-- Exact alarms: automatic clock-out at shift end, break and selfie reminders -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!-- ✅ BIOMETRIC: Required by local_auth -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- USE_FINGERPRINT is the legacy API — keeps compatibility with Android 6–8 -->
     <uses-permission android:name="android.permission.USE_FINGERPRINT" />
-    <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
-    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS"/>
 
 
     <application
@@ -48,13 +43,7 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:enableOnBackInvokedCallback="true"
-        android:usesCleartextTraffic="true">
-
-        <service
-            android:name="com.metaxperts.GPS_Workforce_Monitor.UltraLocationService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="location" />
+        android:usesCleartextTraffic="false">
 
         <!-- ✅ OvertimeMonitorService — background/foreground/killed overtime cap monitor -->
         <service
@@ -79,32 +68,21 @@
             android:name=".GeofenceViolationNotificationService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="dataSync"
+            android:foregroundServiceType="location"
             android:stopWithTask="false" />
 
-        <!-- ✅ GEOFENCE VIOLATION RECEIVER
-             Restarts GeofenceViolationNotificationService after:
-               • Device reboot (BOOT_COMPLETED)
-               • App update (MY_PACKAGE_REPLACED)
-               • AlarmManager wakeup when app is killed (GEOFENCE_RESTART) -->
-        <receiver
-            android:name=".GeofenceViolationNotificationService$BootAndAlarmReceiver"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="com.metaxperts.GPS_Workforce_Monitor.GEOFENCE_RESTART" />
-            </intent-filter>
-        </receiver>
+        <!-- v10.10 (audit H8/H10): the geofence-violation restart receiver is removed — exported with a
+             custom action any app could send, and starting its dataSync service from BOOT_COMPLETED
+             is not allowed on Android 15. The service stays declared only so old installs can stop it. -->
 
         <!-- Boot Receiver to restart service after reboot -->
         <receiver
             android:name=".BootCompletedReceiver"
             android:enabled="true"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 
@@ -122,7 +100,7 @@
         <receiver
             android:name=".DateTimeChangeReceiver"
             android:enabled="true"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIME_CHANGED" />
@@ -197,6 +175,32 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
+        </intent>
+        <!-- v10.10 (audit H14): Android 11+ hides other apps unless declared — the Update (Play
+             Store), call, e-mail, map and SMS buttons did nothing -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="market" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
         </intent>
     </queries>
 </manifest>

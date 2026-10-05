@@ -6,30 +6,36 @@ import android.content.Intent
 
 class BootCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // v10.10 (spec §8): tracking also comes back after an app update while clocked in
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            if (prefs.getBoolean("flutter.isClockedIn", false) && !prefs.getBoolean("flutter.is_timer_frozen", false)) {
+                startSafely(context, LocationMonitorService::class.java)
+            }
+            return
+        }
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
             val isClockedIn = prefs.getBoolean("flutter.isClockedIn", false)
             val isFrozen = prefs.getBoolean("flutter.is_timer_frozen", false)
 
             if (isClockedIn && !isFrozen) {
-                val serviceIntent = Intent(context, LocationMonitorService::class.java)
-                context.startForegroundService(serviceIntent)
+                // v10.10 (audit P23): a refused start (Android 14+ without background location) must
+                // not throw out of the receiver before the power-off record below is saved
+                startSafely(context, LocationMonitorService::class.java)
 
                 // v10.5 (audit MEDIUM): Flutter writes it as flutter.<key> (the bare key never existed)
                 val otClockInTime = prefs.getString("flutter.overtime_session_clock_in_time", null)
                     ?: prefs.getString("overtime_session_clock_in_time", null)
                 if (!otClockInTime.isNullOrEmpty()) {
                     android.util.Log.d("BootReceiver", "⏰ [OT] Restoring OvertimeMonitorService after boot")
-                    val otIntent = Intent(context, OvertimeMonitorService::class.java)
-                    context.startForegroundService(otIntent)
+                    startSafely(context, OvertimeMonitorService::class.java)
                 }
 
                 try {
-                    val empId = prefs.getString("flutter.userId", null)
-                        ?: prefs.getString("flutter.user_id", null)
-                        ?: prefs.getString("flutter.emp_id", null)
-                        ?: prefs.getString("flutter.empId", null)
-                        ?: ""
+                    // v10.10 (audit P23): emp_id is stored as a number (Long) — getString threw here
+                    fun any(k: String): String? = try { prefs.all[k]?.toString()?.takeIf { it.isNotEmpty() } } catch (_: Exception) { null }
+                    val empId = any("flutter.userId") ?: any("flutter.user_id") ?: any("flutter.emp_id") ?: any("flutter.empId") ?: ""
 
                     val empName = prefs.getString("flutter.userName", null)
                         ?: prefs.getString("flutter.user_name", null)
@@ -72,6 +78,14 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     android.util.Log.e("BootReceiver", "❌ [POWER OFF BACKUP] Error: ${e.message}")
                 }
             }
+        }
+    }
+
+    private fun startSafely(context: Context, cls: Class<*>) {
+        try {
+            context.startForegroundService(Intent(context, cls))
+        } catch (e: Exception) {
+            android.util.Log.w("BootReceiver", "could not start ${cls.simpleName}: ${e.message}")
         }
     }
 }
