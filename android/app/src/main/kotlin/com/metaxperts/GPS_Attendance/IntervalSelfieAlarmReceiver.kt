@@ -178,6 +178,13 @@ class IntervalSelfieAlarmReceiver : BroadcastReceiver() {
             return
         }
 
+        // v10.10 (audit P15): no selfie prompt during a break (the Dart service skips it too) —
+        // a prompt nobody can answer was then counted as a missed check
+        if (prefs.getBoolean("flutter.isOnBreak", false) || prefs.getBoolean("flutter.break_is_on_break", false)) {
+            android.util.Log.d("IntervalSelfie", "☕ [INTERVAL SELFIE] On a break — skipping notification")
+            return
+        }
+
         // Guard: selfie already done for this interval
         val selfieDone = prefs.getBoolean(KEY_SELFIE_DONE, false)
         android.util.Log.d("IntervalSelfie",
@@ -195,7 +202,7 @@ class IntervalSelfieAlarmReceiver : BroadcastReceiver() {
             "⏰ [SHIFT GUARD] currentTime=$nowTimeStr  cached_end_time=\"$endTimeRaw\"")
 
         if (endTimeRaw.isNotEmpty()) {
-            val shiftEndMs = parseShiftEndToMs(endTimeRaw)
+            val shiftEndMs = parseShiftEndToMs(endTimeRaw, clockInMsOf(prefs))
             if (shiftEndMs != null) {
                 val shiftEndStr = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(shiftEndMs))
                 android.util.Log.d("IntervalSelfie",
@@ -429,7 +436,7 @@ class IntervalSelfieAlarmReceiver : BroadcastReceiver() {
                 }
 
                 // ── Parse shift end time ───────────────────────────────────────
-                val shiftEndMs: Long? = if (endTimeRaw.isNotEmpty()) parseShiftEndToMs(endTimeRaw) else null
+                val shiftEndMs: Long? = if (endTimeRaw.isNotEmpty()) parseShiftEndToMs(endTimeRaw, clockInMs) else null
 
                 val clockInStr2  = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(clockInMs))
                 val shiftEndStr2 = if (shiftEndMs != null)
@@ -611,7 +618,23 @@ class IntervalSelfieAlarmReceiver : BroadcastReceiver() {
          * and build a Long epoch-ms for TODAY at that wall-clock hour:minute.
          * Returns null if parsing fails.
          */
-        private fun parseShiftEndToMs(raw: String): Long? {
+        /** v10.10 (audit P14): the clock-in instant, to put a night shift's end on the next day. */
+        private fun clockInMsOf(prefs: android.content.SharedPreferences): Long? = try {
+            val s = prefs.getString(KEY_CLOCK_IN_TIME, "") ?: ""
+            if (s.isEmpty()) null else SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(s)?.time
+        } catch (_: Exception) { null }
+
+        /**
+         * The shift end on the clock-in's day — or the NEXT day when the end is at or before the
+         * clock-in (a night shift, e.g. 22:00 → 06:00). Before, it was always today's date, so on a
+         * night shift every alarm was skipped as "after shift end".
+         */
+        private fun parseShiftEndToMs(raw: String, clockInMs: Long? = null): Long? {
+            val sameDay = parseShiftEndClock(raw, clockInMs ?: System.currentTimeMillis()) ?: return null
+            return if (clockInMs != null && sameDay <= clockInMs) sameDay + 24L * 60 * 60 * 1000 else sameDay
+        }
+
+        private fun parseShiftEndClock(raw: String, dayMs: Long): Long? {
             return try {
                 val upper   = raw.trim().uppercase()
                 val isPM    = upper.contains("PM")
@@ -627,6 +650,7 @@ class IntervalSelfieAlarmReceiver : BroadcastReceiver() {
                 if (isAM && hour == 12) hour  = 0
 
                 val cal = Calendar.getInstance().apply {
+                    timeInMillis = dayMs
                     set(Calendar.HOUR_OF_DAY, hour)
                     set(Calendar.MINUTE,      minute)
                     set(Calendar.SECOND,      0)
