@@ -307,8 +307,10 @@ class WfOutbox {
         return;
       }
       if (res == _Res.dropped) dropped++;
-      await f.delete();
+      // v10.10 (audit M3): save the placeholder → file id map BEFORE deleting the sent record —
+      // a kill in between lost the mapping and later records went without their selfie
       await _writeMap(dir, secret, map);
+      await f.delete();
     }
     if (dropped > 0) debugPrint('📦 [OUTBOX] $key: $dropped record(s) refused (after sign-out / invalid)');
     if ((await _files(dir)).isEmpty) {
