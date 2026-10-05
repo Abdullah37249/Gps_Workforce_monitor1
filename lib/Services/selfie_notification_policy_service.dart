@@ -19,7 +19,7 @@ import 'package:path_provider/path_provider.dart';   // ✅ OFFLINE: Local path
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tzData;
 import 'package:timezone/timezone.dart' as tz;
-import '../../Services/remote_config_service.dart';
+import 'remote_config_service.dart';
 import 'wf_outbox.dart';
 
 import '../ui/app_toast.dart';

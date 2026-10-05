@@ -33,9 +33,6 @@ const String routeLogin = '/login';
 const String routeHome = '/home';
 const String routeCodeScreen = '/CodeScreen';
 const String routePermissions = '/permissions';
-const String routeCameraScreen = '/cameraScreen';
-const String routeLocationScreen = '/locationScreen';
-const String routeNotificationScreen = '/notificationScreen';
 
 // Version
 // v8.1: the app version comes from PackageInfo (pubspec) — no hard-coded copy.

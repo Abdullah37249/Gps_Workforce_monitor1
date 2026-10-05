@@ -1,6 +1,6 @@
 import 'dart:async';
-import '../../Services/Timezone check service.dart';
-import '../Pre clockin check dialog.dart';
+import '../../Services/timezone_check_service.dart';
+import '../pre_clockin_check_dialog.dart';
 import '../face_capture_screen.dart';
 import '../attendance_sync_dialog_screen.dart';
 import '../../Tracker/Fake_gps_log.dart';

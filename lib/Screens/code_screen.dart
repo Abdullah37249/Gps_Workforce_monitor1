@@ -8,11 +8,11 @@ import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../constants.dart';
+import '../constants.dart';
 import '../AppColors.dart';
 import '../ui/auth_flow.dart';
 import '../Database/db_helper.dart';
-import '../../Services/remote_config_service.dart';
+import '../Services/remote_config_service.dart';
 import '../Services/wf_company_check.dart';
 
 import '../ui/app_toast.dart';

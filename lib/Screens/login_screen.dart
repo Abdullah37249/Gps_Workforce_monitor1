@@ -3,9 +3,9 @@ import '../ui/app_ui.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../Services/biometric_service.dart';
-import '../../ViewModels/login_view_model.dart';
-import '../../constants.dart';
+import '../Services/biometric_service.dart';
+import '../ViewModels/login_view_model.dart';
+import '../constants.dart';
 import '../AppColors.dart';
 import '../ui/auth_flow.dart';
 import 'location_consent_dialog.dart';

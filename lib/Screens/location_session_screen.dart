@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 import '../AppColors.dart';
-import '../../Services/remote_config_service.dart';
+import '../Services/remote_config_service.dart';
 
 // ══════════════════════════════════════════════════════════════════════════════
 // MODEL

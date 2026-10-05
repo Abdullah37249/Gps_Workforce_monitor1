@@ -62,7 +62,7 @@ class BackgroundTracker {
   BackgroundTracker._internal();
 
   // Channel name kept as it is registered in MainActivity.kt.
-  static const _serviceChannel = MethodChannel('com.example.untitled2/mqtt_service');
+  static const _serviceChannel = MethodChannel('com.metaxperts.gps_workforce/service');
 
   Future<void> initialize() async {}
 

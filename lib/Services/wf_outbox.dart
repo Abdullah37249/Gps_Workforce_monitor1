@@ -35,7 +35,7 @@ import '../Repositories/attendance_out_repository.dart';
 import '../Repositories/attendance_repository.dart';
 import '../Tracker/Fake_gps_log.dart';
 import '../ViewModels/location_tracker_bulk_viewmodel.dart';
-import 'Timezone check service.dart';
+import 'timezone_check_service.dart';
 import 'auto_time_log_service.dart';
 import 'battery_sync.dart';
 import 'clockin_validation_log_service.dart';

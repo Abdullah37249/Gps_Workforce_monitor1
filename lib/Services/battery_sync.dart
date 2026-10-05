@@ -27,7 +27,7 @@ import 'wf_server.dart';
 class BatteryService {
   // ✅ FIXED: Match MainActivity.kt ka MQTT_CHANNEL
   static const MethodChannel _channel =
-  MethodChannel('com.example.untitled2/mqtt_service');
+  MethodChannel('com.metaxperts.gps_workforce/service');
 
   /// Returns "UNRESTRICTED" / "RESTRICTED" / "OPTIMIZED" / "UNKNOWN"
   static Future<String> getBatteryMode() async {

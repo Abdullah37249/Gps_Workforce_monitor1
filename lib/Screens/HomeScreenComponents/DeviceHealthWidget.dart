@@ -6,7 +6,7 @@ import 'package:geolocator/geolocator.dart' as geo;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:permission_handler/permission_handler.dart';
-import '../../../AppColors.dart';
+import '../../AppColors.dart';
 import '../../Services/background_location_permission.dart';
 
 import '../../ui/app_ui.dart';

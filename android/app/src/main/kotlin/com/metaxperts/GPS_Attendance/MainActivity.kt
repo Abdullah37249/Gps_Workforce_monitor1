@@ -29,7 +29,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstallListener {
 
     private val LOCATION_CHANNEL        = "com.metaxperts.GPS_Workforce_Monitor/location_monitor"
-    private val MQTT_CHANNEL            = "com.example.untitled2/mqtt_service"
+    private val SERVICE_CHANNEL            = "com.metaxperts.gps_workforce/service"
     private val SIM_CHANNEL             = "sim_info_channel"
     private val AUTO_TIME_CHANNEL       = "com.metaxperts.GPS_Workforce_Monitor/auto_time_check"
     private val PLAY_INTEGRITY_CHANNEL  = "play_integrity"
@@ -361,9 +361,9 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
             }
 
         // ══════════════════════════════════════════════════════════════════
-        // ✅ MQTT SERVICE CHANNEL - ADDED getBatteryMode HANDLER
+        // Service channel (start/stop the location service, battery mode) — v10.10: renamed from the old MQTT name
         // ══════════════════════════════════════════════════════════════════
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MQTT_CHANNEL)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SERVICE_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "startService" -> {

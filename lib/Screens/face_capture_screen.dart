@@ -57,7 +57,7 @@ import 'package:flutter/services.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-import '../../AppColors.dart';
+import '../AppColors.dart';
 
 // ── Tunable alignment thresholds ────────────────────────────────────────
 const double _kMinFaceAreaRatio = 0.08; // face too small in frame → "move closer"
