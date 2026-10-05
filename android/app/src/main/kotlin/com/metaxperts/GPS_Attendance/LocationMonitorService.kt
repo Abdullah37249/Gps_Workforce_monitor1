@@ -1092,12 +1092,14 @@ class LocationMonitorService : Service() {
             prefs.all[key]?.toString() ?: ""
         } catch (e: Exception) { "" }
 
-        var attendanceIdNative = safePrefString("flutter.attendanceId")
-        if (attendanceIdNative.isEmpty()) {
-            attendanceIdNative = safePrefString("flutter.currentAttendanceId")
-        }
+        // v10.10: the same order as Flutter (AttendanceOutViewModel): the live clock-in id first —
+        // "attendanceId" can still hold an older session's id
+        var attendanceIdNative = safePrefString("flutter.currentAttendanceId")
         if (attendanceIdNative.isEmpty()) {
             attendanceIdNative = safePrefString("flutter.clockInAttendanceId")
+        }
+        if (attendanceIdNative.isEmpty()) {
+            attendanceIdNative = safePrefString("flutter.attendanceId")
         }
 
         android.util.Log.d("LocationMonitor",

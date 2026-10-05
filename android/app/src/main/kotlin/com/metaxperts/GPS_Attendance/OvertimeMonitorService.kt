@@ -741,7 +741,15 @@ class OvertimeMonitorService : Service() {
         val timestamp = sdfFull.format(Date())
         val clockInTime = prefStr(prefs, "flutter.clockInTime")
 
-        val fastJson = """{"fast_attendanceId":"","fast_userId":"$deviceId","fast_clockOutTime":"$timestamp","fast_totalTime":"00:00:00","fast_totalDistance":0.0,"fast_reason":"$reason","fast_clockInTime":"$clockInTime"}"""
+        // v10.10 (audit P19): name the clock-in being closed. An empty fast_attendanceId reached the
+        // server as an orphan clock-out (the fix LocationMonitorService got in 9.x, now here too).
+        fun safePrefString(key: String): String = try {
+            prefs.all[key]?.toString() ?: ""
+        } catch (e: Exception) { "" }
+        val attendanceIdNative = listOf("flutter.currentAttendanceId", "flutter.clockInAttendanceId", "flutter.attendanceId")
+            .map { safePrefString(it) }.firstOrNull { it.isNotEmpty() } ?: ""
+        val empIdNative = safePrefString("flutter.emp_id")
+        val fastJson = """{"fast_attendanceId":"$attendanceIdNative","fast_empId":"$empIdNative","fast_userId":"$empIdNative","fast_clockOutTime":"$timestamp","fast_totalTime":"00:00:00","fast_totalDistance":0.0,"fast_reason":"$reason","fast_clockInTime":"$clockInTime"}"""
 
         Log.d(TAG, "📝 [OT CLOCKOUT] Writing SharedPreferences clockout data…")
         Log.d(TAG, "   reason     = $reason")

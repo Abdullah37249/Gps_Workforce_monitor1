@@ -171,6 +171,35 @@ class AttendanceOutViewModel extends GetxController {
   // PUBLIC – PRIMARY CLOCK-OUT (UPDATED with custom parameters)
   // ─────────────────────────────────────────────────────────────────────────
 
+  // v10.10 (audit H1): ONE clock-out per clock-in. The server always accepts an offline
+  // clock-out (§7.2), so a second one (auto + manual, a restored native clock-out, a double tap)
+  // was stored as a second record. A clock-out row for the clock-in's id means it is done.
+  static final Set<String> _outInProgress = <String>{};
+
+  Future<bool> _alreadyClockedOut(String id) async {
+    if (_outInProgress.contains(id)) return true;
+    try {
+      return await _repo.getById(id) != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // v10.10 (audit H2): no clock-in id on the phone → nothing of ours to close. Never invent an
+  // id (UNKWN_/FAST_ orphans reached the server); close the server's own session if we know it.
+  Future<void> _noClockInToClose(SharedPreferences prefs, String reason) async {
+    debugPrint('⚠️ [OutVM] clock-out ($reason) with no clock-in id — nothing local to close');
+    final sessionId = prefs.getString(WfApi.kSessionId);
+    if (sessionId != null && sessionId.isNotEmpty) {
+      try {
+        await WfApi.closeForeignSession(sessionId).timeout(const Duration(seconds: 20));
+      } catch (e) {
+        debugPrint('⚠️ [OutVM] closing server session $sessionId failed: $e');
+      }
+    }
+    await _inVM.clearClockInState();
+  }
+
   Future<void> clockOut({
     required String empId,
     DateTime? clockOutTime,
@@ -200,11 +229,11 @@ class AttendanceOutViewModel extends GetxController {
         shiftStart = DateTime.parse(clockInStr);
       } catch (e) {
         debugPrint('⚠️ [OutVM] clockOut — DateTime.parse failed for clockInStr="$clockInStr": $e');
-        shiftStart = outTime.subtract(const Duration(hours: 1));
+        shiftStart = outTime;   // v10.10 (H2): unknown → 0, never an invented hour (the server times the session)
       }
     } else {
-      debugPrint('⚠️ [OutVM] clockOut — clockInStr is null/empty; falling back to outTime - 1h');
-      shiftStart = outTime.subtract(const Duration(hours: 1));
+      debugPrint('⚠️ [OutVM] clockOut — clockInStr is null/empty; duration left to the server');
+      shiftStart = outTime;
     }
     debugPrint('🕐 [OutVM] clockOut shiftStart=$shiftStart | outTime=$outTime | diff=${outTime.difference(shiftStart)}');
     final String totalTime = _formatDuration(outTime.difference(shiftStart));
@@ -215,24 +244,28 @@ class AttendanceOutViewModel extends GetxController {
       shiftStart: shiftStart,
     );
 
-    // ✅ Battery consumption tracking
-    final int batteryUsed = await BatteryConsumptionService.getBatteryUsed();
-    await BatteryConsumptionService.clearClockInBattery();
-    debugPrint('🔋 [OutVM] Battery used this shift: $batteryUsed%');
-
     // ✅ USE THE SAME ATTENDANCE IN ID - NO CONVERSION
-    String attendanceOutId = attendanceOutIdOverride
+    final String attendanceOutId = attendanceOutIdOverride
         ?? prefs.getString(_keyCurrentId)      // live clock-in id (cleared at clock-out)
         ?? prefs.getString(_keyClockInAltId)
         ?? prefs.getString(_keyAttendanceId)   // may be stale from an older session
         ?? '';
-
     if (attendanceOutId.isEmpty) {
-      attendanceOutId = 'UNKWN_${DateTime.now().millisecondsSinceEpoch}';
-      debugPrint('⚠️ [OutVM] No attendanceId found — using fallback: $attendanceOutId');
-    } else {
-      debugPrint('✅ [OutVM] Using same ID as attendance IN: $attendanceOutId');
+      await _noClockInToClose(prefs, reason);
+      return;
     }
+    if (await _alreadyClockedOut(attendanceOutId)) {
+      debugPrint('🛡️ [OutVM] $attendanceOutId already clocked out — second clock-out ($reason) skipped');
+      await _clearInStateIfOwner(prefs, attendanceOutId);
+      return;
+    }
+    _outInProgress.add(attendanceOutId);
+    try {
+
+    // ✅ Battery consumption tracking
+    final int batteryUsed = await BatteryConsumptionService.getBatteryUsed();
+    await BatteryConsumptionService.clearClockInBattery();
+    debugPrint('🔋 [OutVM] Battery used this shift: $batteryUsed%');
 
     // ✅ Get location name (use custom if provided, otherwise get from prefs)
     String locationName = customLocationName ?? await _getLocationName();
@@ -315,6 +348,9 @@ class AttendanceOutViewModel extends GetxController {
     await _clearInStateIfOwner(prefs, attendanceOutId);
 
     debugPrint('✅ [OutVM] Clock-out complete.');
+    } finally {
+      _outInProgress.remove(attendanceOutId);
+    }
   }
 
   Future<void> _clearInStateIfOwner(SharedPreferences prefs, String outId) async {
@@ -356,15 +392,20 @@ class AttendanceOutViewModel extends GetxController {
     final String resolvedEmpId =
     empId.isNotEmpty ? empId : _safeEmpIdFromPrefs(prefs);
 
-    String attendanceOutId = prefs.getString(_keyCurrentId)      // live clock-in id first
+    final String attendanceOutId = prefs.getString(_keyCurrentId)      // live clock-in id first
         ?? prefs.getString(_keyClockInAltId)
         ?? prefs.getString(_keyAttendanceId)
         ?? '';
     if (attendanceOutId.isEmpty) {
-      attendanceOutId = 'FAST_${DateTime.now().millisecondsSinceEpoch}';
-      await prefs.setString('fastAttendanceId', attendanceOutId);
-      debugPrint('⚠️ [OutVM Fast] Generated fallback ID: $attendanceOutId');
+      await _noClockInToClose(prefs, reason);
+      return;
     }
+    if (await _alreadyClockedOut(attendanceOutId)) {
+      debugPrint('🛡️ [OutVM Fast] $attendanceOutId already clocked out — second clock-out ($reason) skipped');
+      await _clearInStateIfOwner(prefs, attendanceOutId);
+      return;
+    }
+    _outInProgress.add(attendanceOutId);   // until the row exists (then the DB check covers it)
 
     final String? resolvedClockInStr = clockInTimeStr ?? prefs.getString(_keyClockInTime);
     String totalTime = '00:00:00';
@@ -414,8 +455,9 @@ class AttendanceOutViewModel extends GetxController {
     AttendanceOutRepository.hold(attendanceOutId);
     try {
       await _repo.add(model);
-
+      _outInProgress.remove(attendanceOutId);
     } catch (e) {
+      _outInProgress.remove(attendanceOutId);
       AttendanceOutRepository.release(attendanceOutId);
       rethrow;
     }
@@ -650,9 +692,12 @@ class AttendanceOutViewModel extends GetxController {
 
         // Write the row straight from the blob. Re-running clockOut() fetched
         // TODAY's GPS/address and stamped it on a clock-out from another day.
-        final String restoreId = backupId.isNotEmpty
-            ? backupId
-            : 'UNKWN_${DateTime.now().millisecondsSinceEpoch}';
+        // v10.10 (H2): a backup without its clock-in id is not ours to invent one for
+        if (backupId.isEmpty) {
+          await _noClockInToClose(prefs, reason);
+          return;
+        }
+        final String restoreId = backupId;
         await _repo.add(AttendanceOutModel(
           attendance_out_id: restoreId,
           emp_id: empId.isNotEmpty ? empId : _safeEmpIdFromPrefs(prefs),
@@ -781,7 +826,28 @@ class AttendanceOutViewModel extends GetxController {
           : (prefs.getString(_keyAttendanceId) ??
           prefs.getString(_keyCurrentId) ??
           prefs.getString(_keyClockInAltId) ??
-          'FAST_${DateTime.now().millisecondsSinceEpoch}');
+          '');
+      Future<void> dropFastBlob() async {
+        await prefs.setBool(_keyHasFastData, false);
+        await prefs.remove(_keyFastData);
+        await prefs.remove(_keyFastClockOutTime);
+        await prefs.remove(_keyFastClockOutDist);
+        await prefs.remove(_keyFastClockOutReason);
+      }
+      // v10.10 (H2): never an invented id; (H1) a native clock-out of a clock-in the app already
+      // closed is the same clock-out — re-writing the row reset it to unsent and sent it twice
+      if (restoreId.isEmpty) {
+        await _noClockInToClose(prefs, reason);
+        await dropFastBlob();
+        return;
+      }
+      if (await _alreadyClockedOut(restoreId)) {
+        debugPrint('🛡️ [OutVM] fast restore: $restoreId already clocked out — native copy dropped');
+        await _postIfOnline(prefs, forId: restoreId);
+        await _clearInStateIfOwner(prefs, restoreId);
+        await dropFastBlob();
+        return;
+      }
       await _repo.add(AttendanceOutModel(
         attendance_out_id: restoreId,
         emp_id: empId,
