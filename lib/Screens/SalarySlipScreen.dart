@@ -1,1522 +1,184 @@
-// ════════════════════════════════════════════════════════════════════════════
-//  lib/Screens/salary_slip_screen.dart
-// ════════════════════════════════════════════════════════════════════════════
-
+// ═══════════════════════════════════════════════════════════════════════════
+// SalarySlipScreen.dart — my payslips (v7, owner 2026-09-30)
+//
+// From OUR server (replaces the old salaryslip/get on the Oracle server and
+// SalarySlipViewModel / SalarySlip model):
+//   • GET /mobile/payslips            — locked / paid payroll months
+//   • GET /mobile/payslips/:runId     — earnings, deductions, days
+//   • GET /mobile/payslips/:runId/pdf — the same payslip as the portal prints
+// Shown only when /config features.payslip is true (company plan).
+// ═══════════════════════════════════════════════════════════════════════════
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import '../ui/app_ui.dart';
-import 'package:flutter/services.dart';
-import 'package:get/get.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
+import 'package:open_file/open_file.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../AppColors.dart';
-import '../Models/salary_slip_model.dart';
-import '../ViewModels/salary_slip_view_model.dart';
+import '../Services/wf_api.dart';
+import '../ui/app_ui.dart';
+import 'SelfService/self_service_ui.dart';
 
-// ── Document colour palette — brand gradient theme ───────────────────────────
-const _kDocBg      = Color(0xFFEDF1EF);   // light cyan-tinted background
-const _kDocRow1    = Color(0xFFE1F2EC);   // alternate row — soft cyan tint
-const _kDocDivider = Color(0xFF3DAF93);   // divider — muted cyan
-
-// Semantic aliases that map to AppColors brand tokens
-// (keeps all widget references working without touching widget code)
-const _kDocBlue   = AppColors.primary;    // deep navy — headings, values
-const _kDocAccent = AppColors.cyan;       // cyan — labels, lines
-
-// ════════════════════════════════════════════════════════════════════════════
-//  LIST SCREEN
-// ════════════════════════════════════════════════════════════════════════════
-class SalarySlipScreen extends StatelessWidget {
+class SalarySlipScreen extends StatefulWidget {
   const SalarySlipScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final vm = Get.put(SalarySlipViewModel());
-
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-    ));
-
-    return Scaffold(
-      backgroundColor: AppColors.surface,
-      body: Column(
-        children: [
-          _SalaryHeader(vm: vm),
-          _ColumnLabels(),
-          Expanded(
-            child: Obx(() {
-              if (vm.isLoading.value) return _LoadingView();
-              if (vm.errorMessage.value.isNotEmpty) {
-                return _ErrorView(
-                  message: vm.errorMessage.value,
-                  onRetry: vm.fetchSalarySlips,
-                );
-              }
-              if (vm.slips.isEmpty) {
-                return _EmptyView(onRefresh: vm.fetchSalarySlips);
-              }
-              return RefreshIndicator(
-                color: AppColors.cyan,
-                onRefresh: vm.fetchSalarySlips,
-                child: ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  physics: const BouncingScrollPhysics(
-                      parent: AlwaysScrollableScrollPhysics()),
-                  itemCount: vm.slips.length,
-                  itemBuilder: (ctx, i) =>
-                      _SlipRow(slip: vm.slips[i], index: i),
-                ),
-              );
-            }),
-          ),
-        ],
-      ),
-    );
-  }
+  State<SalarySlipScreen> createState() => _SalarySlipScreenState();
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-//  HEADER
-// ═══════════════════════════════════════════════════════════════════════════
-class _SalaryHeader extends StatelessWidget {
-  final SalarySlipViewModel vm;
-  const _SalaryHeader({required this.vm});
+class _SalarySlipScreenState extends State<SalarySlipScreen> {
+  bool _loading = true;
+  Object? _error;
+  List<Map<String, dynamic>> _items = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final j = await WfSelf.payslips();
+      if (!mounted) return;   // v10.5: the screen may be closed by now
+      setState(() {
+        _items = [for (final i in (j['items'] as List? ?? const [])) Map<String, dynamic>.from(i as Map)];
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;   // v10.5: the screen may be closed by now
+      setState(() { _error = e; _loading = false; });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return AppBanner(
-      eyebrow: 'My account',
-      title: 'Salary slips',
-      subtitle: 'Monthly payroll records',
-      leading: BannerBackButton(onTap: () => Get.back()),
-      action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: vm.fetchSalarySlips),
-    );
-  }
-
-
-
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  COLUMN LABELS — Month | Monthly Salary | Net Payable | Salary Paid
-// ═══════════════════════════════════════════════════════════════════════════
-class _ColumnLabels extends StatelessWidget {
-  const _ColumnLabels();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.primary.withOpacity(0.08),
-            AppColors.cyan.withOpacity(0.06),
-          ],
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-        ),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.cyan.withOpacity(0.25)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 4,
-            child: Text('MONTH',
-                style: TextStyle(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.primary,
-                  letterSpacing: 0.5,
-                )),
-          ),
-          Expanded(
-            flex: 3,
-            child: Text('SALARY',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.primary,
-                  letterSpacing: 0.4,
-                )),
-          ),
-          Expanded(
-            flex: 3,
-            child: Text('NET PAY',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.primary,
-                  letterSpacing: 0.4,
-                )),
-          ),
-          Expanded(
-            flex: 3,
-            child: Text('SAL. PAID',
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.primary,
-                  letterSpacing: 0.4,
-                )),
-          ),
-          const SizedBox(width: 62),
-        ],
-      ),
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  SLIP ROW — Month | Monthly Salary | Net Payable | Salary Paid
-// ═══════════════════════════════════════════════════════════════════════════
-class _SlipRow extends StatelessWidget {
-  final SalarySlip slip;
-  final int index;
-  const _SlipRow({required this.slip, required this.index});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 5),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.cyan.withOpacity(0.22)),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-
-            // ── MONTH BADGE + LABEL ───────────────────────────────────────
-            Expanded(
-              flex: 4,
-              child: Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      gradient: AppColors.brandGradient,
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      _parseMonthShort(slip.month),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 7),
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _parseMonthFull(slip.month),
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          _parseYear(slip.month),
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            _divider(),
-
-            // ── MONTHLY SALARY ────────────────────────────────────────────
-            Expanded(
-              flex: 3,
-              child: _amountCol(
-                label: 'SALARY',
-                value: _fmt(slip.monthlySalary),
-                color: AppColors.skyBlueDk,
-                align: CrossAxisAlignment.center,
-              ),
-            ),
-
-            _divider(),
-
-            // ── NET PAYABLE ───────────────────────────────────────────────
-            Expanded(
-              flex: 3,
-              child: _amountCol(
-                label: 'NET PAY',
-                value: _fmt(slip.netPayableAmount),
-                color: AppColors.primary,
-                align: CrossAxisAlignment.center,
-                bold: true,
-              ),
-            ),
-
-            _divider(),
-
-            // ── TOTAL SALARY PAID ─────────────────────────────────────────
-            Expanded(
-              flex: 3,
-              child: _amountCol(
-                label: 'SAL. PAID',
-                value: _fmt(slip.totalSalaryPaid),
-                color: slip.totalSalaryPaid > 0
-                    ? const Color(0xFF0B6B57)
-                    : const Color(0xFFB42318),
-                align: CrossAxisAlignment.end,
-                bold: true,
-              ),
-            ),
-
-            const SizedBox(width: 8),
-
-            // ── VIEW BUTTON ───────────────────────────────────────────────
-            GestureDetector(
-              onTap: () => Get.to(
-                    () => SalarySlipDetailScreen(slip: slip),
-                transition: Transition.rightToLeft,
-                duration: const Duration(milliseconds: 300),
-              ),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                decoration: BoxDecoration(
-                  gradient: AppColors.brandGradient,
-                  borderRadius: BorderRadius.circular(10),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.cyan.withOpacity(0.30),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: const Text(
-                  'View',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _divider() => Container(
-    width: 1,
-    height: 34,
-    margin: const EdgeInsets.symmetric(horizontal: 6),
-    color: AppColors.cyan.withOpacity(0.22),
-  );
-
-  Widget _amountCol({
-    required String label,
-    required String value,
-    required Color color,
-    required CrossAxisAlignment align,
-    bool bold = false,
-  }) {
-    return Column(
-      crossAxisAlignment: align,
-      mainAxisSize: MainAxisSize.min,
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'Payroll', title: 'My payslips', subtitle: 'Salary of each month after payroll is final'),
+      onRefresh: _load,
       children: [
-        Text(label,
-            style: TextStyle(
-              fontSize: 8,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textSecondary,
-              letterSpacing: 0.5,
-            )),
-        const SizedBox(height: 3),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: bold ? FontWeight.w900 : FontWeight.w700,
-            color: color,
-          ),
-        ),
+        const SizedBox(height: AppUi.overlap),
+        if (_loading)
+          const AppLoadingList()
+        else if (_error != null)
+          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        else if (_items.isEmpty)
+          const AppCard(child: AppEmptyState(icon: Icons.receipt_long_rounded, title: 'No payslips yet', message: 'Your payslip shows here once the month\'s payroll is final.'))
+        else
+          for (final p in _items)
+            AppCard(
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SalarySlipDetailScreen(runId: '${p['runId']}', month: '${p['month']}'))),
+              child: Row(children: [
+                DateBlock(date: '${p['month']}-01', fallbackIcon: Icons.receipt_long_rounded),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(niceMonth(p['month']) + (p['runType'] == 'final_pay' ? ' · final pay' : ''), style: AppUi.title),
+                    Text('Gross ${money(p['gross'], p['currency'])} · Deductions ${money(p['deductions'], p['currency'])}', style: AppUi.caption),
+                  ]),
+                ),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text(money(p['net'], p['currency']), style: AppUi.mono.copyWith(fontSize: 15, fontWeight: FontWeight.w700)),
+                  StatusChip(label: p['status'] == 'paid' ? 'Paid' : 'Final', tone: p['status'] == 'paid' ? ChipTone.success : ChipTone.info),
+                ]),
+              ]),
+            ),
       ],
     );
   }
-
-  String _parseMonthShort(String m) {
-    try {
-      if (m.contains('-')) {
-        final parts = m.split('-');
-        const months = ['', 'JAN','FEB','MAR','APR','MAY','JUN',
-          'JUL','AUG','SEP','OCT','NOV','DEC'];
-        if (parts[0].length == 4) {
-          final idx = int.tryParse(parts[1]) ?? 0;
-          if (idx >= 1 && idx <= 12) return months[idx];
-        }
-      }
-    } catch (_) {}
-    return m.length > 3 ? m.substring(0, 3).toUpperCase() : m.toUpperCase();
-  }
-
-  String _parseMonthFull(String m) {
-    try {
-      if (m.contains('-')) {
-        final parts = m.split('-');
-        const months = ['', 'January','February','March','April','May','June',
-          'July','August','September','October','November','December'];
-        if (parts[0].length == 4) {
-          final idx = int.tryParse(parts[1]) ?? 0;
-          if (idx >= 1 && idx <= 12) return months[idx];
-        }
-      }
-    } catch (_) {}
-    return m;
-  }
-
-  String _parseYear(String m) {
-    try {
-      if (m.contains('-')) {
-        final parts = m.split('-');
-        if (parts[0].length == 4) return parts[0];
-        if (parts.length >= 2 && parts[1].length == 4) return parts[1];
-      }
-    } catch (_) {}
-    return '';
-  }
 }
 
-
-// ════════════════════════════════════════════════════════════════════════════
-//  FULL-SCREEN SALARY SLIP DETAIL
-// ════════════════════════════════════════════════════════════════════════════
 class SalarySlipDetailScreen extends StatefulWidget {
-  final SalarySlip slip;
-  const SalarySlipDetailScreen({super.key, required this.slip});
+  final String runId;
+  final String month;
+  const SalarySlipDetailScreen({super.key, required this.runId, required this.month});
 
   @override
   State<SalarySlipDetailScreen> createState() => _SalarySlipDetailScreenState();
 }
 
 class _SalarySlipDetailScreenState extends State<SalarySlipDetailScreen> {
-  bool _pdfGenerating = false;
+  Map<String, dynamic>? _p;
+  Object? _error;
+  bool _pdfBusy = false;
 
-  // ── PDF Generation ────────────────────────────────────────────────────────
-  Future<void> _generateAndSharePdf() async {
-    setState(() => _pdfGenerating = true);
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
     try {
-      final slip = widget.slip;
-      final pdf = pw.Document();
-
-      // ── Colours ─────────────────────────────────────────────────────────
-      final navyColor   = PdfColor.fromHex('#1A3A6B');
-      final cyanColor   = PdfColor.fromHex('#06B6D4');
-      final rowTint     = PdfColor.fromHex('#D6F0F0');
-      final rowWhite    = PdfColor.fromHex('#F0FBFB');
-      final greyText    = PdfColor.fromHex('#6B7280');
-      final greenColor  = PdfColor.fromHex('#1B8A4C');
-      final redColor    = PdfColor.fromHex('#D32F2F');
-
-      // ── Helper formatters ────────────────────────────────────────────────
-      String fmtD(double v) {
-        if (v >= 1000) {
-          final s = v.toStringAsFixed(0);
-          final buf = StringBuffer();
-          int cnt = 0;
-          for (int i = s.length - 1; i >= 0; i--) {
-            if (cnt > 0 && cnt % 3 == 0) buf.write(',');
-            buf.write(s[i]);
-            cnt++;
-          }
-          return buf.toString().split('').reversed.join('');
-        }
-        return v.toStringAsFixed(2);
-      }
-
-      // ── Table row builder ─────────────────────────────────────────────────
-      pw.TableRow tableRow(String label, String value, int index,
-          {bool boldValue = false, PdfColor? valueColor}) {
-        return pw.TableRow(
-          decoration: pw.BoxDecoration(
-              color: index.isEven ? rowTint : rowWhite),
-          children: [
-            pw.Padding(
-              padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: pw.Text(label,
-                  style: pw.TextStyle(
-                    fontSize: 9,
-                    color: greyText,
-                    fontWeight: pw.FontWeight.normal,
-                  )),
-            ),
-            pw.Padding(
-              padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: pw.Text(value,
-                  textAlign: pw.TextAlign.right,
-                  style: pw.TextStyle(
-                    fontSize: 9,
-                    color: valueColor ?? navyColor,
-                    fontWeight: boldValue
-                        ? pw.FontWeight.bold
-                        : pw.FontWeight.normal,
-                  )),
-            ),
-          ],
-        );
-      }
-
-      pdf.addPage(
-        pw.Page(
-          pageFormat: PdfPageFormat.a4,
-          margin: const pw.EdgeInsets.all(24),
-          build: (pw.Context ctx) {
-            return pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-              children: [
-
-                // ── TITLE ──────────────────────────────────────────────────
-                pw.Row(
-                  children: [
-                    pw.Expanded(child: pw.Divider(color: cyanColor, thickness: 1)),
-                    pw.SizedBox(width: 10),
-                    pw.Text('SALARY SLIP',
-                        style: pw.TextStyle(
-                          fontSize: 20,
-                          fontWeight: pw.FontWeight.bold,
-                          color: navyColor,
-                          letterSpacing: 3,
-                        )),
-                    pw.SizedBox(width: 10),
-                    pw.Expanded(child: pw.Divider(color: cyanColor, thickness: 1)),
-                  ],
-                ),
-                pw.SizedBox(height: 4),
-                pw.Divider(color: navyColor, thickness: 2.5),
-                pw.Divider(color: cyanColor, thickness: 0.5),
-                pw.SizedBox(height: 10),
-
-                // ── EMPLOYEE INFO ──────────────────────────────────────────
-                pw.Row(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Expanded(
-                      flex: 6,
-                      child: pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
-                        children: [
-                          _pdfInfoRow('Employee Code', slip.employeeCode, navyColor, cyanColor),
-                          _pdfInfoRow('Employee Name', slip.employeeName, navyColor, cyanColor),
-                          _pdfInfoRow('Designation', slip.designation, navyColor, cyanColor),
-                          _pdfInfoRow('Department', slip.depName, navyColor, cyanColor),
-                        ],
-                      ),
-                    ),
-                    pw.SizedBox(width: 20),
-                    pw.Expanded(
-                      flex: 4,
-                      child: pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
-                        children: [
-                          _pdfInfoRow('ID', 'SL-${slip.id}', navyColor, cyanColor),
-                          _pdfInfoRow('Month', slip.month, navyColor, cyanColor),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                pw.SizedBox(height: 10),
-                pw.Divider(color: cyanColor, thickness: 0.8),
-                pw.SizedBox(height: 10),
-
-                // ── EARNINGS / DEDUCTIONS ──────────────────────────────────
-                pw.Row(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    // EARNINGS
-                    pw.Expanded(
-                      child: pw.Column(
-                        children: [
-                          pw.Container(
-                            color: navyColor,
-                            padding: const pw.EdgeInsets.symmetric(vertical: 7),
-                            alignment: pw.Alignment.center,
-                            child: pw.Text('EARNINGS',
-                                style: pw.TextStyle(
-                                  color: PdfColors.white,
-                                  fontSize: 10,
-                                  fontWeight: pw.FontWeight.bold,
-                                  letterSpacing: 1.5,
-                                )),
-                          ),
-                          pw.Table(
-                            children: [
-                              tableRow('Monthly Salary', fmtD(slip.monthlySalary), 0, boldValue: true),
-                              tableRow('Gross Days', slip.grossDays.toStringAsFixed(0), 1),
-                              tableRow('Gross Salary', fmtD(slip.grossSalary), 2, boldValue: true),
-                              tableRow('OT Hours', slip.otHours, 3),
-                              tableRow('Allowance', fmtD(slip.allowance), 4, boldValue: true),
-                              tableRow('Total Increment', fmtD(slip.totalIncrement), 5, boldValue: true),
-                              tableRow('Arrear Amount', fmtD(slip.arearAmount), 6, boldValue: true),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    pw.SizedBox(width: 8),
-                    // DEDUCTIONS
-                    pw.Expanded(
-                      child: pw.Column(
-                        children: [
-                          pw.Container(
-                            color: navyColor,
-                            padding: const pw.EdgeInsets.symmetric(vertical: 7),
-                            alignment: pw.Alignment.center,
-                            child: pw.Text('DEDUCTIONS',
-                                style: pw.TextStyle(
-                                  color: PdfColors.white,
-                                  fontSize: 10,
-                                  fontWeight: pw.FontWeight.bold,
-                                  letterSpacing: 1.5,
-                                )),
-                          ),
-                          pw.Table(
-                            children: [
-
-                              tableRow('Late/Early Hrs', slip.lateShortHrs, 1, boldValue: true),
-                              tableRow('EOBI', fmtD(slip.eobi), 2, boldValue: true),
-                              tableRow('Monthly Tax', fmtD(slip.monthlyTax), 3, boldValue: true),
-                              tableRow('Deduction Amt', fmtD(slip.deductionAmount), 4, boldValue: true),
-                              tableRow('Temp. Adv. Amt', fmtD(slip.tempAdvAmount), 5, boldValue: true),
-                              tableRow('Long Term Amt', fmtD(slip.longTermAmount), 6, boldValue: true),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                pw.SizedBox(height: 10),
-
-                // ── NET SUMMARY BAR ────────────────────────────────────────
-                pw.Container(
-                  color: navyColor,
-                  padding: const pw.EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                  child: pw.Row(
-                    mainAxisAlignment: pw.MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _pdfSummaryCell('Net Salary', fmtD(slip.netSalary)),
-                      _pdfDividerCell(),
-                      _pdfSummaryCell('Net Payable', fmtD(slip.netPayableAmount)),
-                      _pdfDividerCell(),
-                      _pdfSummaryCell('Salary Paid', fmtD(slip.totalSalaryPaid)),
-                    ],
-                  ),
-                ),
-                pw.SizedBox(height: 10),
-
-                // ── BOTTOM DETAIL TABLE ────────────────────────────────────
-                pw.Table(
-                  border: pw.TableBorder.all(color: cyanColor, width: 0.5),
-                  children: [
-                    tableRow('Basic Salary', fmtD(slip.basicSalary), 0, boldValue: true),
-                    tableRow('Total Increment', fmtD(slip.totalIncrement), 1, boldValue: true),
-                    tableRow('Temp. Adv. Amount', fmtD(slip.tempAdvAmount), 2, boldValue: true),
-                    tableRow('Long Term Amount', fmtD(slip.longTermAmount), 3, boldValue: true),
-                    tableRow('Total Salary Paid', fmtD(slip.totalSalaryPaid), 4,
-                        boldValue: true,
-                        valueColor: slip.totalSalaryPaid > 0 ? greenColor : redColor),
-                  ],
-                ),
-              ],
-            );
-          },
-        ),
-      );
-
-      // ── Save to temp and share ────────────────────────────────────────────
-      final dir = await getTemporaryDirectory();
-      final fileName =
-          'Salary_Slip_${slip.employeeCode}_${slip.month.replaceAll('/', '-')}.pdf';
-      final file = File('${dir.path}/$fileName');
-      await file.writeAsBytes(await pdf.save());
-
-      await Share.shareXFiles(
-        [XFile(file.path)],
-        subject: 'Salary Slip - ${slip.employeeName} (${slip.month})',
-      );
+      final p = await WfSelf.payslip(widget.runId);
+      if (mounted) setState(() { _p = p; _error = null; });
     } catch (e) {
-      Get.snackbar(
-        'Error',
-        'Could not generate PDF: $e',
-        backgroundColor: Colors.red.shade50,
-        colorText: Colors.red.shade800,
-        snackPosition: SnackPosition.BOTTOM,
-      );
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  Future<void> _pdf() async {
+    setState(() => _pdfBusy = true);
+    try {
+      final (bytes, _) = await WfSelf.payslipPdf(widget.runId);
+      final dir = await getTemporaryDirectory();
+      final f = File('${dir.path}/payslip-${widget.month}.pdf');
+      await f.writeAsBytes(bytes);
+      await OpenFile.open(f.path);
+    } catch (e) {
+      if (mounted) showError(context, e);
     } finally {
-      if (mounted) setState(() => _pdfGenerating = false);
+      if (mounted) setState(() => _pdfBusy = false);
     }
   }
 
-  // PDF helper: info row
-  static pw.Widget _pdfInfoRow(
-      String label, String value, PdfColor navyColor, PdfColor cyanColor) {
-    return pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(vertical: 3),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          pw.Text(label,
-              style: pw.TextStyle(
-                fontSize: 8,
-                color: cyanColor,
-                fontWeight: pw.FontWeight.normal,
-              )),
-          pw.Text(value,
-              style: pw.TextStyle(
-                fontSize: 9.5,
-                color: navyColor,
-                fontWeight: pw.FontWeight.bold,
-              )),
-          pw.Divider(color: PdfColor.fromHex('#9FD8D8'), thickness: 0.4),
-        ],
-      ),
-    );
-  }
-
-  // PDF helper: summary cell
-  static pw.Widget _pdfSummaryCell(String label, String value) {
-    return pw.Column(
-      children: [
-        pw.Text(label,
-            style: pw.TextStyle(
-              fontSize: 8,
-              color: PdfColors.white,
-              fontWeight: pw.FontWeight.normal,
-            )),
-        pw.SizedBox(height: 3),
-        pw.Text(value,
-            style: pw.TextStyle(
-              fontSize: 13,
-              color: PdfColors.white,
-              fontWeight: pw.FontWeight.bold,
-            )),
-      ],
-    );
-  }
-
-  // PDF helper: vertical divider for summary bar
-  static pw.Widget _pdfDividerCell() {
-    return pw.Container(
-      width: 1,
-      height: 32,
-      color: PdfColors.white,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-    ));
-
-    return Scaffold(
-      backgroundColor: _kDocBg,
-      body: Column(
-        children: [
-          _DetailHeader(
-            slip: widget.slip,
-            onDownloadPdf: _generateAndSharePdf,
-            pdfGenerating: _pdfGenerating,
-          ),
-          Expanded(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(14, 16, 14, 32),
-              child: _SalaryDocument(slip: widget.slip),
-            ),
-          ),
-        ],
+    final p = _p;
+    final cur = p?['currency'];
+    final lines = [for (final l in (p?['lines'] as List? ?? const [])) Map<String, dynamic>.from(l as Map)];
+    final earnings = lines.where((l) => l['kind'] == 'earning').toList();
+    final deductions = lines.where((l) => l['kind'] == 'deduction').toList();
+    final days = Map<String, dynamic>.from(p?['days'] as Map? ?? const {});
+    return BannerScaffold(
+      banner: AppBanner(
+        eyebrow: 'Payslip',
+        title: niceMonth(widget.month),
+        subtitle: p == null ? null : 'Net pay ${money(p['net'], cur)}',
+        leading: const BannerBackButton(),
       ),
-    );
-  }
-}
-
-// ── Detail screen gradient header ────────────────────────────────────────────
-class _DetailHeader extends StatelessWidget {
-  final SalarySlip slip;
-  final VoidCallback onDownloadPdf;
-  final bool pdfGenerating;
-  const _DetailHeader({
-    required this.slip,
-    required this.onDownloadPdf,
-    required this.pdfGenerating,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return AppBanner(
-      eyebrow: 'Payroll document',
-      title: 'Salary slip',
-      subtitle: 'SL-${slip.id}',
-      leading: BannerBackButton(onTap: () => Get.back()),
-      action: BannerIconButton(
-        icon: pdfGenerating ? Icons.hourglass_top_rounded : Icons.picture_as_pdf_rounded,
-        tooltip: 'Download PDF',
-        onTap: pdfGenerating ? null : onDownloadPdf,
-      ),
-    );
-  }
-
-
-
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-//  SALARY SLIP DOCUMENT CARD
-// ════════════════════════════════════════════════════════════════════════════
-class _SalaryDocument extends StatelessWidget {
-  final SalarySlip slip;
-  const _SalaryDocument({required this.slip});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: _kDocBg,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _kDocAccent.withOpacity(0.35), width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cyan.withOpacity(0.18),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _TitleSection(slip: slip),
-          _EmployeeInfoSection(slip: slip),
-          _EarningsDeductionsTable(slip: slip),
-          _NetSummaryBar(slip: slip),
-          _BottomDetailTable(slip: slip),
-          const SizedBox(height: 24),
-        ],
-      ),
-    );
-  }
-}
-
-// ── 1. TITLE ─────────────────────────────────────────────────────────────────
-class _TitleSection extends StatelessWidget {
-  final SalarySlip slip;
-  const _TitleSection({required this.slip});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              // Left decorative line
-              Expanded(child: Container(height: 1.5, color: _kDocAccent)),
-              const SizedBox(width: 12),
-              // SALARY SLIP title
-              const Text(
-                'SALARY SLIP',
-                style: TextStyle(
-                  color: _kDocBlue,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 3,
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Right decorative line
-              Expanded(child: Container(height: 1.5, color: _kDocAccent)),
-              const SizedBox(width: 12),
-              // Company Logo placeholder
-              Container(
-                padding:
-                const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [AppColors.tealLight, AppColors.tealLight],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.business_rounded, color: Colors.white, size: 14),
-                    SizedBox(width: 4),
-                    Text(
-                      'Company',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            height: 3,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight],
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-              ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Container(height: 1, color: AppColors.cyan.withOpacity(0.30)),
-          const SizedBox(height: 14),
-        ],
-      ),
-    );
-  }
-}
-
-// ── 2. EMPLOYEE INFO ──────────────────────────────────────────────────────────
-class _EmployeeInfoSection extends StatelessWidget {
-  final SalarySlip slip;
-  const _EmployeeInfoSection({required this.slip});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Column(
-        children: [
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Left info column — takes 60% width
-                Expanded(
-                  flex: 6,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _InfoRow(label: 'Employee Code:', value: slip.employeeCode),
-                      const _RowDivider(),
-                      _InfoRow(label: 'Employee Name:', value: slip.employeeName),
-                      const _RowDivider(),
-                      _InfoRow(label: 'Designation:', value: slip.designation),
-                      const _RowDivider(),
-                      _InfoRow(label: 'Department:', value: slip.depName),
-                    ],
-                  ),
-                ),
-                // Vertical separator — auto height via IntrinsicHeight
-                Container(
-                  width: 1,
-                  color: _kDocAccent.withOpacity(0.40),
-                  margin: const EdgeInsets.symmetric(horizontal: 12),
-                ),
-                // Right info column — takes 40% width
-                Expanded(
-                  flex: 4,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _InfoRow(label: 'ID:', value: 'SL-${slip.id}'),
-                      const _RowDivider(),
-                      _InfoRow(label: 'Month:', value: slip.month),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          Container(
-            height: 1,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight],
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _InfoRow extends StatelessWidget {
-  final String label;
-  final String value;
-  const _InfoRow({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11,
-              color: _kDocAccent,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 1),
-          Text(
-            value,
-            softWrap: true,
-            style: const TextStyle(
-              fontSize: 12,
-              color: _kDocBlue,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RowDivider extends StatelessWidget {
-  const _RowDivider();
-  @override
-  Widget build(BuildContext context) =>
-      Container(height: 0.5, color: _kDocAccent.withOpacity(0.30));
-}
-
-// ── 3. EARNINGS / DEDUCTIONS TABLE ───────────────────────────────────────────
-class _EarningsDeductionsTable extends StatelessWidget {
-  final SalarySlip slip;
-  const _EarningsDeductionsTable({required this.slip});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 18, 14, 0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // EARNINGS column
-          Expanded(
-            child: _TableBlock(
-              title: 'EARNINGS',
-              rows: [
-                _TR('Monthly Salary:', _fmtV(slip.monthlySalary), bold: true),
-                _TR('Gross Days:', slip.grossDays.toStringAsFixed(0)),
-                _TR('Gross Salary:', _fmtV(slip.grossSalary), bold: true),
-                _TR('OT Hours:', slip.otHours),
-                _TR('Allowance:', _fmtV(slip.allowance), bold: true),
-                _TR('Total Increment:', _fmtV(slip.totalIncrement), bold: true),
-                _TR('Arrear Amount:', _fmtV(slip.arearAmount), bold: true),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          // DEDUCTIONS column
-          Expanded(
-            child: _TableBlock(
-              title: 'DEDUCTIONS',
-              rows: [
-
-                _TR('Late/Short Hrs:', slip.lateShortHrs, bold: true),
-                _TR('EOBI:', _fmtV(slip.eobi), bold: true),
-                _TR('Monthly Tax:', _fmtV(slip.monthlyTax), bold: true),
-                _TR('Deduction Amt:', _fmtV(slip.deductionAmount), bold: true),
-                _TR('Temp. Adv. Amt:', _fmtV(slip.tempAdvAmount), bold: true),
-                _TR('Long Term Amt:', _fmtV(slip.longTermAmount), bold: true),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// Simple row model
-class _TR {
-  final String label;
-  final String value;
-  final bool bold;
-  const _TR(this.label, this.value, {this.bold = false});
-}
-
-class _TableBlock extends StatelessWidget {
-  final String title;
-  final List<_TR> rows;
-  const _TableBlock({required this.title, required this.rows});
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: Column(
-        children: [
-          // ── Header ──
-          Container(
-            width: double.infinity,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight],
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-              ),
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            alignment: Alignment.center,
-            child: Text(
-              title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.5,
-              ),
-            ),
-          ),
-          // ── Rows ──
-          ...rows.asMap().entries.map((e) {
-            final i = e.key;
-            final row = e.value;
-            return Container(
-              color: i.isEven ? _kDocRow1 : const Color(0xFFF4F6F5),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(row.label,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Colors.grey[700],
-                          fontWeight: FontWeight.w500,
-                        )),
-                  ),
-                  Text(
-                    row.value,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight:
-                      row.bold ? FontWeight.w800 : FontWeight.w600,
-                      color: AppColors.primary,
-                    ),
-                  ),
+      bottomBar: AppBottomBar(child: AppButton(label: 'Download PDF', icon: Icons.picture_as_pdf_rounded, loading: _pdfBusy, onPressed: _pdfBusy ? null : _pdf)),
+      onRefresh: _load,
+      children: _error != null
+          ? [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)]
+          : p == null
+              ? const [AppLoadingList(count: 2)]
+              : [
+                  StatStrip(items: [
+                    StatItem(money(p['gross'], cur), 'Gross'),
+                    StatItem(money(p['deductions'], cur), 'Deductions', color: AppColors.error),
+                    StatItem(money(p['net'], cur), 'Net pay', color: AppColors.success),
+                  ]),
+                  SectionCard(title: 'Earnings', children: [for (final l in earnings) _line(l, cur)]),
+                  SectionCard(title: 'Deductions', children: deductions.isEmpty ? [Text('None', style: AppUi.caption)] : [for (final l in deductions) _line(l, cur)]),
+                  if (days.isNotEmpty)
+                    SectionCard(title: 'Days', children: [
+                      InfoRow('Days in the month', '${days['basis'] ?? '–'}'),
+                      InfoRow('Paid days', '${days['paid'] ?? '–'}'),
+                      if ((days['unpaid'] ?? 0) != 0) InfoRow('Unpaid days', '${days['unpaid']}'),
+                      if ((days['paidLeave'] ?? 0) != 0) InfoRow('Paid leave', '${days['paidLeave']}'),
+                      if ((days['absent'] ?? 0) != 0) InfoRow('Absent', '${days['absent']}', color: AppColors.error),
+                    ]),
                 ],
-              ),
-            );
-          }),
-        ],
-      ),
     );
   }
+
+  Widget _line(Map<String, dynamic> l, dynamic cur) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(children: [
+          Expanded(child: Text('${l['label']}${l['quantity'] != null ? ' (${l['quantity']})' : ''}', style: AppUi.body.copyWith(fontSize: 13.5))),
+          Text(money(l['amount'], cur), style: AppUi.mono.copyWith(fontSize: 13.5)),
+        ]),
+      );
 }
-
-// ── 4. NET SUMMARY BAR ────────────────────────────────────────────────────────
-class _NetSummaryBar extends StatelessWidget {
-  final SalarySlip slip;
-  const _NetSummaryBar({required this.slip});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 14, 14, 0),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight, AppColors.tealLight],
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-        ),
-        borderRadius: BorderRadius.circular(8),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cyan.withOpacity(0.30),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Padding(
-              padding:
-              const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('Net Salary',
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.80),
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.4,
-                      )),
-                  const SizedBox(height: 3),
-                  Text(
-                    _fmtV(slip.netSalary),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Container(width: 1, height: 40, color: Colors.white24),
-          Expanded(
-            child: Padding(
-              padding:
-              const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('Net Payable',
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.80),
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.4,
-                      )),
-                  const SizedBox(height: 3),
-                  Text(
-                    _fmtV(slip.netPayableAmount),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Container(width: 1, height: 40, color: Colors.white24),
-          Expanded(
-            child: Padding(
-              padding:
-              const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('Salary Paid',
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.80),
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.4,
-                      )),
-                  const SizedBox(height: 3),
-                  Text(
-                    _fmtV(slip.totalSalaryPaid),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── 5. BOTTOM DETAIL TABLE ────────────────────────────────────────────────────
-class _BottomDetailTable extends StatelessWidget {
-  final SalarySlip slip;
-  const _BottomDetailTable({required this.slip});
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = [
-      _TR('Basic Salary:', _fmtV(slip.basicSalary), bold: true),
-      _TR('Total Increment:', _fmtV(slip.totalIncrement), bold: true),
-      _TR('Temp. Adv. Amount:', _fmtV(slip.tempAdvAmount), bold: true),
-      _TR('Long Term Amount:', _fmtV(slip.longTermAmount), bold: true),
-      _TR('Total Salary Paid:', _fmtV(slip.totalSalaryPaid), bold: true),
-    ];
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-      child: Container(
-        decoration: BoxDecoration(
-          border: Border.all(color: _kDocAccent.withOpacity(0.35), width: 1),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Column(
-          children: rows.asMap().entries.map((e) {
-            final i = e.key;
-            final row = e.value;
-            final isLast = i == rows.length - 1;
-            return Container(
-              decoration: BoxDecoration(
-                color: i.isEven ? _kDocRow1 : const Color(0xFFF4F6F5),
-                borderRadius: isLast
-                    ? const BorderRadius.vertical(bottom: Radius.circular(7))
-                    : null,
-                border: !isLast
-                    ? Border(
-                    bottom: BorderSide(color: _kDocDivider, width: 0.8))
-                    : null,
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(row.label,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey[700],
-                          fontWeight: FontWeight.w500,
-                        )),
-                  ),
-                  Text(row.value,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight:
-                        row.bold ? FontWeight.w800 : FontWeight.w600,
-                        color: AppColors.primary,
-                      )),
-                ],
-              ),
-            );
-          }).toList(),
-        ),
-      ),
-    );
-  }
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-//  STATE WIDGETS
-// ════════════════════════════════════════════════════════════════════════════
-class _LoadingView extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          CircularProgressIndicator(color: AppColors.cyan, strokeWidth: 3),
-          const SizedBox(height: 16),
-          Text('Loading salary slips…',
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-              )),
-        ],
-      ),
-    );
-  }
-}
-
-class _ErrorView extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-  const _ErrorView({required this.message, required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        children: [
-          const SizedBox(height: 24),
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              color: Colors.red.withOpacity(0.08),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.wifi_off_rounded,
-                color: Colors.red, size: 34),
-          ),
-          const SizedBox(height: 14),
-          const Text('Couldn’t load data',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              )),
-          const SizedBox(height: 12),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.black87,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: SelectableText(
-              message,
-              style: const TextStyle(
-                color: Colors.greenAccent,
-                fontSize: 11,
-                fontFamily: 'monospace',
-                height: 1.5,
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton.icon(
-            onPressed: onRetry,
-            icon: const Icon(Icons.refresh_rounded, size: 18),
-            label: const Text('Retry'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.cyan,
-              foregroundColor: Colors.white,
-              padding:
-              const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10)),
-            ),
-          ),
-          const SizedBox(height: 24),
-        ],
-      ),
-    );
-  }
-}
-
-class _EmptyView extends StatelessWidget {
-  final VoidCallback onRefresh;
-  const _EmptyView({required this.onRefresh});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 80,
-            height: 80,
-            decoration: BoxDecoration(
-              color: AppColors.cyan.withOpacity(0.08),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(Icons.receipt_long_rounded,
-                color: AppColors.cyan.withOpacity(0.40), size: 38),
-          ),
-          const SizedBox(height: 16),
-          const Text('No salary slips yet',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              )),
-          const SizedBox(height: 8),
-          Text('Your payroll records will appear here',
-              style: TextStyle(
-                fontSize: 13,
-                color: AppColors.textSecondary,
-              )),
-          const SizedBox(height: 24),
-          GestureDetector(
-            onTap: onRefresh,
-            child: Container(
-              padding:
-              const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              decoration: BoxDecoration(
-                gradient: AppColors.brandGradient,
-                borderRadius: BorderRadius.circular(30),
-              ),
-              child: const Text('Refresh',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                  )),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-//  HELPERS
-// ════════════════════════════════════════════════════════════════════════════
-String _fmt(double v) {
-  if (v >= 1000) {
-    final s = v.toStringAsFixed(0);
-    final buf = StringBuffer();
-    int cnt = 0;
-    for (int i = s.length - 1; i >= 0; i--) {
-      if (cnt > 0 && cnt % 3 == 0) buf.write(',');
-      buf.write(s[i]);
-      cnt++;
-    }
-    return buf.toString().split('').reversed.join('');
-  }
-  return v.toStringAsFixed(2);
-}
-
-String _fmtV(double v) => _fmt(v);

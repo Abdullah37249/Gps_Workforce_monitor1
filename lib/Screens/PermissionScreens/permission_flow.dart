@@ -18,11 +18,7 @@ class _PermissionsFlowState extends State<PermissionsFlow> {
   int _currentIndex = 0;
   late PageController _pageController;
 
-  final List<Widget> _screens = [
-    const LocationScreen(),
-    const CameraScreen(),
-    const NotificationScreen(),
-  ];
+  static const int _pages = 3;   // v10.5: location, camera, notifications (the unused widget list is gone)
 
   @override
   void initState() {
@@ -37,7 +33,7 @@ class _PermissionsFlowState extends State<PermissionsFlow> {
   }
 
   void _nextPage() {
-    if (_currentIndex < _screens.length - 1) {
+    if (_currentIndex < _pages - 1) {
       _pageController.nextPage(
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeInOut,
@@ -67,7 +63,8 @@ class _PermissionsFlowState extends State<PermissionsFlow> {
             ],
           ),
           // ── Dot Indicator at bottom ─────────────────────────────
-          Positioned(
+          // Hidden: the route stepper in the header already shows the step.
+          if (false) Positioned(
             bottom: 30,
             left: 0,
             right: 0,
@@ -77,13 +74,12 @@ class _PermissionsFlowState extends State<PermissionsFlow> {
                 return AnimatedContainer(
                   duration: const Duration(milliseconds: 250),
                   margin: const EdgeInsets.symmetric(horizontal: 6),
-                  width: _currentIndex == index ? 24 : 8,
+                  width: _currentIndex == index ? 26 : 8,
                   height: 8,
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(4),
-                    color: _currentIndex == index
-                        ? AppColors.cyan
-                        : Colors.white.withOpacity(0.5),
+                    borderRadius: BorderRadius.circular(999),
+                    gradient: _currentIndex == index ? AppColors.primaryButtonGradient : null,
+                    color: _currentIndex == index ? null : AppColors.border,
                   ),
                 );
               }),

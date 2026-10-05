@@ -1,0 +1,174 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// fo_shop_detail_screen.dart — one shop (v10.0, D-98, MOBILE_API.md §20.2, §20.4)
+// Details, photo, my visits there (with flags), "Log visit here" and "Fix shop location"
+// (a correction that waits for a manager; the point moves only when approved).
+// ═══════════════════════════════════════════════════════════════════════════
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_field_ops.dart';
+import '../../ui/app_ui.dart';
+import '../SelfService/self_service_ui.dart';
+import 'fo_visit_form_screen.dart';
+import 'fo_widgets.dart';
+
+/// "Fix shop location": asks, takes a fresh GPS fix, sends the correction (or keeps it offline).
+Future<void> foFixLocation(BuildContext context, Map shop) async {
+  final note = TextEditingController();
+  final go = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+    title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [_popIcon(Icons.edit_location_alt_rounded, AppColors.tealLight), const Text('Fix shop location')]),
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text('Stand at the shop entrance. Your current position is sent to your office; the shop moves only when they approve it.',
+          style: AppUi.caption),
+      const SizedBox(height: 10),
+      TextField(controller: note, maxLength: 500, decoration: fieldDecoration('Note (optional)', hint: 'e.g. the shop is across the road')),
+    ]),
+    actions: [
+      TextButton(style: _popCancel, onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+      FilledButton(style: _popPrimary, onPressed: () => Navigator.pop(context, true), child: const Text('Send')),
+    ],
+  ));
+  if (go != true || !context.mounted) return;
+  try {
+    final fix = await FoFix.take();
+    final r = await WfFieldOps.fixLocation('${shop['id']}', {
+      'clientRef': WfApi.newRef(), 'lat': fix.lat, 'lng': fix.lng, 'accuracy': fix.accuracy, 'note': note.text.trim().isEmpty ? null : note.text.trim(),
+    });
+    if (context.mounted) {
+      showDone(context, r.queued ? 'Saved on this phone — it will be sent when you are online.' : 'Sent. Your office will approve the new location.');
+    }
+  } on WfApiError catch (e) {
+    if (context.mounted) showError(context, e.code == 'LOCATION_REQUEST_OPEN' ? const WfApiError(409, 'LOCATION_REQUEST_OPEN', 'A location correction for this shop is already waiting for approval.') : e);
+  } on FoFixError catch (e) {
+    if (context.mounted) showError(context, WfApiError(0, 'GPS', e.message));
+  } catch (e) {
+    if (context.mounted) showError(context, e);
+  }
+}
+
+class FoShopDetailScreen extends StatefulWidget {
+  final String shopId;
+  const FoShopDetailScreen({super.key, required this.shopId});
+  @override
+  State<FoShopDetailScreen> createState() => _FoShopDetailScreenState();
+}
+
+class _FoShopDetailScreenState extends State<FoShopDetailScreen> {
+  Map<String, dynamic>? _r;
+  Uint8List? _photo;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await WfFieldOps.shop(widget.shopId);
+      if (mounted) setState(() { _r = r; _error = null; });
+      if ((r['shop'] as Map?)?['has_photo'] == true && _photo == null) {
+        final (bytes, _) = await WfFieldOps.shopPhoto(widget.shopId);
+        if (mounted) setState(() => _photo = bytes);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = (_r?['shop'] as Map?)?.cast<String, dynamic>();
+    final visits = (_r?['myVisits'] as List?) ?? const [];
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'SHOP', title: s == null ? 'Shop' : foName(s), subtitle: s?['code']?.toString()),
+      onRefresh: _load,
+      bottomBar: s == null || s['status'] != 'active' && s['status'] != 'pending'
+          ? null
+          : AppBottomBar(child: AppButton(label: 'Log visit here', icon: Icons.add_location_alt_rounded, onPressed: () async {
+              final done = await Get.to(() => FoVisitFormScreen(shop: s));
+              if (done == true) _load();
+            })),
+      children: [
+        if (_error != null && s == null)
+          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        else if (s == null)
+          const AppLoadingList(count: 3)
+        else ...[
+          if (_photo != null)
+            ClipRRect(borderRadius: BorderRadius.circular(AppUi.rCard), child: Image.memory(_photo!, height: 180, fit: BoxFit.cover)),
+          AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            // The shop name is already in the banner: this card shows only the details + status.
+            Row(children: [
+              Expanded(child: Text('SHOP DETAILS', style: AppUi.overline)),
+              s['status'] == 'active'
+                  ? const StatusChip(label: 'Active', tone: ChipTone.success, icon: Icons.check_rounded)
+                  : StatusChip.auto(s['status'] == 'pending' ? 'Waiting for approval' : '${s['status']}'.capitalizeFirst ?? ''),
+            ]),
+            const SizedBox(height: 10),
+            for (final row in [
+              ('Type', s['type_name']), ('Owner', s['owner_name']), ('Phone', s['phone']), ('WhatsApp', s['whatsapp']),
+              ('Area', [s['area_name'], s['city_name']].where((e) => e != null).join(', ')), ('Address', s['address']),
+              ('Radius', s['radius_m'] == null ? null : '${s['radius_m']} m'),
+            ])
+              if (row.$2 != null && '${row.$2}'.isNotEmpty)
+                Padding(padding: const EdgeInsets.only(top: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  SizedBox(width: 84, child: Text(row.$1, style: AppUi.caption)),
+                  Expanded(child: Text('${row.$2}', maxLines: 3, overflow: TextOverflow.ellipsis,
+                      style: AppUi.body.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600))),
+                ])),
+          ])),
+          if (_r?['pendingLocationFix'] == true)
+            const AppInfoBanner(icon: Icons.hourglass_top_rounded, tone: InfoTone.info, message: 'A location correction for this shop is waiting for approval.')
+          else
+            AppButton(label: 'Fix shop location', icon: Icons.edit_location_alt_rounded, kind: AppButtonKind.secondary,
+                onPressed: () async { await foFixLocation(context, s); _load(); }),
+          Text('MY VISITS HERE', style: AppUi.overline),
+          if (visits.isEmpty)
+            Text('You have not visited this shop yet.', style: AppUi.caption)
+          else
+            for (final v in visits.cast<Map>())
+              AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text('${v['code']} · ${foWhen(v['visited_at'])}', style: AppUi.title.copyWith(fontSize: 13.5))),
+                  if (v['status'] == 'cancelled') const StatusChip(label: 'Cancelled', tone: ChipTone.danger),
+                ]),
+                Text('${foDistance(v['distance_m'])} from the shop${v['purpose'] != null ? ' · ${v['purpose']}' : ''}', style: AppUi.caption),
+                if (v['remarks'] != null) Text('${v['remarks']}', style: AppUi.body.copyWith(fontSize: 13)),
+                if ((v['flagLabels'] as List?)?.isNotEmpty == true) ...[const SizedBox(height: 6), FoFlagChips(v['flagLabels'] as List)],
+              ])),
+        ],
+      ],
+    );
+  }
+}
+
+
+// ── Pop-up style (shared look for every dialog in the app) ──────────────────
+final ButtonStyle _popCancel = TextButton.styleFrom(
+  foregroundColor: AppColors.textPrimary,
+  minimumSize: const Size(96, 48),
+  padding: const EdgeInsets.symmetric(horizontal: 20),
+  shape: StadiumBorder(side: BorderSide(color: AppColors.border)),
+  textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+);
+final ButtonStyle _popPrimary = FilledButton.styleFrom(
+  backgroundColor: AppColors.tealLight,
+  foregroundColor: Colors.white,
+  minimumSize: const Size(110, 48),
+  padding: const EdgeInsets.symmetric(horizontal: 22),
+  shape: const StadiumBorder(),
+  textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+);
+Widget _popIcon(IconData icon, Color color) => Container(
+      width: 56,
+      height: 56,
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(18)),
+      child: Icon(icon, size: 28, color: color),
+    );

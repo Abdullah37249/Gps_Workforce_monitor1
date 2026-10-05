@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 
+import '../Services/app_usage_service.dart';
 class DBHelper {
 
   static Database? _database;
@@ -55,6 +56,12 @@ class DBHelper {
 
   // ── DB init ────────────────────────────────────────────────────────────────
 
+  /// v9.3: close the open handle before the sign-out wipe deletes the file.
+  static Future<void> closeForWipe() async {
+    try { await _database?.close(); } catch (_) {}
+    _database = null;
+  }
+
   Future<Database> get database async {
     if (_database != null) return _database!;
     _database = await _initDB();
@@ -65,7 +72,7 @@ class DBHelper {
     String path = join(await getDatabasesPath(), dbName);
     return await openDatabase(
       path,
-      version: 21, // v21: attendance_mode (online/offline) on attendance_in/out
+      version: 25, // v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
     );
@@ -398,6 +405,52 @@ class DBHelper {
       }
       debugPrint('✅ [DB] v21 migration complete');
     }
+    // ── v22: the new server needs the fix's accuracy (Mobile API §3.5) ──────
+    if (oldVersion < 22) {
+      for (final col in ['accuracy REAL', 'speed REAL', 'bearing REAL', 'altitude REAL', 'is_mock INTEGER DEFAULT 0', 'battery INTEGER']) {
+        await _safeAlter(db, 'ALTER TABLE $locationTrackingTable ADD COLUMN $col',
+            '✅ [DB] v22 — $col added to $locationTrackingTable');
+      }
+      // Clock-ins / clock-outs the server refused only because the app sent
+      // "accuracyM": null (HTTP 400, fixed in this version) go back in the queue.
+      for (final t in [attendanceTable, attendanceOutTable]) {
+        await db.rawUpdate(
+          "UPDATE $t SET posted = 0, sync_attempts = 0 WHERE posted = 2 AND last_sync_error LIKE '%400%' AND last_sync_error LIKE '%accuracyM%'");
+      }
+      debugPrint('✅ [DB] v22 migration complete');
+    }
+    // ── v23: clock-ins refused only because consent was not yet on the server ──
+    if (oldVersion < 23) {
+      for (final t in [attendanceTable, attendanceOutTable]) {
+        await db.rawUpdate(
+          "UPDATE $t SET posted = 0, sync_attempts = 0 WHERE posted = 2 AND "
+          "(last_sync_error LIKE '%CONSENT_REQUIRED%' OR (last_sync_error LIKE '%400%' AND last_sync_error LIKE '%accuracyM%'))");
+      }
+      debugPrint('✅ [DB] v23 migration complete');
+    }
+    if (oldVersion < 25) await _addAtUtc(db);   // v10.6
+    // ── v24 (D-100, MOBILE_API §21.2): every point has its own seq, its GPS time and kind ──
+    if (oldVersion < 24) {
+      for (final col in ['seq INTEGER', 'at_utc TEXT', 'kind TEXT']) {
+        await _safeAlter(db, 'ALTER TABLE $locationTrackingTable ADD COLUMN $col', '✅ [DB] v24 — $col added to $locationTrackingTable');
+      }
+      // points already waiting keep the seq they were (or would have been) sent with: their id
+      await db.rawUpdate('UPDATE $locationTrackingTable SET seq = id WHERE seq IS NULL');
+      // points already accepted by the server are no longer kept (only unsent points stay)
+      await db.rawDelete('DELETE FROM $locationTrackingTable WHERE posted = 1');
+      await _createPointMeta(db, 0);
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_location_tracking_seq ON $locationTrackingTable(seq)');
+      debugPrint('✅ [DB] v24 migration complete');
+    }
+  }
+
+  /// `seq = base + id` (id = AUTOINCREMENT, atomic across isolates). A new database (new install,
+  /// or after the sign-out wipe) starts from the last seq this install used (pref
+  /// `wf_point_seq_last`, kept by the wipe), so numbers are never reused on this phone.
+  static const String pointSeqLastPref = 'wf_point_seq_last';
+  Future<void> _createPointMeta(Database db, int base) async {
+    await db.execute('CREATE TABLE IF NOT EXISTS wf_meta(key TEXT PRIMARY KEY, value TEXT)');
+    await db.insert('wf_meta', {'key': 'point_seq_base', 'value': '$base'}, conflictAlgorithm: ConflictAlgorithm.ignore);
   }
 
   /// Runs an ALTER TABLE. Only "duplicate column" (already applied) is
@@ -560,9 +613,28 @@ class DBHelper {
       designation           TEXT,
       company_code          TEXT,
       posted                INTEGER DEFAULT 0,
-      created_at            TEXT DEFAULT (datetime('now'))
+      created_at            TEXT DEFAULT (datetime('now')),
+      accuracy              REAL,
+      speed                 REAL,
+      bearing               REAL,
+      altitude              REAL,
+      is_mock               INTEGER DEFAULT 0,
+      battery               INTEGER,
+      seq                   INTEGER,
+      at_utc                TEXT,
+      kind                  TEXT
     )
     ''');
+    {
+      int base = 0;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.reload();
+        base = prefs.getInt(pointSeqLastPref) ?? 0;
+      } catch (_) {}
+      await _createPointMeta(db, base);
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_location_tracking_seq ON $locationTrackingTable(seq)');
+    }
 
     await db.execute('''
     CREATE TABLE IF NOT EXISTS $selfieLogTable(
@@ -617,6 +689,19 @@ class DBHelper {
       await db.execute('CREATE INDEX IF NOT EXISTS idx_power_off_events_company ON $powerOffEventsTable(company_code)');
     } catch (e) {
       debugPrint('⚠️ [DB] Index creation error: $e');
+    }    // v10.6 (audit 2): new databases get the at_utc columns at once
+    await _addAtUtc(db);
+  }
+
+  /// v10.6 (audit 2): every queued record keeps its exact instant (UTC ISO) in `at_utc`, written
+  /// when it is made and sent as `at`. Rows from before have none — they are read as before.
+  static const List<String> atUtcTables = [attendanceTable, attendanceOutTable, selfieLogTable, batteryEventsTable, powerOffEventsTable, fakeGpsTable];
+  Future<void> _addAtUtc(Database db) async {
+    Future<void> alter(String sql) async {
+      try { await _safeAlter(db, sql, '✅ [DB] v25 — $sql'); } catch (e) { debugPrint('⚠️ [DB] v25 skipped: $e'); }   // a table not made yet
+    }
+    for (final t in atUtcTables) {
+      await alter('ALTER TABLE $t ADD COLUMN at_utc TEXT');
     }
   }
 
@@ -778,14 +863,17 @@ class DBHelper {
   // ── ATTENDANCE_IN sync bookkeeping (v19) ──────────────────────────────────
   /// Records a failed attempt. [permanent] = server rejected the payload
   /// (4xx / data error) → posted=2 so it is not retried blindly.
+  /// v10.5 (audit 3): [rejected] = the server refused this record for good (409 GEOFENCE_REFUSED,
+  /// SELFIE_REQUIRED, TIMEZONE_NOT_ALLOWED, 400; clock-out NOT_CLOCKED_IN) → posted = 3, a final
+  /// state: never re-queued, never verified, never counted as waiting.
   Future<int> markInSyncFailure(String id, String error,
-      {bool permanent = false}) async {
+      {bool permanent = false, bool rejected = false}) async {
     final db = await database;
     final clipped = error.length > 400 ? error.substring(0, 400) : error;
     return await db.rawUpdate(
       'UPDATE $attendanceTable '
           'SET last_sync_error = ?, sync_attempts = COALESCE(sync_attempts, 0) + 1'
-          '${permanent ? ", posted = 2" : ""} '
+          '${rejected ? ", posted = 3" : permanent ? ", posted = 2" : ""} '
           'WHERE attendance_in_id = ?',
       [clipped, id],
     );
@@ -856,10 +944,16 @@ class DBHelper {
     final rows = await db.query(
       table,
       columns: [idColumn],
+      // v9.5: also re-check rows verified in the last 7 days — a "synced" row can be missing on the
+      // server (a 200 "duplicate" of another employee's record before the server fix); the server
+      // now checks per employee, and anything missing goes back to Pending and is sent again.
       where: _currentCompanyCode != null
-          ? 'posted = 1 AND verified_at IS NULL AND company_code = ?'
-          : 'posted = 1 AND verified_at IS NULL',
-      whereArgs: _currentCompanyCode != null ? [_currentCompanyCode] : null,
+          ? 'posted = 1 AND (verified_at IS NULL OR verified_at >= ?) AND company_code = ?'
+          : 'posted = 1 AND (verified_at IS NULL OR verified_at >= ?)',
+      whereArgs: [
+        DateTime.now().subtract(const Duration(days: 7)).toIso8601String(),
+        if (_currentCompanyCode != null) _currentCompanyCode,
+      ],
       orderBy: 'rowid DESC',
       limit: limit,
     );
@@ -899,13 +993,13 @@ class DBHelper {
   /// Records a failed attempt. [permanent] = server rejected the payload
   /// (4xx / ORA-xxxxx) so retrying the same bytes can never succeed → posted=2.
   Future<int> markOutSyncFailure(String id, String error,
-      {bool permanent = false}) async {
+      {bool permanent = false, bool rejected = false}) async {
     final db = await database;
     final clipped = error.length > 400 ? error.substring(0, 400) : error;
     return await db.rawUpdate(
       'UPDATE $attendanceOutTable '
           'SET last_sync_error = ?, sync_attempts = COALESCE(sync_attempts, 0) + 1'
-          '${permanent ? ", posted = 2" : ""} '
+          '${rejected ? ", posted = 3" : permanent ? ", posted = 2" : ""} '
           'WHERE attendance_out_id = ?',
       [clipped, id],
     );
@@ -1034,6 +1128,58 @@ class DBHelper {
     );
   }
 
+  // ── v10.2 (D-100, MOBILE_API §21.2): points saved first, sent in seq order, deleted after a 200 ──
+
+  /// Saves one point and returns its seq. Throws if it cannot be saved (never silently dropped).
+  Future<int> insertPoint(Map<String, dynamic> record) async {
+    final db = await database;
+    final data = Map<String, dynamic>.from(record)..remove('id');
+    if (_currentCompanyCode != null && data['company_code'] == null) data['company_code'] = _currentCompanyCode;
+    final seq = await db.transaction((txn) async {
+      final id = await txn.insert(locationTrackingTable, data);
+      final meta = await txn.query('wf_meta', where: 'key = ?', whereArgs: ['point_seq_base']);
+      final base = meta.isEmpty ? 0 : int.tryParse('${meta.first['value']}') ?? 0;
+      final seq = base + id;
+      await txn.update(locationTrackingTable, {'seq': seq}, where: 'id = ?', whereArgs: [id]);
+      return seq;
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (seq > (prefs.getInt(pointSeqLastPref) ?? 0)) await prefs.setInt(pointSeqLastPref, seq);
+    } catch (_) {}
+    await AppUsage.countPoint(); // "App usage today" card (display only)
+    return seq;
+  }
+
+  /// Points not yet accepted by the server, oldest seq first (only this company's).
+  Future<List<Map<String, dynamic>>> getUnsentPoints({int limit = 500}) async {
+    final db = await database;
+    final where = _currentCompanyCode != null ? 'posted = 0 AND company_code = ?' : 'posted = 0';
+    return db.query(locationTrackingTable, where: where, whereArgs: _currentCompanyCode != null ? [_currentCompanyCode] : null,
+        orderBy: 'coalesce(seq, id) ASC', limit: limit);
+  }
+
+  Future<int> getUnsentPointCount() async {
+    final db = await database;
+    final r = await db.rawQuery('SELECT COUNT(*) AS n FROM $locationTrackingTable WHERE posted = 0');
+    return r.first['n'] as int? ?? 0;
+  }
+
+  /// v10.5 (audit 13): a point the server refused on its own (400) — posted = 9, kept on the phone
+  /// for support but no longer sent or counted as waiting.
+  Future<void> quarantinePoint(int id, String why) async {
+    final db = await database;
+    await db.rawUpdate('UPDATE $locationTrackingTable SET posted = 9 WHERE id = ?', [id]);
+    debugPrint('🧪 [DB] point $id set aside: ${why.length > 120 ? why.substring(0, 120) : why}');
+  }
+
+  /// Only after a 200 for the batch that held them.
+  Future<int> deletePoints(List<int> ids) async {
+    if (ids.isEmpty) return 0;
+    final db = await database;
+    return db.rawDelete('DELETE FROM $locationTrackingTable WHERE id IN (${ids.map((_) => '?').join(',')})', ids);
+  }
+
   Future<int> markLocationTrackingAsPosted(List<int> ids) async {
     if (ids.isEmpty) return 0;
 
@@ -1081,6 +1227,7 @@ class DBHelper {
     final db = await database;
     final now = DateTime.now().toIso8601String();
     final id = await db.insert(batteryEventsTable, {
+      'at_utc': DateTime.now().toUtc().toIso8601String(),   // v10.6 (audit 2)
       'emp_id': empId,
       'emp_name': empName,
       'company_code': companyCode,
@@ -1119,6 +1266,7 @@ class DBHelper {
     required String empName,
     required String companyCode,
     required String eventTime,
+    String? atUtc,   // v10.6 (audit 2): the shutdown instant (UTC ISO)
   }) async {
     final db = await database;
     final id = await db.insert(powerOffEventsTable, {
@@ -1126,6 +1274,7 @@ class DBHelper {
       'emp_name': empName,
       'company_code': companyCode,
       'event_time': eventTime,
+      'at_utc': atUtc,
       'synced_time': null,
       'synced': 0,
     });
@@ -1154,6 +1303,29 @@ class DBHelper {
 
   /// Returns a map of label → unsynced count for every table that has pending
   /// items.  Used by SyncController to show real-time local DB pending data.
+  /// v10.5 (audit 13): clock records refused once (posted = 2, re-queued later) — still on the
+  /// phone and not on the server, so they count as "not sent" (posted = 3 = refused for good does not).
+  Future<int> countAttendanceRetry() async {
+    final db = await database;
+    var n = 0;
+    for (final t in [attendanceTable, attendanceOutTable]) {
+      try {
+        final r = await db.rawQuery('SELECT COUNT(*) AS c FROM $t WHERE posted = 2');
+        n += (r.first['c'] as int?) ?? 0;
+      } catch (_) {}
+    }
+    return n;
+  }
+
+  /// v10.5 (audit 13): at a sign-out the posted = 2 rows go into the kept store too (the server
+  /// decides there) instead of being deleted with the database.
+  Future<void> requeueAttendanceRetry() async {
+    final db = await database;
+    for (final t in [attendanceTable, attendanceOutTable]) {
+      try { await db.rawUpdate('UPDATE $t SET posted = 0 WHERE posted = 2'); } catch (_) {}
+    }
+  }
+
   Future<Map<String, int>> getUnpostedCountsFromDB() async {
     final db = await database;
     final Map<String, int> counts = {};

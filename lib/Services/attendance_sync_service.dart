@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -13,8 +12,9 @@ import '../Models/attendanceOut_model.dart';
 import '../Models/attendance_Model.dart';
 import '../Repositories/attendance_out_repository.dart';
 import '../Repositories/attendance_repository.dart';
-import '../Services/remote_config_service.dart';
 import '../Services/sync_report_service.dart';
+import '../Services/wf_api.dart';
+import 'wf_outbox.dart';
 
 /// Sync state of one half (IN or OUT) of a session.
 /// Mirrors the SQLite `posted` column: 0 pending, 1 synced, 2 failed.
@@ -122,7 +122,7 @@ class AttendanceSyncService {
 
   Future<bool> isOnline() async {
     try {
-      final r = await Connectivity().checkConnectivity();
+      final r = await WfNet.check();
       return r.isNotEmpty && r.any((e) => e != ConnectivityResult.none);
     } catch (_) {
       return true;
@@ -442,72 +442,67 @@ class AttendanceSyncService {
       return (verified: 0, requeued: 0, error: null);
     }
 
+    // New server (Mobile API §7.5): POST /attendance/verify with the clientRefs the
+    // app used when it sent each record (clock-in: ref('in|<id>'), clock-out:
+    // ref('out|<id>|<date>|<time>') from the same payload). The old server's
+    // attendanceverify/post never saw these records and always answered "not found",
+    // so every record was re-queued and stayed "Pending".
     int verified = 0, requeued = 0;
-    final ids = all.toList();
     try {
-      for (int i = 0; i < ids.length; i += 100) {
-        final chunk = ids.sublist(i, (i + 100).clamp(0, ids.length));
-        final resp = await http.post(
-          Uri.parse(RemoteConfigService.getAttendanceVerifyUrl()),
-          headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
-          body: jsonEncode({'emp_id': empId, 'company_code': companyCode, 'ids': chunk.join(',')}),
-        ).timeout(const Duration(seconds: 30));
+      final refToRow = <String, ({String table, String column, String id})>{};
+      if (inIds.isNotEmpty) {
+        // v10.5: the same seed as the clock-in itself (its date and time from 10.5 on)
+        await WfApi.loadRefV2();
+        final db = await _db.database;
+        final rows = await db.query(DBHelper.attendanceTable,
+            where: 'attendance_in_id IN (${List.filled(inIds.length, '?').join(',')})', whereArgs: inIds);
+        for (final r in rows) {
+          final id = r['attendance_in_id'].toString();
+          final p = _inRepo.refFields(AttendanceModel.fromMap(r));
+          refToRow[WfApi.ref(WfApi.clockInSeed(id, p['attendance_in_date'], p['attendance_in_time']))] =
+              (table: DBHelper.attendanceTable, column: 'attendance_in_id', id: id);
+        }
+      }
+      if (outIds.isNotEmpty) {
+        final db = await _db.database;
+        final rows = await db.query(DBHelper.attendanceOutTable,
+            where: 'attendance_out_id IN (${List.filled(outIds.length, '?').join(',')})', whereArgs: outIds);
+        for (final r in rows) {
+          final id = r['attendance_out_id'].toString();
+          final p = _outRepo.buildPayload(AttendanceOutModel.fromMap(r));
+          refToRow[WfApi.ref('out|$id|${p['attendance_out_date']}|${p['attendance_out_time']}')] =
+              (table: DBHelper.attendanceOutTable, column: 'attendance_out_id', id: id);
+        }
+      }
 
+      // Rows posted in the last 2 minutes are NOT re-queued when missing —
+      // they simply stay "unverified" and the next verify() pass picks them up.
+      final ls = await lastSyncAt();
+      final bool justPosted = ls != null && DateTime.now().difference(ls) < const Duration(minutes: 2);
+
+      final refs = refToRow.keys.toList();
+      for (int i = 0; i < refs.length; i += 500) {
+        final chunk = refs.sublist(i, (i + 500).clamp(0, refs.length));
+        final resp = await WfApi.post('/attendance/verify', {'refs': chunk}).timeout(const Duration(seconds: 30));
         if (resp.statusCode != 200) {
-          return (verified: verified, requeued: requeued,
-          error: 'Server error ${resp.statusCode} during verification.');
+          return (verified: verified, requeued: requeued, error: 'Server error ${resp.statusCode} during verification.');
         }
-        debugPrint('🔎 [AttendanceVerify] ids=${chunk.length} → ${resp.body.length > 400 ? resp.body.substring(0, 400) : resp.body}');
         final j = jsonDecode(resp.body);
-        if (j is! Map || (j['status'] ?? '').toString().toUpperCase() != 'SUCCESS') {
-          return (verified: verified, requeued: requeued,
-          error: 'Verification failed: ${j is Map ? j['status'] : resp.body}');
+        final found = <String, String>{};
+        for (final f in (j is Map ? (j['found'] as List? ?? const []) : const [])) {
+          if (f is Map) found[f['ref'].toString()] = (f['received_at'] ?? f['at'] ?? '').toString();
         }
-
-        Set<String> _split(dynamic v) => (v ?? '').toString()
-            .split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
-        Map<String, String> _times(dynamic v) {
-          final m = <String, String>{};
-          for (final pair in (v ?? '').toString().split(';')) {
-            final k = pair.indexOf('=');
-            if (k > 0) m[pair.substring(0, k).trim()] = pair.substring(k + 1).trim();
-          }
-          return m;
-        }
-        final inFound  = _split(j['in_found']);
-        final outFound = _split(j['out_found']);
-        final inTimes  = _times(j['in_time']);
-        final outTimes = _times(j['out_time']);
-
-        // Rows posted in the last 2 minutes are NOT re-queued when missing —
-        // the server may still be committing; they simply stay "unverified"
-        // and the next verify() pass picks them up.
-        final ls = await lastSyncAt();
-        final bool justPosted = ls != null &&
-            DateTime.now().difference(ls) < const Duration(minutes: 2);
-
-        for (final id in chunk) {
-          if (inIds.contains(id)) {
-            if (inFound.contains(id)) {
-              await _db.markVerified(DBHelper.attendanceTable, 'attendance_in_id', id,
-                  serverTime: inTimes[id]);
-              verified++;
-            } else if (!justPosted) {
-              await _db.markNotOnServer(DBHelper.attendanceTable, 'attendance_in_id', id);
-              requeued++;
-            }
-          }
-          if (outIds.contains(id)) {
-            if (outFound.contains(id)) {
-              await _db.markVerified(DBHelper.attendanceOutTable, 'attendance_out_id', id,
-                  serverTime: outTimes[id]);
-              verified++;
-            } else if (!justPosted) {
-              await _db.markNotOnServer(DBHelper.attendanceOutTable, 'attendance_out_id', id);
-              requeued++;
-            }
+        for (final ref in chunk) {
+          final row = refToRow[ref]!;
+          if (found.containsKey(ref)) {
+            await _db.markVerified(row.table, row.column, row.id, serverTime: found[ref]);
+            verified++;
+          } else if (!justPosted) {
+            await _db.markNotOnServer(row.table, row.column, row.id);
+            requeued++;
           }
         }
+        debugPrint('🔎 [AttendanceVerify] refs=${chunk.length} found=${found.length}');
       }
       await prefs.setString(_prefLastVerify, DateTime.now().toIso8601String());
       debugPrint('🔎 [AttendanceVerify] verified=$verified requeued=$requeued');

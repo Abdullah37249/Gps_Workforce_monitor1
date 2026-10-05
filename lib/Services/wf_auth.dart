@@ -1,0 +1,263 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:io';
+
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+import 'device_info_service.dart';
+import 'session_beacon_service.dart';
+import 'wf_company_check.dart';
+import 'wf_api.dart' show WfIds;
+import 'wf_server.dart';
+
+/// Result of POST /auth/sign-in (Mobile API v1 §4.2).
+class WfSignInResult {
+  final int status;                        // 0 = real network failure
+  final String code;                       // server error code
+  final String message;                    // text to show the user
+  final Map<String, dynamic>? employee;    // present on 200
+  final bool mustChangePassword;
+  final bool consentRequired;
+
+  const WfSignInResult(this.status, this.code, this.message,
+      {this.employee, this.mustChangePassword = false, this.consentRequired = false});
+
+  bool get ok => status == 200 && employee != null;
+}
+
+/// Token + auth for the new server.
+/// Token lives only in flutter_secure_storage (Mobile API v1 §4.2, §14).
+class WfAuth {
+  static const String baseUrl = WfServer.mobile;
+  static const _storage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
+  static const _kToken = 'wf_token';
+
+  static Future<String?> token() async {
+    try {
+      final t = await _storage.read(key: _kToken);
+      return (t == null || t.isEmpty) ? null : t;
+    } catch (e) {
+      debugPrint('⚠️ [WF AUTH] token read failed: $e');
+      return null;
+    }
+  }
+
+  static Future<void> saveToken(String t) async {
+    try {
+      await _storage.write(key: _kToken, value: t);
+    } catch (e) {
+      // Keystore data from an older install can be unreadable (BAD_DECRYPT):
+      // wipe the secure store once and write again.
+      debugPrint('⚠️ [WF AUTH] token write failed, resetting secure storage: $e');
+      await _storage.deleteAll();
+      await _storage.write(key: _kToken, value: t);
+    }
+  }
+
+  /// v9.3/9.4: everything in secure storage (token and any saved sign-in secrets) EXCEPT the
+  /// unsent-records stores of earlier sign-outs (keys starting with `wf_outbox_`).
+  static Future<void> clearAll() async {
+    try {
+      final all = await _storage.readAll();
+      for (final k in all.keys) {
+        // kept: unsent-records stores (9.4) and the remembered sign-in (9.6, D-96)
+        if (!k.startsWith('wf_outbox_') && !k.startsWith('wf_saved_')) await _storage.delete(key: k);
+      }
+    } catch (_) {}
+  }
+
+  // v9.4: small helpers for the unsent-records store (WfOutbox)
+  static Future<String?> secureRead(String k) async { try { return await _storage.read(key: k); } catch (_) { return null; } }
+  static Future<void> secureWrite(String k, String v) async { try { await _storage.write(key: k, value: v); } catch (_) {} }
+  static Future<void> secureDelete(String k) async { try { await _storage.delete(key: k); } catch (_) {} }
+
+  static Future<void> clearToken() async {
+    try {
+      await _storage.delete(key: _kToken);
+    } catch (e) {
+      debugPrint('⚠️ [WF AUTH] token delete failed: $e');
+    }
+  }
+
+  /// Headers for every request: X-App-Build (real versionCode), X-App-Version,
+  /// X-Install-Id, Accept, Content-Type, and Authorization: Bearer when signed in.
+  static Future<Map<String, String>> headers() async {
+    final h = await WfCompanyCheck.headers();
+    final t = await token();
+    if (t != null) h['Authorization'] = 'Bearer $t';
+    return h;
+  }
+
+  // ── POST /auth/sign-in ────────────────────────────────────────────────────
+  static Future<WfSignInResult> signIn({
+    required String companyCode,
+    required String employeeCode,
+    required String password,
+  }) async {
+    const unreachable = 'Could not connect to the server. Please check your internet connection and try again.';
+    http.Response r;
+    try {
+      final body = {
+        'companyCode': companyCode.trim().toUpperCase(),
+        'employeeCode': employeeCode.trim(),
+        'password': password,
+        'device': await _deviceBlock(),
+      };
+      // Sign-in carries no token (§3.1).
+      final h = await WfCompanyCheck.headers();
+      r = await http
+          .post(Uri.parse('$baseUrl/auth/sign-in'), headers: h, body: jsonEncode(body))
+          .timeout(const Duration(seconds: 30));
+    } on HandshakeException catch (e) {
+      debugPrint('❌ [SIGN-IN] SSL: $e');
+      return const WfSignInResult(0, 'NETWORK', '$unreachable (secure connection failed)');
+    } on TimeoutException catch (e) {
+      debugPrint('❌ [SIGN-IN] Timeout: $e');
+      return const WfSignInResult(0, 'NETWORK', '$unreachable (no answer in 30 seconds)');
+    } on SocketException catch (e) {
+      debugPrint('❌ [SIGN-IN] Socket: $e');
+      return WfSignInResult(0, 'NETWORK', '$unreachable (${e.osError?.message ?? e.message})');
+    } on http.ClientException catch (e) {
+      debugPrint('❌ [SIGN-IN] Client: $e');
+      return WfSignInResult(0, 'NETWORK', '$unreachable (${e.message})');
+    } catch (e) {
+      debugPrint('❌ [SIGN-IN] Unexpected error before request: $e');
+      return WfSignInResult(-1, 'APP_ERROR', 'Sign-in error on this phone: $e');
+    }
+
+    // v10.5 (audit 10): the answer holds the token — only the status is logged
+    debugPrint('📡 [SIGN-IN] → ${r.statusCode}');
+
+    dynamic data;
+    try {
+      data = r.body.isEmpty ? null : jsonDecode(r.body);
+    } catch (_) {
+      data = null;
+    }
+
+    if (r.statusCode == 200 && data is Map && data['token'] is String) {
+      try {
+        await saveToken(data['token'] as String);
+      } catch (e) {
+        debugPrint('❌ [SIGN-IN] Could not store token: $e');
+        return WfSignInResult(-1, 'APP_ERROR',
+            'Signed in, but this phone could not store the session securely: $e');
+      }
+      // v9.5: the employee identity for local ids and client refs
+      try {
+        final emp = data['employee'];
+        if (emp is Map && emp['id'] != null) await WfIds.set('${emp['id']}', emp['code']?.toString());
+      } catch (_) {}
+      // v9.4 (D-94): the old phone still has records not sent → told once on Home
+      try {
+        final prev = data['previousPhone'];
+        final prefs = await SharedPreferences.getInstance();
+        if (prev is Map && (int.tryParse('${prev['pending'] ?? 0}') ?? 0) > 0) {
+          await prefs.setString('wf_previous_phone', jsonEncode(prev));
+        } else {
+          await prefs.remove('wf_previous_phone');
+        }
+      } catch (_) {}
+      return WfSignInResult(200, 'OK', '',
+          employee: data['employee'] is Map
+              ? Map<String, dynamic>.from(data['employee'] as Map)
+              : <String, dynamic>{},
+          mustChangePassword: data['mustChangePassword'] == true,
+          consentRequired: data['consentRequired'] == true);
+    }
+
+    final code = (data is Map && data['code'] is String) ? data['code'] as String : 'ERROR';
+    final serverMsg = (data is Map && data['message'] is String) ? data['message'] as String : null;
+
+    // Messages per guide B.3 step 2 and Mobile API §4.2
+    switch (code) {
+      case 'INVALID_CREDENTIALS':
+        return WfSignInResult(r.statusCode, code, 'Wrong employee code or password.');
+      // v7: device authorization (owner 2026-09-30)
+      case 'DEVICE_NOT_AUTHORIZED':
+        return WfSignInResult(r.statusCode, code, serverMsg ??
+            'This phone is not authorized for your account. Ask your administrator to authorize this phone, then try again.');
+      case 'DEVICE_REJECTED':
+        return WfSignInResult(r.statusCode, code, serverMsg ??
+            'This phone was rejected for your account. Please use your authorized phone or contact your administrator.');
+      case 'RATE_LIMITED':
+        // v10.5: the server's own message and lock end (§4.2), not a fixed 15 minutes
+        final until = DateTime.tryParse('${data is Map ? data['lockedUntil'] ?? '' : ''}');
+        final at = until == null ? '' : ' (until ${DateFormat('hh:mm a').format(until.toLocal())})';
+        return WfSignInResult(r.statusCode, code, '${serverMsg ?? 'Too many wrong passwords. Try again later.'}$at');
+      case 'APP_UPDATE_REQUIRED':
+        return WfSignInResult(r.statusCode, code, serverMsg ?? 'Please update the app to continue.');
+    }
+    if (r.statusCode == 200) {
+      return const WfSignInResult(-1, 'BAD_RESPONSE',
+          'The server answered without a sign-in token. Please contact your administrator.');
+    }
+    if (r.statusCode >= 500) {
+      return WfSignInResult(r.statusCode, code, 'The server had a problem. Please try again later.');
+    }
+    // APP_ACCESS_OFF, ACCOUNT_FROZEN, TENANT_DEACTIVATED, others: show the server's message.
+    return WfSignInResult(r.statusCode, code,
+        serverMsg ?? 'Sign-in failed (HTTP ${r.statusCode}).');
+  }
+
+  // ── POST /auth/sign-out (no body) ─────────────────────────────────────────
+  /// Returns the HTTP status (0 = network failure).
+  /// v9.4 (D-94): `pending` = records this phone still has to send for this employee
+  /// (the server keeps a send-only pass for 7 days); `{}` = everything was sent.
+  static Future<int> signOut({String? withToken, Map<String, int>? pending}) async {
+    final t = withToken ?? await token();
+    if (t == null) return 401; // nothing to revoke
+    try {
+      final h = await WfCompanyCheck.headers();
+      h['Authorization'] = 'Bearer $t';
+      h['Content-Type'] = 'application/json';
+      final r = await http
+          .post(Uri.parse('$baseUrl/auth/sign-out'), headers: h, body: jsonEncode({'pending': pending ?? const <String, int>{}}))
+          .timeout(const Duration(seconds: 10));
+      debugPrint('🚪 [SIGN-OUT] → ${r.statusCode}');
+      return r.statusCode;
+    } on SocketException {
+      return 0;
+    } on TimeoutException {
+      return 0;
+    } on HandshakeException {
+      return 0;
+    } on http.ClientException {
+      return 0;
+    }
+  }
+
+  // ── device block for sign-in (§4.2) ──────────────────────────────────────
+  static Future<Map<String, dynamic>> _deviceBlock() async {
+    // v7: Android ID (deviceId), maker, SDK level and the details the app
+    // collects (storage, RAM, screen …) — the server authorizes phones by the
+    // Android ID, so the same phone signs in again after a sign-out or reinstall.
+    final device = <String, dynamic>{
+      ...await DeviceInfoService.identity(),
+      'installId': await SessionBeaconService.installId(),
+    };
+    // sim only if the phone permission was already given (§4.2)
+    try {
+      if (await Permission.phone.isGranted.timeout(const Duration(seconds: 3))) {
+        const simChannel = MethodChannel('sim_info_channel');
+        final sim = await simChannel.invokeMethod<String>('getSimInfo').timeout(const Duration(seconds: 3));
+        if (sim != null && sim.isNotEmpty) device['sim'] = sim;
+      }
+    } catch (_) {}
+    try {
+      final push = await FirebaseMessaging.instance.getToken().timeout(const Duration(seconds: 5));
+      if (push != null && push.isNotEmpty) device['pushToken'] = push;
+    } catch (_) {}
+    return device;
+  }
+}

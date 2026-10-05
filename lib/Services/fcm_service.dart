@@ -1,3 +1,5 @@
+import 'wf_api.dart';
+import 'wf_auth.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -14,12 +16,13 @@ import '../Models/LoginModels/login_models.dart';
 import '../Repositories/LoginRepositories/login_repository.dart';
 import '../ViewModels/login_view_model.dart';
 import '../constants.dart';
+import 'wf_server.dart';
 
 // ── Backend endpoints (FCM only — separate from Remote Config managed URLs) ──
 const String kFcmTokenPostUrl =
-    'http://oracle.metaxperts.net/ords/gps_workforce/FCMTokenPost/post/';
+    '${WfServer.mobile}/push-token';
 const String kFcmTokenPutUrl =
-    'http://oracle.metaxperts.net/ords/gps_workforce/FCMTokenUpdate/put/';
+    '${WfServer.mobile}/push-token';
 
 // ── SharedPreferences keys owned by this service ──
 const String prefFcmRegisteredToken = 'fcm_registered_token'; // last token accepted by backend
@@ -299,7 +302,8 @@ class FcmService extends GetxService with WidgetsBindingObserver {
         '')
         .trim();
 
-    if (userId.isEmpty || empId == null || empId == 0 || company.isEmpty) {
+    // v10.5 (audit 9): signed in = a token; the old numeric id may be 0 on the new server
+    if (userId.isEmpty || company.isEmpty || await WfAuth.token() == null) {
       debugPrint('⚠️ [FCM] incomplete identity userId="$userId" empId=$empId company="$company"');
       return null;
     }
@@ -430,8 +434,7 @@ class FcmService extends GetxService with WidgetsBindingObserver {
 
   Future<bool> _post(Map<String, dynamic> id, String token) async {
     try {
-      final res = await http
-          .post(Uri.parse(kFcmTokenPostUrl),
+      final res = await WfApi.pushToken(Uri.parse(kFcmTokenPostUrl),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode(_body(id, token)))
           .timeout(const Duration(seconds: 20));
@@ -445,8 +448,7 @@ class FcmService extends GetxService with WidgetsBindingObserver {
 
   Future<bool> _put(Map<String, dynamic> id, String token) async {
     try {
-      final res = await http
-          .put(Uri.parse(kFcmTokenPutUrl),
+      final res = await WfApi.pushToken(Uri.parse(kFcmTokenPutUrl),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode(_body(id, token)))
           .timeout(const Duration(seconds: 20));
@@ -467,6 +469,13 @@ class FcmService extends GetxService with WidgetsBindingObserver {
   Future<void> handleMessage(RemoteMessage message, {required String source}) async {
     try {
       final data = message.data;
+
+      // New server push: RELOAD_CONFIG / SYNC_NOW / SIGN_OUT / NOTICE / UPDATE_APP
+      final String wfType = (data['type'] ?? '').toString().trim().toUpperCase();
+      if (const ['RELOAD_CONFIG', 'SYNC_NOW', 'SIGN_OUT', 'NOTICE', 'UPDATE_APP'].contains(wfType)) {
+        await WfApi.handleCommand(wfType);
+        return;
+      }
       debugPrint('📨 [FCM-$source] data=$data');
 
       if (!_isRefreshSignal(data)) {
@@ -594,10 +603,7 @@ class FcmService extends GetxService with WidgetsBindingObserver {
     if (user.timekeeper != null) {
       final raw = user.timekeeper!.trim().toLowerCase();
       final tk  = raw == 'yes' || raw == '1' || raw == 'true';
-      await prefs.setBool(prefIsTimekeeper, tk);
-      if (Get.isRegistered<LoginViewModel>()) {
-        Get.find<LoginViewModel>().isTimekeeper.value = tk;
-      }
+      debugPrint('⏱️ [TIMEKEEPER] old employee field ignored: $tk (v8.1: /config only)');
     }
 
     // (d) GetX: replace currentUser with the fresh model (keeps password/

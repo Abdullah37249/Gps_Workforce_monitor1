@@ -8,13 +8,23 @@ import '../Services/attendance_sync_service.dart';
 import '../ViewModels/attendance_out_view_model.dart';
 import '../ViewModels/attendance_view_model.dart';
 import 'sync_status_card_screen.dart' show SyncController;
+import '../AppColors.dart';
+import '../ui/app_ui.dart' show AppButton;
 
+import '../ui/app_toast.dart';
 /// Shows every Clock-in → Clock-out session on the device with its sync
 /// status, and runs the sync with live progress when "Sync Now" is tapped.
 ///
 /// Usage:  await AttendanceSyncDialog.show(context);
+///         final go = await AttendanceSyncDialog.runBeforeClockOut(context);
+///
+/// v10.6 (audit): the ONE sync dialog — it replaces PreClockOutSyncDialog. Before a clock-out
+/// ([forClockOut]) it opens only when records are not server-verified yet, sends and verifies
+/// them ("Sync & Clock Out"), retries once after 30 s, and always lets the employee continue
+/// ("Clock out anyway": the records stay safe on the phone and are sent later).
 class AttendanceSyncDialog extends StatefulWidget {
-  const AttendanceSyncDialog({super.key});
+  final bool forClockOut;
+  const AttendanceSyncDialog({super.key, this.forClockOut = false});
 
   static Future<void> show(BuildContext context) {
     return showDialog(
@@ -24,23 +34,36 @@ class AttendanceSyncDialog extends StatefulWidget {
     );
   }
 
+  /// true = go on with the clock-out, false = the employee closed the dialog.
+  static Future<bool> runBeforeClockOut(BuildContext context) async {
+    final sessions = await AttendanceSyncService.instance.loadSessions();
+    if (sessions.every((s) => s.isConfirmed)) return true;
+    if (!context.mounted) return true;
+    final r = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AttendanceSyncDialog(forClockOut: true),
+    );
+    return r ?? false;
+  }
+
   @override
   State<AttendanceSyncDialog> createState() => _AttendanceSyncDialogState();
 }
 
 class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
   // Palette (matches SyncStatusCard)
-  static const _bg        = Color(0xFFFFFFFF);
-  static const _border    = Color(0xFFD5DDDA);
-  static const _textPri   = Color(0xFF0F1F1B);
-  static const _textSec   = Color(0xFF1C43A8);
-  static const _primary   = Color(0xFF0B6B57);
-  static const _green     = Color(0xFF11652F);
-  static const _greenSoft = Color(0xFFDDF3E6);
-  static const _red       = Color(0xFFB42318);
-  static const _redSoft   = Color(0xFFFBE0E0);
-  static const _amber     = Color(0xFFB45309);
-  static const _amberSoft = Color(0xFFFDEBCF);
+  static Color get _bg => AppColors.cardBg;
+  static Color get _border => AppColors.divider;
+  static Color get _textPri => AppColors.textPrimary;
+  static Color get _textSec => AppColors.textSecondary;
+  static Color get _primary => AppColors.tealLight;
+  static Color get _green => AppColors.success;
+  static Color get _greenSoft => AppColors.successBg;
+  static Color get _red => AppColors.error;
+  static Color get _redSoft => AppColors.errorBg;
+  static Color get _amber => AppColors.warning;
+  static Color get _amberSoft => AppColors.warningBg;
 
   final _svc = AttendanceSyncService.instance;
 
@@ -54,6 +77,10 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
   bool _verifying = false;
   DateTime? _lastVerified;
   DateTime? _lastSync;
+  // clock-out mode (was PreClockOutSyncDialog)
+  int _attempt = 0;
+  bool _allowProceed = false;
+  Timer? _retryTimer;
 
   @override
   void initState() {
@@ -64,6 +91,7 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
   @override
   void dispose() {
     _sub?.cancel();
+    _retryTimer?.cancel();
     super.dispose();
   }
 
@@ -78,15 +106,26 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
       _lastSync = ls;
       _loading = false;
     });
+    if (widget.forClockOut && _attempt == 0 && !await _svc.isOnline() && mounted) {
+      setState(() {
+        _banner = 'You are offline. These records are saved on this device and will sync '
+            'automatically when internet is available. You can clock out now.';
+        _bannerIsError = true;
+        _allowProceed = true;
+      });
+    }
   }
 
   /// Sync Now: post pending rows, then verify. If nothing is left to post but
   /// some rows are synced-but-unverified, just verify.
   Future<void> _startSyncAndVerify() async {
+    _attempt++;
+    _retryTimer?.cancel();
     if (_sessions.any((s) => s.needsSync)) {
       await _startSync();          // _onFinished() runs verify afterwards
     } else {
       await _startVerify();
+      if (widget.forClockOut && mounted) await _clockOutCheck();
     }
   }
 
@@ -125,10 +164,12 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
     if (_syncing) return;
 
     if (!await _svc.isOnline()) {
+      if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
         _banner = 'Sync failed. No internet connection. '
             'Please check your internet connection and try again.';
         _bannerIsError = true;
+        _allowProceed = true;
       });
       return;
     }
@@ -165,6 +206,27 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
     );
   }
 
+  /// v10.6 (clock-out mode): everything verified → continue the clock-out; otherwise say so,
+  /// allow "Clock out anyway" and retry once after 30 s.
+  Future<void> _clockOutCheck() async {
+    if (_pending == 0) {
+      setState(() { _banner = 'All records synced and verified. Clocking out…'; _bannerIsError = false; });
+      await Future.delayed(const Duration(milliseconds: 900));
+      if (mounted) Navigator.of(context).pop(true);
+      return;
+    }
+    setState(() {
+      _allowProceed = true;
+      _bannerIsError = true;
+      _banner = '$_pending record${_pending == 1 ? '' : 's'} could not be verified yet. They are safe on this '
+          'device and will be sent automatically.${_attempt < 2 ? ' Trying again in 30 s…' : ''}';
+    });
+    if (_attempt < 2) {
+      _retryTimer = Timer(const Duration(seconds: 30), () { if (mounted) _startSyncAndVerify(); });
+    }
+
+  }
+
   Future<void> _onFinished() async {
     // Refresh VM lists so the rest of the app reflects the new posted flags.
     try {
@@ -185,10 +247,15 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
     // Home-screen Sync Status card refreshes immediately.
     if (Get.isRegistered<SyncController>()) SyncController.to.refreshPending();
 
+    if (widget.forClockOut) {
+      await _clockOutCheck();
+      return;
+    }
+
     // Employee notification (visible even after the dialog closes).
     final summary = AttendanceSyncService.summary(_sessions);
     final bool allOk = _pending == 0;
-    Get.snackbar(
+    AppToast.getSnackbar(
       allOk ? '✅ Attendance Synced' : '⚠️ Attendance Sync',
       summary,
       snackPosition: SnackPosition.TOP,
@@ -204,20 +271,21 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
       backgroundColor: Colors.transparent,
       elevation: 0,
       child: Container(
         constraints: BoxConstraints(maxHeight: size.height * 0.86, maxWidth: 560),
         decoration: BoxDecoration(
           color: _bg,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(28),
           border: Border.all(color: _border),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.12),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
+              color: const Color(0xFF083C32).withOpacity(0.22),
+              blurRadius: 30,
+              spreadRadius: -6,
+              offset: const Offset(0, 12),
             ),
           ],
         ),
@@ -228,9 +296,7 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
             _summaryBar(),
             if (_progress != null) _progressBar(),
             if (_banner != null) _bannerBox(),
-            const Divider(height: 1, color: _border),
             Flexible(child: _list()),
-            const Divider(height: 1, color: _border),
             _footer(),
           ],
         ),
@@ -240,8 +306,9 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
 
   Widget _header() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 16, 8, 8),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(20, 22, 12, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
             padding: const EdgeInsets.all(8),
@@ -249,14 +316,14 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
               color: _primary.withOpacity(0.10),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.sync_rounded, color: _primary, size: 20),
+            child: Icon(Icons.sync_rounded, color: _primary, size: 20),
           ),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Attendance sync',
+                Text(widget.forClockOut ? 'Before you clock out' : 'Attendance sync',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _textPri)),
                 Text('All pending records • today\'s synced records',
                     style: TextStyle(fontSize: 11.5, color: _textSec)),
@@ -267,15 +334,21 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
             tooltip: 'Verify with server',
             onPressed: (_syncing || _verifying || _loading) ? null : () => _startVerify(),
             icon: _verifying
-                ? const SizedBox(width: 18, height: 18,
+                ? SizedBox(width: 18, height: 18,
                 child: CircularProgressIndicator(strokeWidth: 2, color: _primary))
-                : const Icon(Icons.verified_outlined, color: _primary),
+                : Icon(Icons.verified_outlined, color: _primary),
           ),
           IconButton(
             tooltip: 'Close',
-            onPressed: _syncing ? null : () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close_rounded, color: _textSec),
+            onPressed: _syncing ? null : () => Navigator.of(context).pop(widget.forClockOut ? false : null),
+            icon: Icon(Icons.close_rounded, color: _textSec),
           ),
+          const SizedBox(height: 12),
+          Text('Attendance sync',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: AppColors.textPrimary)),
+          const SizedBox(height: 8),
+          Text('All pending records • today\'s synced records',
+              style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary)),
         ],
       ),
     );
@@ -285,24 +358,25 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
     Widget chip(String label, int n, Color fg, Color bg) => Expanded(
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 3),
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14)),
         child: Column(
           children: [
-            Text('$n', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: fg)),
-            Text(label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: fg)),
+            Text('$n', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w300, height: 1.1, color: fg)),
+            const SizedBox(height: 2),
+            Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: fg)),
           ],
         ),
       ),
     );
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      padding: const EdgeInsets.fromLTRB(17, 0, 17, 10),
       child: Column(
         children: [
           Row(
             children: [
-              chip('Total',   _total,   _textPri, const Color(0xFFF4F6F5)),
+              chip('Total',   _total,   _textPri, AppColors.surface),
               chip('Synced',  _synced,  _green,   _greenSoft),
               chip('Pending', _pending, _amber,   _amberSoft),
             ],
@@ -310,17 +384,17 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
           const SizedBox(height: 6),
           Row(
             children: [
-              const Icon(Icons.sync_rounded, size: 12, color: _textSec),
+              Icon(Icons.sync_rounded, size: 12, color: _textSec),
               const SizedBox(width: 4),
               Expanded(
                 child: Text('Last sync: ${_fmt(_lastSync)}',
-                    style: const TextStyle(fontSize: 10.5, color: _textSec)),
+                    style: TextStyle(fontSize: 11.5, color: _textSec)),
               ),
-              const Icon(Icons.verified_outlined, size: 12, color: _textSec),
+              Icon(Icons.verified_outlined, size: 12, color: _textSec),
               const SizedBox(width: 4),
               Expanded(
                 child: Text('Server verified: ${_fmt(_lastVerified)}',
-                    style: const TextStyle(fontSize: 10.5, color: _textSec)),
+                    style: TextStyle(fontSize: 11.5, color: _textSec)),
               ),
             ],
           ),
@@ -333,7 +407,7 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
                   child: LinearProgressIndicator(
                     value: _total == 0 ? 1 : _synced / _total,
                     minHeight: 8,
-                    backgroundColor: const Color(0xFFEDF1EF),
+                    backgroundColor: AppColors.neutralBg,
                     valueColor: AlwaysStoppedAnimation<Color>(
                         _pct == 100 ? _green : _primary),
                   ),
@@ -341,7 +415,7 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
               ),
               const SizedBox(width: 10),
               Text('$_pct% synced',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _textPri)),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _textPri)),
             ],
           ),
         ],
@@ -369,7 +443,7 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
           Row(
             children: [
               if (running)
-                const SizedBox(
+                SizedBox(
                   width: 14, height: 14,
                   child: CircularProgressIndicator(strokeWidth: 2, color: _primary),
                 )
@@ -380,11 +454,11 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
               Expanded(
                 child: Text(
                   running ? 'Syncing Attendance…' : 'Sync finished',
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _textPri),
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _textPri),
                 ),
               ),
               Text('${p.done} / ${p.total} records (${p.percent}%)',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _primary)),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _primary)),
             ],
           ),
           const SizedBox(height: 6),
@@ -393,15 +467,15 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
             child: LinearProgressIndicator(
               value: p.total == 0 ? 1 : p.done / p.total,
               minHeight: 6,
-              backgroundColor: const Color(0xFFEDF1EF),
-              valueColor: const AlwaysStoppedAnimation<Color>(_primary),
+              backgroundColor: AppColors.neutralBg,
+              valueColor: AlwaysStoppedAnimation<Color>(_primary),
             ),
           ),
           if (running && p.currentId != null) ...[
             const SizedBox(height: 4),
             Text('Posting ${p.currentId}',
                 maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 10.5, color: _textSec)),
+                style: TextStyle(fontSize: 11.5, color: _textSec)),
           ],
         ],
       ),
@@ -414,7 +488,7 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
     return Container(
       margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
       child: Row(
         children: [
           Icon(_bannerIsError ? Icons.wifi_off_rounded : Icons.check_circle_outline_rounded,
@@ -431,13 +505,13 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
 
   Widget _list() {
     if (_loading) {
-      return const Padding(
+      return Padding(
         padding: EdgeInsets.all(32),
         child: Center(child: CircularProgressIndicator(color: _primary)),
       );
     }
     if (_sessions.isEmpty) {
-      return const Padding(
+      return Padding(
         padding: EdgeInsets.all(28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -464,22 +538,26 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
 
   Widget _footer() {
     final int toSync = _sessions.where((s) => !s.isConfirmed).length;
-    final bool canSync = !_syncing && !_loading && toSync > 0;
+    final bool canSync = !_syncing && !_verifying && !_loading && (toSync > 0 || widget.forClockOut);   // v10.6: clock-out mode also verifies
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: Text(
-              _syncing
-                  ? 'Please keep the app open while syncing…'
-                  : toSync == 0
-                  ? 'All attendance data has been successfully synced.'
-                  : '$toSync record${toSync == 1 ? '' : 's'} waiting to be synced',
-              style: const TextStyle(fontSize: 11.5, color: _textSec),
-            ),
+          Text(
+            _syncing
+                ? 'Please keep the app open while syncing…'
+                : toSync == 0
+                ? 'All attendance data has been successfully synced.'
+                : '$toSync record${toSync == 1 ? '' : 's'} waiting to be synced',
+            style: TextStyle(fontSize: 12.5, height: 1.4, color: _textSec),
           ),
           const SizedBox(width: 10),
+          if (widget.forClockOut && _allowProceed && !_syncing)
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text('Clock out anyway', style: TextStyle(fontWeight: FontWeight.w700, color: _amber)),
+            ),
           ElevatedButton.icon(
             onPressed: canSync ? _startSyncAndVerify : null,
             style: ElevatedButton.styleFrom(
@@ -495,7 +573,7 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
                 width: 14, height: 14,
                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                 : const Icon(Icons.cloud_upload_rounded, size: 18),
-            label: Text(_syncing ? 'Syncing…' : 'Sync Now',
+            label: Text(_syncing ? 'Syncing…' : widget.forClockOut ? 'Sync & Clock Out' : 'Sync Now',
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
           ),
         ],
@@ -512,9 +590,9 @@ class _SessionTile extends StatelessWidget {
   final bool active;
   const _SessionTile({required this.session, required this.active});
 
-  static const _textPri = Color(0xFF0F1F1B);
-  static const _textSec = Color(0xFF1C43A8);
-  static const _border  = Color(0xFFD5DDDA);
+  static Color get _textPri => AppColors.textPrimary;
+  static Color get _textSec => AppColors.textSecondary;
+  static Color get _border => AppColors.divider;
 
   @override
   Widget build(BuildContext context) {
@@ -523,8 +601,8 @@ class _SessionTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
-        color: active ? const Color(0xFFF4F6F5) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        color: active ? AppColors.tealSurface : AppColors.cardBg,
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: active ? const Color(0xFF0B6B57) : _border),
       ),
       child: Column(
@@ -537,7 +615,7 @@ class _SessionTile extends StatelessWidget {
               Expanded(
                 child: Text(
                   s.inDate ?? s.outDate ?? '—',
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _textPri),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _textPri),
                 ),
               ),
               _statusChip(st),
@@ -583,14 +661,14 @@ class _SessionTile extends StatelessWidget {
           const SizedBox(height: 4),
           Text('ID: ${s.id}',
               maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10, color: _textSec)),
+              style: TextStyle(fontSize: 11.5, color: _textSec)),
           if (st == RecordSync.failed && ((s.inError ?? s.outError) ?? '').isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                 'Error: ${s.inStatus == RecordSync.failed ? s.inError : s.outError}',
                 maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 10, color: Color(0xFFB42318)),
+                style: TextStyle(fontSize: 11.5, color: AppColors.error),
               ),
             ),
         ],
@@ -614,33 +692,33 @@ class _SessionTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0xFFF4F6F5),
-        borderRadius: BorderRadius.circular(8),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Text(label, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: _textSec)),
+              Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _textSec)),
               const Spacer(),
               if (status != RecordSync.missing) _miniStatus(status),
             ],
           ),
-          Text(time, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _textPri)),
+          Text(time, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _textPri)),
           if (serverTime != null && serverTime.isNotEmpty && serverTime != time)
             Text('Server: $serverTime',
-                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF0B6B57))),
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.tealLight)),
           if (lat != null && lng != null && lat.isNotEmpty)
             Text('${_short(lat)}, ${_short(lng)}',
-                style: const TextStyle(fontSize: 10, color: _textSec)),
+                style: TextStyle(fontSize: 11.5, color: _textSec)),
           Row(
             children: [
               Icon(selfie ? Icons.photo_camera_rounded : Icons.no_photography_outlined,
-                  size: 11, color: selfie ? const Color(0xFF11652F) : _textSec),
+                  size: 11, color: selfie ? AppColors.success : _textSec),
               const SizedBox(width: 3),
               Text(selfie ? 'Selfie' : 'No selfie',
-                  style: TextStyle(fontSize: 10, color: selfie ? const Color(0xFF11652F) : _textSec)),
+                  style: TextStyle(fontSize: 11.5, color: selfie ? AppColors.success : _textSec)),
             ],
           ),
         ],
@@ -658,31 +736,31 @@ class _SessionTile extends StatelessWidget {
     children: [
       Icon(icon, size: 11, color: _textSec),
       const SizedBox(width: 3),
-      Text(text, style: const TextStyle(fontSize: 10.5, color: _textSec)),
+      Text(text, style: TextStyle(fontSize: 11.5, color: _textSec)),
     ],
   );
 
   static Widget _statusIcon(RecordSync st) {
     switch (st) {
       case RecordSync.verified:
-        return const Icon(Icons.check_circle_rounded, color: Color(0xFF11652F), size: 20);
+        return Icon(Icons.check_circle_rounded, color: AppColors.success, size: 20);
       case RecordSync.synced:
       case RecordSync.failed:
       case RecordSync.pending:
-        return const Icon(Icons.schedule_rounded, color: Color(0xFFB45309), size: 20);
+        return Icon(Icons.schedule_rounded, color: AppColors.warning, size: 20);
       case RecordSync.missing:
-        return const Icon(Icons.help_outline_rounded, color: _textSec, size: 20);
+        return Icon(Icons.help_outline_rounded, color: _textSec, size: 20);
     }
   }
 
   static Widget _miniStatus(RecordSync st) {
     switch (st) {
       case RecordSync.verified:
-        return const Icon(Icons.check_rounded, color: Color(0xFF11652F), size: 14);
+        return Icon(Icons.check_rounded, color: AppColors.success, size: 14);
       case RecordSync.synced:
       case RecordSync.failed:
       case RecordSync.pending:
-        return const Icon(Icons.schedule_rounded, color: Color(0xFFB45309), size: 14);
+        return Icon(Icons.schedule_rounded, color: AppColors.warning, size: 14);
       case RecordSync.missing:
         return const SizedBox.shrink();
     }
@@ -691,16 +769,16 @@ class _SessionTile extends StatelessWidget {
   static Widget _statusChip(RecordSync st) {
     late final String text; late final Color fg; late final Color bg;
     switch (st) {
-      case RecordSync.verified: text = 'Synced';  fg = const Color(0xFF11652F); bg = const Color(0xFFDDF3E6); break;
-      case RecordSync.synced:   text = 'Pending'; fg = const Color(0xFFB45309); bg = const Color(0xFFFDEBCF); break; // posted, awaiting server confirmation
-      case RecordSync.failed:   text = 'Pending'; fg = const Color(0xFFB45309); bg = const Color(0xFFFDEBCF); break; // will retry
-      case RecordSync.pending:  text = 'Pending'; fg = const Color(0xFFB45309); bg = const Color(0xFFFDEBCF); break;
-      case RecordSync.missing: text = '—';       fg = _textSec;                bg = const Color(0xFFF4F6F5); break;
+      case RecordSync.verified: text = 'Synced';  fg = AppColors.success; bg = AppColors.successBg; break;
+      case RecordSync.synced:   text = 'Pending'; fg = AppColors.warning; bg = AppColors.warningBg; break; // posted, awaiting server confirmation
+      case RecordSync.failed:   text = 'Pending'; fg = AppColors.warning; bg = AppColors.warningBg; break; // will retry
+      case RecordSync.pending:  text = 'Pending'; fg = AppColors.warning; bg = AppColors.warningBg; break;
+      case RecordSync.missing: text = '—';       fg = _textSec;                bg = AppColors.surface; break;
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
-      child: Text(text, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: fg)),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
+      child: Text(text, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: fg)),
     );
   }
 }

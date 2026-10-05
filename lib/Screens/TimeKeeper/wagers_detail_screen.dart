@@ -72,7 +72,6 @@ import '../../ui/app_ui.dart';
 // //         ?? '';
 // //
 // //     final uri = Uri.parse(
-// //       'http://oracle.metaxperts.net/ords/gps_workforce/wagerdetail/get',
 // //     ).replace(queryParameters: {
 // //       'emp_id':       empId,
 // //       'company_code': companyCode,
@@ -720,7 +719,6 @@ import '../../ui/app_ui.dart';
 //     final cacheKey   = loginRepo.wagerCacheKey(empId, companyCode);
 //
 //     final uri = Uri.parse(
-//       'http://oracle.metaxperts.net/ords/gps_workforce/wagerdetail/get',
 //     ).replace(queryParameters: {
 //       'emp_id':       empId,
 //       'company_code': companyCode,
@@ -1367,6 +1365,8 @@ import 'dart:io';
 import '../../ViewModels/login_view_model.dart';
 import '../../Repositories/LoginRepositories/login_repository.dart';
 
+import '../../Services/wf_modules.dart';
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // wagers_detail_screen.dart
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1437,7 +1437,7 @@ class _WagersDetailScreenState extends State<WagersDetailScreen> {
     final cacheKey   = loginRepo.wagerCacheKey(empId, companyCode);
 
     final uri = Uri.parse(
-      'http://oracle.metaxperts.net/ords/gps_workforce/wagerdetail/get',
+      '${WfModules.noServer}/wagerdetail/get',
     ).replace(queryParameters: {
       'emp_id':       empId,
       'company_code': companyCode,

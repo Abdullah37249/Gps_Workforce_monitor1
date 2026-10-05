@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // navigation_screen.dart
 //
-// Google Maps-style real-time navigation screen.
+// turn-by-turn style real-time navigation screen.
 // Called from ScheduleScreen when user taps "Start Route".
 //
 // Features:
@@ -27,6 +27,7 @@
 //   <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
 // ═══════════════════════════════════════════════════════════════════════════
 
+import '../Services/wf_api.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -34,12 +35,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:http/http.dart' as http;
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'WidgetDesignes/route_status_helper.dart';
+import '../Services/wf_server.dart';
 
 
+import '../AppColors.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // Waypoint model
 // ─────────────────────────────────────────────────────────────────────────────
@@ -131,9 +133,9 @@ class _NavigationScreenState extends State<NavigationScreen>
     with TickerProviderStateMixin {
 
   // ── Tokens ────────────────────────────────────────────────────────────────
-  static const _teal      = Color(0xFF0B6B57);
-  static const _tealDark  = Color(0xFF0B6B57);
-  static const _navBlue   = Color(0xFF1A73E8);
+  static Color get _teal => AppColors.tealLight;
+  static Color get _tealDark => AppColors.tealLight;
+  static Color get _navBlue => AppColors.tealLight; // brand teal (was Google blue)
   static const _bgDark    = Color(0xFF1A1A2E);
 
   // ── Controllers ───────────────────────────────────────────────────────────
@@ -194,9 +196,13 @@ class _NavigationScreenState extends State<NavigationScreen>
   double  _currentZoom       = 15.0;
 
   // ─────────────────────────────────────────────────────────────────────────
+  /// v7: the opened map (POST /maps/open once per screen open, §12).
+  WfMapSession? _mapSession;
+
   @override
   void initState() {
     super.initState();
+    WfMaps.open().then((m) { if (mounted) setState(() => _mapSession = m); });
     SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.light,
@@ -433,79 +439,39 @@ class _NavigationScreenState extends State<NavigationScreen>
 
     final profile = _osrmProfile(_travelMode);
 
-    // Build coordinate string: origin; waypoints; destination
-    final coords = StringBuffer();
-    coords.write('${_origin.longitude},${_origin.latitude}');
-    for (final wp in _waypoints) {
-      coords.write(';${wp.position.longitude},${wp.position.latitude}');
-    }
-    coords.write(';${_destination.longitude},${_destination.latitude}');
-
-    // steps=true → get turn-by-turn maneuvers
-    final uri = Uri.parse(
-      'http://router.project-osrm.org/route/v1/$profile/$coords'
-          '?geometries=geojson&overview=full&steps=true',
-    );
-
-    debugPrint('🗺️ [Nav] OSRM → $uri');
-
+    // v7: road route through our server (POST /geo/directions), never public OSRM.
+    // Our server returns the road path (no turn-by-turn maneuvers): guidance is
+    // stop by stop — each stop and the destination are the "next step".
+    final pts = <List<double>>[
+      [_origin.latitude, _origin.longitude],
+      for (final wp in _waypoints) [wp.position.latitude, wp.position.longitude],
+      [_destination.latitude, _destination.longitude],
+    ];
     try {
-      final res = await http
-          .get(uri, headers: {'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 20));
-
-      if (res.statusCode == 200) {
-        final body   = jsonDecode(res.body) as Map<String, dynamic>;
-        final routes = body['routes'] as List?;
-        if (routes != null && routes.isNotEmpty) {
-          final route0 = routes[0] as Map<String, dynamic>;
-
-          // ── Polyline ────────────────────────────────────────────────
-          final coordsList =
-          route0['geometry']['coordinates'] as List<dynamic>;
-          final pts = coordsList
-              .map((c) => LatLng(
-            (c[1] as num).toDouble(),
-            (c[0] as num).toDouble(),
-          ))
-              .toList();
-
-          // ── Parse turn steps from all legs ──────────────────────────
-          final steps = <_TurnStep>[];
-          final legs  = route0['legs'] as List? ?? [];
-          for (final leg in legs) {
-            final legSteps = (leg as Map<String, dynamic>)['steps'] as List? ?? [];
-            for (final s in legSteps) {
-              final sm = s as Map<String, dynamic>;
-              final maneuver  = sm['maneuver']  as Map<String, dynamic>? ?? {};
-              final loc       = maneuver['location'] as List?;
-              final type      = (maneuver['type']     ?? '').toString();
-              final modifier  = (maneuver['modifier'] ?? 'straight').toString();
-              final name      = (sm['name']            ?? '').toString();
-              final distM     = (sm['distance']        as num?)?.toDouble() ?? 0;
-
-              if (loc != null && loc.length >= 2) {
-                steps.add(_TurnStep(
-                  location:   LatLng(
-                    (loc[1] as num).toDouble(),
-                    (loc[0] as num).toDouble(),
-                  ),
-                  type:       type,
-                  modifier:   modifier,
-                  streetName: name,
-                  distanceM:  distM,
-                ));
-              }
-            }
-          }
-
-          _applyPolylineAndSteps(pts, steps);
-          return;
-        }
+      // v10.5 (audit 14): the route's own line from /config first (no metered directions call)
+      final saved = WfGeo.decodePolyline(widget.route['polyline']?.toString());
+      final route = saved.length >= 2
+          ? (path: saved)
+          : (path: (await WfGeo.directions(pts, mode: WfGeo.modeOf(profile))).path);
+      if (route.path.length >= 2) {
+        final line = [for (final p in route.path) LatLng(p[0], p[1])];
+        final steps = <_TurnStep>[
+          for (var i = 0; i < _waypoints.length; i++)
+            _TurnStep(location: _waypoints[i].position, type: 'arrive', modifier: 'straight',
+                streetName: 'Stop ${i + 1}', distanceM: 0),
+          _TurnStep(location: _destination, type: 'arrive', modifier: 'straight', streetName: 'Destination', distanceM: 0),
+        ];
+        _applyPolylineAndSteps(line, steps);
+        return;
       }
       _useStraightLine('Road routing unavailable — showing straight line.');
+    } on WfApiError catch (e) {
+      debugPrint('⚠️ [Nav] directions refused: ${e.code}');
+      _useStraightLine(e.code.endsWith('_EXHAUSTED')
+          ? 'Your company\'s map actions are used up — showing a straight line.'
+          : 'Road routing unavailable — showing straight line.');
     } catch (e) {
-      debugPrint('❌ [Nav] OSRM error: $e');
+      debugPrint('❌ [Nav] directions: $e');
       _useStraightLine('Routing service unreachable — showing straight line.');
     }
   }
@@ -529,7 +495,7 @@ class _NavigationScreenState extends State<NavigationScreen>
   Future<void> _postRouteStatusSummary() async {
     try {
       final uri = Uri.parse(
-        'http://oracle.metaxperts.net/ords/gps_workforce/gpsnavigation/post/',
+        '${WfServer.mobile}/events',
       );
 
       // Stops visited count
@@ -570,8 +536,7 @@ class _NavigationScreenState extends State<NavigationScreen>
       debugPrint('📤 [Nav] POST → $uri');
       debugPrint('📤 [Nav] Body : ${jsonEncode(payload)}');
 
-      final res = await http.post(
-        uri,
+      final res = await WfApi.eventPost('NAVIGATION_SUMMARY', uri,
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode(payload),
       ).timeout(const Duration(seconds: 15));
@@ -735,11 +700,24 @@ class _NavigationScreenState extends State<NavigationScreen>
       ),
       children: [
         // Tile layer
-        TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-          userAgentPackageName: 'com.metaxperts.gps_workforce',
-          maxZoom: 19,
-        ),
+        // v7: tiles only from our server (with the sign-in token); cached on the phone
+        if (_mapSession != null)
+          TileLayer(
+            urlTemplate: _mapSession!.tileUrl,
+            tileProvider: NetworkTileProvider(headers: _mapSession!.headers, silenceExceptions: true),
+            userAgentPackageName: 'com.metaxperts.gps_workforce',
+            maxZoom: 19,
+          ),
+        if (_mapSession?.note != null)
+          Align(
+            alignment: Alignment.bottomLeft,
+            child: Container(
+              margin: const EdgeInsets.all(8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(color: Colors.white.withOpacity(0.92), borderRadius: BorderRadius.circular(6)),
+              child: Text(_mapSession!.note!, style: const TextStyle(fontSize: 11, color: Colors.black87)),
+            ),
+          ),
 
         // Polyline — shadow + main
         if (_polylinePoints.isNotEmpty)
@@ -811,7 +789,7 @@ class _NavigationScreenState extends State<NavigationScreen>
     );
   }
 
-  // ── 2. Top instruction bar — Google Maps style ───────────────────────────
+  // ── 2. Top instruction bar — map-app style ───────────────────────────
   Widget _buildTopBar(BuildContext context) {
     return Positioned(
       top: 0, left: 0, right: 0,
@@ -828,7 +806,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                   padding: const EdgeInsets.symmetric(
                       horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF0B6B57),
+                    color: AppColors.tealLight,
                     borderRadius: BorderRadius.circular(16),
                     boxShadow: [
                       BoxShadow(
@@ -895,7 +873,7 @@ class _NavigationScreenState extends State<NavigationScreen>
               // Mic / voice button
               _GmapsCircleBtn(
                 icon: Icons.mic_rounded,
-                iconColor: const Color(0xFF1A73E8),
+                iconColor: AppColors.tealLight,
                 onTap: () {},
               ),
             ],
@@ -933,7 +911,7 @@ class _NavigationScreenState extends State<NavigationScreen>
               padding: const EdgeInsets.symmetric(
                   horizontal: 22, vertical: 14),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppColors.cardBg,
                 borderRadius: BorderRadius.circular(16),
                 boxShadow: [
                   BoxShadow(
@@ -942,7 +920,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                   ),
                 ],
               ),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   SizedBox(
@@ -956,7 +934,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFF0F1F1B),
+                      color: AppColors.textPrimary,
                     ),
                   ),
                 ],
@@ -976,7 +954,7 @@ class _NavigationScreenState extends State<NavigationScreen>
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: const Color(0xFFFDF8EF),
+          color: AppColors.warningBg,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: Colors.orange.shade300),
           boxShadow: [
@@ -1012,7 +990,7 @@ class _NavigationScreenState extends State<NavigationScreen>
     );
   }
 
-  // ── 5. Side controls — Google Maps style ─────────────────────────────────
+  // ── 5. Side controls — map-app style ─────────────────────────────────
   Widget _buildSideControls(BuildContext context) {
     final bottomOffset = _sheetExpanded ? 310.0 : 120.0;
     return Positioned(
@@ -1023,14 +1001,14 @@ class _NavigationScreenState extends State<NavigationScreen>
           // Search button
           _GmapsCircleBtn(
             icon: Icons.search_rounded,
-            iconColor: const Color(0xFF2B3B36),
+            iconColor: AppColors.textPrimary,
             onTap: () {},
           ),
           const SizedBox(height: 10),
           // Sound / volume button
           _GmapsCircleBtn(
             icon: Icons.volume_up_rounded,
-            iconColor: const Color(0xFF2B3B36),
+            iconColor: AppColors.textPrimary,
             onTap: () {},
           ),
           const SizedBox(height: 10),
@@ -1048,15 +1026,15 @@ class _NavigationScreenState extends State<NavigationScreen>
     );
   }
 
-  // ── 6. Bottom sheet — Google Maps style ──────────────────────────────────
+  // ── 6. Bottom sheet — map-app style ──────────────────────────────────
   Widget _buildBottomSheet(BuildContext context) {
     final bottomPad = MediaQuery.of(context).padding.bottom;
     return Positioned(
       bottom: 0, left: 0, right: 0,
       child: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          color: AppColors.cardBg,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withOpacity(0.20),
@@ -1077,14 +1055,14 @@ class _NavigationScreenState extends State<NavigationScreen>
                 child: Container(
                   width: 36, height: 4,
                   decoration: BoxDecoration(
-                    color: Colors.grey.shade300,
+                    color: AppColors.border,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               ),
             ),
 
-            // Google Maps style ETA row — always visible
+            // map-app style ETA row — always visible
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               child: Row(
@@ -1101,12 +1079,12 @@ class _NavigationScreenState extends State<NavigationScreen>
                     child: Container(
                       width: 46, height: 46,
                       decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
+                        color: AppColors.neutralBg,
                         shape: BoxShape.circle,
-                        border: Border.all(color: Colors.grey.shade200, width: 1),
+                        border: Border.all(color: AppColors.divider, width: 1),
                       ),
                       child: Icon(Icons.close_rounded,
-                          color: Colors.grey.shade700, size: 22),
+                          color: AppColors.textSecondary, size: 22),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -1119,7 +1097,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // Duration — bold orange like Google Maps
+                          // Duration — bold orange like a map app
                           Text(
                             _totalDuration.isNotEmpty
                                 ? _totalDuration
@@ -1139,7 +1117,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                               '· ${_etaString()}',
                             ].join(' '),
                             style: TextStyle(
-                              color: Colors.grey.shade600,
+                              color: AppColors.textSecondary,
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
                             ),
@@ -1156,12 +1134,12 @@ class _NavigationScreenState extends State<NavigationScreen>
                     child: Container(
                       width: 46, height: 46,
                       decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
+                        color: AppColors.neutralBg,
                         shape: BoxShape.circle,
-                        border: Border.all(color: Colors.grey.shade200, width: 1),
+                        border: Border.all(color: AppColors.divider, width: 1),
                       ),
                       child: Icon(Icons.alt_route_rounded,
-                          color: Colors.grey.shade700, size: 22),
+                          color: AppColors.textSecondary, size: 22),
                     ),
                   ),
                 ],
@@ -1229,10 +1207,10 @@ class _NavigationScreenState extends State<NavigationScreen>
               Expanded(
                 child: Text(
                   _routeName,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF0F1F1B),
+                    color: AppColors.textPrimary,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1243,14 +1221,14 @@ class _NavigationScreenState extends State<NavigationScreen>
                   padding: const EdgeInsets.symmetric(
                       horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
+                    color: AppColors.tealDarkLt,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
                         color: _navBlue.withOpacity(0.3), width: 1),
                   ),
                   child: Text(
                     '$visitedCount / $totalStops stops',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: _navBlue,
@@ -1277,7 +1255,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                 _StatPill(
                   icon:  Icons.schedule_rounded,
                   label: _totalDuration,
-                  color: const Color(0xFF7C3AED),
+                  color: const Color(0xFF0A5F4D),
                 ),
               if (_totalDuration.isNotEmpty)
                 const SizedBox(width: 8),
@@ -1307,8 +1285,8 @@ class _NavigationScreenState extends State<NavigationScreen>
                           : '${_origin.latitude.toStringAsFixed(4)}, '
                           '${_origin.longitude.toStringAsFixed(4)}',
                       icon:    Icons.my_location_rounded,
-                      iconBg:  const Color(0xFFDDF3E6),
-                      iconColor: const Color(0xFF11652F),
+                      iconBg:  AppColors.successBg,
+                      iconColor: AppColors.success,
                       isFirst: true,
                       isDone:  _navigationStarted,
                     ),
@@ -1322,8 +1300,8 @@ class _NavigationScreenState extends State<NavigationScreen>
                           : null,
                       icon:      Icons.location_on_rounded,
                       iconBg:    wp.visited
-                          ? const Color(0xFFDDF3E6)
-                          : const Color(0xFFEFF6FF),
+                          ? AppColors.successBg
+                          : AppColors.tealDarkLt,
                       iconColor: wp.visited
                           ? const Color(0xFF1F9D78)
                           : _navBlue,
@@ -1339,8 +1317,8 @@ class _NavigationScreenState extends State<NavigationScreen>
                           : '${_destination.latitude.toStringAsFixed(4)}, '
                           '${_destination.longitude.toStringAsFixed(4)}',
                       icon:    Icons.flag_rounded,
-                      iconBg:  const Color(0xFFFBE0E0),
-                      iconColor: const Color(0xFFB42318),
+                      iconBg:  AppColors.errorBg,
+                      iconColor: AppColors.error,
                       isLast:  true,
                     ),
                   ],
@@ -1357,7 +1335,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                 ? Icons.stop_circle_outlined
                 : Icons.navigation_rounded,
             color: _navigationStarted
-                ? const Color(0xFFB42318)
+                ? AppColors.error
                 : _navBlue,
             onTap: () {
               final wasStarted = _navigationStarted;
@@ -1415,12 +1393,12 @@ class _OriginMarker extends StatelessWidget {
     return Container(
       width: 40, height: 40,
       decoration: BoxDecoration(
-        color: const Color(0xFF11652F),
+        color: AppColors.success,
         shape: BoxShape.circle,
         border: Border.all(color: Colors.white, width: 3),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF11652F).withOpacity(0.5),
+            color: AppColors.success.withOpacity(0.5),
             blurRadius: 12,
             spreadRadius: 2,
           ),
@@ -1441,12 +1419,12 @@ class _DestinationMarker extends StatelessWidget {
         Container(
           width: 40, height: 40,
           decoration: BoxDecoration(
-            color: const Color(0xFFB42318),
+            color: AppColors.error,
             shape: BoxShape.circle,
             border: Border.all(color: Colors.white, width: 3),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFFB42318).withOpacity(0.50),
+                color: AppColors.error.withOpacity(0.50),
                 blurRadius: 12,
                 spreadRadius: 2,
               ),
@@ -1458,7 +1436,7 @@ class _DestinationMarker extends StatelessWidget {
         Container(
           width: 3, height: 12,
           decoration: BoxDecoration(
-            color: const Color(0xFFB42318),
+            color: AppColors.error,
             borderRadius: BorderRadius.circular(2),
           ),
         ),
@@ -1474,7 +1452,7 @@ class _WaypointMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg    = visited ? const Color(0xFF1F9D78) : const Color(0xFF1A73E8);
+    final bg    = visited ? const Color(0xFF1F9D78) : AppColors.tealLight;
     final label = index.toString();
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1592,7 +1570,7 @@ class _NavBtn extends StatelessWidget {
   }
 }
 
-// Google Maps style white circular button
+// map-app style white circular button
 class _GmapsCircleBtn extends StatelessWidget {
   final IconData     icon;
   final Color        iconColor;
@@ -1610,7 +1588,7 @@ class _GmapsCircleBtn extends StatelessWidget {
       child: Container(
         width: 48, height: 48,
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.cardBg,
           shape: BoxShape.circle,
           boxShadow: [
             BoxShadow(
@@ -1629,9 +1607,10 @@ class _GmapsCircleBtn extends StatelessWidget {
 class _SideBtn extends StatelessWidget {
   final IconData     icon;
   final VoidCallback onTap;
-  final Color        color;
+  final Color?       _color;
+  Color get color => _color ?? AppColors.textPrimary;
   const _SideBtn({required this.icon, required this.onTap,
-    this.color = const Color(0xFF2B3B36)});
+    Color? color}) : _color = color;
 
   @override
   Widget build(BuildContext context) {
@@ -1640,7 +1619,7 @@ class _SideBtn extends StatelessWidget {
       child: Container(
         width: 44, height: 44,
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.cardBg,
           shape: BoxShape.circle,
           boxShadow: [
             BoxShadow(
@@ -1745,7 +1724,7 @@ class _StopRow extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: isDone
                             ? const Color(0xFF1F9D78).withOpacity(0.4)
-                            : Colors.grey.shade200,
+                            : AppColors.divider,
                         borderRadius: BorderRadius.circular(1),
                       ),
                     ),
@@ -1767,7 +1746,7 @@ class _StopRow extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 9,
                       fontWeight: FontWeight.w800,
-                      color: Colors.grey.shade500,
+                      color: AppColors.textMuted,
                       letterSpacing: 0.8,
                     ),
                   ),
@@ -1778,8 +1757,8 @@ class _StopRow extends StatelessWidget {
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: isDone && !isFirst
-                          ? Colors.grey.shade400
-                          : const Color(0xFF0F1F1B),
+                          ? AppColors.textMuted
+                          : AppColors.textPrimary,
                       decoration: isDone && !isFirst && !isLast
                           ? TextDecoration.lineThrough
                           : null,
@@ -1791,7 +1770,7 @@ class _StopRow extends StatelessWidget {
                       subLabel!,
                       style: TextStyle(
                         fontSize: 10,
-                        color: Colors.grey.shade500,
+                        color: AppColors.textMuted,
                       ),
                     ),
                   ],
@@ -1825,16 +1804,17 @@ class _ActionButton extends StatelessWidget {
         height: 50,
         decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: [color, color.withOpacity(0.80)],
-            begin: Alignment.centerLeft,
-            end:   Alignment.centerRight,
+            colors: [color, Color.lerp(color, Colors.black, 0.35)!],
+            begin: Alignment.topLeft,
+            end:   Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(999),
           boxShadow: [
             BoxShadow(
               color: color.withOpacity(0.35),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
+              blurRadius: 18,
+              spreadRadius: -6,
+              offset: const Offset(0, 8),
             ),
           ],
         ),
@@ -1879,18 +1859,18 @@ class _IconActionButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: active
               ? color.withOpacity(0.10)
-              : Colors.grey.shade100,
-          borderRadius: BorderRadius.circular(14),
+              : AppColors.neutralBg,
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: active
                 ? color.withOpacity(0.30)
-                : Colors.grey.shade200,
+                : AppColors.divider,
             width: 1.5,
           ),
         ),
         child: Icon(
           icon,
-          color: active ? color : Colors.grey.shade400,
+          color: active ? color : AppColors.textMuted,
           size: 22,
         ),
       ),

@@ -1,0 +1,182 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// field_ops_hub_screen.dart — Field Operations (v10.0, D-98, MOBILE_API.md §20.1)
+//
+// The ONE menu entry of the module (the owner: the menu is long enough). It opens this
+// page of cards; every Field Operations screen opens from here:
+//   Today's plan (v10.1, D-99) · Log visit · Add shop · My visits · Shops near me / on map ·
+//   My shops · My summary
+// Badges from GET /field-ops/home (counts); items made offline are sent from here too.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_field_ops.dart';
+import '../../ui/app_ui.dart';
+import '../SelfService/self_service_ui.dart';
+import 'fo_add_shop_screen.dart';
+import 'fo_my_shops_screen.dart';
+import 'fo_my_visits_screen.dart';
+import 'fo_plan_screen.dart';
+import 'fo_shop_picker_screen.dart';
+import 'fo_shops_map_screen.dart';
+import 'fo_summary_screen.dart';
+import 'fo_widgets.dart';
+
+class FieldOpsHubScreen extends StatefulWidget {
+  const FieldOpsHubScreen({super.key});
+  @override
+  State<FieldOpsHubScreen> createState() => _FieldOpsHubScreenState();
+}
+
+class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> {
+  Map<String, dynamic>? _home;
+  Object? _error;
+  List<String> _refused = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    // what was made offline goes first, so the counts include it
+    await WfFieldOps.syncQueue();
+    final refused = await WfFieldOps.takeRefused();
+    try {
+      final h = await WfFieldOps.home();
+      if (mounted) setState(() { _home = h; _error = null; if (refused.isNotEmpty) _refused = refused; });
+    } catch (e) {
+      final cached = await WfFieldOps.cachedHome();
+      if (mounted) setState(() { _home = cached; _error = cached == null ? e : null; if (refused.isNotEmpty) _refused = refused; });
+    }
+  }
+
+  Future<void> _open(Widget screen) async {
+    await Get.to(() => screen);
+    _load();
+  }
+
+  int _n(String k) => int.tryParse('${(_home?['counts'] as Map?)?[k] ?? 0}') ?? 0;
+  String? get _planOff {
+    final v = (_home?['counts'] as Map?)?['plan_off'];
+    return v == null || '$v'.isEmpty ? null : '$v';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final h = _home;
+    final offline = h?['offline'] == true;
+    return BannerScaffold(
+      banner: AppBanner(
+        eyebrow: 'FIELD OPERATIONS',
+        title: 'Shops & visits',
+        subtitle: h == null ? null : 'Today · ${foDay(foToday())}',
+        leading: const BannerBackButton(),
+      ),
+      onRefresh: _load,
+      children: [
+        if (_error != null)
+          AppEmptyState(
+            icon: _error is SocketException ? Icons.cloud_off_rounded : Icons.lock_outline_rounded,
+            title: _error is WfApiError && (_error as WfApiError).status == 403 ? 'Not enabled' : 'Could not load',
+            message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        else if (h == null)
+          const AppLoadingList(count: 3)
+        else ...[
+          StatStrip(items: [
+            StatItem('${_n('visits_today')}', 'Visits today'),
+            StatItem('${_n('shops_today')}', 'Shops today'),
+            StatItem('${_n('flagged_today')}', 'Flagged', color: _n('flagged_today') > 0 ? AppColors.warning : null),
+          ]),
+          if (offline)
+            const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning,
+                message: 'You are offline. Visits and shops you save now are kept on this phone and sent when you are online.'),
+          ValueListenableBuilder<int>(
+            valueListenable: WfFieldOps.queued,
+            builder: (_, n, __) => n == 0
+                ? const SizedBox.shrink()
+                : AppInfoBanner(icon: Icons.schedule_send_rounded, tone: InfoTone.info,
+                    message: n == 1 ? '1 item is waiting to be sent.' : '$n items are waiting to be sent.',
+                    actionLabel: 'Send now', onAction: _load),
+          ),
+          for (final m in _refused)
+            AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: 'Not accepted: $m'),
+          _grid([
+            // v10.1 (D-99): first card — badge "visited / planned", or why nothing is planned
+            _HubCard(icon: Icons.route_rounded, title: "Today's plan",
+                caption: _planOff != null ? _planOff! : _n('plan_planned') == 0 ? 'No shops planned today' : 'Shops to visit in order',
+                badgeText: _planOff != null ? 'Off' : _n('plan_planned') > 0 ? '${_n('plan_visited')}/${_n('plan_planned')}' : null,
+                warn: _planOff == null && _n('plan_planned') > 0 && _n('plan_visited') < _n('plan_planned'),
+                onTap: () => _open(const FoPlanScreen())),
+            _HubCard(icon: Icons.add_location_alt_rounded, title: 'Log visit', caption: 'Pick the shop, take the photo',
+                badge: _n('visits_today'), onTap: () => _open(const FoShopPickerScreen())),
+            _HubCard(icon: Icons.add_business_rounded, title: 'Add shop', caption: 'Register a new shop',
+                badge: _n('added_today'), onTap: () => _open(const FoAddShopScreen())),
+            _HubCard(icon: Icons.fact_check_rounded, title: 'My visits', caption: 'By date, with flags',
+                badge: _n('flagged_today'), warn: true, onTap: () => _open(const FoMyVisitsScreen())),
+            _HubCard(icon: Icons.map_rounded, title: 'Shops near me', caption: 'On the map, nearest first',
+                onTap: () => _open(const FoShopsMapScreen())),
+            _HubCard(icon: Icons.storefront_rounded, title: 'My shops', caption: 'Shops I added, approvals',
+                badge: _n('my_pending'), warn: true, onTap: () => _open(const FoMyShopsScreen())),
+            _HubCard(icon: Icons.insights_rounded, title: 'My summary', caption: 'This period vs before',
+                onTap: () => _open(const FoSummaryScreen())),
+          ]),
+          // Room so the last card clears the lifted list edge and the system bar.
+          const SizedBox(height: 48),
+        ],
+      ],
+    );
+  }
+
+  Widget _grid(List<Widget> cards) => GridView.count(
+        crossAxisCount: 2,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childAspectRatio: 1.08,
+        children: cards,
+      );
+}
+
+class _HubCard extends StatelessWidget {
+  final IconData icon;
+  final String title, caption;
+  final int badge;
+  final String? badgeText;   // v10.1: e.g. "3/8" (wins over [badge])
+  final bool warn;
+  final VoidCallback onTap;
+  const _HubCard({required this.icon, required this.title, required this.caption, required this.onTap, this.badge = 0, this.badgeText, this.warn = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      onTap: onTap,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          IconTile(icon: icon, size: 50),
+          const Spacer(),
+          if (badgeText != null || badge > 0)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(color: warn ? AppColors.warningBg : AppColors.tealDarkLt, borderRadius: BorderRadius.circular(999)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Container(width: 6, height: 6, decoration: BoxDecoration(color: warn ? AppColors.warning : AppColors.tealLight, shape: BoxShape.circle)),
+                const SizedBox(width: 5),
+                Text(badgeText ?? '$badge', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: warn ? AppColors.warning : AppColors.mintText)),
+              ]),
+            ),
+        ]),
+        const Spacer(),
+        Text(title, style: AppUi.title.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.2)),
+        const SizedBox(height: 2),
+        Text(caption, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppUi.caption.copyWith(fontSize: 11.5)),
+      ]),
+    );
+  }
+}

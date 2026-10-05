@@ -1,0 +1,682 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// chat_thread_screen.dart — one chat, WhatsApp style (v8, D-90)
+//
+//   Bubbles (mine right / others left, sender name in groups), ticks
+//   ✓ sent · ✓✓ delivered · blue ✓✓ read, reply quotes, long-press:
+//   Reply · Who read it · Delete (own, within 15 minutes).
+//   Send text, photo, file, voice note (hold-free: tap mic to record, tap
+//   send to stop and send), location. Older messages with "before".
+//   Opening the chat marks it read on the server. Refreshes every 5 s.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
+import 'package:open_file/open_file.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_tasks.dart';
+import '../../ui/app_ui.dart';
+import '../SelfService/self_service_ui.dart';
+
+class ChatThreadScreen extends StatefulWidget {
+  final String chatId;
+  final String title;
+  final String? code;
+  /// v9.2 (D-92): the one shared chat of a group task (everyone with a part + the giver).
+  final bool group;
+  const ChatThreadScreen({super.key, required this.chatId, required this.title, this.code, this.group = false});
+
+  @override
+  State<ChatThreadScreen> createState() => _ChatThreadScreenState();
+}
+
+class _ChatThreadScreenState extends State<ChatThreadScreen> {
+  final _text = TextEditingController();
+  final _scroll = ScrollController();
+  final _recorder = AudioRecorder();
+  List<Map<String, dynamic>> _msgs = [];
+  List<Map<String, dynamic>> _members = [];
+  bool _muted = false;
+  bool _loading = true;
+  bool _older = true;
+  bool _sending = false;
+  bool _recording = false;
+  DateTime? _recStart;
+  Map<String, dynamic>? _replyTo;
+  Object? _error;
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    // v10.5 (audit MEDIUM): only while this chat is on screen and the app is in front
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      _load(quiet: true);
+    });
+    _scroll.addListener(() {
+      if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 80) _loadOlder();
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _recorder.dispose();
+    _text.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool quiet = false}) async {
+    try {
+      final j = await WfTasks.messages(widget.chatId);
+      final got = WfTasks.rows(j, 'messages');
+      if (!mounted) return;
+      setState(() {
+        // keep older pages already loaded
+        final firstNew = got.isEmpty ? null : '${got.first['created_at']}';
+        final older = firstNew == null ? <Map<String, dynamic>>[] : _msgs.where((m) => '${m['created_at']}'.compareTo(firstNew) < 0).toList();
+        _msgs = [...older, ...got];
+        _members = WfTasks.rows(j, 'members');
+        _muted = j['muted'] == true;
+        _loading = false;
+        _error = null;
+        if (!quiet) _older = got.length >= 50;
+      });
+      if (!quiet) WfTasks.refreshState(force: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (!quiet) _error = e;
+        _loading = false;
+      });
+    }
+  }
+
+  bool _loadingOlder = false;
+  Future<void> _loadOlder() async {
+    if (!_older || _loadingOlder || _msgs.isEmpty) return;
+    _loadingOlder = true;
+    try {
+      final j = await WfTasks.messages(widget.chatId, before: '${_msgs.first['created_at']}');
+      final got = WfTasks.rows(j, 'messages');
+      if (mounted) {
+        setState(() {
+          _msgs = [...got, ..._msgs];
+          _older = got.length >= 50;
+        });
+      }
+    } catch (_) {
+    } finally {
+      _loadingOlder = false;
+    }
+  }
+
+  /// v10.5 (audit MEDIUM): true when sent. A retry of the SAME text keeps its clientRef (never a
+  /// second message); the text box is cleared only after the server took it.
+  String? _retryKey, _retryRef;
+  Future<bool> _send(Future<void> Function(String ref, String? replyTo) fn, {String? key}) async {
+    if (_sending) return false;
+    setState(() => _sending = true);
+    final ref = key != null && key == _retryKey && _retryRef != null ? _retryRef! : WfApi.newRef();
+    _retryKey = key;
+    _retryRef = ref;
+    try {
+      await fn(ref, _replyTo?['id']?.toString());
+      _replyTo = null;
+      _retryKey = null;
+      _retryRef = null;
+      await _load(quiet: true);
+      if (_scroll.hasClients) _scroll.animateTo(0, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+      return true;
+    } catch (e) {
+      if (mounted) showError(context, e);
+      return false;
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _sendText() async {
+    final t = _text.text.trim();
+    if (t.isEmpty) return;
+    final ok = await _send((ref, reply) => WfTasks.send(widget.chatId, clientRef: ref, text: t, replyTo: reply), key: 'text|$t');
+    if (ok && _text.text.trim() == t) _text.clear();
+  }
+
+  Future<void> _attach() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListTileTheme(
+          iconColor: AppColors.tealLight,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Wrap(children: [
+          ListTile(leading: const Icon(Icons.photo_camera_rounded), title: const Text('Camera'), onTap: () => Navigator.pop(ctx, 'camera')),
+          ListTile(leading: const Icon(Icons.photo_library_rounded), title: const Text('Photo'), onTap: () => Navigator.pop(ctx, 'gallery')),
+          ListTile(leading: const Icon(Icons.insert_drive_file_rounded), title: const Text('File'), onTap: () => Navigator.pop(ctx, 'file')),
+          ListTile(leading: const Icon(Icons.location_on_rounded), title: const Text('My location'), onTap: () => Navigator.pop(ctx, 'location')),
+        ]))),
+      ),
+    );
+    if (choice == null) return;
+    if (choice == 'location') {
+      // v10.5 (audit MEDIUM): permission, a time limit and a clear message (it hung or crashed)
+      try {
+        var perm = await Geolocator.checkPermission();
+        if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
+        if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+          if (mounted) showError(context, const WfApiError(403, 'LOCATION', 'Allow location to share where you are.'));
+          return;
+        }
+        final pos = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)));
+        await _send((ref, reply) => WfTasks.send(widget.chatId, clientRef: ref, lat: pos.latitude, lng: pos.longitude, replyTo: reply));
+      } catch (_) {
+        if (mounted) showError(context, const WfApiError(408, 'LOCATION', 'Could not get your position. Try again in the open.'));
+      }
+      return;
+    }
+    Uint8List? bytes;
+    String name = 'file';
+    if (choice == 'file') {
+      final r = await FilePicker.platform.pickFiles(withData: true);
+      final f = r?.files.single;
+      bytes = f?.bytes;
+      name = f?.name ?? name;
+    } else {
+      final x = await ImagePicker().pickImage(source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery, imageQuality: 75, maxWidth: 1920);
+      if (x != null) {
+        bytes = await x.readAsBytes();
+        name = x.name;
+      }
+    }
+    if (bytes == null) return;
+    final b = bytes;
+    _send((ref, reply) => WfTasks.sendFile(widget.chatId, b, name, clientRef: ref, replyTo: reply));
+  }
+
+  Future<void> _mic() async {
+    if (_recording) {
+      final path = await _recorder.stop();
+      final secs = DateTime.now().difference(_recStart ?? DateTime.now()).inSeconds;
+      if (!mounted) return;   // v10.5: the screen may be closed by now
+      setState(() => _recording = false);
+      if (path == null || secs < 1) return;
+      final bytes = await File(path).readAsBytes();
+      _send((ref, reply) => WfTasks.sendFile(widget.chatId, bytes, 'voice.m4a', clientRef: ref, voice: true, durationS: secs, replyTo: reply));
+      return;
+    }
+    if (!await _recorder.hasPermission()) {
+      if (mounted) showError(context, const WfApiError(403, 'MIC', 'Allow the microphone to record a voice note.'));
+      return;
+    }
+    final dir = await getTemporaryDirectory();
+    await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 22050),
+        path: '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a');
+    if (!mounted) return;   // v10.5: the screen may be closed by now
+    setState(() {
+      _recording = true;
+      _recStart = DateTime.now();
+    });
+  }
+
+  Future<void> _cancelRecording() async {
+    await _recorder.cancel();
+    if (!mounted) return;   // v10.5: the screen may be closed by now
+    setState(() => _recording = false);
+  }
+
+  Future<void> _menu(Map<String, dynamic> m) async {
+    final at = DateTime.tryParse('${m['created_at']}');
+    final canDelete = m['mine'] == true && m['deleted_at'] == null && at != null && DateTime.now().toUtc().difference(at.toUtc()).inMinutes < 15;
+    final a = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListTileTheme(
+          iconColor: AppColors.tealLight,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Wrap(children: [
+          if (m['deleted_at'] == null) ListTile(leading: const Icon(Icons.reply_rounded), title: const Text('Reply'), onTap: () => Navigator.pop(ctx, 'reply')),
+          if (m['mine'] == true) ListTile(leading: const Icon(Icons.done_all_rounded), title: const Text('Who read it'), onTap: () => Navigator.pop(ctx, 'readers')),
+          if (canDelete) ListTile(leading: Icon(Icons.delete_outline_rounded, color: AppColors.error), title: const Text('Delete for everyone'), onTap: () => Navigator.pop(ctx, 'delete')),
+        ]))),
+      ),
+    );
+    if (a == 'reply') setState(() => _replyTo = m);
+    if (a == 'delete') {
+      try {
+        await WfTasks.deleteMessage(widget.chatId, '${m['id']}');
+        await _load(quiet: true);
+      } catch (e) {
+        if (mounted) showError(context, e);
+      }
+    }
+    if (a == 'readers') {
+      try {
+        final r = await WfTasks.readers(widget.chatId, '${m['id']}');
+        if (!mounted) return;
+        await showModalBottomSheet(
+          context: context,
+          builder: (ctx) => SafeArea(
+            child: ListView(shrinkWrap: true, children: [
+              Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 8), child: Text('Message info', style: AppUi.title.copyWith(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2))),
+              for (final x in r)
+                ListTile(
+                  leading: Icon(x['read_at'] != null ? Icons.done_all_rounded : x['delivered_at'] != null ? Icons.done_all_rounded : Icons.done_rounded,
+                      color: x['read_at'] != null ? AppColors.tealLighter : AppColors.textMuted),
+                  title: Text('${x['name']}'),
+                  subtitle: Text(x['read_at'] != null ? 'Read ${niceDate(x['read_at'], withTime: true)}'
+                      : x['delivered_at'] != null ? 'Delivered ${niceDate(x['delivered_at'], withTime: true)}' : 'Not delivered yet'),
+                ),
+            ]),
+          ),
+        );
+      } catch (e) {
+        if (mounted) showError(context, e);
+      }
+    }
+  }
+
+  Future<void> _toggleMute() async {
+    try {
+      await WfTasks.mute(widget.chatId, !_muted);
+      if (!mounted) return;   // v10.5: the screen may be closed by now
+      setState(() => _muted = !_muted);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final group = _members.length > 2;
+    final list = _msgs.reversed.toList();
+    return Scaffold(
+      backgroundColor: AppColors.surface,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(bottom: Radius.circular(20))),
+        clipBehavior: Clip.antiAlias,
+        flexibleSpace: Container(decoration: const BoxDecoration(gradient: AppColors.brandGradient)),
+        foregroundColor: Colors.white,
+        titleSpacing: 0,
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          Text(
+            [
+              if (widget.group || _members.length > 2) 'Group chat · ${_members.length} people' else if (widget.code != null) widget.code!,
+              if (_members.isNotEmpty) _members.map((m) => '${m['name']}').join(', '),
+            ].join(' · '),
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Color(0xC7FFFFFF)),
+          ),
+        ]),
+        actions: [IconButton(tooltip: _muted ? 'Unmute' : 'Mute', icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded), onPressed: _toggleMute)],
+      ),
+      body: Column(children: [
+        Expanded(
+          child: _error != null
+              ? AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+              : _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : list.isEmpty
+                      ? const AppEmptyState(icon: Icons.forum_outlined, title: 'No messages yet', message: 'Say hello — your lead and the admin see this chat.')
+                      : ListView.builder(
+                          controller: _scroll,
+                          reverse: true,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          itemCount: list.length,
+                          itemBuilder: (_, i) => _Bubble(chatId: widget.chatId, m: list[i], showSender: group, onLongPress: () => _menu(list[i])),
+                        ),
+        ),
+        if (_replyTo != null)
+          Container(
+            color: AppColors.cardBg,
+            padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+            child: Row(children: [
+              Container(width: 3, height: 36, color: AppColors.tealLight),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${_replyTo!['sender_label']}', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.tealLight, fontSize: 12.5)),
+                  Text('${_replyTo!['body'] ?? _replyTo!['kind']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: AppUi.caption),
+                ]),
+              ),
+              IconButton(icon: const Icon(Icons.close_rounded, size: 18), onPressed: () => setState(() => _replyTo = null)),
+            ]),
+          ),
+        SafeArea(
+          top: false,
+          child: Container(
+            color: AppColors.cardBg,
+            padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+            child: Row(children: [
+              if (_recording) ...[
+                IconButton(icon: Icon(Icons.delete_outline_rounded, color: AppColors.error), onPressed: _cancelRecording),
+                Icon(Icons.fiber_manual_record_rounded, color: AppColors.error, size: 14),
+                const SizedBox(width: 6),
+                Expanded(child: Text('Recording… tap send to finish', style: AppUi.body)),
+              ] else ...[
+                IconButton(icon: Icon(Icons.attach_file_rounded, color: AppColors.textSecondary), onPressed: _sending ? null : _attach),
+                Expanded(
+                  child: TextField(
+                    controller: _text,
+                    minLines: 1,
+                    maxLines: 5,
+                    textCapitalization: TextCapitalization.sentences,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      hintText: 'Message',
+                      isDense: true,
+                      filled: true,
+                      fillColor: AppColors.surface,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(width: 6),
+              Container(
+                width: 44, height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(gradient: AppColors.primaryButtonGradient, shape: BoxShape.circle, boxShadow: AppColors.cyanGlow),
+                child: _sending
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : IconButton(
+                        icon: Icon(_recording || _text.text.trim().isNotEmpty ? Icons.send_rounded : Icons.mic_rounded, color: Colors.white),
+                        onPressed: _recording || _text.text.trim().isEmpty ? _mic : _sendText,
+                      ),
+              ),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+class _Bubble extends StatelessWidget {
+  final String chatId;
+  final Map<String, dynamic> m;
+  final bool showSender;
+  final VoidCallback onLongPress;
+  const _Bubble({required this.chatId, required this.m, required this.showSender, required this.onLongPress});
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = '${m['kind']}';
+    final time = DateFormat('h:mm a').format((DateTime.tryParse('${m['created_at']}') ?? DateTime.now()).toLocal());
+    if (kind == 'system') {
+      return Center(
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(color: AppColors.tealDarkLt, borderRadius: BorderRadius.circular(999)),
+          child: Text('${m['body'] ?? ''}', textAlign: TextAlign.center, style: AppUi.caption.copyWith(color: AppColors.textPrimary)),
+        ),
+      );
+    }
+    final mine = m['mine'] == true;
+    final deleted = m['deleted_at'] != null;
+    Widget content;
+    if (deleted) {
+      content = Text('This message was deleted', style: TextStyle(fontStyle: FontStyle.italic, color: AppColors.textMuted));
+    } else {
+      content = switch (kind) {
+        'image' => _ChatImage(chatId: chatId, messageId: '${m['id']}'),
+        'voice' => _VoiceNote(chatId: chatId, messageId: '${m['id']}', seconds: int.tryParse('${m['duration_s'] ?? 0}') ?? 0),
+        'file' => _FileChip(chatId: chatId, m: m),
+        'location' => InkWell(
+            onTap: () async {   // v10.5: no Google link — a map app (geo:) or OpenStreetMap
+              if (!await launchUrl(WfGeo.mapLink(m['lat'], m['lng']), mode: LaunchMode.externalApplication)) {
+                await launchUrl(WfGeo.osmLink(m['lat'], m['lng']), mode: LaunchMode.externalApplication);
+              }
+            },
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.location_on_rounded, color: AppColors.error),
+              SizedBox(width: 6),
+              Text('Location — tap to open', style: TextStyle(decoration: TextDecoration.underline)),
+            ]),
+          ),
+        _ => const SizedBox.shrink(),
+      };
+      final body = '${m['body'] ?? ''}';
+      if (body.isNotEmpty) {
+        content = kind == 'text'
+            ? Text(body, style: AppUi.body)
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [content, const SizedBox(height: 4), Text(body, style: AppUi.body)]);
+      }
+    }
+    final ticks = '${m['ticks'] ?? ''}';
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: GestureDetector(
+        onLongPress: onLongPress,
+        child: Container(
+          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
+          margin: const EdgeInsets.symmetric(vertical: 3),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 7),
+          decoration: BoxDecoration(
+            color: mine ? AppColors.tealDarkLt : AppColors.cardBg,
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(18), topRight: const Radius.circular(18),
+              bottomLeft: Radius.circular(mine ? 18 : 4), bottomRight: Radius.circular(mine ? 4 : 18),
+            ),
+            border: Border.all(color: mine ? AppColors.tealLight.withOpacity(0.18) : AppColors.divider),
+            boxShadow: AppColors.cardShadow,
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            if (showSender && !mine)
+              Text('${m['sender_label']}', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: AppColors.tealLight)),
+            if (m['reply_text'] != null || m['reply_sender'] != null)
+              Container(
+                margin: const EdgeInsets.only(top: 2, bottom: 4),
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withOpacity(0.05),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border(left: BorderSide(color: AppColors.tealLight, width: 3)),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${m['reply_sender'] ?? ''}', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: AppColors.tealLight)),
+                  Text('${m['reply_text'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis, style: AppUi.caption),
+                ]),
+              ),
+            content,
+            const SizedBox(height: 2),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(time, style: TextStyle(fontSize: 10.5, color: AppColors.textMuted)),
+              if (mine && !deleted) ...[
+                const SizedBox(width: 3),
+                Icon(ticks == 'sent' ? Icons.done_rounded : Icons.done_all_rounded, size: 15, color: ticks == 'read' ? AppColors.tealLighter : AppColors.textMuted),
+              ],
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Photos are fetched with the sign-in token and kept in memory while the app runs.
+class _ChatImage extends StatefulWidget {
+  final String chatId, messageId;
+  const _ChatImage({required this.chatId, required this.messageId});
+  static final Map<String, Uint8List> _cache = {};
+
+  @override
+  State<_ChatImage> createState() => _ChatImageState();
+}
+
+class _ChatImageState extends State<_ChatImage> {
+  Uint8List? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _bytes = _ChatImage._cache[widget.messageId];
+    if (_bytes == null) {
+      WfTasks.messageFile(widget.chatId, widget.messageId).then((r) {
+        _ChatImage._cache[widget.messageId] = r.$1;
+        if (mounted) setState(() => _bytes = r.$1);
+      }).catchError((_) {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_bytes == null) return const SizedBox(width: 200, height: 150, child: Center(child: CircularProgressIndicator(strokeWidth: 2)));
+    return GestureDetector(
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(
+            backgroundColor: Colors.black,
+            appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+            body: Center(child: InteractiveViewer(child: Image.memory(_bytes!))),
+          ))),
+      child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(_bytes!, width: 220, fit: BoxFit.cover)),
+    );
+  }
+}
+
+class _FileChip extends StatelessWidget {
+  final String chatId;
+  final Map<String, dynamic> m;
+  const _FileChip({required this.chatId, required this.m});
+
+  @override
+  Widget build(BuildContext context) {
+    final size = int.tryParse('${m['file_size'] ?? 0}') ?? 0;
+    return InkWell(
+      onTap: () async {
+        try {
+          final (bytes, _) = await WfTasks.messageFile(chatId, '${m['id']}');
+          final dir = await getTemporaryDirectory();
+          final path = '${dir.path}/${m['file_name'] ?? 'file'}';
+          await File(path).writeAsBytes(bytes);
+          await OpenFile.open(path);
+        } catch (e) {
+          if (context.mounted) showError(context, e);
+        }
+      },
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.insert_drive_file_rounded, color: AppColors.tealLight, size: 30),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${m['file_name'] ?? 'File'}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+            if (size > 0) Text('${(size / 1024).ceil()} KB', style: AppUi.caption),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Voice note: downloaded once with the token, then played from the phone.
+class _VoiceNote extends StatefulWidget {
+  final String chatId, messageId;
+  final int seconds;
+  const _VoiceNote({required this.chatId, required this.messageId, required this.seconds});
+
+  @override
+  State<_VoiceNote> createState() => _VoiceNoteState();
+}
+
+class _VoiceNoteState extends State<_VoiceNote> {
+  final _player = AudioPlayer();
+  bool _playing = false;
+  bool _loading = false;
+  Duration _pos = Duration.zero;
+  Duration _dur = Duration.zero;
+  String? _path;
+
+  @override
+  void initState() {
+    super.initState();
+    _dur = Duration(seconds: widget.seconds);
+    _player.onPlayerStateChanged.listen((s) {
+      if (mounted) setState(() => _playing = s == PlayerState.playing);
+    });
+    _player.onDurationChanged.listen((d) {
+      if (mounted && d > Duration.zero) setState(() => _dur = d);
+    });
+    _player.onPositionChanged.listen((p) {
+      if (mounted) setState(() => _pos = p);
+    });
+    _player.onPlayerComplete.listen((_) {
+      if (mounted) setState(() => _pos = Duration.zero);
+    });
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toggle() async {
+    if (_playing) return _player.pause();
+    try {
+      if (_path == null) {
+        setState(() => _loading = true);
+        final (bytes, _) = await WfTasks.messageFile(widget.chatId, widget.messageId);
+        final dir = await getTemporaryDirectory();
+        final f = File('${dir.path}/vn_${widget.messageId}.m4a');
+        await f.writeAsBytes(bytes);
+        _path = f.path;
+        if (mounted) setState(() => _loading = false);
+      }
+      await _player.play(DeviceFileSource(_path!));
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        showError(context, e);
+      }
+    }
+  }
+
+  String _fmt(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final max = _dur.inMilliseconds <= 0 ? 1.0 : _dur.inMilliseconds.toDouble();
+    return SizedBox(
+      width: 220,
+      child: Row(children: [
+        _loading
+            ? const SizedBox(width: 36, height: 36, child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 2)))
+            : IconButton(icon: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: AppColors.tealLight), onPressed: _toggle),
+        Expanded(
+          child: Slider(
+            value: _pos.inMilliseconds.clamp(0, max.toInt()).toDouble(),
+            max: max,
+            activeColor: AppColors.tealLight,
+            onChanged: (v) => _player.seek(Duration(milliseconds: v.toInt())),
+          ),
+        ),
+        Text(_fmt(_playing || _pos > Duration.zero ? _pos : _dur), style: AppUi.caption),
+      ]),
+    );
+  }
+}

@@ -1,22 +1,19 @@
+import '../Services/wf_api.dart';
+import '../Services/wf_breaks.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 import '../Repositories/LoginRepositories/login_repository.dart';
-import '../ViewModels/attendance_view_model.dart';
-import '../ViewModels/attendance_out_view_model.dart';
-import '../ViewModels/geofancing_violation.dart';
-import '../ViewModels/location_tracker_bulk_viewmodel.dart';
-import '../ViewModels/location_view_model.dart';
-import '../Services/remote_config_service.dart';
 import '../constants.dart';
 
+import '../ui/app_toast.dart';
 // ─────────────────────────────────────────────
 // Scheduled Break Window
 // ─────────────────────────────────────────────
@@ -114,25 +111,7 @@ class BreakViewModel extends GetxController {
   static const _keyBreakJson   = 'break_active_record';
   static const _keyTodayBreaks = 'break_today_list';
 
-  static const List<String> _startFields = [
-    'window_start', 'break_start_time', 'breakstarttime', 'break_start',
-    'breakstart', 'b_start', 'start_break', 'break_from', 'breakfrom',
-    'from_time', 'break_time_from', 'lunchstart', 'lunch_start', 'rest_start',
-    'lunch_from', 'rest_from', 'shift_break_start', 'break_start_hour',
-    'break_start_minutes', 'brkstart', 'brk_start', 'break_begin', 'breakbegin',
-    'lunch_time', 'lunchtime', 'break_time', 'breaktime', 'interval_start',
-    'intervalstart', 'pause_start', 'pausestart', 'start_time_break',
-    'time_break_start', 'emp_break_start',
-  ];
 
-  static const List<String> _endFields = [
-    'window_end', 'break_end_time', 'breakendtime', 'break_end', 'breakend',
-    'b_end', 'end_break', 'break_to', 'breakto', 'to_time', 'break_time_to',
-    'lunchend', 'lunch_end', 'rest_end', 'lunch_to', 'rest_to', 'shift_break_end',
-    'break_end_hour', 'break_end_minutes', 'brkend', 'brk_end', 'break_finish',
-    'breakfinish', 'lunch_end_time', 'interval_end', 'intervalend', 'pause_end',
-    'pauseend', 'end_time_break', 'time_break_end', 'emp_break_end',
-  ];
 
   @override
   void onInit() {
@@ -338,19 +317,10 @@ class BreakViewModel extends GetxController {
   // par silently refresh karta hai. Next poll pe automatically kaam karega.
   void _triggerScheduleRefresh() {
     // _userId already loaded in _loadUserId() — prefs se dobara read karne ki zaroorat nahi
-    if (_userId.isEmpty) {
-      debugPrint('[BreakSchedule] ⚠️ Refresh skipped — _userId is empty');
-      return;
-    }
+    // v7.1: /config on our server knows the employee from the sign-in token —
+    // no user id / company code gate (those prefs may not exist on v7).
     SharedPreferences.getInstance().then((prefs) {
-      // Company code: prefCompanyCode key (same as login_view_model uses)
-      final company = prefs.getString(prefCompanyCode)
-          ?? prefs.getString('cached_employees_company')
-          ?? '';
-      if (company.isEmpty) {
-        debugPrint('[BreakSchedule] ⚠️ Refresh skipped — company empty');
-        return;
-      }
+      final company = prefs.getString(prefCompanyCode) ?? '';
       debugPrint('[BreakSchedule] 🔄 Triggering background schedule refresh for emp=$_userId company=$company');
       Get.find<LoginRepository>()
           .refreshShiftSchedule(_userId, company)
@@ -462,52 +432,22 @@ class BreakViewModel extends GetxController {
       if (foundInSchedule) return;
       // ─────────────────────────────────────────────────────────────────────
 
-      debugPrint('[BreakSchedule] ⬇️ Using attendancedata API as fallback (schedule miss)');
-      final baseUrl = RemoteConfigService.getApiBaseUrl();
-
-      // API: GET http://oracle.metaxperts.net/ords/gps_workforce/attendancedata/get/:userid?dep_id=xxx
-      // baseUrl is already 'http://oracle.metaxperts.net/ords/gps_workforce'
-      final url = Uri.parse(
-        '${baseUrl.replaceAll(RegExp(r'/$'), '')}'
-            '/attendancedata/get/$_userId',
-      ).replace(queryParameters: {
-        if (_depId.isNotEmpty) 'dep_id': _depId,
-      });
-
-      debugPrint('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-      debugPrint('[BreakSchedule] ► GET $url');
-
-      final response = await http
-          .get(url, headers: {'Content-Type': 'application/json'})
-          .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
-
-      debugPrint('[BreakSchedule] Status: ${response.statusCode}');
-      debugPrint('[BreakSchedule] Raw Body: ${response.body}');
-
-      if (response.statusCode != 200) {
-        scheduledBreakInfo.value = 'Server error: ${response.statusCode}';
-        return;
-      }
-
-      final data = jsonDecode(response.body);
-      final List<Map<String, dynamic>> allMaps = [];
-      _collectAllMaps(data, allMaps);
-
+      // v7: the fallback reads today's break from OUR server's /config
+      // (shifts[].breaks, local HH:mm) — the old attendancedata/get is gone.
+      debugPrint('[BreakSchedule] ⬇️ Using /config breaks as fallback (schedule miss)');
       String breakStartStr = '';
       String breakEndStr = '';
-
-      for (final map in allMaps) {
-        final s = _findField(map, _startFields);
-        final e = _findField(map, _endFields);
-
-        if (s.isNotEmpty && e.isNotEmpty) {
-          breakStartStr = s;
-          breakEndStr = e;
-          break;
+      final cfg = await WfConfig.load();
+      final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      for (final d in (cfg?['shifts'] as List? ?? const [])) {
+        if (d is! Map || d['date'] != today) continue;
+        for (final b in (d['breaks'] as List? ?? const [])) {
+          if (b is Map && b['start'] != null && b['end'] != null) {
+            breakStartStr = b['start'].toString();
+            breakEndStr = b['end'].toString();
+            break;
+          }
         }
-
-        if (s.isNotEmpty && breakStartStr.isEmpty) breakStartStr = s;
-        if (e.isNotEmpty && breakEndStr.isEmpty) breakEndStr = e;
       }
 
       if (breakStartStr.isNotEmpty && breakEndStr.isNotEmpty) {
@@ -543,38 +483,7 @@ class BreakViewModel extends GetxController {
     }
   }
 
-  void _collectAllMaps(dynamic node, List<Map<String, dynamic>> result) {
-    if (node is Map<String, dynamic>) {
-      result.add(node);
-      for (final value in node.values) _collectAllMaps(value, result);
-    } else if (node is List) {
-      for (final item in node) _collectAllMaps(item, result);
-    }
-  }
-
   // Auto-start timer removed — break sirf manually start hota hai
-  void _setupAutoStartTimer() {}
-
-  String _findField(Map<String, dynamic> data, List<String> possibleNames) {
-    final lowerCaseMap = <String, dynamic>{};
-    for (final entry in data.entries) {
-      lowerCaseMap[entry.key.toLowerCase()] = entry.value;
-    }
-
-    for (final name in possibleNames) {
-      final lower = name.toLowerCase();
-      if (lowerCaseMap.containsKey(lower)) {
-        final value = lowerCaseMap[lower];
-        if (value != null) {
-          final str = value.toString().trim();
-          if (str.isNotEmpty && str != 'null') {
-            return str;
-          }
-        }
-      }
-    }
-    return '';
-  }
 
   String _normalizeTime(String time) {
     if (time.isEmpty) return '';
@@ -646,8 +555,36 @@ class BreakViewModel extends GetxController {
   // ══════════════════════════════════════════════════════════════════════════
   // START BREAK  ← ✅ MODIFIED: clock-in check added at the very beginning
   // ══════════════════════════════════════════════════════════════════════════
+  /// v10.5 (audit 11): one action at a time (a double tap used to start / end twice).
+  bool _actionBusy = false;
+
   Future<void> startBreak({bool autoTriggered = false}) async {
+    if (_actionBusy) return;
+    _actionBusy = true;
+    try {
+      await _startBreak(autoTriggered: autoTriggered);
+    } finally {
+      _actionBusy = false;
+    }
+  }
+
+  Future<void> endBreak() async {
+    if (_actionBusy) return;
+    _actionBusy = true;
+    try {
+      await _endBreak();
+    } finally {
+      _actionBusy = false;
+    }
+  }
+
+  Future<void> _startBreak({bool autoTriggered = false}) async {
     if (isOnBreak.value) return;
+    // v10.5: a short break that is running is ended first (lunch and short breaks never overlap)
+    if (await WfBreaks.onBreak()) {
+      AppToast.getSnackbar('Already on a break', 'End your current break first.', snackPosition: SnackPosition.TOP);
+      return;
+    }
 
     // ──────────────────────────────────────────────────────────────────────────
     // ✅ NEW: Clock-in check — without clock-in, break cannot start
@@ -656,7 +593,7 @@ class BreakViewModel extends GetxController {
     final bool isClockedIn = prefs.getBool('isClockedIn') ?? false;
 
     if (!isClockedIn) {
-      Get.snackbar(
+      AppToast.getSnackbar(
         '⛔ Clock-In Required',
         'You must clock in before starting a break.',
         snackPosition: SnackPosition.TOP,
@@ -675,91 +612,8 @@ class BreakViewModel extends GetxController {
       return;
     }
 
-    try {
-      final attendanceViewModel = Get.find<AttendanceViewModel>();
-      final attendanceOutViewModel = Get.find<AttendanceOutViewModel>();
-
-      if (attendanceViewModel.isClockedIn.value && _isBreakAllowedNow()) {
-        debugPrint('[Break] 🕐 User is clocked in during break time — triggering break_clockout');
-
-        final eventTime = DateTime.now();
-        double lat = 0.0;
-        double lng = 0.0;
-        const double dist = 0.0;
-        const String reason = 'break_clockout';
-
-        try {
-          final pos = await _getCurrentLocation();
-          lat = pos.latitude;
-          lng = pos.longitude;
-        } catch (e) {
-          debugPrint('[Break] ⚠️ Location unavailable for break_clockout: $e');
-        }
-
-        await prefs.setBool('has_critical_event_pending', true);
-        await prefs.setBool('is_timer_frozen', true);
-        await prefs.setString('critical_event_timestamp', eventTime.toIso8601String());
-        await prefs.setString('critical_event_reason', reason);
-        await prefs.setDouble('critical_event_distance', dist);
-        await prefs.setDouble('critical_event_latitude', lat);
-        await prefs.setDouble('critical_event_longitude', lng);
-        await prefs.setString('frozen_display_time', '00:00:00');
-        await prefs.setBool('pending_gpx_close', true);
-        await prefs.setString('fastClockOutTime', eventTime.toIso8601String());
-        await prefs.setDouble('fastClockOutDistance', dist);
-        await prefs.setString('fastClockOutReason', reason);
-        await prefs.setBool('hasFastClockOutData', true);
-        await prefs.setBool('clockOutPending', true);
-        await prefs.setBool('isClockedIn', false);
-        await prefs.setString(
-          'bg_clockout_payload',
-          '{"timestamp":"${eventTime.toIso8601String()}","reason":"$reason",'
-              '"distance":$dist,"latitude":$lat,"longitude":$lng,"source":"break_button"}',
-        );
-
-        final String empId = (prefs.get('emp_id')?.toString()) ?? '';
-        await attendanceOutViewModel.fastSaveAttendanceOut(
-          empId        : empId,
-          clockOutTime : eventTime,
-          totalDistance: dist,
-          isAuto       : true,
-          reason       : reason,
-        );
-
-        attendanceViewModel.isClockedIn.value = false;
-        debugPrint('[Break] ✅ break_clockout critical event saved. empId=$empId, time=$eventTime');
-
-        // ✅ COMPLETE STOP — violation, location, bulk tracker sab band karo
-        // Yeh zaroori hai warna MQTT, lat/lng aur violations clockout ke baad bhi aati rehti hain
-        try {
-          unawaited(Get.find<GeofenceViolationViewModel>().stopMonitoring());
-          debugPrint('[Break] 🛑 Geofence violation monitoring stopped');
-        } catch (_) {}
-        try {
-          Get.find<LocationViewModel>().isClockedIn.value = false;
-          debugPrint('[Break] 🛑 LocationViewModel isClockedIn set to false');
-        } catch (_) {}
-        try {
-          unawaited(LocationBulkTracker.instance.stopAndFlush());
-          debugPrint('[Break] 🛑 LocationBulkTracker stopped and flushed');
-        } catch (_) {}
-
-        // ✅ Break reason snackbar — user ko pata chale ke clockout break ki wajah se hua
-        if (Get.context != null) {
-          Get.snackbar(
-            '⏸️ Break Time — Auto Clock-Out',
-            'Aapka break time shuru ho gaya. Clockout ho gaya.',
-            backgroundColor: Colors.orange.shade700,
-            colorText: Colors.white,
-            duration: const Duration(seconds: 5),
-            snackPosition: SnackPosition.TOP,
-            icon: const Icon(Icons.free_breakfast, color: Colors.white),
-          );
-        }
-      }
-    } catch (e) {
-      debugPrint('[Break] ⚠️ break_clockout check error (non-fatal): $e');
-    }
+    // v10.5 (§7.3, audit 1): a break is an event — the old 'break_clockout' path that clocked the
+    // employee out at break time is removed; attendance stays open during the break.
 
     isLoading.value = true;
     try {
@@ -770,8 +624,8 @@ class BreakViewModel extends GetxController {
         userId: _userId,
         breakDate: _formatDateISO(now),
         startTime: _formatTime(now),
-        startLat: position.latitude,
-        startLng: position.longitude,
+        startLat: position?.latitude ?? 0.0,
+        startLng: position?.longitude ?? 0.0,
       );
 
       _breakStartTime = now;
@@ -779,13 +633,13 @@ class BreakViewModel extends GetxController {
       isOnBreak.value = true;
       await _saveStateLocally();
 
-      // ✅ Break start data turant POST karo (har 10 sec fetch ke baad jab break auto-start ho)
-      unawaited(_postBreakLog(record));
+      // v10.5: BREAK_START through the break queue (stable clientRef, sent offline later)
+      await WfBreaks.start(type: 'lunch', name: 'Lunch break', plannedEnd: _scheduledEndToday(), at: position);
 
       // 🔔 NEW: schedule break-end notification — fires even when app is killed
       await _scheduleBreakEndNotification();
 
-      Get.snackbar(
+      AppToast.getSnackbar(
         autoTriggered ? 'Break Shuru (Auto) ☕' : 'Break Shuru ☕',
         'Waqt: ${record.startTime}',
         backgroundColor: Colors.orange.shade100,
@@ -795,7 +649,7 @@ class BreakViewModel extends GetxController {
         icon: const Icon(Icons.free_breakfast, color: Colors.orange),
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.getSnackbar(
         'Error',
         'Break start nahi ho saki: $e',
         backgroundColor: Colors.red.shade100,
@@ -834,7 +688,7 @@ class BreakViewModel extends GetxController {
       }
     }
 
-    Get.snackbar(
+    AppToast.getSnackbar(
       title,
       message,
       backgroundColor: Colors.red.shade50,
@@ -845,7 +699,7 @@ class BreakViewModel extends GetxController {
     );
   }
 
-  Future<void> endBreak() async {
+  Future<void> _endBreak() async {
     if (!isOnBreak.value || activeBreak.value == null) return;
     isLoading.value = true;
 
@@ -855,13 +709,14 @@ class BreakViewModel extends GetxController {
       final record = activeBreak.value!;
 
       record.endTime = _formatTime(now);
-      record.endLat = position.latitude;
-      record.endLng = position.longitude;
+      record.endLat = position?.latitude;
+      record.endLng = position?.longitude;
       if (_breakStartTime != null) {
         record.durationMinutes = now.difference(_breakStartTime!).inMinutes;
       }
 
-      await _postBreakLog(record);
+      // v10.5: BREAK_END through the break queue
+      await WfBreaks.end(at: position);
 
       // 🔔 NEW: cancel alarm — user ended break manually before scheduled end time
       await _cancelBreakEndNotification();
@@ -873,7 +728,7 @@ class BreakViewModel extends GetxController {
       breakElapsed.value = '00:00';
       await _saveStateLocally();
 
-      Get.snackbar(
+      AppToast.getSnackbar(
         'Break Khatam ✅',
         'Duration: ${record.durationMinutes} minutes',
         backgroundColor: Colors.green.shade100,
@@ -883,7 +738,7 @@ class BreakViewModel extends GetxController {
         icon: const Icon(Icons.check_circle_outline, color: Colors.green),
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.getSnackbar(
         'Error',
         'Break end nahi ho saki: $e',
         backgroundColor: Colors.red.shade100,
@@ -891,166 +746,6 @@ class BreakViewModel extends GetxController {
       );
     } finally {
       isLoading.value = false;
-    }
-  }
-
-  // ✅ UPDATED: Using Remote Config for break POST URL
-  Future<void> _postBreakLog(BreakRecord record) async {
-    try {
-      final postUrl = RemoteConfigService.getBreakUrl();
-
-      final oracleDate = _toOracleDateStringFromIso(record.breakDate);
-      final timeOnlyStart = record.startTime;
-      final timeOnlyEnd = record.endTime ?? '00:00:00';
-
-      final oracleStartTs = '${oracleDate} ${timeOnlyStart}';
-      final oracleStartTsMs = '${oracleStartTs}.000';
-      final oracleEndTs = '${oracleDate} ${timeOnlyEnd}';
-      final oracleEndTsMs = '${oracleEndTs}.000';
-
-      final sanitizedDate = record.breakDate.replaceAll('-', '');
-      final sanitizedTime = record.startTime.replaceAll(':', '');
-      final breakId = '${record.userId}_${sanitizedDate}_$sanitizedTime';
-
-      final Map<String, dynamic> payloadMap = {
-        'emp_id': record.userId,
-        'emp_name': _empName,
-        'break_id': breakId,
-        'break_date': oracleDate,
-        'start_time': timeOnlyStart,
-        'start_lat': record.startLat,
-        'start_lng': record.startLng,
-        'end_time': timeOnlyEnd,
-        'end_lat': record.endLat ?? 0.0,
-        'end_lng': record.endLng ?? 0.0,
-        'duration_minutes': record.durationMinutes ?? 0,
-      };
-
-      debugPrint('[BreakLog] ► POST $postUrl');
-      debugPrint('[BreakLog] Attempt payload (time-only JSON): ${jsonEncode(payloadMap)}');
-
-      Future<http.Response> tryJsonPost(Map<String, dynamic> body) {
-        return http
-            .post(
-          Uri.parse(postUrl),
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-          },
-          body: jsonEncode(body),
-        )
-            .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
-      }
-
-      String _formEncode(Map<String, dynamic> m) {
-        final Map<String, String> s = {};
-        m.forEach((k, v) => s[k] = v == null ? '' : v.toString());
-        return Uri(queryParameters: s).query;
-      }
-
-      Future<http.Response> tryFormPost(Map<String, dynamic> body) {
-        final encoded = _formEncode(body);
-        debugPrint('[BreakLog] Attempt payload (form): $encoded');
-        return http
-            .post(
-          Uri.parse(postUrl),
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'Accept': 'application/json',
-          },
-          body: encoded,
-        )
-            .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
-      }
-
-      http.Response resp;
-      bool success = false;
-
-      // ✅ FIX: Oracle full timestamp format pehle try karo
-      // time-only format Oracle DB pe ORA-01843 (not a valid month) deta hai
-      // oracle-ts format (DD-MON-YYYY HH:mm:ss) hamesha 200 deta hai
-      try {
-        final oraclePayload = Map<String, dynamic>.from(payloadMap);
-        oraclePayload['start_time'] = oracleStartTs;
-        oraclePayload['end_time']   = oracleEndTs;
-        oraclePayload['break_date'] = oracleDate;
-        resp = await tryJsonPost(oraclePayload);
-        debugPrint('[BreakLog] JSON(oracle-ts) status: ${resp.statusCode}');
-        debugPrint('[BreakLog] JSON(oracle-ts) body: ${resp.body}');
-        if (resp.statusCode == 200 || resp.statusCode == 201) {
-          success = true;
-        }
-      } catch (e) {
-        debugPrint('[BreakLog] JSON(oracle-ts) POST failed: $e');
-      }
-
-      if (!success) {
-        debugPrint('[BreakLog] oracle-ts rejected — trying oracle full timestamp with .000 ms...');
-        try {
-          final oracleMsPayload = Map<String, dynamic>.from(payloadMap);
-          oracleMsPayload['start_time'] = oracleStartTsMs;
-          oracleMsPayload['end_time']   = oracleEndTsMs;
-          oracleMsPayload['break_date'] = oracleDate;
-          resp = await tryJsonPost(oracleMsPayload);
-          debugPrint('[BreakLog] JSON(oracle-ms) status: ${resp.statusCode}');
-          debugPrint('[BreakLog] JSON(oracle-ms) body: ${resp.body}');
-          if (resp.statusCode == 200 || resp.statusCode == 201) success = true;
-        } catch (e) {
-          debugPrint('[BreakLog] JSON(oracle-ms) POST failed: $e');
-        }
-      }
-
-      if (!success) {
-        debugPrint('[BreakLog] Trying time-only JSON as last resort...');
-        try {
-          resp = await tryJsonPost(payloadMap);
-          debugPrint('[BreakLog] JSON(time-only) status: ${resp.statusCode}');
-          debugPrint('[BreakLog] JSON(time-only) body: ${resp.body}');
-          if (resp.statusCode == 200 || resp.statusCode == 201) {
-            success = true;
-          }
-        } catch (e) {
-          debugPrint('[BreakLog] JSON(time-only) POST failed: $e');
-        }
-      }
-
-      if (!success) {
-        debugPrint('[BreakLog] Trying form-encoded fallback (time-only) ...');
-        final formMap = Map<String, dynamic>.from(payloadMap);
-        try {
-          resp = await tryFormPost(formMap);
-          debugPrint('[BreakLog] FORM(time-only) status: ${resp.statusCode}');
-          debugPrint('[BreakLog] FORM(time-only) body: ${resp.body}');
-          if (resp.statusCode == 200 || resp.statusCode == 201) success = true;
-        } catch (e) {
-          debugPrint('[BreakLog] FORM(time-only) POST failed: $e');
-        }
-      }
-
-      if (!success) {
-        debugPrint('[BreakLog] Trying form-encoded fallback (Oracle timestamps) ...');
-        final formMap = Map<String, dynamic>.from(payloadMap);
-        formMap['start_time'] = oracleStartTs;
-        formMap['end_time'] = oracleEndTs;
-        formMap['break_date'] = oracleDate;
-        try {
-          resp = await tryFormPost(formMap);
-          debugPrint('[BreakLog] FORM(oracle-ts) status: ${resp.statusCode}');
-          debugPrint('[BreakLog] FORM(oracle-ts) body: ${resp.body}');
-          if (resp.statusCode == 200 || resp.statusCode == 201) success = true;
-        } catch (e) {
-          debugPrint('[BreakLog] FORM(oracle-ts) POST failed: $e');
-        }
-      }
-
-      if (success) {
-        record.isSynced = true;
-        debugPrint('[BreakLog] ✅ Synced successfully');
-      } else {
-        debugPrint('[BreakLog] ⚠️ All attempts failed. Record will remain unsynced.');
-      }
-    } catch (e, stack) {
-      debugPrint('[BreakLog] 💥 Unexpected exception: $e\n$stack');
     }
   }
 
@@ -1069,6 +764,11 @@ class BreakViewModel extends GetxController {
   Future<void> _restoreState() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
+    // v10.5 (audit 13): a break past its planned end (app killed / phone off) ends at that time
+    if (await WfBreaks.expireIfDue()) {
+      await prefs.setBool(_keyIsOnBreak, false);
+      await prefs.remove(_keyBreakJson);
+    }
 
     final todayList = prefs.getStringList(_keyTodayBreaks) ?? [];
     todayBreaks.value = todayList
@@ -1119,18 +819,25 @@ class BreakViewModel extends GetxController {
     debugPrint('[Break] userId: $_userId | empName: $_empName | depId: $_depId');
   }
 
-  Future<Position> _getCurrentLocation() async {
-    if (!await Geolocator.isLocationServiceEnabled()) {
-      throw Exception('Location service band hai');
+  /// A quick fix for the break event; null (never 0,0) when there is none — the break still starts / ends.
+  Future<Position?> _getCurrentLocation() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return null;
+      final perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) return null;
+      return await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 8)));
+    } catch (_) {
+      return null;
     }
-    var perm = await Geolocator.checkPermission();
-    if (perm == LocationPermission.denied) {
-      perm = await Geolocator.requestPermission();
-    }
-    if (perm == LocationPermission.deniedForever) {
-      throw Exception('Location permission nahi mili');
-    }
-    return Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+  }
+
+  /// Today's scheduled break end (the break is ended there if the app is closed, v10.5).
+  DateTime? _scheduledEndToday() {
+    final sb = scheduledBreak.value;
+    final t = sb == null ? null : _parseTime(sb.breakEnd);
+    if (t == null) return null;
+    final n = DateTime.now();
+    return DateTime(n.year, n.month, n.day, t.hour, t.minute);
   }
 
   String _formatDateISO(DateTime dt) => '${dt.year}-${_p(dt.month)}-${_p(dt.day)}';
@@ -1144,21 +851,5 @@ class BreakViewModel extends GetxController {
     return '$hour:$min $period';
   }
 
-  String _toOracleDateStringFromIso(String isoDate) {
-    try {
-      final parts = isoDate.split('-');
-      if (parts.length != 3) return isoDate;
-      final year = parts[0];
-      final month = int.tryParse(parts[1]) ?? 0;
-      final day = parts[2];
-      const mons = [
-        'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
-        'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'
-      ];
-      final monStr = (month >= 1 && month <= 12) ? mons[month - 1] : parts[1];
-      return '${day.padLeft(2, '0')}-${monStr}-$year';
-    } catch (_) {
-      return isoDate;
-    }
-  }
+
 }

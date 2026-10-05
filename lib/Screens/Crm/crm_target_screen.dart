@@ -1,0 +1,64 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// crm_target_screen.dart — My target (v10.9, CRM 2, MOBILE_API.md §25.8)
+//   this month's target against what I did (new leads, activities, visits, deals won, won value,
+//   conversion %), achievement per metric and the weighted score. Targets are set in the portal.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+
+import '../../Services/wf_crm.dart';
+import '../../ui/app_ui.dart';
+import '../SelfService/self_service_ui.dart';
+import 'crm_widgets.dart';
+
+class CrmTargetScreen extends StatefulWidget {
+  const CrmTargetScreen({super.key});
+  @override
+  State<CrmTargetScreen> createState() => _CrmTargetScreenState();
+}
+
+class _CrmTargetScreenState extends State<CrmTargetScreen> {
+  Map<String, dynamic>? _perf;
+  dynamic _currency;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WfCrm.cachedHome().then((h) { if (mounted) setState(() => _currency = h?['currency']); });
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final p = await WfCrm.performance();
+      if (mounted) setState(() { _perf = p; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _perf;
+    final actual = (p?['actual'] as Map?) ?? const {};
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'CRM', title: 'My target', subtitle: 'This month'),
+      onRefresh: _load,
+      children: [
+        if (_error != null)
+          AppEmptyState(
+            icon: WfCrm.notEntitled(_error!) ? Icons.lock_outline_rounded : Icons.cloud_off_rounded,
+            title: WfCrm.notEntitled(_error!) ? 'Not enabled' : 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        else if (p == null)
+          const AppLoadingList(count: 3)
+        else ...[
+          CrmTargetCard(p, currency: _currency),
+          SectionCard(title: 'What I did this month', children: [
+            for (final m in WfCrm.targetMetrics)
+              InfoRow(m.$2, m.$3 ? crmMoney(actual[m.$1], _currency) : '${actual[m.$1] ?? 0}${m.$1 == 'conversion_pct' ? '%' : ''}'),
+          ]),
+        ],
+      ],
+    );
+  }
+}

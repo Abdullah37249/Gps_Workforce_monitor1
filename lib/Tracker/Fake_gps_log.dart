@@ -1,17 +1,18 @@
 
+import '../Services/wf_api.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
-import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Database/db_helper.dart';
 import '../Services/remote_config_service.dart';
+import '../Services/wf_outbox.dart';
 
 // ══════════════════════════════════════════════════════════════════════════════
 // MODEL
@@ -34,6 +35,7 @@ class FakeGpsModel {
   final double distanceKm;
   final String detectedAt;
   final int    posted;
+  final String? atUtc;   // v10.6 (audit 2): the exact instant (UTC ISO)
 
   const FakeGpsModel({
     this.id,
@@ -49,6 +51,7 @@ class FakeGpsModel {
     required this.distanceKm,
     required this.detectedAt,
     this.posted = 0,
+    this.atUtc,
   });
 
   Map<String, dynamic> toMap() => {
@@ -65,6 +68,7 @@ class FakeGpsModel {
     'distance_km':    distanceKm,
     'detected_at':    detectedAt,
     'posted':         posted,
+    'at_utc':         atUtc ?? WfApi.atUtcNow(),
   };
 
   factory FakeGpsModel.fromMap(Map<String, dynamic> m) => FakeGpsModel(
@@ -81,6 +85,7 @@ class FakeGpsModel {
     distanceKm:     (m['distance_km']     as num?)?.toDouble() ?? 0.0,
     detectedAt:     (m['detected_at']     as String?) ?? '',
     posted:         (m['posted']          as int?)    ?? 0,
+    atUtc:          m['at_utc'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -96,6 +101,7 @@ class FakeGpsModel {
     'fake_address':   fakeAddress,
     'distance_km':    distanceKm,
     'detected_at':    detectedAt,
+    if (atUtc != null) 'at_utc': atUtc,
   };
 }
 
@@ -107,7 +113,6 @@ class FakeGpsLog {
   FakeGpsLog._();
 
   // static const String _apiUrl =
-  //     'http://oracle.metaxperts.net/ords/gps_workforce/fakegps/post/';
   ///firebase
   // WITH:
   static String get _apiUrl => RemoteConfigService.getFakeGpsUrl();
@@ -257,23 +262,9 @@ class FakeGpsLog {
 
   // ── Reverse geocode lat/lon → address string ──────────────────────────────
   static Future<String> _getAddress(double lat, double lon) async {
-    try {
-      final marks = await placemarkFromCoordinates(lat, lon)
-          .timeout(const Duration(seconds: 8));
-      if (marks.isEmpty) return '$lat, $lon';
-      final p = marks.first;
-      final parts = [
-        p.thoroughfare,
-        p.subLocality,
-        p.locality,
-        p.administrativeArea,
-        p.country,
-      ].where((s) => s != null && s.isNotEmpty).join(', ');
-      return parts.isEmpty ? '$lat, $lon' : parts;
-    } catch (e) {
-      debugPrint('⚠️ [FakeGPS] Geocoding failed: $e');
-      return '$lat, $lon';
-    }
+    // v7: through our server (POST /geo/reverse), never the phone's geocoder;
+    // map actions used up / offline → the coordinates.
+    return (await WfGeo.reverse(lat, lon)).address;
   }
 
   // ── Call on app start to upload any events that failed while offline ───────
@@ -292,7 +283,7 @@ class FakeGpsLog {
   // ── POST all unsynced rows to server ──────────────────────────────────────
   static Future<void> _postUnsynced() async {
     // Quick connectivity check before hitting the network
-    final connectivityResults = await Connectivity().checkConnectivity();
+    final connectivityResults = await WfNet.check();
     final isOnline =
     connectivityResults.any((r) => r != ConnectivityResult.none);
 
@@ -326,9 +317,7 @@ class FakeGpsLog {
 
   static Future<bool> _post(FakeGpsModel model) async {
     try {
-      final res = await http
-          .post(
-        Uri.parse(_apiUrl),
+      final res = await WfApi.eventPost('FAKE_GPS', Uri.parse(_apiUrl),
         headers: {'Content-Type': 'application/json'},
         body:    jsonEncode(model.toJson()),
       )

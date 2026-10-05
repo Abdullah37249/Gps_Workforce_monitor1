@@ -1,7 +1,9 @@
+import 'wf_api.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'wf_server.dart';
 
 /// ExitReasonService — with OFFLINE QUEUE
 /// -------------------------------------------------------------------------
@@ -18,7 +20,7 @@ class ExitReasonService {
   MethodChannel('com.metaxperts.gwm/exit_reason');
 
   static const String _postUrl =
-      'http://oracle.metaxperts.net/ords/gps_workforce/processexitevents/post/';
+      '${WfServer.mobile}/events';
 
   static const String _prefLastReportedTs = 'exit_reason_last_reported_ts';
   static const String _prefPendingQueue = 'exit_reason_pending_queue';
@@ -135,8 +137,7 @@ class ExitReasonService {
   // -- Helpers -------------------------------------------------------------
   static Future<bool> _tryPost(Map<String, dynamic> event) async {
     try {
-      final resp = await http
-          .post(Uri.parse(_postUrl),
+      final resp = await WfApi.eventPost('PROCESS_EXIT', Uri.parse(_postUrl),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode(event))
           .timeout(const Duration(seconds: 15));
@@ -147,6 +148,7 @@ class ExitReasonService {
   }
 
   static Future<void> _addToQueue(Map<String, dynamic> event) async {
+    event['at_utc'] ??= WfApi.atUtcNow();   // v10.6 (audit 2): the exact instant, kept with the queued record
     final prefs = await SharedPreferences.getInstance();
     final String? rawQueue = prefs.getString(_prefPendingQueue);
     final List<dynamic> queue =

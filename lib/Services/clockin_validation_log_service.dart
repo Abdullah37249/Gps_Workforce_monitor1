@@ -1,3 +1,4 @@
+import 'wf_api.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -10,6 +11,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../Database/db_helper.dart';
 import 'remote_config_service.dart';
 import 'session_beacon_service.dart';
+import 'wf_outbox.dart';
+import 'wf_server.dart';
 
 /// Posts every FAILED (and optionally warned) pre-clock-in check to the
 /// server table CLOCKIN_VALIDATION_LOG so admins can see who was blocked,
@@ -21,8 +24,7 @@ class ClockInValidationLogService {
   static const _kQueue = 'clockin_validation_queue_v1';
 
   static String _url() =>
-      RemoteConfigService.getApiBaseUrl().replaceAll(RegExp(r'/+$'), '') +
-          '/clockinvalidation/post/';
+      '${WfServer.mobile}/events';
 
   static String _tzOffset() {
     final o = DateTime.now().timeZoneOffset;
@@ -72,16 +74,15 @@ class ClockInValidationLogService {
 
   Future<bool> _post(Map<String, String> body) async {
     try {
-      final r = await Connectivity().checkConnectivity();
+      final r = await WfNet.check();
       if (r.isEmpty || r.every((e) => e == ConnectivityResult.none)) return false;
     } catch (_) {}
     try {
-      final resp = await http
-          .post(Uri.parse(_url()),
+      final resp = await WfApi.eventPost('CLOCKIN_CHECK', Uri.parse(_url()),
           headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
           body: jsonEncode(body))
           .timeout(const Duration(seconds: 12));
-      final ok = resp.statusCode == 200 && resp.body.toUpperCase().contains('SUCCESS');
+      final ok = resp.statusCode == 200;
       if (!ok) debugPrint('⚠️ [ValidationLog] ${resp.statusCode} ${resp.body}');
       return ok;
     } catch (e) {
@@ -91,6 +92,7 @@ class ClockInValidationLogService {
   }
 
   Future<void> _enqueue(SharedPreferences prefs, Map<String, String> body) async {
+    body['at_utc'] ??= WfApi.atUtcNow();   // v10.6 (audit 2)
     final list = _read(prefs)..add(body);
     if (list.length > 200) list.removeRange(0, list.length - 200);
     await prefs.setString(_kQueue, jsonEncode(list));

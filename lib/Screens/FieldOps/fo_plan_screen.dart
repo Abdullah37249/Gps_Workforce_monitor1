@@ -1,0 +1,250 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// fo_plan_screen.dart — Today's plan (v10.1, D-99, MOBILE_API.md §20.5)
+//
+// GET /field-ops/plan?date= : the shops of my beats for the day in route order. Done shops
+// are ticked with the visit time; the others show their distance and "Log visit" (the visit
+// form for that shop). The date goes back in time only (no future dates). "Show on map":
+// numbered pins in route order joined by a line (OpenStreetMap only, v10.4). On a weekly off, holiday or leave the plan is empty with the reason.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:get/get.dart';
+import 'package:latlong2/latlong.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_field_ops.dart';
+import '../../ui/app_ui.dart';
+import '../SelfService/self_service_ui.dart';
+import 'fo_shop_detail_screen.dart';
+import 'fo_visit_form_screen.dart';
+import 'fo_widgets.dart';
+
+class FoPlanScreen extends StatefulWidget {
+  const FoPlanScreen({super.key});
+  @override
+  State<FoPlanScreen> createState() => _FoPlanScreenState();
+}
+
+class _FoPlanScreenState extends State<FoPlanScreen> {
+  DateTime _date = foToday();
+  Map<String, dynamic>? _r;
+  FoFix? _fix;
+  Object? _error;
+  bool _loading = true;
+
+  bool get _isToday => _date == foToday();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    () async {
+      try {
+        final f = await FoFix.take();
+        if (mounted) setState(() => _fix = f);
+      } catch (_) {}
+    }();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final r = await WfFieldOps.plan(_isToday ? null : _date);
+      if (mounted) setState(() { _r = r; _error = null; _loading = false; });
+    } catch (e) {
+      if (mounted) setState(() { _error = e; _loading = false; });
+    }
+  }
+
+  Future<void> _pickDate() async {
+    final d = await showDatePicker(context: context, initialDate: _date, firstDate: DateTime(foToday().year - 1), lastDate: foToday());
+    if (d == null) return;
+    if (!mounted) return;   // v10.5: the screen may be closed by now
+    setState(() { _date = d; _r = null; });
+    _load();
+  }
+
+  double? _dist(Map p) => _fix == null ? null
+      : WfFieldOps.distanceM(_fix!.lat, _fix!.lng, (p['latitude'] as num).toDouble(), (p['longitude'] as num).toDouble());
+
+  @override
+  Widget build(BuildContext context) {
+    final r = _r;
+    final shops = ((r?['shops'] as List?) ?? const []).cast<Map>();
+    final off = r?['off']?.toString();
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'FIELD OPERATIONS', title: _isToday ? "Today's plan" : 'Plan', subtitle: foDay(_date),
+          action: BannerIconButton(icon: Icons.calendar_month_rounded, tooltip: 'Choose a day', onTap: _pickDate)),
+      onRefresh: _load,
+      bottomBar: shops.isEmpty ? null : AppBottomBar(child: AppButton(label: 'Show on map', icon: Icons.route_rounded, kind: AppButtonKind.secondary,
+          onPressed: () => Get.to(() => FoPlanMapScreen(shops: shops, date: _date)))),
+      children: [
+        StatStrip(items: [
+          StatItem('${r?['planned'] ?? '–'}', 'Planned'),
+          StatItem('${r?['visited'] ?? '–'}', 'Visited', color: AppColors.success),
+          StatItem(r?['coverage'] == null ? '–' : '${r!['coverage']}%', 'Coverage'),
+          StatItem('${r?['unplanned'] ?? '–'}', 'Unplanned'),
+        ]),
+        if (r?['offline'] == true)
+          const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning, message: 'Offline — showing the plan as last downloaded.'),
+        if (_error != null && r == null)
+          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load the plan', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        else if (_loading && r == null)
+          const AppLoadingList(count: 4)
+        else if (off != null && off.isNotEmpty)
+          AppEmptyState(icon: Icons.beach_access_rounded, title: 'No visits planned', message: off)
+        else if (shops.isEmpty)
+          const AppEmptyState(icon: Icons.route_rounded, title: 'No plan for this day', message: 'Your office has not planned shops for you on this day.')
+        else
+          for (final p in shops) _PlanTile(p: p, distance: _isToday ? _dist(p) : null, canVisit: _isToday, onVisit: () async {
+            final ok = await Get.to(() => FoVisitFormScreen(shop: WfFieldOps.planShop(p)));
+            if (ok == true) _load();
+          }),
+      ],
+    );
+  }
+}
+
+class _PlanTile extends StatelessWidget {
+  final Map p;
+  final double? distance;
+  final bool canVisit;
+  final VoidCallback onVisit;
+  const _PlanTile({required this.p, required this.distance, required this.canVisit, required this.onVisit});
+
+  @override
+  Widget build(BuildContext context) {
+    final done = p['visited'] == true;
+    return AppCard(
+      onTap: () => Get.to(() => FoShopDetailScreen(shopId: '${p['shop_id']}')),
+      color: done ? AppColors.successBg.withValues(alpha: 0.5) : null,
+      child: Row(children: [
+        Container(
+          width: 30, height: 30, alignment: Alignment.center,
+          decoration: BoxDecoration(color: done ? AppColors.success : AppColors.tealSurface, shape: BoxShape.circle),
+          child: done
+              ? const Icon(Icons.check_rounded, color: Colors.white, size: 18)
+              : Text('${p['position'] ?? ''}', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.tealLight)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(foName(p), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppUi.title),
+          Text([p['code'], p['area_name'], p['beat_name']].where((e) => e != null && '$e'.isNotEmpty).join(' · '),
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: AppUi.caption),
+          if (done) Text('Visited ${foWhen(p['visitedAt'])}', style: AppUi.caption.copyWith(color: AppColors.success, fontWeight: FontWeight.w700)),
+          // Distance on its own line under the address, so nothing is squeezed.
+          if (!done && distance != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.near_me_rounded, size: 13, color: AppColors.tealLight),
+                const SizedBox(width: 4),
+                Text(foDistance(distance), style: AppUi.mono.copyWith(fontSize: 12.5, color: AppColors.tealLight)),
+              ]),
+            ),
+        ])),
+        if (!done && canVisit) ...[
+          const SizedBox(width: 10),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.tealLight, shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(horizontal: 14), visualDensity: VisualDensity.compact),
+            onPressed: onVisit, child: const Text('Log visit')),
+        ],
+      ]),
+    );
+  }
+}
+
+/// The plan on the map: numbered pins in route order joined by a line.
+class FoPlanMapScreen extends StatefulWidget {
+  final List<Map> shops;
+  final DateTime date;
+  const FoPlanMapScreen({super.key, required this.shops, required this.date});
+  @override
+  State<FoPlanMapScreen> createState() => _FoPlanMapScreenState();
+}
+
+class _FoPlanMapScreenState extends State<FoPlanMapScreen> {
+  final MapController _map = MapController();
+  WfMapSession? _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _openMap();
+  }
+
+  void _openMap() {
+    setState(() => _session = null);
+    WfMaps.open().then((m) { if (mounted) setState(() => _session = m); });
+  }
+
+  List<List<double>> get _pts => [for (final p in widget.shops) [(p['latitude'] as num).toDouble(), (p['longitude'] as num).toDouble()]];
+
+  void _fit() {
+    final pts = _pts;
+    if (pts.isEmpty) return;
+    try {
+      _map.fitCamera(CameraFit.coordinates(coordinates: [for (final q in pts) LatLng(q[0], q[1])], padding: const EdgeInsets.all(48)));
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pts = _pts;
+    return Scaffold(
+      appBar: AppBar(title: Text('Plan · ${foDay(widget.date)}'), foregroundColor: Colors.white,
+          backgroundColor: Colors.transparent, surfaceTintColor: Colors.transparent, elevation: 0, scrolledUnderElevation: 0,
+          titleTextStyle: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2),
+          flexibleSpace: Container(decoration: const BoxDecoration(
+              gradient: AppColors.brandGradient, borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)))),
+          actions: [IconButton(tooltip: 'Fit', icon: const Icon(Icons.fit_screen_rounded), onPressed: _fit)]),
+      body: Stack(children: [
+        const Positioned.fill(child: FoMapLoadingUnderlay()),
+        if (_session != null)
+          FlutterMap(
+            mapController: _map,
+            options: MapOptions(backgroundColor: Colors.transparent, initialCenter: LatLng(pts.first[0], pts.first[1]), initialZoom: 14,
+                onMapReady: () => WidgetsBinding.instance.addPostFrameCallback((_) => _fit())),
+            children: [
+              TileLayer(urlTemplate: _session!.tileUrl, tileProvider: NetworkTileProvider(headers: _session!.headers, silenceExceptions: true),
+                  userAgentPackageName: 'com.metaxperts.gps_workforce', maxZoom: 19),
+              PolylineLayer(polylines: [
+                Polyline(points: [for (final q in pts) LatLng(q[0], q[1])], color: AppColors.tealLight.withValues(alpha: 0.8), strokeWidth: 4),
+              ]),
+              MarkerLayer(markers: [
+                for (final p in widget.shops)
+                  Marker(
+                    point: LatLng((p['latitude'] as num).toDouble(), (p['longitude'] as num).toDouble()),
+                    width: 150, height: 52, alignment: Alignment.topCenter,
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6), border: Border.all(color: AppColors.border)),
+                        child: Text(foName(p), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                      ),
+                      const SizedBox(height: 2),
+                      Container(
+                        width: 26, height: 26, alignment: Alignment.center,
+                        decoration: BoxDecoration(color: p['visited'] == true ? AppColors.success : AppColors.warning, shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2)),
+                        child: p['visited'] == true
+                            ? const Icon(Icons.check_rounded, size: 15, color: Colors.white)
+                            : Text('${p['position']}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+                      ),
+                    ]),
+                  ),
+              ]),
+              if (_session?.note != null)
+                Align(alignment: Alignment.bottomLeft, child: Container(
+                  margin: const EdgeInsets.all(8), padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(6)),
+                  child: Text(_session!.note!, style: const TextStyle(fontSize: 11, color: Colors.black87)),
+                )),
+            ],
+          ),
+      ]),
+    );
+  }
+}

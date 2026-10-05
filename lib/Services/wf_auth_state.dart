@@ -1,0 +1,128 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// WfAuthState — ONE place that reacts to the server's account / session answers
+// (v10.5, audit item 7, MOBILE_API.md §3 error table). Called by WfApi for every response.
+//
+//   401 TOKEN_INVALID / TOKEN_REVOKED /    → stop tracking, upload what is waiting, wipe, back to
+//       SIGNED_IN_ELSEWHERE / DEVICE_REVOKED  sign-in with the server's message (WfWipe, never a
+//                                             clock-out). Never on /auth/sign-in itself.
+//   409 CONSENT_REQUIRED                   → the consent notice again (queued data waits)
+//   403 EMPLOYEE_INACTIVE / APP_ACCESS_OFF / TENANT_DEACTIVATED → the server's message, tracking stops
+//   423 ACCOUNT_FROZEN                     → the server's freeze message (at most every 10 minutes)
+//   426 APP_UPDATE_REQUIRED                → the blocking "Update required" screen
+// Before 10.5 these only set flags that nothing read until the next timer poll.
+// ═════════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:get/get.dart';
+import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../Screens/location_consent_dialog.dart';
+import '../ViewModels/location_tracker_bulk_viewmodel.dart';
+import 'background_tracker.dart';
+import 'wf_live.dart';
+import 'wf_auth.dart';
+import 'wf_wipe.dart';
+
+import '../ui/app_toast.dart';
+class WfAuthState {
+  WfAuthState._();
+
+  static const sessionEnded = {'TOKEN_INVALID', 'TOKEN_REVOKED', 'SIGNED_IN_ELSEWHERE', 'DEVICE_REVOKED'};
+  static const String kUpdateRequiredBuild = 'wf_update_required_build';
+
+  /// Set by Home: shows the blocking update dialog.
+  static VoidCallback? onUpdateRequired;
+
+  static bool _signingOut = false, _consentOpen = false;
+  static DateTime? _frozenShown, _blockedShown;
+  static const blocked = {'EMPLOYEE_INACTIVE', 'APP_ACCESS_OFF', 'TENANT_DEACTIVATED'};
+
+  static String _message(http.Response r, String fallback) {
+    try {
+      final j = jsonDecode(r.body);
+      if (j is Map && j['message'] != null) {
+        final m = j['message'];
+        return m is List ? m.join('\n') : m.toString();
+      }
+    } catch (_) {}
+    return fallback;
+  }
+
+  static Future<void> onResponse(http.Response r, String path, String code) async {
+    if (path.startsWith('/auth/sign-in') || path == '/consent') return;
+    if (r.statusCode == 401 && sessionEnded.contains(code)) {
+      if (_signingOut || await WfAuth.token() == null) return;
+      _signingOut = true;
+      final msg = _message(r, code == 'SIGNED_IN_ELSEWHERE'
+          ? 'You signed in on another phone, so this phone was signed out.'
+          : code == 'DEVICE_REVOKED'
+              ? 'This phone is no longer authorized for your account. Please contact your administrator.'
+              : 'Your session has ended. Please sign in again.');
+      // after the current call returns (the caller may still be writing its own state)
+      Timer(const Duration(milliseconds: 300), () async {
+        try { await WfWipe.signOutAndWipe(message: msg); } finally { _signingOut = false; }
+      });
+      return;
+    }
+    if (r.statusCode == 409 && code == 'CONSENT_REQUIRED') {
+      final ctx = Get.context;
+      if (_consentOpen || ctx == null || Get.currentRoute.contains('login')) return;
+      _consentOpen = true;
+      Timer(const Duration(milliseconds: 300), () async {
+        try {
+          final c = Get.context;
+          if (c != null && c.mounted) await LocationConsentDialog.show(c, onConsentGranted: () {});
+        } finally {
+          _consentOpen = false;
+        }
+      });
+      return;
+    }
+    if (r.statusCode == 403 && blocked.contains(code)) {
+      // §3.2: show the message and stop tracking (the shift on the server is not touched)
+      final now = DateTime.now();
+      if (_blockedShown != null && now.difference(_blockedShown!).inMinutes < 10) return;
+      _blockedShown = now;
+      try { await BackgroundTracker().clockOut(); } catch (_) {}
+      try { await LocationBulkTracker.instance.stopWithoutSending(); } catch (_) {}
+      try { await WfLive.instance.stop(); } catch (_) {}
+      AppToast.getSnackbar('Access stopped', _message(r, 'Your access was stopped. Please contact your administrator.'),
+          snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 8));
+      return;
+    }
+    if (r.statusCode == 423) {
+      final now = DateTime.now();
+      if (_frozenShown != null && now.difference(_frozenShown!).inMinutes < 10) return;
+      _frozenShown = now;
+      AppToast.getSnackbar('Account frozen', _message(r, 'Your company account is frozen. Recording is paused.'),
+          snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 6));
+      return;
+    }
+    if (r.statusCode == 426) {
+      try {
+        final info = await PackageInfo.fromPlatform();
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(kUpdateRequiredBuild, info.buildNumber);
+      } catch (e) {
+        debugPrint('⚠️ [AUTH STATE] 426: $e');
+      }
+      onUpdateRequired?.call();
+    }
+  }
+
+  /// True when the server answered 426 to THIS build (a newer build clears it by itself).
+  static Future<bool> updateRequiredByServer() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final b = prefs.getString(kUpdateRequiredBuild);
+      if (b == null) return false;
+      return b == (await PackageInfo.fromPlatform()).buildNumber;
+    } catch (_) {
+      return false;
+    }
+  }
+}

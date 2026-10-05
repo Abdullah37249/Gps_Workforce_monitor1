@@ -1,0 +1,256 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// crm_visit_screen.dart — Visit a customer (v10.8, D-104, MOBILE_API.md §25.5)
+//
+// Check-in: the customer (a contact or one of my leads, or the planned visit opened from Today),
+// GPS fix, camera-only photos (≤ maxPhotos), then the check-in — never refused, flagged instead
+// (outside the customer radius, no map point, mock GPS, photo used before, sent later).
+// Check-out: GPS fix + outcome + next step. The visit in progress is kept on the phone, so it can
+// be checked out after the app was closed. Offline: photos, check-in and check-out are queued in
+// that order (the check-out names the check-in until its id is known).
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_crm.dart';
+import '../../Services/wf_field_ops.dart';
+import '../../ui/app_ui.dart';
+import '../SelfService/self_service_ui.dart';
+import 'crm_widgets.dart';
+
+class CrmVisitScreen extends StatefulWidget {
+  /// The visit in progress kept on this phone (WfCrm.openVisit), if any.
+  final Map<String, dynamic>? resume;
+  /// A planned (or in-progress) visit from the activities list.
+  final Map? activity;
+  /// The customer, when opened from a contact ({kind: contact, id, name}).
+  final Map? customer;
+  const CrmVisitScreen({super.key, this.resume, this.activity, this.customer});
+  @override
+  State<CrmVisitScreen> createState() => _CrmVisitScreenState();
+}
+
+class _CrmVisitScreenState extends State<CrmVisitScreen> {
+  Map<String, dynamic>? _home;
+  Map<String, dynamic>? _open;   // the visit in progress: {ref, id?, subject, customer, at, flags}
+  Map? _customer;                 // {kind: contact|lead, id, name}
+  final String _ref = WfApi.newRef();   // the check-in's clientRef (one per screen)
+  final List<FoPhoto> _photos = [];
+  final _subject = TextEditingController(text: 'Visit');
+  FoFix? _fix;
+  String? _fixError;
+  bool _locating = false, _saving = false;
+  Map<String, dynamic>? _result;  // the check-in answer (distance, flags)
+
+  @override
+  void initState() {
+    super.initState();
+    WfCrm.cachedHome().then((h) { if (mounted) setState(() => _home = h); });
+    final a = widget.activity;
+    _customer = widget.customer;
+    if (widget.resume != null) {
+      _open = widget.resume;
+    } else if (a != null && a['check_in_at'] != null) {
+      _open = {'id': a['id'], 'subject': a['subject'], 'customer': a['contact_name'] ?? a['lead_name'] ?? a['company_name'] ?? a['deal_title'], 'at': a['check_in_at']};
+    } else if (a != null) {
+      _customer = {'kind': 'activity', 'id': a['id'], 'name': a['contact_name'] ?? a['lead_name'] ?? a['company_name'] ?? a['deal_title'] ?? a['subject']};
+      _subject.text = '${a['subject'] ?? 'Visit'}';
+    }
+    _locate();
+  }
+
+  @override
+  void dispose() {
+    _subject.dispose();
+    super.dispose();
+  }
+
+  int get _maxPhotos => int.tryParse('${(_home?['rules'] as Map?)?['maxPhotos'] ?? 5}') ?? 5;
+
+  Future<void> _locate() async {
+    setState(() { _locating = true; _fixError = null; });
+    try {
+      final f = await FoFix.take();
+      if (mounted) setState(() => _fix = f);
+    } catch (e) {
+      if (mounted) setState(() => _fixError = '$e');
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
+  Future<void> _pickCustomer() async {
+    final picked = await showModalBottomSheet<Map>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
+      builder: (_) => const _CustomerPicker(),
+    );
+    if (picked != null) setState(() => _customer = picked);
+  }
+
+  Future<void> _checkIn() async {
+    if (_saving) return;
+    if (_customer == null) { showError(context, const WfApiError(400, 'VALIDATION', 'Choose the customer you are visiting')); return; }
+    if (_fix == null) { showError(context, const WfApiError(400, 'VALIDATION', 'Capture your location first')); return; }
+    if (_photos.isEmpty) { showError(context, const WfApiError(400, 'VALIDATION', 'Take at least one photo')); return; }
+    setState(() => _saving = true);
+    try {
+      final c = _customer!;
+      final body = <String, dynamic>{
+        'clientRef': _ref, 'subject': _subject.text.trim().isEmpty ? 'Visit' : _subject.text.trim(), 'customer': c['name'],
+        if (c['kind'] == 'activity') 'activityId': c['id'], if (c['kind'] == 'contact') 'contactId': c['id'], if (c['kind'] == 'lead') 'leadId': c['id'],
+        'at': WfApi.utcIso(_fix!.at), 'lat': _fix!.lat, 'lng': _fix!.lng, 'accuracy': _fix!.accuracy, 'mock': _fix!.mock,
+      };
+      final r = await WfCrm.checkIn(body, _photos);
+      if (!mounted) return;
+      final open = await WfCrm.openVisit();
+      setState(() { _result = r.answer; _open = open; _photos.clear(); });
+      showDone(context, r.queued ? 'Checked in on this phone — sent when you are online' : 'Checked in');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _checkOut() async {
+    await _locate();
+    if (!mounted) return;
+    if (_fix == null) { showError(context, WfApiError(400, 'VALIDATION', _fixError ?? 'Capture your location first')); return; }
+    final o = _open!;
+    final done = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
+      builder: (_) => CrmOutcomeSheet(title: 'Check out', subtitle: '${o['customer'] ?? o['subject'] ?? ''}', name: '${o['customer'] ?? ''}',
+          onSave: (outcome, result, next) => WfCrm.checkOut(visitId: o['id']?.toString(), checkInRef: '${o['ref']}', body: {
+                'at': WfApi.utcIso(_fix!.at), 'lat': _fix!.lat, 'lng': _fix!.lng, 'accuracy': _fix!.accuracy, 'outcome': outcome, 'result': result, 'next': next,
+              })),
+    );
+    if (done == true && mounted) Navigator.pop(context, true);
+  }
+
+  Widget _gpsCard() => AppCard(
+        color: _fix == null ? AppColors.warningBg : AppColors.successBg,
+        borderColor: Colors.transparent,
+        onTap: _locating ? null : _locate,
+        child: Row(children: [
+          Icon(_fix == null ? Icons.gps_not_fixed_rounded : Icons.gps_fixed_rounded, color: _fix == null ? AppColors.warning : AppColors.success),
+          const SizedBox(width: 10),
+          Expanded(child: Text(
+            _locating ? 'Getting your location…'
+                : _fix != null ? 'Accuracy ${_fix!.accuracy.round()} m${_fix!.mock ? ' · mock GPS' : ''}'
+                : (_fixError ?? 'Capture your location'),
+            style: AppUi.body.copyWith(fontSize: 13))),
+          Text(_locating ? '' : 'Refresh', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.tealLight)),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final o = _open;
+    if (o != null) {
+      final flags = [for (final f in ((_result?['flags'] ?? o['flags']) as List? ?? const [])) WfCrm.flagLabel('$f')];
+      return BannerScaffold(
+        banner: selfBanner(context, eyebrow: 'CRM · VISIT', title: '${o['customer'] ?? o['subject'] ?? 'Visit'}', subtitle: 'Checked in ${foWhen(o['at'])}'),
+        bottomBar: AppBottomBar(child: AppButton(label: 'Check out', icon: Icons.logout_rounded, onPressed: _checkOut)),
+        children: [
+          AppInfoBanner(icon: Icons.timelapse_rounded, tone: InfoTone.info,
+              message: o['id'] == null ? 'Visit in progress (saved on this phone, sent when you are online).' : 'Visit in progress. Check out when you leave.'),
+          if (_result?['distanceM'] != null)
+            InfoRow('Distance to customer', '${_result!['distanceM']} m (allowed ${_result!['allowedM'] ?? '–'} m)'),
+          if (flags.isNotEmpty) FoFlagChips(flags),
+          const SizedBox(height: 10),
+          _gpsCard(),
+        ],
+      );
+    }
+    final rules = (_home?['rules'] as Map?) ?? const {};
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'CRM · VISIT', title: 'Check in', subtitle: 'At the customer, with a photo'),
+      bottomBar: AppBottomBar(child: AppButton(label: 'Check in', icon: Icons.login_rounded, loading: _saving, onPressed: _checkIn)),
+      children: [
+        SectionCard(number: 1, title: 'Customer', children: [
+          CrmPickField(label: 'Who are you visiting? *', value: '${_customer?['name'] ?? ''}',
+              onTap: widget.activity != null || widget.customer != null ? () {} : _pickCustomer),
+          TextField(controller: _subject, maxLength: 200, decoration: fieldDecoration('Purpose')),
+        ]),
+        SectionCard(number: 2, title: 'Location & photos', children: [
+          _gpsCard(),
+          if (rules['visitRadiusM'] != null)
+            Text('Stand at the customer: visits further than ${rules['visitRadiusM']} m from their map point are flagged.', style: AppUi.caption),
+          Text('Photos * (camera only, up to $_maxPhotos)', style: AppUi.caption),
+          FoPhotoStrip(photos: _photos, max: _maxPhotos, onChanged: () => setState(() {}), fix: () => _fix),
+        ]),
+      ],
+    );
+  }
+}
+
+/// Contacts and my open leads (from the server, or the last copy when offline).
+class _CustomerPicker extends StatefulWidget {
+  const _CustomerPicker();
+  @override
+  State<_CustomerPicker> createState() => _CustomerPickerState();
+}
+
+class _CustomerPickerState extends State<_CustomerPicker> {
+  List<Map> _all = const [];
+  String _q = '';
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    () async {
+      final out = <Map>[];
+      try {
+        for (final c in WfCrm.items(await WfCrm.contacts())) {
+          out.add({'kind': 'contact', 'id': c['id'], 'name': c['full_name'], 'sub': [c['code'], c['company_name'], c['phone']].where((x) => x != null).join(' · ')});
+        }
+      } catch (_) {}
+      try {
+        for (final l in WfCrm.items(await WfCrm.leads())) {
+          out.add({'kind': 'lead', 'id': l['id'], 'name': l['full_name'], 'sub': ['Lead ${l['code']}', l['company_name'], l['phone']].where((x) => x != null).join(' · ')});
+        }
+      } catch (_) {}
+      if (mounted) setState(() { _all = out; _loading = false; });
+    }();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _all.where((e) => '${e['name']} ${e['sub']}'.toLowerCase().contains(_q.toLowerCase())).toList();
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.7,
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: TextField(autofocus: true, onChanged: (v) => setState(() => _q = v),
+                  decoration: fieldDecoration('Search contacts and leads…', suffix: const Icon(Icons.search_rounded))),
+            ),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : rows.isEmpty
+                      ? Center(child: Text('Nothing found. Add the contact first.', style: AppUi.caption))
+                      : ListView.builder(
+                          itemCount: rows.length,
+                          itemBuilder: (_, i) => ListTile(
+                            leading: Icon(rows[i]['kind'] == 'lead' ? Icons.person_search_rounded : Icons.contacts_rounded, color: AppColors.tealLight),
+                            title: Text('${rows[i]['name']}'),
+                            subtitle: Text('${rows[i]['sub']}'),
+                            onTap: () => Navigator.pop(context, rows[i]),
+                          ),
+                        ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}

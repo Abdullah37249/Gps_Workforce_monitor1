@@ -7,8 +7,13 @@ import '../../Services/biometric_service.dart';
 import '../../ViewModels/login_view_model.dart';
 import '../../constants.dart';
 import '../AppColors.dart';
+import '../ui/auth_flow.dart';
 import 'location_consent_dialog.dart';
+import 'package:flutter/services.dart';
+import '../Services/wf_auth.dart';
+import '../Services/wf_saved_login.dart';
 
+import '../ui/app_toast.dart';
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -24,7 +29,13 @@ class _LoginScreenState extends State<LoginScreen>
 
   final _formKey = GlobalKey<FormState>();
 
-  bool isChecked           = false;
+  bool isChecked           = false;   // v9.6: "Remember password" (off by default)
+  // v9.6 (D-96): company sign-in choices, remembered password and biometric availability
+  WfSignInPolicy _policy   = const WfSignInPolicy();
+  bool _hasSaved           = false;
+  String _companyLabel     = '';      // company shown in the header (display only)    // the password field holds the remembered password
+  String? _bioKind;                    // 'face' | 'fingerprint' | 'both' | null (no secure lock / none enrolled)
+  final FocusNode _codeFocus = FocusNode();
   bool isPasswordVisible   = false;
   bool isLoading           = false;
 
@@ -45,6 +56,13 @@ class _LoginScreenState extends State<LoginScreen>
   @override
   void initState() {
     super.initState();
+    // Display only: which company this sign-in is for (saved by the company-code step).
+    SharedPreferences.getInstance().then((p) {
+      final name = (p.getString(prefCompanyName) ?? '').trim();
+      final code = (p.getString(prefCompanyCode) ?? '').trim();
+      final label = name.isNotEmpty ? name : code;
+      if (mounted && label.isNotEmpty) setState(() => _companyLabel = label);
+    });
     _loadCompanyInfo();
     _loadSavedCredentials();
     _loadBiometricState();
@@ -73,19 +91,74 @@ class _LoginScreenState extends State<LoginScreen>
 
   Future<void> _loadCompanyInfo() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;   // v10.5: the screen may be closed by now
     setState(() {
       companyCode = prefs.getString(prefCompanyCode) ?? '';
     });
   }
 
   Future<void> _loadSavedCredentials() async {
-    final prefs    = await SharedPreferences.getInstance();
-    final remember = prefs.getBool(prefRememberMe) ?? false;
-    setState(() => isChecked = remember);
+    // v9.6: the last employee code used on this phone, and the remembered password for it
+    _policy = await WfSignInPolicy.load();
+    final code = await WfSavedLogin.lastCode();
+    if (code != null && code.isNotEmpty) _userIdController.text = code;
+    final saved = code == null || !_policy.rememberPassword ? null : await WfSavedLogin.passwordFor(code);
+    if (!mounted) return;
+    setState(() {
+      _hasSaved = saved != null;
+      isChecked = saved != null;
+      if (saved != null) _passwordController.text = saved;   // shown masked
+    });
+    _codeFocus.addListener(() {
+      if (!_codeFocus.hasFocus) {
+        final n = EmployeeCodeFormatter.normalize(_userIdController.text, _policy.prefix, _policy.digits);
+        if (n != _userIdController.text) _userIdController.value = TextEditingValue(text: n, selection: TextSelection.collapsed(offset: n.length));
+      }
+    });
+    _passwordController.addListener(() {
+      if (_hasSaved && mounted && !isLoading) {
+        WfSavedLogin.passwordFor(_userIdController.text).then((v) { if (mounted && v != _passwordController.text) setState(() => _hasSaved = false); });
+      }
+    });
+  }
 
-    if (remember) {
-      final savedUserId = prefs.getString(prefSavedUserId);
-      if (savedUserId != null) _userIdController.text = savedUserId;
+  Future<void> _forgetPassword() async {
+    await WfSavedLogin.forget();
+    if (!mounted) return;
+    setState(() { _hasSaved = false; isChecked = false; _biometricEnabled = false; _passwordController.clear(); });
+  }
+
+  /// After the first successful password sign-in: ask once "Use fingerprint / face next time?"
+  Future<void> _offerBiometric(String code) async {
+    if (!_policy.biometric || !_policy.rememberPassword || _bioKind == null) return;
+    if (await WfSavedLogin.biometricOn() || !await WfSavedLogin.hasPasswordFor(code)) return;
+    if (await WfAuth.secureRead('wf_saved_bio_asked') == '1') return;
+    await WfAuth.secureWrite('wf_saved_bio_asked', '1');
+    final face = _bioKind == 'face';
+    final both = _bioKind == 'both';
+    final yes = await Get.dialog<bool>(AlertDialog(
+      title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        both
+            ? Row(mainAxisSize: MainAxisSize.min, children: const [
+                IconTile(icon: Icons.fingerprint_rounded, size: 56),
+                SizedBox(width: 8),
+                IconTile(icon: Icons.face_unlock_rounded, size: 56),
+              ])
+            : IconTile(icon: face ? Icons.face_unlock_rounded : Icons.fingerprint_rounded, size: 56),
+        const SizedBox(height: 12),
+        Text(both ? 'Use fingerprint or face next time?' : face ? 'Use face next time?' : 'Use fingerprint next time?'),
+      ]),
+      content: const Text('Sign in without typing your password. Your password stays protected on this phone.'),
+      actions: [
+        Row(children: [
+          Expanded(child: AppButton(label: 'Not now', kind: AppButtonKind.secondary, height: 48, onPressed: () => Get.back(result: false))),
+          const SizedBox(width: 10),
+          Expanded(child: AppButton(label: 'Use it', height: 48, onPressed: () => Get.back(result: true))),
+        ]),
+      ],
+    ));
+    if (yes == true && await WfSavedLogin.unlock(both ? 'Confirm your fingerprint or face' : face ? 'Confirm your face' : 'Confirm your fingerprint')) {
+      await WfSavedLogin.setBiometric(true);
     }
   }
 
@@ -104,17 +177,19 @@ class _LoginScreenState extends State<LoginScreen>
     setState(() => isLoading = true);
 
     try {
-      final success = await loginViewModel.login(
-        _userIdController.text.trim(),
-        _passwordController.text.trim(),
-      );
+      final code = EmployeeCodeFormatter.normalize(_userIdController.text, _policy.prefix, _policy.digits);
+      _userIdController.text = code;
+      final password = _passwordController.text;   // v10.5: the server does not trim passwords
+      final success = await loginViewModel.login(code, password);
 
       if (success) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setBool(prefRememberMe, isChecked);
-        if (isChecked) {
-          await prefs.setString(prefSavedUserId, _userIdController.text.trim());
+        // v9.6: remembered only when the company allows it and the employee ticked it
+        if (isChecked && _policy.rememberPassword) {
+          await WfSavedLogin.save(code, password);
+        } else {
+          await WfSavedLogin.forget();
         }
+        await _offerBiometric(code);
 
         _showSnackbar(
           title:   'Welcome Back!',
@@ -152,7 +227,7 @@ class _LoginScreenState extends State<LoginScreen>
   }) {
     if (Get.isSnackbarOpen) Get.closeCurrentSnackbar();
 
-    Get.snackbar(
+    AppToast.getSnackbar(
       title,
       message,
       backgroundColor: isError ? AppColors.error : AppColors.primary,
@@ -176,11 +251,16 @@ class _LoginScreenState extends State<LoginScreen>
   /// Reads the persisted biometric flag, detects face vs fingerprint, and
   /// schedules an auto-prompt after the entrance animation finishes.
   Future<void> _loadBiometricState() async {
-    final prefs   = await SharedPreferences.getInstance();
-    final enabled = prefs.getBool(prefBiometricEnabled) ?? false;
+    // v9.6: shown only when the company allows it, the phone has a secure lock with an enrolled
+    // fingerprint / face, the employee opted in and a password is remembered for the last code
+    final policy  = await WfSignInPolicy.load();
+    _bioKind      = await WfSavedLogin.biometricKind();
+    final code    = await WfSavedLogin.lastCode() ?? '';
+    final enabled = policy.biometric && policy.rememberPassword && _bioKind != null &&
+        await WfSavedLogin.biometricOn() && await WfSavedLogin.hasPasswordFor(code);
 
     // Detect face vs fingerprint so we can show the right icon & label
-    final modality = await BiometricService.getPrimaryModality();
+    final modality = _bioKind == 'face' ? BiometricModality.face : BiometricModality.fingerprint;
 
     if (mounted) {
       setState(() {
@@ -227,9 +307,9 @@ class _LoginScreenState extends State<LoginScreen>
           message: loginViewModel.loginError.value,
           isError: true,
         );
-        // If credentials were wiped by the VM, refresh our local flag
-        final prefs       = await SharedPreferences.getInstance();
-        final stillEnabled = prefs.getBool(prefBiometricEnabled) ?? false;
+        // If the stored password was removed (wrong / revoked), refresh our local state
+        final stillEnabled = await WfSavedLogin.biometricOn() && await WfSavedLogin.hasPasswordFor(_userIdController.text);
+        if (!stillEnabled && mounted) setState(() { _hasSaved = false; _passwordController.clear(); });
         if (mounted) setState(() => _biometricEnabled = stillEnabled);
       }
     } finally {
@@ -252,12 +332,13 @@ class _LoginScreenState extends State<LoginScreen>
 
   /// Returns "Sign In with Face ID" or "Sign In with Fingerprint".
   String get _biometricButtonLabel {
+    if (_bioKind == 'both') return 'Sign in with fingerprint or face';
     switch (_modality) {
       case BiometricModality.face:
-        return 'Sign In with Face ID';
+        return 'Sign in with face';
       case BiometricModality.fingerprint:
       case BiometricModality.none:
-        return 'Sign In with Fingerprint';
+        return 'Sign in with fingerprint';
     }
   }
 
@@ -267,6 +348,7 @@ class _LoginScreenState extends State<LoginScreen>
   void dispose() {
     _userIdController.dispose();
     _passwordController.dispose();
+    _codeFocus.dispose();
     _animationController.dispose();
     super.dispose();
   }
@@ -277,20 +359,22 @@ class _LoginScreenState extends State<LoginScreen>
     final isSmallScreen = size.height < 680;
     final isTablet      = size.width > 600;
 
-    return Scaffold(
+    return AuthBackdrop(
+      child: Scaffold(
       resizeToAvoidBottomInset: true,
-      backgroundColor: AppColors.surface,
+      backgroundColor: Colors.transparent,
       body: Column(
         children: [
-          AppBanner(
-            eyebrow: 'Step 2 of 2 · Sign in',
+          AuthHero(
+            stepIndex: 4,
             title: 'Welcome back',
-            subtitle: 'Sign in to start your workday',
-            leading: _brandMark(),
+            subtitle: _companyLabel.isEmpty
+                ? 'Sign in to start your workday'
+                : 'Signing in to $_companyLabel',
           ),
           Expanded(
-            child: Transform.translate(
-              offset: const Offset(0, -36),
+            child: Padding(
+              padding: const EdgeInsets.only(top: AuthHero.gap),
               child: FadeTransition(
                 opacity: _fadeAnimation,
                 child: SlideTransition(
@@ -315,7 +399,7 @@ class _LoginScreenState extends State<LoginScreen>
           ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _brandMark() {
@@ -324,10 +408,10 @@ class _LoginScreenState extends State<LoginScreen>
         width: 34, height: 34,
         decoration: BoxDecoration(
           color: Colors.white.withOpacity(0.12),
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(color: Colors.white.withOpacity(0.18)),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFF8FE3C6).withOpacity(0.55)),
         ),
-        child: const Icon(Icons.radar_rounded, color: Colors.white, size: 18),
+        child: const Icon(Icons.radar_rounded, color: Color(0xFF8FE3C6), size: 18),
       ),
       const SizedBox(width: 8),
       const Text('GPS Workforce Monitor',
@@ -349,37 +433,21 @@ class _LoginScreenState extends State<LoginScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Sign In',
-            style: TextStyle(
-              fontSize:   isSmallScreen ? 21 : 24,
-              fontWeight: FontWeight.w800,
-              color:      AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Enter your credentials to continue',
-            style: TextStyle(
-              fontSize: 13.5,
-              color:    AppColors.textSecondary.withOpacity(0.85),
-            ),
-          ),
-
-          const SizedBox(height: 32),
 
           // Employee ID
-          _buildLabel('EMPLOYEE ID'),
+          _buildLabel('EMPLOYEE CODE'),
           const SizedBox(height: 8),
           _buildTextField(
             controller: _userIdController,
-            hint:       'Enter employee ID',
+            hint:       'e.g. ${_policy.prefix}-${'7'.padLeft(_policy.digits, '0')}',
             icon:       Icons.person_outline_rounded,
+            focusNode:  _codeFocus,
+            inputFormatters: [EmployeeCodeFormatter(_policy.prefix)],   // v9.6: EMP-0007 while typing
             validator:  (v) =>
             (v == null || v.trim().isEmpty) ? 'Employee ID is required' : null,
           ),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
 
           // Password
           _buildLabel('PASSWORD'),
@@ -405,29 +473,34 @@ class _LoginScreenState extends State<LoginScreen>
 
           const SizedBox(height: 16),
 
-          // Remember Me
-          Row(
-            children: [
-              SizedBox(
-                width: 24, height: 24,
-                child: Checkbox(
-                  value:       isChecked,
-                  onChanged:   (val) => setState(() => isChecked = val ?? false),
-                  activeColor: AppColors.cyan,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(6)),
-                  side: BorderSide(color: AppColors.divider, width: 1.6),
+          // v9.6: "Remember password" only when the company allows it (off by default)
+          if (_policy.rememberPassword)
+            Row(
+              children: [
+                SizedBox(
+                  width: 24, height: 24,
+                  child: Checkbox(
+                    value:       isChecked,
+                    onChanged:   (val) => setState(() => isChecked = val ?? false),
+                    activeColor: AppColors.tealLight,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6)),
+                    side: BorderSide(color: AppColors.divider, width: 1.6),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              const Text(
-                'Keep me signed in',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-              ),
-            ],
-          ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Remember password',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                  ),
+                ),
+                if (_hasSaved)
+                  TextButton(onPressed: _forgetPassword, child: const Text('Forget')),
+              ],
+            ),
 
-          const SizedBox(height: 32),
+          const SizedBox(height: 24),
 
           // Sign In Button
           SizedBox(
@@ -436,12 +509,13 @@ class _LoginScreenState extends State<LoginScreen>
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient:     AppColors.brandGradient,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(999),
                 boxShadow: [
                   BoxShadow(
-                    color:      AppColors.cyan.withOpacity(0.45),
-                    blurRadius: 20,
-                    offset:     const Offset(0, 8),
+                    color:        AppColors.bannerEnd.withOpacity(0.40),
+                    blurRadius:   22,
+                    spreadRadius: -8,
+                    offset:       const Offset(0, 10),
                   ),
                 ],
               ),
@@ -451,8 +525,7 @@ class _LoginScreenState extends State<LoginScreen>
                   backgroundColor: Colors.transparent,
                   shadowColor:     Colors.transparent,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16)),
+                  shape: const StadiumBorder(),
                 ),
                 child: isLoading
                     ? const SizedBox(
@@ -492,18 +565,23 @@ class _LoginScreenState extends State<LoginScreen>
           Center(
             child: TextButton(
               onPressed: () => Get.offAllNamed(routeCodeScreen),
+              style: TextButton.styleFrom(
+                backgroundColor: AppColors.tealSurface.withOpacity(0.6),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                shape: const StadiumBorder(),
+              ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.switch_account_outlined,
-                      size: 16, color: AppColors.textSecondary),
+                  Icon(Icons.swap_horiz_rounded,
+                      size: 17, color: AppColors.mintText),
                   const SizedBox(width: 6),
                   Text(
                     'Switch company',
                     style: TextStyle(
                       fontSize:   13,
-                      color:      AppColors.textSecondary,
-                      fontWeight: FontWeight.w500,
+                      color:      AppColors.mintText,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
@@ -568,30 +646,34 @@ class _LoginScreenState extends State<LoginScreen>
           child: OutlinedButton(
             onPressed: _isBiometricLoading ? null : _loginWithBiometric,
             style: OutlinedButton.styleFrom(
-              side: BorderSide(color: AppColors.cyan, width: 1.8),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16)),
-              foregroundColor: AppColors.cyan,
+              backgroundColor: AppColors.tealDarkLt,
+              side: BorderSide(color: AppColors.tealTint, width: 1),
+              shape: const StadiumBorder(),
+              foregroundColor: AppColors.mintText,
             ),
             child: _isBiometricLoading
                 ? SizedBox(
               width: 22, height: 22,
               child: CircularProgressIndicator(
-                  color: AppColors.cyan, strokeWidth: 2.5),
+                  color: AppColors.mintText, strokeWidth: 2.5),
             )
                 : Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 // ── Adaptive icon: face or fingerprint ────────────────
-                Icon(_biometricIcon, size: 26, color: AppColors.cyan),
+                Icon(_biometricIcon, size: 26, color: AppColors.mintText),
+                if (_bioKind == 'both') ...[
+                  const SizedBox(width: 4),
+                  Icon(Icons.face_unlock_rounded, size: 26, color: AppColors.mintText),
+                ],
                 const SizedBox(width: 10),
                 // ── Adaptive label ────────────────────────────────────
                 Text(
                   _biometricButtonLabel,
                   style: TextStyle(
                     fontSize:      15,
-                    fontWeight:    FontWeight.w600,
-                    color:         AppColors.cyan,
+                    fontWeight:    FontWeight.w700,
+                    color:         AppColors.mintText,
                     letterSpacing: 0.2,
                   ),
                 ),
@@ -623,10 +705,16 @@ class _LoginScreenState extends State<LoginScreen>
     bool obscure = false,
     Widget? suffix,
     String? Function(String?)? validator,
+    FocusNode? focusNode,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return TextFormField(
       controller:  controller,
       obscureText: obscure,
+      focusNode:   focusNode,
+      inputFormatters: inputFormatters,
+      textCapitalization: inputFormatters != null ? TextCapitalization.characters : TextCapitalization.none,
+      autocorrect: false,
       style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
       decoration: InputDecoration(
         hintText:  hint,
@@ -635,24 +723,24 @@ class _LoginScreenState extends State<LoginScreen>
           fontSize: 14.5,
         ),
         filled:      true,
-        fillColor:   const Color(0xFFF4F6F5),
-        prefixIcon:  Icon(icon, color: AppColors.cyan, size: 22),
+        fillColor:   AppColors.inputFill,
+        prefixIcon:  Icon(icon, color: AppColors.tealLight, size: 22),
         suffixIcon:  suffix,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide:   const BorderSide(color: AppColors.divider, width: 1.3),
+          borderRadius: BorderRadius.circular(16),
+          borderSide:   BorderSide(color: AppColors.divider, width: 1.3),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide:   const BorderSide(color: AppColors.divider, width: 1.3),
+          borderRadius: BorderRadius.circular(16),
+          borderSide:   BorderSide(color: AppColors.divider, width: 1.3),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide:   const BorderSide(color: AppColors.cyan, width: 2.2),
+          borderRadius: BorderRadius.circular(16),
+          borderSide:   BorderSide(color: AppColors.tealLight, width: 2),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide:   const BorderSide(color: AppColors.error, width: 1.6),
+          borderRadius: BorderRadius.circular(16),
+          borderSide:   BorderSide(color: AppColors.error, width: 1.6),
         ),
         contentPadding:
         const EdgeInsets.symmetric(horizontal: 18, vertical: 18),

@@ -1,717 +1,17 @@
-// import 'package:GPS_Workforce_Monitor/Screens/policy_screen.dart';
-// import 'package:flutter/material.dart';
-// import 'HomeScreenComponents/app_bottom_navbar.dart';
-// import '../company_analytics/company_analytics_screen.dart';
-//
-// import 'company_help_screen.dart';
-// import 'news_screen.dart';
-//
-//
-//
-//
-// // ═══════════════════════════════════════════════════════════════════════════
-// // company_screen.dart
-// //
-// // Shown when the "Company" tab is tapped on the bottom nav bar.
-// // Tabs: News / Policy / Help / Analytics — News/Policy/Help share the same
-// // searchable + filterable card-list UI, Analytics shows summary stat tiles.
-// //
-// // NOTE: News and Policy are now loaded live from the Oracle ORDS APP_NOTIFICATIONS API
-// // (see news_screen.dart / policy_service.dart), filtered by MSG_TYPE and START_DATE/END_DATE.
-// // _helpItems and _statTiles are still DUMMY/PLACEHOLDER data —
-// // replace them with real API data later the same way; the UI and filtering
-// // logic will keep working as-is.
-// // ═══════════════════════════════════════════════════════════════════════════
-//
-// enum _CompanyTab { news, policy, help, analytics }
-//
-// enum _FilterType { all, unread }
-//
-// class _Tag {
-//   final String label;
-//   final Color bg;
-//   final Color textColor;
-//   const _Tag(this.label, this.bg, this.textColor);
-// }
-//
-// class _CompanyItem {
-//   final IconData icon;
-//   final String title;
-//   final String dateTime;
-//   final String description;
-//   final List<_Tag> tags;
-//   final bool isUnread;
-//
-//   const _CompanyItem({
-//     required this.icon,
-//     required this.title,
-//     required this.dateTime,
-//     required this.description,
-//     required this.tags,
-//     this.isUnread = false,
-//   });
-//
-//
-// }
-//
-// class CompanyScreen extends StatefulWidget {
-//   final int currentIndex;
-//   final int chatBadgeCount;
-//   final ValueChanged<int> onNavTap;
-//
-//   const CompanyScreen({
-//     super.key,
-//     required this.currentIndex,
-//     required this.onNavTap,
-//     this.chatBadgeCount = 0,
-//   });
-//
-//   @override
-//   State<CompanyScreen> createState() => _CompanyScreenState();
-// }
-//
-// class _CompanyScreenState extends State<CompanyScreen> {
-//   // ── Design tokens ──────────────────────────────────────────────────────
-//   static const _bgCream     = Color(0xFFFDEBCF);
-//   static const _borderColor = Color(0xFFFDEBCF);
-//   static const _teal        = Color(0xFF0B6B57);
-//   static const _tealDark    = Color(0xFF0B6B57);
-//   static const _tealLight   = Color(0xFFE1F2EC);
-//   static const _textDark    = Color(0xFF0F1F1B);
-//   static const _textGray    = Color(0xFF5B6B66);
-//
-//   static const _highBg   = Color(0xFFFBE0E0);
-//   static const _highText = Color(0xFFFCA5A5);
-//   static const _medBg    = Color(0xFFFDEBCF);
-//   static const _medText  = Color(0xFFB45309);
-//   static const _lowBg    = Color(0xFFE3E8E6);
-//   static const _lowText  = Color(0xFF2B3B36);
-//   static const _purpleBg = Color(0xFFE1E9FB);
-//   static const _purpleTx = Color(0xFF1C43A8);
-//   static const _pinkBg   = Color(0xFFFBE0E0);
-//   static const _pinkTx   = Color(0xFFB42318);
-//   static const _blueBg   = Color(0xFFE1E9FB);
-//   static const _blueTx   = Color(0xFF1C43A8);
-//   static const _orangeBg = Color(0xFFFDEBCF);
-//   static const _orangeTx = Color(0xFFB42318);
-//
-//   _CompanyTab _selectedTab  = _CompanyTab.news;
-//   _FilterType _activeFilter = _FilterType.all;
-//   String      _searchQuery  = '';
-//   bool        _isRefreshing = false;
-//
-//   // ── Read-state tracking ─────────────────────────────────────────────────
-//   // Titles of items the user has tapped (i.e. marked as read).
-//   final Set<String> _readTitles = {};
-//
-//   final TextEditingController _searchController = TextEditingController();
-//
-//   // ── News — loaded from the Oracle ORDS APP_NOTIFICATIONS API ────────────
-//   // (see news_service.dart). Items whose START_DATE/END_DATE window does not
-//   // include today are filtered out automatically inside NewsService.fetchNews().
-//   List<_CompanyItem> _newsItems = [];
-//   bool _newsLoading = true;
-//   String? _newsError;
-//
-//   // ── Policy — loaded from the Oracle ORDS APP_NOTIFICATIONS API ──────────
-//   // (see policy_service.dart). Rows with MSG_TYPE = 'policy' that fall within
-//   // their START_DATE/END_DATE window are shown here.
-//   List<_CompanyItem> _policyItems = [];
-//   bool _policyLoading = true;
-//   String? _policyError;
-//
-//   // ── Dummy data — Help ────────────────────────────────────────────────
-//   final List<_CompanyItem> _helpItems = const [
-//     _CompanyItem(
-//       icon: Icons.help_rounded,
-//       title: 'How to Mark Attendance',
-//       dateTime: '2026-01-10 12:00',
-//       description:
-//       'Step-by-step guide to checking in and out using the GPS attendance feature.',
-//       tags: [_Tag('GUIDE', _tealLight, _tealDark), _Tag('Attendance', _blueBg, _blueTx)],
-//       isUnread: true,
-//     ),
-//     _CompanyItem(
-//       icon: Icons.help_rounded,
-//       title: 'Applying for Leave',
-//       dateTime: '2026-01-08 09:30',
-//       description: 'Learn how to submit a leave request and track its approval status.',
-//       tags: [_Tag('GUIDE', _tealLight, _tealDark), _Tag('HR', _tealLight, _tealDark)],
-//       isUnread: false,
-//     ),
-//     _CompanyItem(
-//       icon: Icons.help_rounded,
-//       title: 'Contact IT Support',
-//       dateTime: '2026-01-05 16:45',
-//       description: 'Facing an app issue? Here is how to reach the IT support team directly.',
-//       tags: [_Tag('SUPPORT', _orangeBg, _orangeTx), _Tag('IT', _lowBg, _lowText)],
-//       isUnread: false,
-//     ),
-//   ];
-//
-//   @override
-//   void initState() {
-//     super.initState();
-//     _loadNews();
-//     _loadPolicy();
-//   }
-//
-//   @override
-//   void dispose() {
-//     _searchController.dispose();
-//     super.dispose();
-//   }
-//
-//   List<_CompanyItem> get _baseItems {
-//     switch (_selectedTab) {
-//       case _CompanyTab.news:
-//         return _newsItems;
-//       case _CompanyTab.policy:
-//         return _policyItems;
-//       case _CompanyTab.help:
-//         return _helpItems;
-//       case _CompanyTab.analytics:
-//         return const [];
-//     }
-//   }
-//
-//   /// An item is effectively unread when it was originally unread AND hasn't
-//   /// been tapped by the user yet.
-//   bool _isEffectivelyUnread(_CompanyItem item) =>
-//       item.isUnread && !_readTitles.contains(item.title);
-//
-//   List<_CompanyItem> get _currentItems {
-//     var list = _baseItems;
-//     if (_activeFilter == _FilterType.unread) {
-//       list = list.where((i) => _isEffectivelyUnread(i)).toList();
-//     }
-//     if (_searchQuery.trim().isNotEmpty) {
-//       final q = _searchQuery.trim().toLowerCase();
-//       list = list
-//           .where((i) =>
-//       i.title.toLowerCase().contains(q) ||
-//           i.description.toLowerCase().contains(q))
-//           .toList();
-//     }
-//     return list;
-//   }
-//
-//   void _handleRefresh() async {
-//     if (_isRefreshing) return;
-//     setState(() => _isRefreshing = true);
-//     if (_selectedTab == _CompanyTab.news) {
-//       await _loadNews();
-//     } else if (_selectedTab == _CompanyTab.policy) {
-//       await _loadPolicy();
-//     } else {
-//       // Help still uses placeholder data — unchanged.
-//       await Future.delayed(const Duration(milliseconds: 700));
-//     }
-//     if (mounted) setState(() => _isRefreshing = false);
-//   }
-//
-//   // ── Fetch News from Oracle ORDS (APP_NOTIFICATIONS) ─────────────────────
-//   Future<void> _loadNews() async {
-//     setState(() {
-//       _newsLoading = true;
-//       _newsError = null;
-//     });
-//     try {
-//       final companyCode = await NewsService.getStoredCompanyCode();
-//       if (companyCode == null || companyCode.isEmpty) {
-//         throw Exception('company_code not found in SharedPreferences');
-//       }
-//       final fetched = await NewsService.fetchNews(companyCode);
-//       if (!mounted) return;
-//       setState(() {
-//         _newsItems = fetched.map(_toCompanyItem).toList();
-//         _newsLoading = false;
-//       });
-//     } catch (e) {
-//       if (!mounted) return;
-//       setState(() {
-//         _newsError = 'Could not load news. Pull down to retry.';
-//         _newsLoading = false;
-//       });
-//     }
-//   }
-//
-//   _CompanyItem _toCompanyItem(NewsItem n) {
-//     return _CompanyItem(
-//       icon: Icons.campaign_rounded,
-//       title: n.title,
-//       dateTime: _formatNewsDate(n.startDate),
-//       // MESSAGE is the main notification body; falls back to DESCRIPTION
-//       // if MESSAGE happens to be empty for a row.
-//       description: n.message.isNotEmpty ? n.message : n.description,
-//       // APP_NOTIFICATIONS has no priority/category column in the current
-//       // query, so there's nothing to populate the HIGH/HR-style badges
-//       // with yet — left empty for now.
-//       tags: const [],
-//       // IS_READ isn't part of the current SELECT, so every fetched item is
-//       // treated as unread until read-tracking is wired up.
-//       isUnread: true,
-//     );
-//   }
-//
-//   // ── Fetch Policy from Oracle ORDS (APP_NOTIFICATIONS, MSG_TYPE='policy') ──
-//   Future<void> _loadPolicy() async {
-//     setState(() {
-//       _policyLoading = true;
-//       _policyError = null;
-//     });
-//     try {
-//       final companyCode = await PolicyService.getStoredCompanyCode();
-//       if (companyCode == null || companyCode.isEmpty) {
-//         throw Exception('company_code not found in SharedPreferences');
-//       }
-//       final fetched = await PolicyService.fetchPolicy(companyCode);
-//       if (!mounted) return;
-//       setState(() {
-//         _policyItems = fetched.map(_toPolicyItem).toList();
-//         _policyLoading = false;
-//       });
-//     } catch (e) {
-//       if (!mounted) return;
-//       setState(() {
-//         _policyError = 'Could not load policies. Pull down to retry.';
-//         _policyLoading = false;
-//       });
-//     }
-//   }
-//
-//   _CompanyItem _toPolicyItem(NewsItem n) {
-//     return _CompanyItem(
-//       icon: Icons.shield_rounded,
-//       title: n.title,
-//       dateTime: _formatNewsDate(n.startDate),
-//       description: n.message.isNotEmpty ? n.message : n.description,
-//       tags: const [],
-//       isUnread: true,
-//     );
-//   }
-//
-//   String _formatNewsDate(DateTime? d) {
-//     if (d == null) return '';
-//     const months = [
-//       'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-//       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-//     ];
-//     return '${d.day} ${months[d.month - 1]} ${d.year}';
-//   }
-//
-//   void _onTabSelected(_CompanyTab tab) {
-//     setState(() {
-//       _selectedTab = tab;
-//       _activeFilter = _FilterType.all;
-//       _searchController.clear();
-//       _searchQuery = '';
-//     });
-//   }
-//
-//   @override
-//   Widget build(BuildContext context) {
-//     return Scaffold(
-//       backgroundColor: _bgCream,
-//       body: SafeArea(
-//         bottom: false,
-//         child: Column(
-//           children: [
-//             _buildHeader(),
-//             _buildSegmentedControl(),
-//             if (_selectedTab != _CompanyTab.analytics &&
-//                 _selectedTab != _CompanyTab.help)
-//               _buildUnreadAndControls()
-//             else
-//               const SizedBox(height: 16),
-//             Expanded(
-//               child: _selectedTab == _CompanyTab.analytics
-//                   ? const  CompanyAnalyticsTab()
-//                   : _selectedTab == _CompanyTab.help
-//                   ? const CompanyHelpTab()
-//                   : _buildList(),
-//             ),
-//           ],
-//         ),
-//       ),
-//       bottomNavigationBar: AppBottomNavBar(
-//         currentIndex: widget.currentIndex,
-//         chatBadgeCount: widget.chatBadgeCount,
-//         onTap: widget.onNavTap,
-//       ),
-//     );
-//   }
-//
-//   // ── Header ───────────────────────────────────────────────────────────
-//   Widget _buildHeader() {
-//     return const Padding(
-//       padding: EdgeInsets.fromLTRB(20, 18, 20, 14),
-//       child: Align(
-//         alignment: Alignment.centerLeft,
-//         child: Text(
-//           'Company',
-//           style: TextStyle(
-//             fontSize: 26,
-//             fontWeight: FontWeight.w800,
-//             color: _textDark,
-//             letterSpacing: -0.3,
-//           ),
-//         ),
-//       ),
-//     );
-//   }
-//
-//   // ── Segmented control (News / Policy / Help / Analytics) ───────────────
-//   Widget _buildSegmentedControl() {
-//     return Padding(
-//       padding: const EdgeInsets.symmetric(horizontal: 16),
-//       child: Container(
-//         padding: const EdgeInsets.all(4),
-//         decoration: BoxDecoration(
-//           color: Colors.white,
-//           borderRadius: BorderRadius.circular(18),
-//           border: Border.all(color: _borderColor),
-//         ),
-//         child: Row(
-//           children: [
-//             Expanded(child: _segmentButton(_CompanyTab.news, 'News', Icons.campaign_rounded)),
-//             Expanded(child: _segmentButton(_CompanyTab.policy, 'Policy', Icons.shield_outlined)),
-//             Expanded(child: _segmentButton(_CompanyTab.help, 'Help', Icons.help_rounded, isHelp: true)),
-//             Expanded(child: _segmentButton(_CompanyTab.analytics, 'Analytics', Icons.bar_chart_rounded)),
-//           ],
-//         ),
-//       ),
-//     );
-//   }
-//
-//   Widget _segmentButton(_CompanyTab tab, String label, IconData icon, {bool isHelp = false}) {
-//     final isActive = _selectedTab == tab;
-//     return GestureDetector(
-//       onTap: () => _onTabSelected(tab),
-//       behavior: HitTestBehavior.opaque,
-//       child: AnimatedContainer(
-//         duration: const Duration(milliseconds: 220),
-//         curve: Curves.easeOut,
-//         padding: const EdgeInsets.symmetric(vertical: 10),
-//         decoration: BoxDecoration(
-//           color: isActive ? _teal : Colors.transparent,
-//           borderRadius: BorderRadius.circular(14),
-//           boxShadow: isActive
-//               ? [BoxShadow(color: _teal.withOpacity(0.30), blurRadius: 10, offset: const Offset(0, 3))]
-//               : [],
-//         ),
-//         child: Row(
-//           mainAxisAlignment: MainAxisAlignment.center,
-//           mainAxisSize: MainAxisSize.min,
-//           children: [
-//             isHelp
-//                 ? Container(
-//               width: 18,
-//               height: 18,
-//               decoration: BoxDecoration(
-//                 shape: BoxShape.circle,
-//                 color: isActive ? Colors.white : _textDark,
-//               ),
-//               child: Icon(
-//                 Icons.question_mark_rounded,
-//                 size: 11,
-//                 color: isActive ? _teal : Colors.white,
-//               ),
-//             )
-//                 : Icon(icon, size: 18, color: isActive ? Colors.white : _textDark),
-//             const SizedBox(width: 6),
-//             Flexible(
-//               child: Text(
-//                 label,
-//                 overflow: TextOverflow.ellipsis,
-//                 style: TextStyle(
-//                   fontSize: 12,
-//                   fontWeight: FontWeight.w700,
-//                   color: isActive ? Colors.white : _textDark,
-//                 ),
-//               ),
-//             ),
-//           ],
-//         ),
-//       ),
-//     );
-//   }
-//
-//   // ── "X unread" + search bar + refresh + filter chips ────────────────────
-//   Widget _buildUnreadAndControls() {
-//     final unreadCount = _baseItems.where((i) => _isEffectivelyUnread(i)).length;
-//     return Column(
-//       crossAxisAlignment: CrossAxisAlignment.start,
-//       children: [
-//         Padding(
-//           padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
-//           child: Text(
-//             '$unreadCount unread',
-//             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _teal),
-//           ),
-//         ),
-//         Padding(
-//           padding: const EdgeInsets.symmetric(horizontal: 16),
-//           child: Row(
-//             children: [
-//               Expanded(
-//                 child: Container(
-//                   height: 46,
-//                   decoration: BoxDecoration(
-//                     color: Colors.white,
-//                     borderRadius: BorderRadius.circular(14),
-//                     border: Border.all(color: _borderColor),
-//                   ),
-//                   child: TextField(
-//                     controller: _searchController,
-//                     onChanged: (v) => setState(() => _searchQuery = v),
-//                     style: const TextStyle(fontSize: 14, color: _textDark),
-//                     decoration: const InputDecoration(
-//                       hintText: 'Search...',
-//                       hintStyle: TextStyle(color: _textGray),
-//                       prefixIcon: Icon(Icons.search_rounded, color: _textGray, size: 22),
-//                       border: InputBorder.none,
-//                       isCollapsed: true,
-//                       contentPadding: EdgeInsets.symmetric(vertical: 14),
-//                     ),
-//                   ),
-//                 ),
-//               ),
-//               const SizedBox(width: 10),
-//               GestureDetector(
-//                 onTap: _handleRefresh,
-//                 child: Container(
-//                   width: 46,
-//                   height: 46,
-//                   decoration: BoxDecoration(
-//                     color: Colors.white,
-//                     borderRadius: BorderRadius.circular(14),
-//                     border: Border.all(color: _borderColor),
-//                   ),
-//                   alignment: Alignment.center,
-//                   child: _isRefreshing
-//                       ? const SizedBox(
-//                     width: 18,
-//                     height: 18,
-//                     child: CircularProgressIndicator(strokeWidth: 2, color: _teal),
-//                   )
-//                       : const Icon(Icons.refresh_rounded, color: _textDark, size: 22),
-//                 ),
-//               ),
-//             ],
-//           ),
-//         ),
-//         const SizedBox(height: 12),
-//         SizedBox(
-//           height: 38,
-//           child: ListView(
-//             scrollDirection: Axis.horizontal,
-//             padding: const EdgeInsets.symmetric(horizontal: 16),
-//             children: [
-//               _filterChip('All', _FilterType.all),
-//               const SizedBox(width: 8),
-//               _filterChip('Unread', _FilterType.unread),
-//             ],
-//           ),
-//         ),
-//         const SizedBox(height: 14),
-//       ],
-//     );
-//   }
-//
-//   Widget _filterChip(String label, _FilterType type) {
-//     final isActive = _activeFilter == type;
-//     return GestureDetector(
-//       onTap: () => setState(() => _activeFilter = type),
-//       child: Container(
-//         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-//         decoration: BoxDecoration(
-//           color: isActive ? _teal : Colors.white,
-//           borderRadius: BorderRadius.circular(20),
-//           border: Border.all(color: isActive ? _teal : _borderColor),
-//         ),
-//         alignment: Alignment.center,
-//         child: Text(
-//           label,
-//           style: TextStyle(
-//             fontSize: 13,
-//             fontWeight: FontWeight.w600,
-//             color: isActive ? Colors.white : _textDark,
-//           ),
-//         ),
-//       ),
-//     );
-//   }
-//
-//   // ── List of cards (News / Policy / Help) ────────────────────────────────
-//   Widget _buildList() {
-//     if (_selectedTab == _CompanyTab.news && _newsLoading) {
-//       return const Center(
-//         child: CircularProgressIndicator(strokeWidth: 2, color: _teal),
-//       );
-//     }
-//     if (_selectedTab == _CompanyTab.news && _newsError != null) {
-//       return Center(
-//         child: Column(
-//           mainAxisSize: MainAxisSize.min,
-//           children: [
-//             Icon(Icons.cloud_off_rounded, size: 46, color: _textGray.withOpacity(0.5)),
-//             const SizedBox(height: 10),
-//             Text(_newsError!, style: const TextStyle(color: _textGray, fontSize: 14)),
-//           ],
-//         ),
-//       );
-//     }
-//     if (_selectedTab == _CompanyTab.policy && _policyLoading) {
-//       return const Center(
-//         child: CircularProgressIndicator(strokeWidth: 2, color: _teal),
-//       );
-//     }
-//     if (_selectedTab == _CompanyTab.policy && _policyError != null) {
-//       return Center(
-//         child: Column(
-//           mainAxisSize: MainAxisSize.min,
-//           children: [
-//             Icon(Icons.cloud_off_rounded, size: 46, color: _textGray.withOpacity(0.5)),
-//             const SizedBox(height: 10),
-//             Text(_policyError!, style: const TextStyle(color: _textGray, fontSize: 14)),
-//           ],
-//         ),
-//       );
-//     }
-//     final items = _currentItems;
-//     if (items.isEmpty) {
-//       return Center(
-//         child: Column(
-//           mainAxisSize: MainAxisSize.min,
-//           children: [
-//             Icon(Icons.inbox_outlined, size: 46, color: _textGray.withOpacity(0.5)),
-//             const SizedBox(height: 10),
-//             const Text('Nothing here yet', style: TextStyle(color: _textGray, fontSize: 14)),
-//           ],
-//         ),
-//       );
-//     }
-//     return ListView.builder(
-//       padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-//       itemCount: items.length,
-//       itemBuilder: (context, index) {
-//         final item = items[index];
-//         return GestureDetector(
-//           onTap: () {
-//             if (_isEffectivelyUnread(item)) {
-//               setState(() => _readTitles.add(item.title));
-//             }
-//           },
-//           child: _buildCard(item),
-//         );
-//       },
-//     );
-//   }
-//
-//   Widget _buildCard(_CompanyItem item) {
-//     final unread = _isEffectivelyUnread(item);
-//     return Container(
-//       margin: const EdgeInsets.only(bottom: 14),
-//       decoration: BoxDecoration(
-//         color: Colors.white,
-//         borderRadius: BorderRadius.circular(16),
-//         border: Border.all(color: _borderColor),
-//         boxShadow: [
-//           BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8, offset: const Offset(0, 2)),
-//         ],
-//       ),
-//       child: ClipRRect(
-//         borderRadius: BorderRadius.circular(16),
-//         child: IntrinsicHeight(
-//           child: Row(
-//             crossAxisAlignment: CrossAxisAlignment.stretch,
-//             children: [
-//               Container(width: 4, color: unread ? _teal : Colors.transparent),
-//               Expanded(
-//                 child: Padding(
-//                   padding: const EdgeInsets.all(16),
-//                   child: Row(
-//                     crossAxisAlignment: CrossAxisAlignment.start,
-//                     children: [
-//                       Container(
-//                         width: 42,
-//                         height: 42,
-//                         decoration: BoxDecoration(color: _tealLight, borderRadius: BorderRadius.circular(12)),
-//                         child: Icon(item.icon, color: _tealDark, size: 20),
-//                       ),
-//                       const SizedBox(width: 12),
-//                       Expanded(
-//                         child: Column(
-//                           crossAxisAlignment: CrossAxisAlignment.start,
-//                           children: [
-//                             Row(
-//                               crossAxisAlignment: CrossAxisAlignment.start,
-//                               children: [
-//                                 Expanded(
-//                                   child: Text(
-//                                     item.title,
-//                                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _textDark),
-//                                   ),
-//                                 ),
-//                                 if (unread)
-//                                   Container(
-//                                     width: 8,
-//                                     height: 8,
-//                                     margin: const EdgeInsets.only(left: 8, top: 5),
-//                                     decoration: const BoxDecoration(shape: BoxShape.circle, color: _teal),
-//                                   ),
-//                               ],
-//                             ),
-//                             const SizedBox(height: 4),
-//                             Text(item.dateTime, style: const TextStyle(fontSize: 12, color: _textGray)),
-//                             const SizedBox(height: 10),
-//                             Text(
-//                               item.description,
-//                               style: const TextStyle(fontSize: 13.5, color: _textGray, height: 1.4),
-//                             ),
-//                             const SizedBox(height: 12),
-//                             Wrap(
-//                               spacing: 8,
-//                               runSpacing: 8,
-//                               children: item.tags
-//                                   .map((t) => Container(
-//                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-//                                 decoration: BoxDecoration(color: t.bg, borderRadius: BorderRadius.circular(8)),
-//                                 child: Text(
-//                                   t.label,
-//                                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: t.textColor),
-//                                 ),
-//                               ))
-//                                   .toList(),
-//                             ),
-//                           ],
-//                         ),
-//                       ),
-//                     ],
-//                   ),
-//                 ),
-//               ),
-//             ],
-//           ),
-//         ),
-//       ),
-//     );
-//   }
-//
-// }
 
-import 'package:GPS_Workforce_Monitor/Screens/policy_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'HomeScreenComponents/app_bottom_navbar.dart';
 import 'HomeScreenComponents/navbar.dart';
 import 'HomeScreenComponents/sidebar_drawer.dart';
-import '../company_analytics/company_analytics_screen.dart';
+import 'SelfService/announcement_screen.dart';
+import 'SelfService/team_screen.dart';
 
 import 'company_help_screen.dart';
 import 'news_screen.dart';
+import '../Services/wf_api.dart';
+import '../AppColors.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // company_screen.dart
@@ -720,11 +20,8 @@ import 'news_screen.dart';
 // Tabs: News / Policy / Help / Analytics — News/Policy/Help share the same
 // searchable + filterable card-list UI, Analytics shows summary stat tiles.
 //
-// NOTE: News and Policy are now loaded live from the Oracle ORDS APP_NOTIFICATIONS API
-// (see news_screen.dart / policy_service.dart), filtered by MSG_TYPE and START_DATE/END_DATE.
-// _helpItems and _statTiles are still DUMMY/PLACEHOLDER data —
-// replace them with real API data later the same way; the UI and filtering
-// logic will keep working as-is.
+// v8.1: News and Policy come from /announcements; Help is the app guide
+// (CompanyHelpTab); "My team" comes from /team. No dummy data.
 // ═══════════════════════════════════════════════════════════════════════════
 
 enum _CompanyTab { news, policy, help, analytics }
@@ -745,6 +42,7 @@ class _CompanyItem {
   final String description;
   final List<_Tag> tags;
   final bool isUnread;
+  final String? id;           // v7: announcement id on our server
 
   const _CompanyItem({
     required this.icon,
@@ -753,6 +51,7 @@ class _CompanyItem {
     required this.description,
     required this.tags,
     this.isUnread = false,
+    this.id,
   });
 }
 
@@ -776,20 +75,20 @@ class _CompanyScreenState extends State<CompanyScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   // ── Design tokens ──────────────────────────────────────────────────────
-  static const _bgCream     = Color(0xFFFDEBCF);
-  static const _borderColor = Color(0xFFFDEBCF);
-  static const _teal        = Color(0xFF0B6B57);
-  static const _tealDark    = Color(0xFF0B6B57);
-  static const _tealLight   = Color(0xFFE1F2EC);
-  static const _textDark    = Color(0xFF0F1F1B);
-  static const _textGray    = Color(0xFF5B6B66);
+  static Color get _bgCream => AppColors.surface;
+  static Color get _borderColor => AppColors.divider;
+  static Color get _teal => AppColors.tealLight;
+  static Color get _tealDark => AppColors.tealLight;
+  static Color get _tealLight => AppColors.tealSurface;
+  static Color get _textDark => AppColors.textPrimary;
+  static Color get _textGray => AppColors.textSecondary;
 
-  static const _lowBg    = Color(0xFFE3E8E6);
-  static const _lowText  = Color(0xFF2B3B36);
-  static const _blueBg   = Color(0xFFE1E9FB);
-  static const _blueTx   = Color(0xFF1C43A8);
-  static const _orangeBg = Color(0xFFFDEBCF);
-  static const _orangeTx = Color(0xFFB42318);
+
+
+  static Color get _blueBg => AppColors.tealDarkLt;
+  static Color get _blueTx => AppColors.mintText;
+  static Color get _orangeBg => AppColors.warningBg;
+  static Color get _orangeTx => AppColors.error;
 
   _CompanyTab _selectedTab  = _CompanyTab.news;
   _FilterType _activeFilter = _FilterType.all;
@@ -819,45 +118,36 @@ class _CompanyScreenState extends State<CompanyScreen> {
   bool _policyLoading = true;
   String? _policyError;
 
-  // ── Dummy data — Help ────────────────────────────────────────────────
-  final List<_CompanyItem> _helpItems = const [
-    _CompanyItem(
-      icon: Icons.help_rounded,
-      title: 'How to mark attendance',
-      dateTime: '2026-01-10 12:00',
-      description:
-      'Step-by-step guide to checking in and out using the GPS attendance feature.',
-      tags: [_Tag('GUIDE', _tealLight, _tealDark), _Tag('Attendance', _blueBg, _blueTx)],
-      isUnread: true,
-    ),
-    _CompanyItem(
-      icon: Icons.help_rounded,
-      title: 'Applying for leave',
-      dateTime: '2026-01-08 09:30',
-      description: 'Learn how to submit a leave request and track its approval status.',
-      tags: [_Tag('GUIDE', _tealLight, _tealDark), _Tag('HR', _tealLight, _tealDark)],
-      isUnread: false,
-    ),
-    _CompanyItem(
-      icon: Icons.help_rounded,
-      title: 'Contact IT support',
-      dateTime: '2026-01-05 16:45',
-      description: 'Facing an app issue? Here is how to reach the IT support team directly.',
-      tags: [_Tag('SUPPORT', _orangeBg, _orangeTx), _Tag('IT', _lowBg, _lowText)],
-      isUnread: false,
-    ),
-  ];
+
+  /// v7: "My team" only for employees who lead a team or head a department (/config features.team).
+  bool _showTeam = false;
+
+  /// v10.5 (audit MEDIUM): News / Policy only when the company has News & policies
+  /// (/config features.announcements); otherwise the screen opens on Help.
+  bool _showNews = true;
 
   @override
   void initState() {
     super.initState();
     _loadUserInfo();
-    _loadNews();
-    _loadPolicy();
+    WfFeatures.on('team').then((v) { if (mounted) setState(() => _showTeam = v); });
+    WfFeatures.all().then((f) {
+      if (!mounted) return;
+      final on = f['announcements'] != false;
+      setState(() {
+        _showNews = on;
+        if (!on && (_selectedTab == _CompanyTab.news || _selectedTab == _CompanyTab.policy)) _selectedTab = _CompanyTab.help;
+      });
+      if (on) {
+        _loadNews();
+        _loadPolicy();
+      }
+    });
   }
 
   Future<void> _loadUserInfo() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;   // v10.5: the screen may be closed by now
     setState(() {
       _empName = prefs.getString('userName') ?? 'Employee';
     });
@@ -876,7 +166,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
       case _CompanyTab.policy:
         return _policyItems;
       case _CompanyTab.help:
-        return _helpItems;
+        return const [];   // the Help tab renders CompanyHelpTab
       case _CompanyTab.analytics:
         return const [];
     }
@@ -911,8 +201,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
     } else if (_selectedTab == _CompanyTab.policy) {
       await _loadPolicy();
     } else {
-      // Help still uses placeholder data — unchanged.
-      await Future.delayed(const Duration(milliseconds: 700));
+      // Help is the app guide (nothing to reload).
     }
     if (mounted) setState(() => _isRefreshing = false);
   }
@@ -924,11 +213,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
       _newsError = null;
     });
     try {
-      final companyCode = await NewsService.getStoredCompanyCode();
-      if (companyCode == null || companyCode.isEmpty) {
-        throw Exception('company_code not found in SharedPreferences');
-      }
-      final fetched = await NewsService.fetchNews(companyCode);
+      final fetched = await NewsService.fetchKind('news');   // v10.5: GET /announcements?kind=news
       if (!mounted) return;
       setState(() {
         _newsItems = fetched.map(_toCompanyItem).toList();
@@ -944,20 +229,15 @@ class _CompanyScreenState extends State<CompanyScreen> {
   }
 
   _CompanyItem _toCompanyItem(NewsItem n) {
+    // v7: from our server; read state comes from the server
     return _CompanyItem(
       icon: Icons.campaign_rounded,
       title: n.title,
       dateTime: _formatNewsDate(n.startDate),
-      // MESSAGE is the main notification body; falls back to DESCRIPTION
-      // if MESSAGE happens to be empty for a row.
-      description: n.message.isNotEmpty ? n.message : n.description,
-      // APP_NOTIFICATIONS has no priority/category column in the current
-      // query, so there's nothing to populate the HIGH/HR-style badges
-      // with yet — left empty for now.
-      tags: const [],
-      // IS_READ isn't part of the current SELECT, so every fetched item is
-      // treated as unread until read-tracking is wired up.
-      isUnread: true,
+      description: n.message,
+      tags: [if (n.pinned) _Tag('PINNED', _orangeBg, _orangeTx), if (n.hasFile) _Tag('ATTACHMENT', _blueBg, _blueTx)],
+      isUnread: !n.read,
+      id: n.id,
     );
   }
 
@@ -968,11 +248,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
       _policyError = null;
     });
     try {
-      final companyCode = await PolicyService.getStoredCompanyCode();
-      if (companyCode == null || companyCode.isEmpty) {
-        throw Exception('company_code not found in SharedPreferences');
-      }
-      final fetched = await PolicyService.fetchPolicy(companyCode);
+      final fetched = await NewsService.fetchKind('policy');   // v10.5: GET /announcements?kind=policy
       if (!mounted) return;
       setState(() {
         _policyItems = fetched.map(_toPolicyItem).toList();
@@ -992,9 +268,14 @@ class _CompanyScreenState extends State<CompanyScreen> {
       icon: Icons.shield_rounded,
       title: n.title,
       dateTime: _formatNewsDate(n.startDate),
-      description: n.message.isNotEmpty ? n.message : n.description,
-      tags: const [],
-      isUnread: true,
+      description: n.message,
+      tags: [
+        if (n.requiresAck && !n.acknowledged) _Tag('PLEASE ACKNOWLEDGE', _orangeBg, _orangeTx),
+        if (n.acknowledged) _Tag('ACKNOWLEDGED', _tealLight, _tealDark),
+        if (n.hasFile) _Tag('ATTACHMENT', _blueBg, _blueTx),
+      ],
+      isUnread: !n.read,
+      id: n.id,
     );
   }
 
@@ -1021,7 +302,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
     // Calculate user initials
     String userInitials = '?';
     if (_empName.trim().isNotEmpty) {
-      final parts = _empName.trim().split(' ');
+      final parts = _empName.trim().split(RegExp(r'\s+'));
       if (parts.length >= 2) {
         userInitials = '${parts[0][0]}${parts[1][0]}'.toUpperCase();
       } else {
@@ -1055,7 +336,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
               const SizedBox(height: 16),
             Expanded(
               child: _selectedTab == _CompanyTab.analytics
-                  ? const CompanyAnalyticsTab()
+                  ? const TeamTodayView()   // v7: "My team" from our server (leaders)
                   : _selectedTab == _CompanyTab.help
                   ? const CompanyHelpTab()
                   : _buildList(),
@@ -1083,16 +364,17 @@ class _CompanyScreenState extends State<CompanyScreen> {
       child: Container(
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
+          color: AppColors.cardBg,
+          borderRadius: BorderRadius.circular(999),
           border: Border.all(color: _borderColor),
+          boxShadow: AppColors.cardShadow,
         ),
         child: Row(
           children: [
-            Expanded(child: _segmentButton(_CompanyTab.news, 'News', Icons.campaign_rounded)),
-            Expanded(child: _segmentButton(_CompanyTab.policy, 'Policy', Icons.shield_outlined)),
+            if (_showNews) Expanded(child: _segmentButton(_CompanyTab.news, 'News', Icons.campaign_rounded)),
+            if (_showNews) Expanded(child: _segmentButton(_CompanyTab.policy, 'Policy', Icons.shield_outlined)),
             Expanded(child: _segmentButton(_CompanyTab.help, 'Help', Icons.help_rounded, isHelp: true)),
-            Expanded(child: _segmentButton(_CompanyTab.analytics, 'Analytics', Icons.bar_chart_rounded)),
+            if (_showTeam) Expanded(child: _segmentButton(_CompanyTab.analytics, 'My team', Icons.groups_rounded)),
           ],
         ),
       ),
@@ -1109,10 +391,11 @@ class _CompanyScreenState extends State<CompanyScreen> {
         curve: Curves.easeOut,
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: isActive ? _teal : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
+          gradient: isActive ? AppColors.primaryButtonGradient : null,
+          color: isActive ? null : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
           boxShadow: isActive
-              ? [BoxShadow(color: _teal.withOpacity(0.30), blurRadius: 10, offset: const Offset(0, 3))]
+              ? [BoxShadow(color: const Color(0xFF083C32).withOpacity(0.30), blurRadius: 12, spreadRadius: -4, offset: const Offset(0, 6))]
               : [],
         ),
         child: Row(
@@ -1130,7 +413,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
               child: Icon(
                 Icons.question_mark_rounded,
                 size: 11,
-                color: isActive ? _teal : Colors.white,
+                color: isActive ? _teal : AppColors.cardBg,
               ),
             )
                 : Icon(icon, size: 18, color: isActive ? Colors.white : _textDark),
@@ -1159,10 +442,32 @@ class _CompanyScreenState extends State<CompanyScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
-          child: Text(
-            '$unreadCount unread',
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _teal),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: unreadCount > 0 ? AppColors.tealDarkLt : AppColors.neutralBg,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: unreadCount > 0 ? _teal : AppColors.textMuted,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '$unreadCount unread',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: unreadCount > 0 ? AppColors.mintText : _textGray,
+                ),
+              ),
+            ]),
           ),
         ),
         Padding(
@@ -1173,15 +478,16 @@ class _CompanyScreenState extends State<CompanyScreen> {
                 child: Container(
                   height: 46,
                   decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
+                    color: AppColors.cardBg,
+                    borderRadius: BorderRadius.circular(999),
                     border: Border.all(color: _borderColor),
+                    boxShadow: AppColors.cardShadow,
                   ),
                   child: TextField(
                     controller: _searchController,
                     onChanged: (v) => setState(() => _searchQuery = v),
-                    style: const TextStyle(fontSize: 14, color: _textDark),
-                    decoration: const InputDecoration(
+                    style: TextStyle(fontSize: 14, color: _textDark),
+                    decoration: InputDecoration(
                       hintText: 'Search...',
                       hintStyle: TextStyle(color: _textGray),
                       prefixIcon: Icon(Icons.search_rounded, color: _textGray, size: 22),
@@ -1199,18 +505,19 @@ class _CompanyScreenState extends State<CompanyScreen> {
                   width: 46,
                   height: 46,
                   decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
+                    color: AppColors.cardBg,
+                    shape: BoxShape.circle,
                     border: Border.all(color: _borderColor),
+                    boxShadow: AppColors.cardShadow,
                   ),
                   alignment: Alignment.center,
                   child: _isRefreshing
-                      ? const SizedBox(
+                      ? SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2, color: _teal),
                   )
-                      : const Icon(Icons.refresh_rounded, color: _textDark, size: 22),
+                      : Icon(Icons.refresh_rounded, color: _textDark, size: 22),
                 ),
               ),
             ],
@@ -1241,17 +548,17 @@ class _CompanyScreenState extends State<CompanyScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
         decoration: BoxDecoration(
-          color: isActive ? _teal : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: isActive ? _teal : _borderColor),
+          color: isActive ? AppColors.tealDarkLt : AppColors.cardBg,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: isActive ? _teal.withOpacity(0.35) : _borderColor),
         ),
         alignment: Alignment.center,
         child: Text(
           label,
           style: TextStyle(
             fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: isActive ? Colors.white : _textDark,
+            fontWeight: FontWeight.w700,
+            color: isActive ? AppColors.mintText : _textDark,
           ),
         ),
       ),
@@ -1261,7 +568,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
   // ── List of cards (News / Policy / Help) ────────────────────────────────
   Widget _buildList() {
     if (_selectedTab == _CompanyTab.news && _newsLoading) {
-      return const Center(
+      return Center(
         child: CircularProgressIndicator(strokeWidth: 2, color: _teal),
       );
     }
@@ -1272,13 +579,13 @@ class _CompanyScreenState extends State<CompanyScreen> {
           children: [
             Icon(Icons.cloud_off_rounded, size: 46, color: _textGray.withOpacity(0.5)),
             const SizedBox(height: 10),
-            Text(_newsError!, style: const TextStyle(color: _textGray, fontSize: 14)),
+            Text(_newsError!, style: TextStyle(color: _textGray, fontSize: 14)),
           ],
         ),
       );
     }
     if (_selectedTab == _CompanyTab.policy && _policyLoading) {
-      return const Center(
+      return Center(
         child: CircularProgressIndicator(strokeWidth: 2, color: _teal),
       );
     }
@@ -1289,22 +596,44 @@ class _CompanyScreenState extends State<CompanyScreen> {
           children: [
             Icon(Icons.cloud_off_rounded, size: 46, color: _textGray.withOpacity(0.5)),
             const SizedBox(height: 10),
-            Text(_policyError!, style: const TextStyle(color: _textGray, fontSize: 14)),
+            Text(_policyError!, style: TextStyle(color: _textGray, fontSize: 14)),
           ],
         ),
       );
     }
     final items = _currentItems;
     if (items.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.inbox_outlined, size: 46, color: _textGray.withOpacity(0.5)),
-            const SizedBox(height: 10),
-            const Text('Nothing here yet', style: TextStyle(color: _textGray, fontSize: 14)),
-          ],
-        ),
+      // Polished empty state: mint icon tile, title and one line, in a white card.
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(24, 30, 24, 30),
+            decoration: BoxDecoration(
+              color: AppColors.cardBg,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: AppColors.divider),
+              boxShadow: AppColors.cardShadow,
+            ),
+            child: Column(
+              children: [
+                Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(color: AppColors.tealDarkLt, shape: BoxShape.circle),
+                  child: Icon(Icons.inbox_rounded, size: 32, color: AppColors.mintText),
+                ),
+                const SizedBox(height: 14),
+                Text('Nothing here yet',
+                    style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+                const SizedBox(height: 6),
+                Text('New items from your company will show here.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13, height: 1.45, color: _textGray)),
+              ],
+            ),
+          ),
+        ],
       );
     }
     return ListView.builder(
@@ -1313,9 +642,18 @@ class _CompanyScreenState extends State<CompanyScreen> {
       itemBuilder: (context, index) {
         final item = items[index];
         return GestureDetector(
-          onTap: () {
+          onTap: () async {
             if (_isEffectivelyUnread(item)) {
               setState(() => _readTitles.add(item.title));
+            }
+            // v7: open it (marks it read on our server; policies can be acknowledged)
+            if (item.id != null) {
+              await Navigator.push(context, MaterialPageRoute(builder: (_) => AnnouncementScreen(id: item.id!)));
+              if (_selectedTab == _CompanyTab.policy) {
+                _loadPolicy();
+              } else {
+                _loadNews();
+              }
             }
           },
           child: _buildCard(item),
@@ -1329,15 +667,13 @@ class _CompanyScreenState extends State<CompanyScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: _borderColor),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8, offset: const Offset(0, 2)),
-        ],
+        boxShadow: AppColors.cardShadow,
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(24),
         child: IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1350,10 +686,10 @@ class _CompanyScreenState extends State<CompanyScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(color: _tealLight, borderRadius: BorderRadius.circular(12)),
-                        child: Icon(item.icon, color: _tealDark, size: 20),
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(gradient: AppColors.primaryButtonGradient, borderRadius: BorderRadius.circular(15)),
+                        child: Icon(item.icon, color: Colors.white, size: 21),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -1366,7 +702,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
                                 Expanded(
                                   child: Text(
                                     item.title,
-                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _textDark),
+                                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _textDark),
                                   ),
                                 ),
                                 if (unread)
@@ -1374,16 +710,16 @@ class _CompanyScreenState extends State<CompanyScreen> {
                                     width: 8,
                                     height: 8,
                                     margin: const EdgeInsets.only(left: 8, top: 5),
-                                    decoration: const BoxDecoration(shape: BoxShape.circle, color: _teal),
+                                    decoration: BoxDecoration(shape: BoxShape.circle, color: _teal),
                                   ),
                               ],
                             ),
                             const SizedBox(height: 4),
-                            Text(item.dateTime, style: const TextStyle(fontSize: 12, color: _textGray)),
+                            Text(item.dateTime, style: TextStyle(fontSize: 12, color: _textGray)),
                             const SizedBox(height: 10),
                             Text(
                               item.description,
-                              style: const TextStyle(fontSize: 13.5, color: _textGray, height: 1.4),
+                              style: TextStyle(fontSize: 13.5, color: _textGray, height: 1.4),
                             ),
                             const SizedBox(height: 12),
                             Wrap(

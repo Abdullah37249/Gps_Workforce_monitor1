@@ -1,13 +1,16 @@
-import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/foundation.dart';
+import 'wf_server.dart';
 
 class RemoteConfigService {
-  static final FirebaseRemoteConfig _remoteConfig = FirebaseRemoteConfig.instance;
+  // v10.5 (audit 6 / DEAD CODE): no Firebase Remote Config any more. Every request goes to our
+  // server (WfApi); these URLs are only the labels the old call sites still pass to the WfApi
+  // adapters, which ignore them. The Pakistan +05:00 time-zone rule is gone (server zones).
 
   // Default values (used when offline or fetch fails)
   static const Map<String, dynamic> _defaults = {
-    // Base URL
-    'api_base_url': 'http://oracle.metaxperts.net/ords/gps_workforce',
+    // Base URL — v7: our server only; Firebase can no longer point the app
+    // at another server (see getApiBaseUrl).
+    'api_base_url': WfServer.mobile,
 
     // Clock-in is blocked unless the device time-zone offset is in this
     // comma-separated list (e.g. "+05:00" or "+05:00,+04:00").
@@ -28,7 +31,7 @@ class RemoteConfigService {
     // Location Endpoints
     'location_endpoint': '/location/post/',
     'emplocation_endpoint': '/emplocation/post/',
-    'location_bulk_endpoint': 'http://103.120.70.171:8001/location/bulk',
+    'location_bulk_endpoint': '${WfServer.mobile}/locations',
 
     // Leave Endpoints
     'leave_endpoint': '/leavetable/post/',
@@ -68,31 +71,6 @@ class RemoteConfigService {
     'enable_analytics': true,
   };
 
-  static Future<void> initialize() async {
-    try {
-      // Set defaults
-      await _remoteConfig.setDefaults(_defaults);
-
-      // Configure fetch settings
-      await _remoteConfig.setConfigSettings(RemoteConfigSettings(
-        fetchTimeout: const Duration(seconds: 10),
-        minimumFetchInterval: const Duration(seconds: 10),
-      ));
-
-      // Fetch and activate
-      await _remoteConfig.fetchAndActivate();
-
-      if (kDebugMode) {
-        print('✅ Remote Config initialized successfully');
-        print('📡 API Base URL: ${getApiBaseUrl()}');
-      }
-    } catch (e) {
-      if (kDebugMode) {
-        print('❌ Remote Config initialization failed: $e');
-        print('⚠️ Using default values');
-      }
-    }
-  }
 
   // ============================================================
   // HELPER METHODS
@@ -106,12 +84,15 @@ class RemoteConfigService {
   // BASE URL GETTERS
   // ============================================================
 
-  static String getApiBaseUrl() {
-    return _remoteConfig.getString('api_base_url');
-  }
+  /// v7 (owner 2026-09-30): everything the app collects goes to our server only.
+  /// The base is fixed in the app; a Firebase Remote Config value is ignored.
+  static const String ourServer = WfServer.mobile;
+  static String getApiBaseUrl() => ourServer;
+
+  // v8.1: the old next-phase base is gone — the app talks only to our server (WfServer, v10.7).
 
   static String getLocationBulkUrl() {
-    return _remoteConfig.getString('location_bulk_endpoint');
+    return '${WfServer.mobile}/locations';
   }
 
   // ============================================================
@@ -119,23 +100,13 @@ class RemoteConfigService {
   // ============================================================
 
   static String getCompanyValidationUrl(String companyCode) {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('company_validation_endpoint');
-    return '$baseUrl$endpoint?company_code=$companyCode';
+    return '${WfServer.mobile}/company';
   }
 
   static String getLoginApiUrl(String companyCode) {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('login_endpoint');
-    return '$baseUrl$endpoint?company_code=$companyCode';
+    return '${WfServer.mobile}/auth/sign-in';
   }
 
-  static List<String> getAllowedTimezoneOffsets() {
-    final raw = _remoteConfig.getString('allowed_timezone_offsets');
-    final list = (raw.isEmpty ? '+05:00' : raw)
-        .split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-    return list.isEmpty ? const ['+05:00'] : list;
-  }
 
   static String getAttendanceVerifyUrl() {
     final baseUrl = _removeTrailingSlash(getApiBaseUrl());
@@ -143,15 +114,11 @@ class RemoteConfigService {
   }
 
   static String getSignInUrl() {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('sign_in_endpoint');
-    return '$baseUrl$endpoint';
+    return '${WfServer.mobile}/auth/sign-in';
   }
 
   static String getGeofenceUrl(String empId, String companyCode) {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('geofence_endpoint');
-    return '$baseUrl$endpoint?emp_id=$empId&company_code=$companyCode';
+    return '${WfServer.mobile}/config';
   }
 
   // ============================================================
@@ -159,26 +126,22 @@ class RemoteConfigService {
   // ============================================================
 
   static String getAttendanceInUrl() {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('attendance_in_endpoint');
-    return '$baseUrl$endpoint';
+    return '${WfServer.mobile}/attendance/clock-in';
   }
 
   static String getAttendanceOutUrl() {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('attendance_out_endpoint');
-    return '$baseUrl$endpoint';
+    return '${WfServer.mobile}/attendance/clock-out';
   }
 
   static String getAttendanceDataUrl(String userId) {
     final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('attendance_data_endpoint');
+    final endpoint = (_defaults['attendance_data_endpoint'] as String);
     return '$baseUrl$endpoint/get/$userId';
   }
 
   static String getAttendanceSerialUrl(String empId, String companyCode) {
     final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('attendance_in_endpoint');
+    final endpoint = (_defaults['attendance_in_endpoint'] as String);
     final serialEndpoint = endpoint.replaceFirst('/post/', '/get');
     return '$baseUrl$serialEndpoint/$empId?company_code=$companyCode';
   }
@@ -189,13 +152,13 @@ class RemoteConfigService {
 
   static String getLocationUrl() {
     final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('location_endpoint');
+    final endpoint = (_defaults['location_endpoint'] as String);
     return '$baseUrl$endpoint';
   }
 
   static String getEmpLocationUrl() {
     final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('emplocation_endpoint');
+    final endpoint = (_defaults['emplocation_endpoint'] as String);
     return '$baseUrl$endpoint';
   }
 
@@ -205,13 +168,13 @@ class RemoteConfigService {
 
   static String getLeaveUrl() {
     final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('leave_endpoint');
+    final endpoint = (_defaults['leave_endpoint'] as String);
     return '$baseUrl$endpoint';
   }
 
   static String getLeavesGetUrl(String empId, String companyCode) {
     final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('leaves_get_endpoint');
+    final endpoint = (_defaults['leaves_get_endpoint'] as String);
     return '$baseUrl$endpoint?emp_id=$empId&company_code=$companyCode';
   }
 
@@ -221,25 +184,25 @@ class RemoteConfigService {
 
   static String getTaskUrl() {
     final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('task_endpoint');
+    final endpoint = (_defaults['task_endpoint'] as String);
     return '$baseUrl$endpoint';
   }
 
   static String getTaskGetUrl(String empId, String companyCode) {
     final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('task_get_endpoint');
+    final endpoint = (_defaults['task_get_endpoint'] as String);
     return '$baseUrl$endpoint?emp_id=$empId&company_code=$companyCode';
   }
 
   static String getTasksCreatedUrl(String assignedBy) {
     final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('tasks_created_endpoint');
+    final endpoint = (_defaults['tasks_created_endpoint'] as String);
     return '$baseUrl$endpoint?assigned_by=$assignedBy';
   }
 
   static String getTaskUpdateUrl() {
     final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('task_update_endpoint');
+    final endpoint = (_defaults['task_update_endpoint'] as String);
     return '$baseUrl$endpoint';
   }
 
@@ -248,27 +211,21 @@ class RemoteConfigService {
   // ============================================================
 
   static String getBreakUrl() {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('break_endpoint');
-    return '$baseUrl$endpoint';
+    return '${WfServer.mobile}/events';
   }
 
   static String getSalarySlipUrl(String empId, String companyCode) {
     final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('salary_slip_endpoint');
+    final endpoint = (_defaults['salary_slip_endpoint'] as String);
     return '$baseUrl$endpoint?emp_id=$empId&company_code=$companyCode';
   }
 
   static String getGeofencePostUrl() {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('geofence_post_endpoint');
-    return '$baseUrl$endpoint';
+    return '${WfServer.mobile}/events';
   }
 
   static String getFakeGpsUrl() {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('fakegps_endpoint');
-    return '$baseUrl$endpoint';
+    return '${WfServer.mobile}/events';
   }
 
   // ============================================================
@@ -276,23 +233,17 @@ class RemoteConfigService {
   // ============================================================
 
   static String getSelfiePolicyUrl(String empId, String companyCode) {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('selfie_policy_endpoint');
-    return '$baseUrl$endpoint?emp_id=$empId&company_code=$companyCode';
+    return '${WfServer.mobile}/config';
   }
 
   static String getSelfiePostUrl() {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('selfie_post_endpoint');
-    return '$baseUrl$endpoint';
+    return '${WfServer.mobile}/files';
   }
 
   // ── INTERVAL SELFIE URLS (presencecheck) ─────────────────────────────────
 
   static String getPresenceCheckGetUrl(String empId, String companyCode) {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('presencecheck_get_endpoint');
-    return '$baseUrl$endpoint?emp_id=${Uri.encodeComponent(empId)}&company_code=${Uri.encodeComponent(companyCode)}';
+    return '${WfServer.mobile}/config';
   }
 
   static String getPresenceCheckPostSelfieUrl({
@@ -304,18 +255,7 @@ class RemoteConfigService {
     required double lng,
     required String capturedAt,
   }) {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('presencecheckpost_selfie_endpoint');
-    final uri = Uri.parse('$baseUrl$endpoint').replace(queryParameters: {
-      'emp_id'         : empId,
-      'emp_name'       : empName,
-      'company_code'   : companyCode,
-      'image_mime_type': imageMimeType,
-      'latitude'       : lat.toString(),
-      'longitude'      : lng.toString(),
-      'captured_at'    : capturedAt,
-    });
-    return uri.toString();
+    return '${WfServer.mobile}/files';
   }
 
 
@@ -324,9 +264,7 @@ class RemoteConfigService {
   // ============================================================
 
   static String getMaxOtUrl(String depId) {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('maxot_endpoint');
-    return '$baseUrl$endpoint?dep_id=$depId';
+    return '${WfServer.mobile}/config';
   }
 
   // ============================================================
@@ -334,15 +272,11 @@ class RemoteConfigService {
   // ============================================================
 
   static String getLogoutCheckUrl(String empId, String companyCode) {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('logout_check_endpoint');
-    return '$baseUrl$endpoint?emp_id=$empId&company_code=$companyCode';
+    return '${WfServer.mobile}/heartbeat';
   }
 
   static String getLogoutUpdateUrl() {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = _remoteConfig.getString('logout_update_endpoint');
-    return '$baseUrl$endpoint';
+    return '${WfServer.mobile}/heartbeat';
   }
 
   // ============================================================
@@ -350,61 +284,19 @@ class RemoteConfigService {
   // ============================================================
 
   static int getApiTimeout() {
-    return _remoteConfig.getInt('api_timeout_seconds');
+    return _defaults['api_timeout_seconds'] as int;
   }
 
-  static bool isMaintenanceMode() {
-    return _remoteConfig.getBool('maintenance_mode');
-  }
 
-  static String getForceUpdateVersion() {
-    return _remoteConfig.getString('force_update_version');
-  }
 
-  static bool isAnalyticsEnabled() {
-    return _remoteConfig.getBool('enable_analytics');
-  }
 
   // ============================================================
   // REFRESH METHOD
   // ============================================================
 
-  static Future<void> refresh() async {
-    try {
-      await _remoteConfig.fetchAndActivate();
-      if (kDebugMode) {
-        print('🔄 Remote Config refreshed');
-      }
-    } catch (e) {
-      if (kDebugMode) {
-        print('❌ Remote Config refresh failed: $e');
-      }
-    }
-  }
 
   // ============================================================
   // DEBUG METHOD - Get all config
   // ============================================================
 
-  static Map<String, dynamic> getAllConfig() {
-    return {
-      'api_base_url': getApiBaseUrl(),
-      'company_validation_endpoint': _remoteConfig.getString('company_validation_endpoint'),
-      'login_endpoint': _remoteConfig.getString('login_endpoint'),
-      'sign_in_endpoint': _remoteConfig.getString('sign_in_endpoint'),
-      'geofence_endpoint': _remoteConfig.getString('geofence_endpoint'),
-      'attendance_in_endpoint': _remoteConfig.getString('attendance_in_endpoint'),
-      'attendance_out_endpoint': _remoteConfig.getString('attendance_out_endpoint'),
-      'location_endpoint': _remoteConfig.getString('location_endpoint'),
-      'leave_endpoint': _remoteConfig.getString('leave_endpoint'),
-      'task_endpoint': _remoteConfig.getString('task_endpoint'),
-      'selfie_policy_endpoint': _remoteConfig.getString('selfie_policy_endpoint'),
-      'selfie_post_endpoint': _remoteConfig.getString('selfie_post_endpoint'),
-      'maxot_endpoint': _remoteConfig.getString('maxot_endpoint'),
-      'logout_check_endpoint': _remoteConfig.getString('logout_check_endpoint'),
-      'logout_update_endpoint': _remoteConfig.getString('logout_update_endpoint'),
-      'api_timeout_seconds': getApiTimeout(),
-      'maintenance_mode': isMaintenanceMode(),
-    };
-  }
 }

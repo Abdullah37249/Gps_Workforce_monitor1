@@ -1,7 +1,9 @@
+import 'dart:async';
 // ============================================================
 // lib/Services/auto_time_log_service.dart
 // ============================================================
 
+import 'wf_api.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -9,9 +11,11 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'wf_outbox.dart';
+import 'wf_server.dart';
 
 const String _kAutoTimeCheckUrl =
-    'http://oracle.metaxperts.net/ords/gps_workforce/autotimecheck/post/';
+    '${WfServer.mobile}/events';
 
 // ── SharedPreferences key jahan pending (offline) records store honge ──────
 // Value: JSON-encoded List of Maps
@@ -59,8 +63,8 @@ class AutoTimeCheckService {
   // ── Internet connection check ─────────────────────────────────────────────
   static Future<bool> _isOnline() async {
     try {
-      final result = await Connectivity().checkConnectivity();
-      return result != ConnectivityResult.none;
+      final result = await WfNet.check();
+      return result.any((r) => r != ConnectivityResult.none);   // v10.5: a list
     } catch (_) {
       return false;
     }
@@ -72,9 +76,7 @@ class AutoTimeCheckService {
       debugPrint('📤 [AutoTime] POST → $_kAutoTimeCheckUrl');
       debugPrint('📤 [AutoTime] Body → ${jsonEncode(body)}');
 
-      final response = await http
-          .post(
-        Uri.parse(_kAutoTimeCheckUrl),
+      final response = await WfApi.eventPost('AUTO_TIME', Uri.parse(_kAutoTimeCheckUrl),
         headers: {
           'Content-Type': 'application/json',
           'Accept':       'application/json',
@@ -85,8 +87,10 @@ class AutoTimeCheckService {
 
       debugPrint('📥 [AutoTime] Response: ${response.statusCode} — ${response.body}');
 
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        debugPrint('✅ [AutoTime] Data posted successfully');
+      // v10.5 (audit MEDIUM): a refusal for good (4xx other than 401/423/426/429) leaves the queue too
+      final c = response.statusCode;
+      if ((c >= 200 && c < 300) || (c >= 400 && c < 500 && !const {401, 423, 426, 429}.contains(c))) {
+        debugPrint('✅ [AutoTime] Data posted ($c)');
         return true;
       } else {
         debugPrint('❌ [AutoTime] API error: ${response.statusCode} — ${response.body}');
@@ -121,6 +125,7 @@ class AutoTimeCheckService {
 
   // ── Offline queue mein record save karo ──────────────────────────────────
   static Future<void> _saveToQueue(Map<String, dynamic> body) async {
+    body['at_utc'] ??= WfApi.atUtcNow();   // v10.6 (audit 2): the exact instant, kept with the queued record
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw   = prefs.getString(_kPendingQueueKey);
@@ -164,13 +169,17 @@ class AutoTimeCheckService {
       }
     }
 
-    // Sirf failed records queue mein bachao
-    if (failed.isEmpty) {
+    // v10.5 (audit MEDIUM): records added WHILE sending are kept (the queue was overwritten)
+    await prefs.reload();
+    List<dynamic> now = [];
+    try { now = jsonDecode(prefs.getString(_kPendingQueueKey) ?? '[]') as List<dynamic>; } catch (_) {}
+    final rest = [...failed, ...now.skip(queue.length)];
+    if (rest.isEmpty) {
       await prefs.remove(_kPendingQueueKey);
       debugPrint('✅ [AutoTime] Queue fully synced — cleared');
     } else {
-      await prefs.setString(_kPendingQueueKey, jsonEncode(failed));
-      debugPrint('⚠️ [AutoTime] ${failed.length} record(s) still pending');
+      await prefs.setString(_kPendingQueueKey, jsonEncode(rest));
+      debugPrint('⚠️ [AutoTime] ${rest.length} record(s) still pending');
     }
   }
 
@@ -206,7 +215,16 @@ class AutoTimeCheckService {
       autoTimeEnabled: autoTimeOn,
     );
 
-    // ── 3. Online check → post karo ya queue mein save karo ──
+    // ── 3. v10.5 (audit MEDIUM): the result is known now — sending it (or queueing it) runs in
+    //    the background, so the pre-clock-in check never waits on the network (it timed out)
+    unawaited(_send(body));
+    return AutoTimeCheckResult(
+      isAutoTimeEnabled: autoTimeOn,
+      apiPostSuccess:    false,
+    );
+  }
+
+  static Future<void> _send(Map<String, dynamic> body) async {
     final online = await _isOnline();
     bool posted  = false;
 
@@ -226,9 +244,5 @@ class AutoTimeCheckService {
       debugPrint('📴 [AutoTime] Offline — data queued for later sync');
     }
 
-    return AutoTimeCheckResult(
-      isAutoTimeEnabled: autoTimeOn,
-      apiPostSuccess:    posted,
-    );
   }
 }

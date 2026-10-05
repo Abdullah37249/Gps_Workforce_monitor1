@@ -3,273 +3,6 @@
 // import '../../AppColors.dart';
 // import 'package:flutter/material.dart';
 import '../../ui/app_ui.dart';
-// import 'package:get/get.dart';
-// import 'package:permission_handler/permission_handler.dart';
-// import '../../constants.dart';
-//
-// class NotificationScreen extends StatelessWidget {
-//   final VoidCallback? onNext;
-//
-//   const NotificationScreen({super.key, this.onNext});
-//
-//   @override
-//   Widget build(BuildContext context) {
-//     return Scaffold(
-//       body: Stack(
-//         children: [
-//           // ── Full-screen gradient background ──────────────────────────
-//           Container(
-//             decoration: const BoxDecoration(
-//               gradient: LinearGradient(
-//                 colors: [AppColors.cyan, AppColors.greenTeal],
-//                 begin: Alignment.topLeft,
-//                 end: Alignment.bottomRight,
-//               ),
-//             ),
-//           ),
-//
-//           // ── Subtle circle decorations on background ──────────────────
-//           Positioned(
-//             top: -80,
-//             left: -80,
-//             child: Container(
-//               width: 260,
-//               height: 260,
-//               decoration: BoxDecoration(
-//                 shape: BoxShape.circle,
-//                 color: Colors.white.withOpacity(0.07),
-//               ),
-//             ),
-//           ),
-//           Positioned(
-//             bottom: 60,
-//             right: -60,
-//             child: Container(
-//               width: 200,
-//               height: 200,
-//               decoration: BoxDecoration(
-//                 shape: BoxShape.circle,
-//                 color: Colors.white.withOpacity(0.06),
-//               ),
-//             ),
-//           ),
-//           Positioned(
-//             top: 160,
-//             right: 30,
-//             child: Container(
-//               width: 60,
-//               height: 60,
-//               decoration: BoxDecoration(
-//                 shape: BoxShape.circle,
-//                 color: Colors.white.withOpacity(0.10),
-//               ),
-//             ),
-//           ),
-//
-//           // ── Main content ─────────────────────────────────────────────
-//           SafeArea(
-//             child: Column(
-//               children: [
-//                 // ── Top header area ─────────────────────────────────
-//                 Expanded(
-//                   flex: 3,
-//                   child: Column(
-//                     crossAxisAlignment: CrossAxisAlignment.stretch,
-//                     children: [
-//                       // ── Icon + Title centered in gradient area ───
-//                       Expanded(
-//                         child: Column(
-//                           mainAxisAlignment: MainAxisAlignment.center,
-//                           children: [
-//                             Container(
-//                               padding: const EdgeInsets.all(28),
-//                               decoration: BoxDecoration(
-//                                 color: Colors.white.withOpacity(0.20),
-//                                 shape: BoxShape.circle,
-//                                 border: Border.all(
-//                                     color: Colors.white.withOpacity(0.40),
-//                                     width: 2.5),
-//                                 boxShadow: [
-//                                   BoxShadow(
-//                                     color: Colors.black.withOpacity(0.12),
-//                                     blurRadius: 24,
-//                                     offset: const Offset(0, 10),
-//                                   ),
-//                                 ],
-//                               ),
-//                               child: const Icon(
-//                                 Icons.notifications_active_rounded,
-//                                 size: 64,
-//                                 color: Colors.white,
-//                               ),
-//                             ),
-//                             const SizedBox(height: 20),
-//                             const Text(
-//                               'Notification Permission',
-//                               style: TextStyle(
-//                                 fontSize: 25,
-//                                 fontWeight: FontWeight.w700,
-//                                 color: Colors.white,
-//                                 letterSpacing: 0.2,
-//                               ),
-//                             ),
-//                             const SizedBox(height: 4),
-//                             Text(
-//                               'Grant access to continue',
-//                               style: TextStyle(
-//                                 fontSize: 13,
-//                                 color: Colors.white.withOpacity(0.75),
-//                                 fontWeight: FontWeight.w400,
-//                               ),
-//                             ),
-//                           ],
-//                         ),
-//                       ),
-//                     ],
-//                   ),
-//                 ),
-//
-//                 // ── White bottom sheet card ─────────────────────────
-//                 Expanded(
-//                   flex: 4,
-//                   child: Container(
-//                     width: double.infinity,
-//                     decoration: const BoxDecoration(
-//                       color: Colors.white,
-//                       borderRadius:
-//                       BorderRadius.vertical(top: Radius.circular(32)),
-//                     ),
-//                     child: SingleChildScrollView(
-//                       padding: const EdgeInsets.fromLTRB(28, 32, 28, 24),
-//                       child: Column(
-//                         crossAxisAlignment: CrossAxisAlignment.center,
-//                         children: [
-//                           const Text(
-//                             'Allow Notifications',
-//                             style: TextStyle(
-//                               fontSize: 22,
-//                               fontWeight: FontWeight.w800,
-//                               color: AppColors.textPrimary,
-//                             ),
-//                           ),
-//                           const SizedBox(height: 6),
-//
-//                           // ── Accent divider ──────────────────────────
-//                           Container(
-//                             width: 32,
-//                             height: 3,
-//                             decoration: BoxDecoration(
-//                               color: AppColors.cyan,
-//                               borderRadius: BorderRadius.circular(2),
-//                             ),
-//                           ),
-//
-//                           const SizedBox(height: 14),
-//
-//                           Text(
-//                             'Allow notifications to stay updated with alerts.',
-//                             style: TextStyle(
-//                               fontSize: 14,
-//                               color: AppColors.textSecondary.withOpacity(0.8),
-//                               height: 1.6,
-//                             ),
-//                           ),
-//
-//                           const SizedBox(height: 36),
-//
-//                           // ── Allow Button ────────────────────────────
-//                           SizedBox(
-//                             width: double.infinity,
-//                             height: 54,
-//                             child: DecoratedBox(
-//                               decoration: BoxDecoration(
-//                                 gradient: AppColors.brandGradient,
-//                                 borderRadius: BorderRadius.circular(14),
-//                                 boxShadow: [
-//                                   BoxShadow(
-//                                     color: AppColors.cyan.withOpacity(0.40),
-//                                     blurRadius: 18,
-//                                     offset: const Offset(0, 6),
-//                                   ),
-//                                 ],
-//                               ),
-//                               child: ElevatedButton(
-//                                 onPressed: () async {
-//                                   PermissionStatus status =
-//                                   await Permission.notification.request();
-//                                   if (status.isGranted) {
-//                                     onNext?.call();
-//                                   } else {
-//                                     Get.snackbar(
-//                                       'Permission Required',
-//                                       'Notification permission is required.',
-//                                       snackPosition: SnackPosition.BOTTOM,
-//                                       backgroundColor: AppColors.error,
-//                                       colorText: Colors.white,
-//                                     );
-//                                   }
-//                                 },
-//                                 style: ElevatedButton.styleFrom(
-//                                   backgroundColor: Colors.transparent,
-//                                   shadowColor: Colors.transparent,
-//                                   foregroundColor: Colors.white,
-//                                   shape: RoundedRectangleBorder(
-//                                     borderRadius: BorderRadius.circular(14),
-//                                   ),
-//                                 ),
-//                                 child: const Row(
-//                                   mainAxisAlignment: MainAxisAlignment.center,
-//                                   children: [
-//                                     Text(
-//                                       'Allow',
-//                                       style: TextStyle(
-//                                         fontSize: 16,
-//                                         fontWeight: FontWeight.w700,
-//                                         letterSpacing: 0.3,
-//                                       ),
-//                                     ),
-//                                     SizedBox(width: 8),
-//                                     Icon(Icons.arrow_forward_rounded, size: 18),
-//                                   ],
-//                                 ),
-//                               ),
-//                             ),
-//                           ),
-//
-//                           const SizedBox(height: 16),
-//
-//                           // ── Footer ───────────────────────────────────
-//                           Row(
-//                             mainAxisAlignment: MainAxisAlignment.center,
-//                             children: [
-//                               Icon(Icons.lock_outline_rounded,
-//                                   size: 12,
-//                                   color:
-//                                   AppColors.textSecondary.withOpacity(0.5)),
-//                               const SizedBox(width: 5),
-//                               Text(
-//                                 'Secured & Encrypted Connection',
-//                                 style: TextStyle(
-//                                   fontSize: 11,
-//                                   color:
-//                                   AppColors.textSecondary.withOpacity(0.5),
-//                                 ),
-//                               ),
-//                             ],
-//                           ),
-//                         ],
-//                       ),
-//                     ),
-//                   ),
-//                 ),
-//               ],
-//             ),
-//           ),
-//         ],
-//       ),
-//     );
-//   }
-// }
 
 
 ///responsive
@@ -278,8 +11,10 @@ import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../AppColors.dart';
+import '../../ui/auth_flow.dart';
 import '../../constants.dart';
 
+import '../../ui/app_toast.dart';
 class NotificationScreen extends StatelessWidget {
   final VoidCallback? onNext;
 
@@ -290,76 +25,73 @@ class NotificationScreen extends StatelessWidget {
     final size = MediaQuery.of(context).size;
     final isSmallScreen = size.height < 680;
 
-    return Scaffold(
-      backgroundColor: AppColors.surface,
+    return AuthBackdrop(
+      child: Scaffold(
+      backgroundColor: Colors.transparent,
       body: Column(
         children: [
-          const AppBanner(
-            eyebrow: 'Permissions · Notifications',
-            title: 'Notifications',
+          const AuthHero(
+            stepIndex: 3,
+            title: 'Alerts',
             subtitle: 'Reminders and decisions without opening the app',
           ),
           Expanded(
-            child: Transform.translate(
-              offset: const Offset(0, -36),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: ClipRRect(
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+            child: Padding(
+              padding: const EdgeInsets.only(top: AuthHero.gap),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 64),
+                child: Align(
+                  alignment: Alignment.topCenter,
                   child: Container(
                     width: double.infinity,
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.vertical(
-                        top: Radius.circular(40),
-                      ),
+                    decoration: BoxDecoration(
+                      color: AppColors.cardBg,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: AppColors.divider),
+                      boxShadow: AppUi.liftShadow,
                     ),
-                    child: SingleChildScrollView(
+                    child: Padding(
                       padding: EdgeInsets.fromLTRB(
                         28,
-                        isSmallScreen ? 28 : 36,
-                        28,
-                        32,
+                        isSmallScreen ? 24 : 30,
+                        24,
+                        26,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
+                          // Professional icon (replaces the thin accent line)
+                          Container(
+                            width: 68,
+                            height: 68,
+                            decoration: BoxDecoration(
+                              gradient: AppColors.brandGradient,
+                              borderRadius: BorderRadius.circular(22),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.bannerEnd.withOpacity(0.30),
+                                  blurRadius: 18,
+                                  spreadRadius: -6,
+                                  offset: const Offset(0, 10),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(Icons.notifications_active_rounded, size: 32, color: Colors.white),
+                          ),
+
+                          const SizedBox(height: 16),
                           Text(
-                            'Allow Notifications',
+                            'Stay up to date',
                             style: TextStyle(
-                              fontSize: isSmallScreen ? 21 : 23,
+                              fontSize: isSmallScreen ? 19 : 20,
                               fontWeight: FontWeight.w800,
                               color: AppColors.textPrimary,
                             ),
                           ),
-                          const SizedBox(height: 8),
-
-                          // Professional icon (replaces the thin accent line)
-                          Container(
-                            width: 56,
-                            height: 56,
-                            decoration: BoxDecoration(
-                              color: AppColors.tealSurface,
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(color: AppColors.tealTint, width: 1.5),
-                            ),
-                            child: Icon(Icons.notifications_active_rounded, size: 28, color: AppColors.tealLight),
-                          ),
-
-                          const SizedBox(height: 20),
-
-                          // Improved Description
-                          Text(
-                            'Enable notifications to receive real-time updates,attendance alerts, and important announcements.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              height: 1.65,
-                              color: AppColors.textSecondary.withOpacity(0.85),
-                            ),
-                          ),
-
-                          const SizedBox(height: 40),
+                          const SizedBox(height: 16),
+                          
+                          const PermissionReasons(items: [(Icons.task_alt_rounded, 'Task & request decisions'), (Icons.alarm_rounded, 'Selfie & break reminders'), (Icons.campaign_rounded, 'Company announcements')]),
+                          const SizedBox(height: 24),
 
                           // Allow Button
                           SizedBox(
@@ -368,10 +100,11 @@ class NotificationScreen extends StatelessWidget {
                             child: DecoratedBox(
                               decoration: BoxDecoration(
                                 gradient: AppColors.brandGradient,
-                                borderRadius: BorderRadius.circular(16),
+                                borderRadius: BorderRadius.circular(999),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: AppColors.cyan.withOpacity(0.45),
+                                    color: AppColors.bannerEnd.withOpacity(0.40),
+                                    spreadRadius: -8,
                                     blurRadius: 22,
                                     offset: const Offset(0, 8),
                                   ),
@@ -384,7 +117,7 @@ class NotificationScreen extends StatelessWidget {
                                   if (status.isGranted) {
                                     onNext?.call();
                                   } else if (status.isPermanentlyDenied) {
-                                    Get.snackbar(
+                                    AppToast.getSnackbar(
                                       'Permission denied',
                                       'Please enable notifications from Settings.',
                                       snackPosition: SnackPosition.BOTTOM,
@@ -393,23 +126,25 @@ class NotificationScreen extends StatelessWidget {
                                       duration: const Duration(seconds: 4),
                                     );
                                     await openAppSettings();
+                                    onNext?.call();   // v10.5: never a dead end
                                   } else {
-                                    Get.snackbar(
-                                      'Permission required',
-                                      'Notifications help you stay updated.',
+                                    AppToast.getSnackbar(
+                                      'Notifications are off',
+                                      'You can turn them on later in Settings. Continuing…',
                                       snackPosition: SnackPosition.BOTTOM,
                                       backgroundColor: AppColors.warning,
                                       colorText: Colors.white,
                                     );
+                                    // v10.5 (audit HIGH): refusing notifications must not lock the
+                                    // employee out of sign-in — continue without them
+                                    onNext?.call();
                                   }
                                 },
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.transparent,
                                   shadowColor: Colors.transparent,
                                   foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
+                                  shape: const StadiumBorder(),
                                 ),
                                 child: const Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
@@ -461,6 +196,6 @@ class NotificationScreen extends StatelessWidget {
           ),
         ],
       ),
-    );
+    ));
   }
 }

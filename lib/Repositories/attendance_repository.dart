@@ -1,525 +1,16 @@
-//
-//
-// import 'dart:convert';
-// import 'dart:typed_data';
-// import 'dart:ui' as ui;
-// import 'package:flutter/foundation.dart';
-// import 'package:http/http.dart' as http;
-// import 'package:intl/intl.dart';
-// import 'package:sqflite/sqflite.dart' show Sqflite;
-// import 'package:uuid/uuid.dart';
-//
-// import '../Database/db_helper.dart';
-// import '../Models/attendance_Model.dart';
-//
-// class AttendanceRepository {
-//   final DBHelper _dbHelper = DBHelper();
-//
-//   static const String _postApiUrl =
-//       'http://oracle.metaxperts.net/ords/gps_workforce/attendanceinpost/post/';
-//
-//   // ─────────────────────────────────────────────────────────────────────────
-//   // FETCH MAX SERIAL NUMBER FROM SERVER
-//   // API: GET /attendanceinserial/get/:emp_id?company_code=xxx
-//   // ─────────────────────────────────────────────────────────────────────────
-//   Future<int> fetchMaxSerialFromServer({
-//     required String empId,
-//     required String companyCode,
-//   }) async {
-//     try {
-//       final uri = Uri.parse(
-//           'http://oracle.metaxperts.net/ords/gps_workforce'
-//               '/attendanceinserial/get/$empId'
-//       ).replace(queryParameters: {
-//         'company_code': companyCode,
-//       });
-//
-//       debugPrint('📡 [AttendanceRepo] fetchMaxSerial → $uri');
-//
-//       final response = await http
-//           .get(uri, headers: {'Accept': 'application/json'})
-//           .timeout(const Duration(seconds: 15));
-//
-//       debugPrint('📡 [AttendanceRepo] fetchMaxSerial status: ${response.statusCode}');
-//       debugPrint('📡 [AttendanceRepo] fetchMaxSerial body: ${response.body}');
-//
-//       if (response.statusCode != 200) return 0;
-//
-//       final decoded = jsonDecode(response.body);
-//       String? maxId;
-//
-//       if (decoded is Map<String, dynamic>) {
-//         if (decoded['items'] is List && decoded['items'].isNotEmpty) {
-//           final items = decoded['items'] as List;
-//           if (items.isNotEmpty && items.first is Map) {
-//             final firstItem = items.first as Map<String, dynamic>;
-//             maxId = firstItem['max(attendance_in_id)']?.toString();
-//           }
-//         }
-//       }
-//
-//       if (maxId == null || maxId.isEmpty || maxId == 'null') {
-//         debugPrint('ℹ️ [AttendanceRepo] fetchMaxSerial: no records yet → serial starts at 0');
-//         return 0;
-//       }
-//
-//       final parts = maxId.split('-');
-//       if (parts.isNotEmpty) {
-//         final lastPart = parts.last.trim();
-//         final serial = int.tryParse(lastPart);
-//         if (serial != null) {
-//           debugPrint('✅ [AttendanceRepo] fetchMaxSerial → maxId=$maxId serial=$serial');
-//           return serial;
-//         }
-//       }
-//
-//       debugPrint('⚠️ [AttendanceRepo] fetchMaxSerial: could not parse serial from "$maxId"');
-//       return 0;
-//     } catch (e) {
-//       debugPrint('⚠️ [AttendanceRepo] fetchMaxSerial error: $e');
-//       return 0;
-//     }
-//   }
-//
-//   // ─────────────────────────────────────────────────────────────────────────
-//   // CHECK IF EMPLOYEE HAS ANY ATTENDANCE RECORDS
-//   // Uses attendanceinserial API - if max ID is null, no records exist
-//   // ─────────────────────────────────────────────────────────────────────────
-//   Future<bool> employeeHasAttendance({
-//     required String empId,
-//     required String companyCode,
-//   }) async {
-//     try {
-//       final uri = Uri.parse(
-//           'http://oracle.metaxperts.net/ords/gps_workforce'
-//               '/attendanceinserial/get/$empId'
-//       ).replace(queryParameters: {
-//         'company_code': companyCode,
-//       });
-//
-//       debugPrint('📡 [AttendanceRepo] employeeHasAttendance → $uri');
-//
-//       final response = await http
-//           .get(uri, headers: {'Accept': 'application/json'})
-//           .timeout(const Duration(seconds: 15));
-//
-//       if (response.statusCode != 200) return false;
-//
-//       final decoded = jsonDecode(response.body);
-//
-//       if (decoded is Map<String, dynamic>) {
-//         if (decoded['items'] is List && decoded['items'].isNotEmpty) {
-//           final items = decoded['items'] as List;
-//           if (items.isNotEmpty && items.first is Map) {
-//             final firstItem = items.first as Map<String, dynamic>;
-//             final maxId = firstItem['max(attendance_in_id)']?.toString();
-//             if (maxId != null && maxId.isNotEmpty && maxId != 'null') {
-//               debugPrint('✅ [AttendanceRepo] Employee has existing records: $maxId');
-//               return true;
-//             }
-//           }
-//         }
-//       }
-//
-//       debugPrint('ℹ️ [AttendanceRepo] No existing records for employee');
-//       return false;
-//     } catch (e) {
-//       debugPrint('⚠️ [AttendanceRepo] employeeHasAttendance error: $e');
-//       return false;
-//     }
-//   }
-//
-//   // ─────────────────────────────────────────────────────────────────────────
-//   // FETCH LATEST ATTENDANCE RECORD FROM SERVER
-//   // ─────────────────────────────────────────────────────────────────────────
-//   Future<Map<String, dynamic>?> fetchLatestAttendance({
-//     required String empId,
-//     required String companyCode,
-//   }) async {
-//     try {
-//       final maxSerial = await fetchMaxSerialFromServer(
-//         empId: empId,
-//         companyCode: companyCode,
-//       );
-//
-//       if (maxSerial == 0) return null;
-//
-//       final now = DateTime.now();
-//       final day = DateFormat('dd').format(now);
-//       final month = DateFormat('MMM').format(now);
-//       final serial = maxSerial.toString().padLeft(3, '0');
-//       final latestId = '$companyCode-ATD-EMP-${empId.padLeft(2, '0')}-$day-$month-$serial';
-//
-//       debugPrint('📡 [AttendanceRepo] Latest attendance ID: $latestId');
-//
-//       return {
-//         'attendance_in_id': latestId,
-//         'attendance_in_date': DateFormat('MM/dd/yyyy').format(now),
-//         'attendance_in_time': '00:00:00',
-//       };
-//     } catch (e) {
-//       debugPrint('⚠️ [AttendanceRepo] fetchLatestAttendance error: $e');
-//       return null;
-//     }
-//   }
-//
-//   // ─────────────────────────────────────────────────────────────────────────
-//   // Oracle UTL_RAW.CAST_TO_RAW limit = 32 767 bytes.
-//   // Base64 inflates by ~33 %, so raw bytes must stay under 24 500 bytes
-//   // ─────────────────────────────────────────────────────────────────────────
-//   static const int _maxApiBytes = 22000;
-//   static const int _maxBase64Chars = 24000;
-//
-//   // ─────────────────────────────────────────────
-//   // READ – all records
-//   // ─────────────────────────────────────────────
-//   Future<List<AttendanceModel>> getAll() async {
-//     final rows = await _dbHelper.getAll(DBHelper.attendanceTable);
-//     return rows.map((row) => AttendanceModel.fromMap(row)).toList();
-//   }
-//
-//   // ─────────────────────────────────────────────
-//   // READ – unposted records only
-//   // ─────────────────────────────────────────────
-//   Future<List<AttendanceModel>> getUnposted() async {
-//     final rows = await _dbHelper.getUnposted(DBHelper.attendanceTable);
-//     return rows.map((row) => AttendanceModel.fromMap(row)).toList();
-//   }
-//
-//   // ─────────────────────────────────────────────
-//   // INSERT
-//   // ─────────────────────────────────────────────
-//   Future<int> add(AttendanceModel model) async {
-//     model.attendance_in_id ??= const Uuid().v4();
-//     return await _dbHelper.insert(
-//       DBHelper.attendanceTable,
-//       model.toMap(),
-//     );
-//   }
-//
-//   // ─────────────────────────────────────────────
-//   // MARK AS POSTED (local DB)
-//   // ─────────────────────────────────────────────
-//   Future<int> markAsPosted(String id) async {
-//     return await _dbHelper.markAsPosted(
-//       DBHelper.attendanceTable,
-//       'attendance_in_id',
-//       id,
-//     );
-//   }
-//
-//   // ─────────────────────────────────────────────
-//   // DELETE
-//   // ─────────────────────────────────────────────
-//   Future<int> delete(String id) async {
-//     return await _dbHelper.delete(
-//       DBHelper.attendanceTable,
-//       'attendance_in_id',
-//       id,
-//     );
-//   }
-//
-//   // ─────────────────────────────────────────────
-//   // CHECK IF ID EXISTS
-//   // ─────────────────────────────────────────────
-//   Future<bool> idExists(String id) async {
-//     try {
-//       final db = await _dbHelper.database;
-//       final result = await db.rawQuery(
-//         'SELECT COUNT(*) as cnt FROM ${DBHelper.attendanceTable} '
-//             'WHERE attendance_in_id = ?',
-//         [id],
-//       );
-//       final count = Sqflite.firstIntValue(result) ?? 0;
-//       return count > 0;
-//     } catch (e) {
-//       debugPrint('❌ [AttendanceRepo] idExists error: $e');
-//       return false;
-//     }
-//   }
-//
-//   // ─────────────────────────────────────────────
-//   // CLEANUP – wipe oversized profile blobs
-//   // ─────────────────────────────────────────────
-//   Future<void> cleanupLargeProfiles() async {
-//     try {
-//       final db = await _dbHelper.database;
-//
-//       final posted = await db.rawUpdate(
-//         "UPDATE ${DBHelper.attendanceTable} "
-//             "SET profile = NULL "
-//             "WHERE posted = 1 AND profile IS NOT NULL",
-//       );
-//
-//       final unposted = await db.rawUpdate(
-//         "UPDATE ${DBHelper.attendanceTable} "
-//             "SET profile = NULL "
-//             "WHERE posted = 0 AND profile IS NOT NULL "
-//             "AND length(profile) > 50000",
-//       );
-//
-//       debugPrint(
-//         '🧹 [AttendanceRepo] cleanupLargeProfiles: '
-//             'cleared $posted posted rows + $unposted unposted rows',
-//       );
-//     } catch (e) {
-//       debugPrint('❌ [AttendanceRepo] cleanupLargeProfiles error: $e');
-//     }
-//   }
-//
-//   // ─────────────────────────────────────────────────────────────────────────
-//   // COMPRESS FOR API
-//   // ─────────────────────────────────────────────────────────────────────────
-//   Future<Uint8List?> _compressForApi(Uint8List original) async {
-//     if (original.length <= _maxApiBytes) {
-//       debugPrint('📸 [AttendanceRepo] Image already small (${original.length} B) — no compression needed');
-//       return original;
-//     }
-//
-//     const List<int> sizes = [200, 150, 120, 100, 80, 64];
-//
-//     for (final size in sizes) {
-//       try {
-//         final ui.Codec codec = await ui.instantiateImageCodec(
-//           original,
-//           targetWidth: size,
-//           targetHeight: size,
-//         );
-//         final ui.FrameInfo frame = await codec.getNextFrame();
-//         final ByteData? byteData = await frame.image.toByteData(
-//           format: ui.ImageByteFormat.png,
-//         );
-//         frame.image.dispose();
-//         codec.dispose();
-//
-//         if (byteData == null) continue;
-//
-//         final Uint8List compressed = byteData.buffer.asUint8List();
-//         final String b64 = base64Encode(compressed);
-//
-//         debugPrint(
-//           '🗜️ [AttendanceRepo] Tried ${size}x$size → '
-//               '${compressed.length} B raw / ${b64.length} chars base64',
-//         );
-//
-//         if (b64.length <= _maxBase64Chars) {
-//           debugPrint(
-//             '✅ [AttendanceRepo] Compression OK at ${size}x$size — '
-//                 'original: ${original.length} B → compressed: ${compressed.length} B '
-//                 '→ base64: ${b64.length} chars',
-//           );
-//           return compressed;
-//         }
-//       } catch (e) {
-//         debugPrint('⚠️ [AttendanceRepo] Compression attempt ${size}x$size failed: $e');
-//       }
-//     }
-//
-//     debugPrint('⚠️ [AttendanceRepo] All sizes tried — sending smallest available (64x64)');
-//     try {
-//       final ui.Codec codec = await ui.instantiateImageCodec(
-//         original,
-//         targetWidth: 64,
-//         targetHeight: 64,
-//       );
-//       final ui.FrameInfo frame = await codec.getNextFrame();
-//       final ByteData? byteData = await frame.image.toByteData(
-//         format: ui.ImageByteFormat.png,
-//       );
-//       frame.image.dispose();
-//       codec.dispose();
-//       if (byteData != null) return byteData.buffer.asUint8List();
-//     } catch (_) {}
-//
-//     return null;
-//   }
-//
-//   // ─────────────────────────────────────────────────────────────────────────
-//   // POST – Single JSON method
-//   // ─────────────────────────────────────────────────────────────────────────
-//   Future<bool> _postToApi(AttendanceModel model) async {
-//     if (model.attendance_in_id == null ||
-//         model.attendance_in_id.toString().isEmpty) {
-//       model.attendance_in_id = const Uuid().v4();
-//       debugPrint('⚠️ [AttendanceRepo] Generated new ID: ${model.attendance_in_id}');
-//     }
-//
-//     try {
-//       final String dateStr = _getDateString(model.attendance_in_date);
-//       final String timeStr = _getTimeString(model.attendance_in_time);
-//
-//       debugPrint('🌐 [AttendanceRepo] POST → $_postApiUrl');
-//       debugPrint('🆔 ID: ${model.attendance_in_id}');
-//       debugPrint('📅 Date: $dateStr');
-//       debugPrint('🕐 Time: $timeStr');
-//       debugPrint('👤 Emp: ${model.emp_id} | ${model.emp_name}');
-//       debugPrint('🏢 Co: ${model.company_code}');
-//
-//       final Map<String, dynamic> payload = {
-//         'attendance_in_id': model.attendance_in_id?.toString() ?? '',
-//         'attendance_in_date': dateStr,
-//         'attendance_in_time': timeStr,
-//         'emp_id': model.emp_id?.toString() ?? '',
-//         'emp_name': model.emp_name?.toString() ?? '',
-//         'job': model.job?.toString() ?? '',
-//         'lat_in': model.lat_in?.toString() ?? '',
-//         'lng_in': model.lng_in?.toString() ?? '',
-//         'city': model.city?.toString() ?? '',
-//         'address': model.address?.toString() ?? '',
-//         'location_name': model.location_name?.toString() ?? '',
-//         'company_code': model.company_code ?? '',
-//       };
-//
-//       final Uint8List? rawProfileBytes = _getProfileBytes(model.profile);
-//       if (rawProfileBytes != null && rawProfileBytes.isNotEmpty) {
-//         final Uint8List? apiBytes = await _compressForApi(rawProfileBytes);
-//         if (apiBytes != null && apiBytes.isNotEmpty) {
-//           final String b64 = base64Encode(apiBytes);
-//           payload['profile'] = b64;
-//           debugPrint(
-//             '📸 [AttendanceRepo] Profile: ${rawProfileBytes.length} B → '
-//                 '${apiBytes.length} B compressed → ${b64.length} chars base64',
-//           );
-//         } else {
-//           debugPrint('📸 [AttendanceRepo] Compression returned null — sending without profile');
-//         }
-//       } else {
-//         debugPrint('📸 [AttendanceRepo] No profile image');
-//       }
-//
-//       debugPrint('📦 [AttendanceRepo] Payload keys: ${payload.keys.toList()}');
-//
-//       final response = await http.post(
-//         Uri.parse(_postApiUrl),
-//         headers: {
-//           'Content-Type': 'application/json',
-//           'Accept': 'application/json',
-//         },
-//         body: jsonEncode(payload),
-//       );
-//
-//       debugPrint('📡 [AttendanceRepo] Response ${response.statusCode}: ${response.body}');
-//
-//       if (response.statusCode == 200 || response.statusCode == 201) {
-//         debugPrint('✅ [AttendanceRepo] Posted: ${model.attendance_in_id}');
-//         return true;
-//       }
-//
-//       if (response.body.contains('ORA-00001') ||
-//           response.body.contains('unique constraint')) {
-//         debugPrint('⚠️ [AttendanceRepo] Already exists — marking posted');
-//         return true;
-//       }
-//
-//       debugPrint('❌ [AttendanceRepo] Failed: ${response.statusCode}');
-//       return false;
-//     } catch (e) {
-//       debugPrint('❌ [AttendanceRepo] Exception: $e');
-//       return false;
-//     }
-//   }
-//
-//   // ─────────────────────────────────────────────
-//   // SYNC – push all unposted records to API
-//   // ─────────────────────────────────────────────
-//   Future<void> syncUnposted() async {
-//     await syncUnpostedWithBytes({});
-//   }
-//
-//   Future<void> syncUnpostedWithBytes(Map<String, Uint8List> bytesCache) async {
-//     final unposted = await getUnposted();
-//
-//     if (unposted.isEmpty) {
-//       debugPrint('ℹ️ [AttendanceRepo] No unposted records to sync.');
-//       return;
-//     }
-//
-//     debugPrint('🔄 [AttendanceRepo] Syncing ${unposted.length} unposted record(s)...');
-//
-//     for (final model in unposted) {
-//       final String id = model.attendance_in_id?.toString() ?? '';
-//
-//       if (bytesCache.containsKey(id)) {
-//         model.profile = base64Encode(bytesCache[id]!);
-//         debugPrint('📸 [AttendanceRepo] Using full-res bytes for $id (${bytesCache[id]!.length} B)');
-//       }
-//
-//       final success = await _postToApi(model);
-//
-//       if (success) {
-//         await markAsPosted(id);
-//         debugPrint('✅ [AttendanceRepo] Marked posted: $id');
-//       } else {
-//         debugPrint('⚠️ [AttendanceRepo] Skipped (will retry later): $id');
-//       }
-//     }
-//   }
-//
-//   // ─────────────────────────────────────────────
-//   // HELPER – Date → "MM/dd/yyyy"
-//   // ─────────────────────────────────────────────
-//   String _getDateString(dynamic value) {
-//     final fmt = DateFormat('MM/dd/yyyy');
-//     if (value == null) return '';
-//     if (value is DateTime) return fmt.format(value);
-//     if (value is String && value.isNotEmpty) {
-//       try {
-//         fmt.parse(value);
-//         return value;
-//       } catch (_) {}
-//       try {
-//         return fmt.format(DateFormat('dd-MMM-yyyy').parse(value));
-//       } catch (_) {}
-//       try {
-//         return fmt.format(DateTime.parse(value));
-//       } catch (_) {}
-//       return value;
-//     }
-//     return '';
-//   }
-//
-//   // ─────────────────────────────────────────────
-//   // HELPER – Time → "HH:mm:ss"
-//   // ─────────────────────────────────────────────
-//   String _getTimeString(dynamic value) {
-//     if (value == null) return '';
-//     if (value is DateTime) {
-//       return '${value.hour.toString().padLeft(2, '0')}:'
-//           '${value.minute.toString().padLeft(2, '0')}:'
-//           '${value.second.toString().padLeft(2, '0')}';
-//     }
-//     return value.toString();
-//   }
-//
-//   // ─────────────────────────────────────────────
-//   // HELPER – Profile: Uint8List or base64 String
-//   // ─────────────────────────────────────────────
-//   Uint8List? _getProfileBytes(dynamic profile) {
-//     if (profile == null) return null;
-//     if (profile is Uint8List) return profile;
-//     if (profile is List<int>) return Uint8List.fromList(profile);
-//     if (profile is String && profile.isNotEmpty) {
-//       try {
-//         return base64Decode(profile);
-//       } catch (_) {
-//         return null;
-//       }
-//     }
-//     return null;
-//   }
-// }
-
-///firebase
+import '../Services/wf_api.dart';
+import '../Services/wf_outbox.dart';
+import '../Services/wf_vault.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
-import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart' show Sqflite;
 import 'package:uuid/uuid.dart';
 
@@ -528,7 +19,16 @@ import '../Models/attendance_Model.dart';
 import '../Services/remote_config_service.dart';
 
 /// Outcome of one POST — mirrors attendance_out_repository.
-enum _InPostOutcome { success, retryable, permanent, collision }
+enum _InPostOutcome { success, retryable, permanent, collision, rejected }
+
+/// v10.5 (audit 3): the answer to an online clock-in.
+class ClockInPostResult {
+  final bool ok, rejected;
+  final int status;
+  final String code, message;
+  final num? distanceM;
+  const ClockInPostResult({required this.ok, required this.rejected, required this.status, required this.code, required this.message, this.distanceM});
+}
 
 class AttendanceRepository {
   final DBHelper _dbHelper = DBHelper();
@@ -597,7 +97,7 @@ class AttendanceRepository {
   static Future<void> saveSelfie(String attendanceId, Uint8List bytes) async {
     try {
       final f = await selfieFile(attendanceId);
-      await f.writeAsBytes(bytes, flush: true);
+      await WfVault.writeFile(f, bytes);   // v10.6 (audit 3): encrypted while waiting
     } catch (e) {
       debugPrint('⚠️ [AttendanceRepo] saveSelfie failed: $e');
     }
@@ -606,7 +106,7 @@ class AttendanceRepository {
   static Future<Uint8List?> readSelfie(String attendanceId) async {
     try {
       final f = await selfieFile(attendanceId);
-      if (await f.exists()) return await f.readAsBytes();
+      if (await f.exists()) return await WfVault.readFile(f);
     } catch (_) {}
     return null;
   }
@@ -652,55 +152,35 @@ class AttendanceRepository {
     required String empId,
     required String companyCode,
   }) async {
+    // v7: asks OUR server (POST /attendance/verify) which of today's possible
+    // attendance ids it already has — the old attendanceinserial/get is gone.
+    // After a reinstall the counter then continues after the highest serial
+    // the server knows, so a new clock-in never reuses an earlier id (whose
+    // clientRef the server would treat as a re-send).
     try {
-      final baseUrl = RemoteConfigService.getApiBaseUrl();
-      final uri = Uri.parse(
-          '$baseUrl/attendanceinserial/get/$empId'
-      ).replace(queryParameters: {
-        'company_code': companyCode,
-      });
-
-      debugPrint('📡 [AttendanceRepo] fetchMaxSerial → $uri');
-
-      final response = await http
-          .get(uri, headers: {'Accept': 'application/json'})
+      final now = DateTime.now();
+      final day = DateFormat('dd').format(now);
+      final month = DateFormat('MMM').format(now);
+      final year = DateFormat('yy').format(now);
+      final empPart = WfIds.attendancePart(empId);   // v9.5: same id format as the clock-in
+      final prefix = companyCode.isNotEmpty ? '$companyCode-ATD-$empPart' : 'ATD-$empPart';
+      final ids = <String, int>{};
+      for (var n = 1; n <= 99; n++) {
+        final id = '$prefix-$day-$month-$year-${n.toString().padLeft(3, '0')}';
+        ids[WfApi.ref('in|$id')] = n;
+      }
+      final r = await WfApi.post('/attendance/verify', {'refs': ids.keys.toList()})
           .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
-
-      debugPrint('📡 [AttendanceRepo] fetchMaxSerial status: ${response.statusCode}');
-      debugPrint('📡 [AttendanceRepo] fetchMaxSerial body: ${response.body}');
-
-      if (response.statusCode != 200) return 0;
-
-      final decoded = jsonDecode(response.body);
-      String? maxId;
-
-      if (decoded is Map<String, dynamic>) {
-        if (decoded['items'] is List && decoded['items'].isNotEmpty) {
-          final items = decoded['items'] as List;
-          if (items.isNotEmpty && items.first is Map) {
-            final firstItem = items.first as Map<String, dynamic>;
-            maxId = firstItem['max(attendance_in_id)']?.toString();
-          }
-        }
+      if (r.statusCode != 200) return 0;
+      // v10.5 (audit 2): found[] holds objects {ref, id, …}
+      final found = ((jsonDecode(r.body) as Map)['found'] as List? ?? const []).map((e) => (e is Map ? e['ref'] : e).toString());
+      var max = 0;
+      for (final ref in found) {
+        final n = ids[ref] ?? 0;
+        if (n > max) max = n;
       }
-
-      if (maxId == null || maxId.isEmpty || maxId == 'null') {
-        debugPrint('ℹ️ [AttendanceRepo] fetchMaxSerial: no records yet → serial starts at 0');
-        return 0;
-      }
-
-      final parts = maxId.split('-');
-      if (parts.isNotEmpty) {
-        final lastPart = parts.last.trim();
-        final serial = int.tryParse(lastPart);
-        if (serial != null) {
-          debugPrint('✅ [AttendanceRepo] fetchMaxSerial → maxId=$maxId serial=$serial');
-          return serial;
-        }
-      }
-
-      debugPrint('⚠️ [AttendanceRepo] fetchMaxSerial: could not parse serial from "$maxId"');
-      return 0;
+      debugPrint('✅ [AttendanceRepo] fetchMaxSerial (new server) → $max');
+      return max;
     } catch (e) {
       debugPrint('⚠️ [AttendanceRepo] fetchMaxSerial error: $e');
       return 0;
@@ -716,44 +196,8 @@ class AttendanceRepository {
     required String empId,
     required String companyCode,
   }) async {
-    try {
-      final baseUrl = RemoteConfigService.getApiBaseUrl();
-      final uri = Uri.parse(
-          '$baseUrl/attendanceinserial/get/$empId'
-      ).replace(queryParameters: {
-        'company_code': companyCode,
-      });
-
-      debugPrint('📡 [AttendanceRepo] employeeHasAttendance → $uri');
-
-      final response = await http
-          .get(uri, headers: {'Accept': 'application/json'})
-          .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
-
-      if (response.statusCode != 200) return false;
-
-      final decoded = jsonDecode(response.body);
-
-      if (decoded is Map<String, dynamic>) {
-        if (decoded['items'] is List && decoded['items'].isNotEmpty) {
-          final items = decoded['items'] as List;
-          if (items.isNotEmpty && items.first is Map) {
-            final firstItem = items.first as Map<String, dynamic>;
-            final maxId = firstItem['max(attendance_in_id)']?.toString();
-            if (maxId != null && maxId.isNotEmpty && maxId != 'null') {
-              debugPrint('✅ [AttendanceRepo] Employee has existing records: $maxId');
-              return true;
-            }
-          }
-        }
-      }
-
-      debugPrint('ℹ️ [AttendanceRepo] No existing records for employee');
-      return false;
-    } catch (e) {
-      debugPrint('⚠️ [AttendanceRepo] employeeHasAttendance error: $e');
-      return false;
-    }
+    // v7: today's records on OUR server (see fetchMaxSerialFromServer).
+    return (await fetchMaxSerialFromServer(empId: empId, companyCode: companyCode)) > 0;
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -776,7 +220,7 @@ class AttendanceRepository {
       final month = DateFormat('MMM').format(now);
       final serial = maxSerial.toString().padLeft(3, '0');
       final year = DateFormat('yy').format(now);
-      final latestId = '$companyCode-ATD-EMP-${empId.padLeft(2, '0')}-$day-$month-$year-$serial';
+      final latestId = '$companyCode-ATD-${WfIds.attendancePart(empId)}-$day-$month-$year-$serial';
 
       debugPrint('📡 [AttendanceRepo] Latest attendance ID: $latestId');
 
@@ -819,10 +263,9 @@ class AttendanceRepository {
   // ─────────────────────────────────────────────
   Future<int> add(AttendanceModel model) async {
     model.attendance_in_id ??= const Uuid().v4();
-    return await _dbHelper.insert(
-      DBHelper.attendanceTable,
-      model.toMap(),
-    );
+    final map = model.toMap();
+    map['profile'] = await WfVault.sealText(map['profile'] as String?);   // v10.6 (audit 3): encrypted while waiting
+    return await _dbHelper.insert(DBHelper.attendanceTable, map);
   }
 
   // ─────────────────────────────────────────────
@@ -903,12 +346,8 @@ class AttendanceRepository {
             "WHERE posted = 1 AND profile IS NOT NULL",
       );
 
-      final unposted = await db.rawUpdate(
-        "UPDATE ${DBHelper.attendanceTable} "
-            "SET profile = NULL "
-            "WHERE posted = 0 AND profile IS NOT NULL "
-            "AND length(profile) > 50000",
-      );
+      // v10.5 (audit 4): a selfie of a record NOT yet sent is never deleted (it is the evidence)
+      const unposted = 0;
 
       debugPrint(
         '🧹 [AttendanceRepo] cleanupLargeProfiles: '
@@ -922,69 +361,7 @@ class AttendanceRepository {
   // ─────────────────────────────────────────────────────────────────────────
   // COMPRESS FOR API
   // ─────────────────────────────────────────────────────────────────────────
-  Future<Uint8List?> _compressForApi(Uint8List original) async {
-    if (original.length <= _maxApiBytes) {
-      debugPrint('📸 [AttendanceRepo] Image already small (${original.length} B) — no compression needed');
-      return original;
-    }
-
-    const List<int> sizes = [200, 150, 120, 100, 80, 64];
-
-    for (final size in sizes) {
-      try {
-        final ui.Codec codec = await ui.instantiateImageCodec(
-          original,
-          targetWidth: size,
-          targetHeight: size,
-        );
-        final ui.FrameInfo frame = await codec.getNextFrame();
-        final ByteData? byteData = await frame.image.toByteData(
-          format: ui.ImageByteFormat.png,
-        );
-        frame.image.dispose();
-        codec.dispose();
-
-        if (byteData == null) continue;
-
-        final Uint8List compressed = byteData.buffer.asUint8List();
-        final String b64 = base64Encode(compressed);
-
-        debugPrint(
-          '🗜️ [AttendanceRepo] Tried ${size}x$size → '
-              '${compressed.length} B raw / ${b64.length} chars base64',
-        );
-
-        if (b64.length <= _maxBase64Chars) {
-          debugPrint(
-            '✅ [AttendanceRepo] Compression OK at ${size}x$size — '
-                'original: ${original.length} B → compressed: ${compressed.length} B '
-                '→ base64: ${b64.length} chars',
-          );
-          return compressed;
-        }
-      } catch (e) {
-        debugPrint('⚠️ [AttendanceRepo] Compression attempt ${size}x$size failed: $e');
-      }
-    }
-
-    debugPrint('⚠️ [AttendanceRepo] All sizes tried — sending smallest available (64x64)');
-    try {
-      final ui.Codec codec = await ui.instantiateImageCodec(
-        original,
-        targetWidth: 64,
-        targetHeight: 64,
-      );
-      final ui.FrameInfo frame = await codec.getNextFrame();
-      final ByteData? byteData = await frame.image.toByteData(
-        format: ui.ImageByteFormat.png,
-      );
-      frame.image.dispose();
-      codec.dispose();
-      if (byteData != null) return byteData.buffer.asUint8List();
-    } catch (_) {}
-
-    return null;
-  }
+  // v10.5: _compressForApi (PNG, Oracle 32 KB limit) removed — compressForUpload (JPEG) is used.
 
   // ─────────────────────────────────────────────────────────────────────────
   // POST – Single JSON method
@@ -1005,7 +382,22 @@ class AttendanceRepository {
     }
     final up = (status + ' ' + error).toUpperCase();
 
-    if (code == 409 || up.contains('ID_COLLISION')) return _InPostOutcome.collision;
+    // ── New server (Mobile API v1 §3.2, §7.1) ──
+    if (code == 401 || code == 423 || code == 426) return _InPostOutcome.retryable; // sign in again / blocked: keep it queued
+    if (code == 409) {
+      String c = '';
+      try { final j = jsonDecode(body); if (j is Map) c = (j['code'] ?? '').toString(); } catch (_) {}
+      if (c == 'ALREADY_CLOCKED_IN') return _InPostOutcome.success;
+      if (c == 'CONSENT_REQUIRED') {
+        // No accepted consent on the server (D-86): keep the clock-in queued; it is
+        // sent after the employee accepts the notice at the next sign-in.
+        return _InPostOutcome.retryable;
+      }
+      return _InPostOutcome.rejected; // GEOFENCE_REFUSED, SELFIE_REQUIRED, TIMEZONE_NOT_ALLOWED: final
+    }
+    if (code == 400 || code == 422) return _InPostOutcome.rejected;   // v10.5: the payload can never pass
+
+    if (up.contains('ID_COLLISION')) return _InPostOutcome.collision;
     if (up.contains('DUPLICATE')) return _InPostOutcome.success;
 
     if (code == 200 || code == 201) {
@@ -1020,6 +412,40 @@ class AttendanceRepository {
     if (code >= 400 && code < 500) return _InPostOutcome.permanent;
     return _InPostOutcome.retryable; // 5xx / 555 / 0
   }
+
+  http.Response? _lastResponse;
+
+  /// v10.5 (audit 3): ONLINE clock-in — sends this record now and tells the caller what the server
+  /// said, so the phone shows "clocked in" only after the server accepted it. A refusal comes back
+  /// with the server's code and message (and geo.distanceM); the caller undoes the local record.
+  Future<ClockInPostResult> postNow(AttendanceModel model, Uint8List? uploadBytes) async {
+    final id = model.attendance_in_id?.toString() ?? '';
+    if (uploadBytes != null && uploadBytes.isNotEmpty) model.profile = base64Encode(uploadBytes);
+    _lastResponse = null;
+    final outcome = await _postToApi(model);
+    final r = _lastResponse;
+    String code = '', message = '';
+    num? distance;
+    try {
+      final j = jsonDecode(r?.body ?? '');
+      if (j is Map) {
+        code = '${j['code'] ?? ''}';
+        message = j['message'] is List ? (j['message'] as List).join('\n') : '${j['message'] ?? ''}';
+        final geo = j['geo'];
+        if (geo is Map && geo['distanceM'] is num) distance = geo['distanceM'] as num;
+      }
+    } catch (_) {}
+    if (outcome == _InPostOutcome.success) {
+      await markAsPosted(id);
+      await deleteSelfie(id);
+    }
+    return ClockInPostResult(ok: outcome == _InPostOutcome.success, rejected: outcome == _InPostOutcome.rejected,
+        status: r?.statusCode ?? 0, code: code, message: message, distanceM: distance);
+  }
+
+  /// v10.5: the date / time strings exactly as sent (the clientRef seed, WfApi.clockInSeed).
+  Map<String, String> refFields(AttendanceModel m) =>
+      {'attendance_in_date': _getDateString(m.attendance_in_date), 'attendance_in_time': _getTimeString(m.attendance_in_time)};
 
   Future<_InPostOutcome> _postToApi(AttendanceModel model) async {
     if (model.attendance_in_id == null ||
@@ -1053,9 +479,11 @@ class AttendanceRepository {
         'location_name': clipBytes(model.location_name?.toString(), _maxLocNameBytes),
         'company_code': model.company_code ?? '',
         'attendance_mode': (model.attendance_mode ?? 'online').toString(),
+        // v10.6 (audit 2): the exact instant (rows from before 10.6: null → the date / time text)
+        'at_utc': model.at_utc ?? (model.attendance_in_time is DateTime ? (model.attendance_in_time as DateTime).toUtc().toIso8601String() : null),
       };
 
-      Uint8List? rawProfileBytes = _getProfileBytes(model.profile);
+      Uint8List? rawProfileBytes = await _getProfileBytes(model.profile);
       if (rawProfileBytes != null && rawProfileBytes.isNotEmpty) {
         rawProfileBytes = await compressForUpload(rawProfileBytes);
         final String b64 = base64Encode(rawProfileBytes);
@@ -1072,14 +500,9 @@ class AttendanceRepository {
 
       final String jsonBody = jsonEncode(payload);
       final Stopwatch sw = Stopwatch()..start();
-      final response = await http.post(
-        Uri.parse(_postApiUrl),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: jsonBody,
-      ).timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
+      // New server: selfie → POST /files, then POST /attendance/clock-in
+      final response = await WfApi.clockInFromLegacy(payload)
+          .timeout(const Duration(seconds: 120));
       sw.stop();
       uploadBytes += utf8.encode(jsonBody).length;
       uploadMs    += sw.elapsedMilliseconds;
@@ -1090,11 +513,13 @@ class AttendanceRepository {
       debugPrint('📡 [AttendanceRepo] Response ${response.statusCode}: $bodyPreview');
 
       final outcome = _classify(response.statusCode, response.body);
+      _lastResponse = response;
       if (outcome != _InPostOutcome.success) {
         await _dbHelper.markInSyncFailure(
           model.attendance_in_id.toString(),
           'HTTP ${response.statusCode}: $bodyPreview',
           permanent: outcome == _InPostOutcome.permanent,
+          rejected: outcome == _InPostOutcome.rejected,
         );
       }
       return outcome;
@@ -1172,6 +597,7 @@ class AttendanceRepository {
   }
 
   Future<void> syncUnpostedWithBytes(Map<String, Uint8List> bytesCache) async {
+    if (WfOutbox.capturing) await WfOutbox.waitWhile(() => _syncInProgress);   // v10.5: sign-out waits
     if (_syncInProgress) {
       debugPrint('⏭️ [AttendanceRepo] sync already running — skipped');
       return;
@@ -1200,6 +626,7 @@ class AttendanceRepository {
   Future<bool> syncOne(AttendanceModel model, Map<String, Uint8List> bytesCache) async {
     String id = model.attendance_in_id?.toString() ?? '';
     if (id.isEmpty) return false;
+    if (_held.contains(id) && WfOutbox.capturing) await waitForRelease(id);   // v10.5: sign-out waits
     if (_held.contains(id)) {
       debugPrint('⏸️ [AttendanceRepo] $id still being enriched — not posted yet');
       return false;
@@ -1227,12 +654,20 @@ class AttendanceRepository {
     switch (outcome) {
       case _InPostOutcome.success:
         await markAsPosted(id);
+        // The server's answer (200, or duplicate: true = "already stored") is the
+        // confirmation (guide §5.4, Mobile API §3.4): no separate verify for clock-in.
+        // /attendance/verify does not return clock-in refs, so without this the row
+        // was re-queued forever and blocked the clock-out sync gate.
+        await _dbHelper.markVerified(DBHelper.attendanceTable, 'attendance_in_id', id);
         bytesCache.remove(id);
         await deleteSelfie(id);
         debugPrint('✅ [AttendanceRepo] Marked posted: $id');
         return true;
       case _InPostOutcome.permanent:
         debugPrint('🛑 [AttendanceRepo] permanently rejected (posted=2): $id');
+        return false;
+      case _InPostOutcome.rejected:
+        debugPrint('🛑 [AttendanceRepo] refused by the server (posted=3, final): $id');
         return false;
       case _InPostOutcome.collision:
       case _InPostOutcome.retryable:
@@ -1285,13 +720,13 @@ class AttendanceRepository {
   // ─────────────────────────────────────────────
   // HELPER – Profile: Uint8List or base64 String
   // ─────────────────────────────────────────────
-  Uint8List? _getProfileBytes(dynamic profile) {
+  Future<Uint8List?> _getProfileBytes(dynamic profile) async {
     if (profile == null) return null;
-    if (profile is Uint8List) return profile;
-    if (profile is List<int>) return Uint8List.fromList(profile);
+    if (profile is Uint8List) return WfVault.open(profile);
+    if (profile is List<int>) return WfVault.open(profile);
     if (profile is String && profile.isNotEmpty) {
       try {
-        return base64Decode(profile);
+        return base64Decode((await WfVault.openText(profile))!);   // v10.6: decrypted only to upload
       } catch (_) {
         return null;
       }

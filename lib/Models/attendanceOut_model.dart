@@ -20,6 +20,9 @@ class AttendanceOutModel {
   String? clock_out_image;  // ✅ ADDED — base64 clock-out selfie
   int? battery_used;        // ✅ NEW — battery % consumed during shift
   String? attendance_mode;  // 'online' | 'offline' — connectivity at clock-out
+  /// v10.6 (audit 2): the exact instant, UTC ISO — written when the record is made; sent as `at`.
+  /// Rows saved before 10.6 have none (the local date / time text is read as before).
+  String? at_utc;
 
   AttendanceOutModel({
     this.attendance_out_id,
@@ -38,6 +41,7 @@ class AttendanceOutModel {
     this.clock_out_image,  // ✅ ADDED
     this.battery_used,     // ✅ NEW
     this.attendance_mode,
+    this.at_utc,
   });
 
   factory AttendanceOutModel.fromMap(Map<dynamic, dynamic> json) {
@@ -58,6 +62,7 @@ class AttendanceOutModel {
       clock_out_image: json['clock_out_image'] as String?,  // ✅ ADDED
       battery_used: json['battery_used'] as int?,           // ✅ NEW
       attendance_mode: json['attendance_mode'] as String?,
+      at_utc: json['at_utc'] as String?,
     );
   }
 
@@ -107,6 +112,7 @@ class AttendanceOutModel {
       'clock_out_image': clock_out_image,    // ✅ ADDED
       'battery_used': battery_used,          // ✅ NEW
       'attendance_mode': attendance_mode,
+      'at_utc': at_utc ?? (attendance_out_time is DateTime ? (attendance_out_time as DateTime).toUtc().toIso8601String() : null),
     };
   }
 }

@@ -1,15 +1,17 @@
+import 'wf_api.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
+import 'wf_server.dart';
 
 class TimeSyncService {
   // Your Oracle ORDS API endpoint
   static const String serverTimeApi =
-      'http://oracle.metaxperts.net/ords/gps_workforce/servertime/get/';
+      '${WfServer.mobile}/heartbeat';
 
   // ✅ POST endpoint — jab time mismatch ho tab yahan log karo
   static const String _timeMismatchLogApi =
-      'http://oracle.metaxperts.net/ords/gps_workforce/timedifference/post/';
+      '${WfServer.mobile}/events';
 
   // 2 minutes tolerance in milliseconds
   static const int timeToleranceMs = 2 * 60 * 1000; // 120,000 ms
@@ -20,9 +22,7 @@ class TimeSyncService {
   ///   isValid = false  if difference >  2 minutes  → Clock-In blocked
   static Future<TimeSyncResult> validateDeviceTime() async {
     try {
-      final response = await http
-          .get(
-        Uri.parse(serverTimeApi),
+      final response = await WfApi.legacyServerTime(Uri.parse(serverTimeApi),
         headers: {'Accept': 'application/json'},
       )
           .timeout(
@@ -86,11 +86,6 @@ class TimeSyncService {
     }
   }
 
-  /// Quick boolean — call this before starting Clock-In
-  static Future<bool> canClockIn() async {
-    final result = await validateDeviceTime();
-    return result.isValid;
-  }
 
   // ────────────────────────────────────────────────────────────────────────
   // _postMismatchLog()
@@ -137,9 +132,7 @@ class TimeSyncService {
       print('📤 [TimeSync] Mismatch POST → $_timeMismatchLogApi');
       print('📤 [TimeSync] Body → ${jsonEncode(body)}');
 
-      final response = await http
-          .post(
-        Uri.parse(_timeMismatchLogApi),
+      final response = await WfApi.eventPost('TIME_DIFF', Uri.parse(_timeMismatchLogApi),
         headers: {
           'Content-Type': 'application/json',
           'Accept':       'application/json',

@@ -1,18 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import '../ShopsVisits/add_shop_screen.dart';
-import '../ShopsVisits/shop_visit_screen.dart';
-import '../TimeKeeper/time_keeper.dart';
-import '../Visit List/customer_list_screen.dart';
 import '../actions_screen.dart';
 import '../break_screen.dart';
 import '../schedule_hub_screen.dart';
 import '../../ViewModels/login_view_model.dart';
 import '../task_screen.dart';
+import '../Tasks/chats_screen.dart';
+import '../../Services/wf_tasks.dart';
+import '../../Services/wf_modules.dart';
 import '../company_screen.dart';
-import '../Visit List/visits_list_screen.dart';
-import '../Visit List/followups_list_screen.dart';
+import '../Crm/crm_hub_screen.dart';
 
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -41,10 +39,12 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     with TickerProviderStateMixin {
 
   // ── Design Tokens ──────────────────────────────────────────────────────
-  static const _bgColor    = Colors.white;
-  static const _activeBg   = Color(0xFFDDF0E9); // selected pill
-  static const _mutedIcon  = Color(0xFF5B6B66);
+  // Dark floating bar — same teal gradient as the clock card.
+  static const _bgColor    = Color(0xFF0A5F4D); // edge-fade colour
+  static const _activeBg   = Color(0xFFDDF0E9); // selected pill (clock-in button tone)
+  static const _mutedIcon  = Color(0xB3FFFFFF); // white 70 %
   static const _activeIcon = Color(0xFF0B4F42);
+  static const _activeLabel = Colors.white;
 
 
 
@@ -56,29 +56,31 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
   // 3: Tasks
   // 4: Breaks
   // 5: Company
-  // 6: Customers    ← NEW
-  // 7: Visits
-  // 8: Follow-ups
+  // 6: CRM          (v10.8, D-104 — one hub; shown only when /config.features.crm)
+  // 7: (retired: old CRM Visits — the slot keeps the indexes)
+  // 8: (retired: old CRM Follow-ups)
   // 9: TimeKeeper (conditional)
   // 10: Add Shop    (conditional — company SHOP_VISIT flag)
   // 11: Shop Visit  (conditional — company SHOP_VISIT flag)
+  // 12: Chats       (v8, D-90 — Task Manager; Tasks (3) and Chats shown only when /config.features.tasks)
 
   static const _allTabs = [
     _NavTab(icon: Icons.home_outlined,           activeIcon: Icons.home_rounded,        label: 'Home'),
     _NavTab(icon: Icons.bolt_outlined,           activeIcon: Icons.bolt_rounded,         label: 'Requests'),
     _NavTab(icon: Icons.calendar_month_outlined, activeIcon: Icons.calendar_month,       label: 'Schedule'),
-    _NavTab(icon: Icons.checklist_outlined,      activeIcon: Icons.checklist_rounded,    label: 'Tasks'),
+    _NavTab(icon: Icons.checklist_outlined,      activeIcon: Icons.checklist_rounded,    label: 'Tasks',      isTasks: true),
     _NavTab(icon: Icons.coffee_outlined,         activeIcon: Icons.coffee_rounded,       label: 'Breaks'),
     _NavTab(icon: Icons.business_outlined,       activeIcon: Icons.business_rounded,     label: 'Company'),
-    _NavTab(icon: Icons.people_outline,          activeIcon: Icons.people,               label: 'Customers',  isCrm: true),
-    _NavTab(icon: Icons.route_outlined,          activeIcon: Icons.route_rounded,        label: 'Visits',     isCrm: true),
-    _NavTab(icon: Icons.event_repeat_outlined,   activeIcon: Icons.event_repeat_rounded, label: 'Follow-ups', isCrm: true),
+    _NavTab(icon: Icons.handshake_outlined,      activeIcon: Icons.handshake_rounded,    label: 'CRM',        isCrm: true),
+    _NavTab(icon: Icons.route_outlined,          activeIcon: Icons.route_rounded,        label: 'Visits',     isRetired: true),
+    _NavTab(icon: Icons.event_repeat_outlined,   activeIcon: Icons.event_repeat_rounded, label: 'Follow-ups', isRetired: true),
     _NavTab(icon: Icons.timer_outlined,          activeIcon: Icons.timer_rounded,        label: 'TimeKeeper', isTimekeeper: true),
     _NavTab(icon: Icons.add_business_outlined,   activeIcon: Icons.add_business,         label: 'Add Shop',   isShopVisit: true),
     _NavTab(icon: Icons.storefront_outlined,     activeIcon: Icons.storefront,           label: 'Shop Visit', isShopVisit: true),
+    _NavTab(icon: Icons.forum_outlined,          activeIcon: Icons.forum_rounded,        label: 'Chats',      hasChat: true, isTasks: true),
   ];
 
-  static const int _maxTabs = 12; // allocate controllers for all tabs
+  static const int _maxTabs = 13; // allocate controllers for all tabs
 
   late final List<AnimationController> _pressControllers;
   late final List<Animation<double>>   _pressAnimations;
@@ -164,16 +166,28 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
 
   /// Filter tabs:
   /// - hide TimeKeeper unless the logged-in user has the role.
-  /// - hide Customers/Visits/Follow-ups unless the company's CRM flag is 'Y'
-  ///   (company_screen se related, LoginViewModel.isCrmEnabled).
+  /// - hide CRM unless /config.features.crm (LoginViewModel.isCrmEnabled, v10.8 D-104).
   /// - hide Add Shop / Shop Visit unless the company's SHOP_VISIT flag is 'Y'
   ///   (LoginViewModel.isShopVisitEnabled).
   List<_NavTab> _visibleTabs(bool isTimekeeper, bool isCrmEnabled, bool isShopVisitEnabled) =>
       _allTabs
           .where((t) => !t.isTimekeeper || isTimekeeper)
           .where((t) => !t.isCrm || isCrmEnabled)
-          .where((t) => !t.isShopVisit || isShopVisitEnabled)
+          .where((t) => !t.isRetired)   // v10.8: the old CRM Visits / Follow-ups slots (one CRM hub now)
+          .where((t) => !t.isShopVisit)   // v10.5: the old Shop tabs are gone (Field Operations replaces them); the slots keep the indexes
+          .where((t) => !t.isTasks || WfTasks.enabled.value)   // v8: Task Manager (read inside Obx)
           .toList();
+
+  // Tab → tab: replace the current tab screen instead of stacking it, so the
+  // back button always returns to Home (one step) rather than walking back
+  // through every tab visited. From Home (index 0) it is a normal push.
+  void _openTab(BuildContext context, Route<dynamic> route) {
+    if (widget.currentIndex != 0 && Navigator.of(context).canPop()) {
+      Navigator.of(context).pushReplacement(route);
+    } else {
+      Navigator.of(context).push(route);
+    }
+  }
 
   void _handleTap(int visibleIndex, List<_NavTab> tabs) {
     final tab = tabs[visibleIndex];
@@ -188,7 +202,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     if (allTabIndex == 1) {
       if (widget.currentIndex == 1) return;
       final navigator = Navigator.of(context, rootNavigator: true);
-      Navigator.push(
+      _openTab(
         context,
         PageRouteBuilder(
           pageBuilder: (context, animation, secondaryAnimation) => ActionsScreen(
@@ -224,7 +238,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     if (allTabIndex == 2) {
       if (widget.currentIndex == 2) return;
       final navigator = Navigator.of(context, rootNavigator: true);
-      Navigator.push(
+      _openTab(
         context,
         PageRouteBuilder(
           pageBuilder: (context, animation, secondaryAnimation) => ScheduleHubScreen(
@@ -260,7 +274,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     if (allTabIndex == 3) {
       if (widget.currentIndex == 3) return;
       final navigator = Navigator.of(context, rootNavigator: true);
-      Navigator.push(
+      _openTab(
         context,
         PageRouteBuilder(
           pageBuilder: (context, animation, secondaryAnimation) => TaskScreen(
@@ -294,7 +308,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     if (allTabIndex == 4) {
       if (widget.currentIndex == 4) return;
       final navigator = Navigator.of(context, rootNavigator: true);
-      Navigator.push(
+      _openTab(
         context,
         PageRouteBuilder(
           pageBuilder: (_, __, ___) => BreaksScreen(
@@ -328,7 +342,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     if (allTabIndex == 5) {
       if (widget.currentIndex == 5) return;
       final navigator = Navigator.of(context, rootNavigator: true);
-      Navigator.push(
+      _openTab(
         context,
         PageRouteBuilder(
           pageBuilder: (context, animation, secondaryAnimation) => CompanyScreen(
@@ -360,129 +374,21 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
       return;
     }
 
-    // ── Customers tab (index 6) ────────────────────────────────────────────
+    // ── CRM tab (index 6, v10.8 D-104): the CRM hub ─────────────────────────
     if (allTabIndex == 6) {
       if (widget.currentIndex == 6) return;
-      final navigator = Navigator.of(context, rootNavigator: true);
-      Navigator.push(
-        context,
-        PageRouteBuilder(
-          pageBuilder: (context, animation, secondaryAnimation) => CustomersListScreen(
-            currentIndex: 6,
-            chatBadgeCount: widget.chatBadgeCount,
-            onNavTap: (i) {
-              if (navigator.canPop()) navigator.pop();
-              widget.onTap(i);
-            },
-          ),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            final fade = CurvedAnimation(parent: animation, curve: Curves.easeOut);
-            final slide = Tween<Offset>(begin: const Offset(0.0, 0.018), end: Offset.zero)
-                .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutQuart));
-            final scale = Tween<double>(begin: 0.97, end: 1.0)
-                .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutQuart));
-            return FadeTransition(
-              opacity: fade,
-              child: ScaleTransition(
-                scale: scale,
-                alignment: Alignment.bottomCenter,
-                child: SlideTransition(position: slide, child: child),
-              ),
-            );
-          },
-          transitionDuration: const Duration(milliseconds: 260),
-        ),
-      );
-      return;
-    }
-
-    // ── Visits tab (index 7) ──────────────────────────────────────────────
-    if (allTabIndex == 7) {
-      if (widget.currentIndex == 7) return;
-      final navigator = Navigator.of(context, rootNavigator: true);
-      Navigator.push(
-        context,
-        PageRouteBuilder(
-          pageBuilder: (context, animation, secondaryAnimation) => VisitsListScreen(
-            currentIndex: 7,
-            chatBadgeCount: widget.chatBadgeCount,
-            onNavTap: (i) {
-              if (navigator.canPop()) navigator.pop();
-              widget.onTap(i);
-            },
-          ),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            final fade = CurvedAnimation(parent: animation, curve: Curves.easeOut);
-            final slide = Tween<Offset>(begin: const Offset(0.0, 0.018), end: Offset.zero)
-                .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutQuart));
-            final scale = Tween<double>(begin: 0.97, end: 1.0)
-                .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutQuart));
-            return FadeTransition(
-              opacity: fade,
-              child: ScaleTransition(
-                scale: scale,
-                alignment: Alignment.bottomCenter,
-                child: SlideTransition(position: slide, child: child),
-              ),
-            );
-          },
-          transitionDuration: const Duration(milliseconds: 260),
-        ),
-      );
-      return;
-    }
-
-    // ── Follow-ups tab (index 8) ────────────────────────────────────────────
-    if (allTabIndex == 8) {
-      if (widget.currentIndex == 8) return;
-      final navigator = Navigator.of(context, rootNavigator: true);
-      Navigator.push(
-        context,
-        PageRouteBuilder(
-          pageBuilder: (context, animation, secondaryAnimation) => FollowupsListScreen(
-            currentIndex: 8,
-            chatBadgeCount: widget.chatBadgeCount,
-            onNavTap: (i) {
-              if (navigator.canPop()) navigator.pop();
-              widget.onTap(i);
-            },
-          ),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            final fade = CurvedAnimation(parent: animation, curve: Curves.easeOut);
-            final slide = Tween<Offset>(begin: const Offset(0.0, 0.018), end: Offset.zero)
-                .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutQuart));
-            final scale = Tween<double>(begin: 0.97, end: 1.0)
-                .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutQuart));
-            return FadeTransition(
-              opacity: fade,
-              child: ScaleTransition(
-                scale: scale,
-                alignment: Alignment.bottomCenter,
-                child: SlideTransition(position: slide, child: child),
-              ),
-            );
-          },
-          transitionDuration: const Duration(milliseconds: 260),
-        ),
-      );
+      _openTab(context, MaterialPageRoute(builder: (_) => const CrmHubScreen()));
       return;
     }
 
     // ── TimeKeeper tab (index 9) ──────────────────────────────────────────
     if (tab.isTimekeeper) {
       if (widget.currentIndex == 9) return;
-      final navigator = Navigator.of(context, rootNavigator: true);
-      Navigator.push(
+
+      _openTab(
         context,
         PageRouteBuilder(
-          pageBuilder: (context, animation, secondaryAnimation) => TimekeeperScreen(
-            currentIndex: 9,
-            chatBadgeCount: widget.chatBadgeCount,
-            onNavTap: (i) {
-              if (navigator.canPop()) navigator.pop();
-              widget.onTap(i);
-            },
-          ),
+          pageBuilder: (context, animation, secondaryAnimation) => const ModuleNotEnabledScreen(title: 'TimeKeeper'),   // v8.1: hidden until built on our server
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             final fade = CurvedAnimation(parent: animation, curve: Curves.easeOut);
             final slide = Tween<Offset>(begin: const Offset(0.0, 0.018), end: Offset.zero)
@@ -504,78 +410,27 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
       return;
     }
 
-    // ── Add Shop tab (index 10) ───────────────────────────────────────────
-    if (allTabIndex == 10) {
-      if (widget.currentIndex == 10) return;
+    // ── Chats tab (index 12, v8) ──────────────────────────────────────────
+    if (allTabIndex == 12) {
+      if (widget.currentIndex == 12) return;
       final navigator = Navigator.of(context, rootNavigator: true);
-      Navigator.push(
+      _openTab(
         context,
         PageRouteBuilder(
-          pageBuilder: (context, animation, secondaryAnimation) => AddShopScreen(
-            currentIndex: 10,
-            chatBadgeCount: widget.chatBadgeCount,
+          pageBuilder: (context, animation, secondaryAnimation) => ChatsScreen(
+            currentIndex: 12,
             onNavTap: (i) {
               if (navigator.canPop()) navigator.pop();
               widget.onTap(i);
             },
           ),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            final fade = CurvedAnimation(parent: animation, curve: Curves.easeOut);
-            final slide = Tween<Offset>(begin: const Offset(0.0, 0.018), end: Offset.zero)
-                .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutQuart));
-            final scale = Tween<double>(begin: 0.97, end: 1.0)
-                .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutQuart));
-            return FadeTransition(
-              opacity: fade,
-              child: ScaleTransition(
-                scale: scale,
-                alignment: Alignment.bottomCenter,
-                child: SlideTransition(position: slide, child: child),
-              ),
-            );
-          },
-          transitionDuration: const Duration(milliseconds: 260),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) =>
+              FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut), child: child),
+          transitionDuration: const Duration(milliseconds: 220),
         ),
       );
       return;
     }
-
-    // ── Shop Visit tab (index 11) ─────────────────────────────────────────
-    if (allTabIndex == 11) {
-      if (widget.currentIndex == 11) return;
-      final navigator = Navigator.of(context, rootNavigator: true);
-      Navigator.push(
-        context,
-        PageRouteBuilder(
-          pageBuilder: (context, animation, secondaryAnimation) => ShopVisitScreen(
-            currentIndex: 11,
-            chatBadgeCount: widget.chatBadgeCount,
-            onNavTap: (i) {
-              if (navigator.canPop()) navigator.pop();
-              widget.onTap(i);
-            },
-          ),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            final fade = CurvedAnimation(parent: animation, curve: Curves.easeOut);
-            final slide = Tween<Offset>(begin: const Offset(0.0, 0.018), end: Offset.zero)
-                .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutQuart));
-            final scale = Tween<double>(begin: 0.97, end: 1.0)
-                .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutQuart));
-            return FadeTransition(
-              opacity: fade,
-              child: ScaleTransition(
-                scale: scale,
-                alignment: Alignment.bottomCenter,
-                child: SlideTransition(position: slide, child: child),
-              ),
-            );
-          },
-          transitionDuration: const Duration(milliseconds: 260),
-        ),
-      );
-      return;
-    }
-
     // ── Default: Home tab (index 0) ──────────────────────────────────────
     widget.onTap(allTabIndex);
   }
@@ -587,17 +442,29 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
 
     return Obx(() {
       final tabs = _visibleTabs(loginVM.isTimekeeper.value, loginVM.isCrmEnabled.value, loginVM.isShopVisitEnabled.value);
-      final double slotWidth = tabs.length <= 5
-          ? (MediaQuery.of(context).size.width - 16) / tabs.length
-          : 74;
+      // Up to 7 tabs fit on screen (labels scale down); more than that scroll as before.
+      final double slotWidth = tabs.length <= 7
+          ? (MediaQuery.of(context).size.width - 24 - 16) / tabs.length
+          : 62;
 
       return Container(
+        color: Colors.transparent,
+        padding: EdgeInsets.fromLTRB(12, 6, 12, bottomPadding > 0 ? bottomPadding : 10),
+        child: Container(
         decoration: BoxDecoration(
-          color: _bgColor,
-          border: const Border(top: BorderSide(color: Color(0xFFE3E8E6))),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 20, offset: const Offset(0, -6))],
+          gradient: const LinearGradient(
+            colors: [Color(0xFF0B6B57), Color(0xFF0A5F4D), Color(0xFF083C32)],
+            stops: [0.0, 0.5, 1.0],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(26),
+          boxShadow: [
+            BoxShadow(color: const Color(0xFF083C32).withOpacity(0.35), blurRadius: 22, spreadRadius: -8, offset: const Offset(0, 10)),
+          ],
         ),
-        padding: EdgeInsets.only(top: 8, bottom: bottomPadding > 0 ? bottomPadding : 10),
+        clipBehavior: Clip.antiAlias,
+        padding: const EdgeInsets.only(top: 9, bottom: 9),
         child: Stack(
           children: [
             // Full tab bar — all visible tabs, horizontally scrollable when there are many
@@ -614,7 +481,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
               ),
             ),
             // Soft edge hints when more tabs are available
-            if (tabs.length > 5 && _canScrollLeft)
+            if (tabs.length > 7 && _canScrollLeft)
               Positioned(
                 left: 0, top: 0, bottom: 0,
                 child: IgnorePointer(
@@ -631,7 +498,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
                   ),
                 ),
               ),
-            if (tabs.length > 5 && _canScrollRight)
+            if (tabs.length > 7 && _canScrollRight)
               Positioned(
                 right: 0, top: 0, bottom: 0,
                 child: IgnorePointer(
@@ -650,6 +517,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
               ),
           ],
         ),
+        ),
       );
     });
   }
@@ -665,7 +533,8 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
       active: isActive,
       onTap: () => _handleTap(visibleIndex, tabs),
       pressIdx: allTabIndex,
-      badge: (tab.hasChat && widget.chatBadgeCount > 0) ? widget.chatBadgeCount : 0,
+      // v8: the Chats tab shows the unread chat messages (WfTasks.unreadChats, refreshed by the heartbeat)
+      badge: tab.hasChat ? (WfTasks.unreadChats.value > 0 ? WfTasks.unreadChats.value : widget.chatBadgeCount) : 0,
     );
   }
 
@@ -695,7 +564,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
-                  width: active ? 56 : 44,
+                  width: active ? 44 : 36,
                   height: 32,
                   decoration: BoxDecoration(
                     color: active ? _activeBg : Colors.transparent,
@@ -711,12 +580,18 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
             AnimatedDefaultTextStyle(
               duration: const Duration(milliseconds: 200),
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 10.5,
                 fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-                color: active ? _activeIcon : _mutedIcon,
+                color: active ? _activeLabel : _mutedIcon,
                 height: 1.0,
               ),
-              child: Text(label, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(label, textAlign: TextAlign.center, maxLines: 1),
+                ),
+              ),
             ),
           ],
         ),
@@ -809,6 +684,8 @@ class _NavTab {
   final bool     isTimekeeper;
   final bool     isCrm;
   final bool     isShopVisit;
+  final bool     isTasks;
+  final bool     isRetired;   // v10.8: a slot kept only so the indexes do not move
 
   const _NavTab({
     required this.icon,
@@ -818,5 +695,7 @@ class _NavTab {
     this.isTimekeeper = false,
     this.isCrm        = false,
     this.isShopVisit  = false,
+    this.isTasks      = false,
+    this.isRetired    = false,
   });
 }

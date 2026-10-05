@@ -1,172 +1,99 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
-import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'wf_auth.dart';
 
+/// POST /auth/sign-out (§4.4) for a normal Logout with nothing left to send.
+/// v10.5 (audit 10): an offline sign-out keeps ONLY the token and the time, in secure storage
+/// (§4.2: never in SharedPreferences, never logged) — kept across the wipe (`wf_outbox_` prefix)
+/// and sent by the outbox sender (WfOutbox.sendStores → [flushPendingLogouts]) once online.
 class LogoutApiService {
-  static const String _logoutUrl =
-      'http://oracle.metaxperts.net/ords/gps_workforce/emplogouts/post/';
+  /// Secure-storage key of the pending sign-outs: [{token, at}].
+  static const String pendingLogoutsKey = 'wf_outbox_pending_sign_outs';
 
-  /// Pending offline logouts yahan store honge
-  static const String pendingLogoutsKey = 'pending_logouts_queue';
+  /// Old preference holding the queue in clear (before 10.5) — moved and removed by [flushPendingLogouts].
+  static const String _oldPrefsKey = 'pending_logouts_queue';
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // postLogout — same call, same signature, kuch nahi badla
-  // • Online  → seedha POST
-  // • Offline → SharedPreferences queue mein save
-  // ───────────────────────────────────────────────────────────────────────────
   static Future<void> postLogout(SharedPreferences prefs) async {
+    final token = await WfAuth.token();
     try {
-      final String empId       = _firstNonEmpty(prefs, ['emp_id', 'userId']);
-      final String empName     = _firstNonEmpty(prefs, ['emp_name', 'userName', 'user_name']);
-      final String companyCode = _firstNonEmpty(prefs, ['company_code', 'companyCode']);
-
-      // Oracle VARCHAR2(100) — readable format
-      final String logoutTime =
-      DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now());
-
-      final Map<String, dynamic> body = {
-        'emp_id'      : empId,
-        'emp_name'    : empName,
-        'company_code': companyCode,
-        'logout_time' : logoutTime,
-      };
-
-      debugPrint('');
-      debugPrint('══════════════════════════════════════════════════════');
-      debugPrint('🚪 [LOGOUT API] POST → $_logoutUrl');
-      debugPrint('🚪 [LOGOUT API] Body: $body');
-      debugPrint('══════════════════════════════════════════════════════');
-      debugPrint('');
-
-      final response = await http
-          .post(
-        Uri.parse(_logoutUrl),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept'      : 'application/json',
-        },
-        body: jsonEncode(body),
-      )
-          .timeout(const Duration(seconds: 10));
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        debugPrint('✅ [LOGOUT API] Inserted successfully — ${response.statusCode}');
-      } else {
-        debugPrint('⚠️ [LOGOUT API] Failed — ${response.statusCode}: ${response.body}');
-      }
+      final status = await WfAuth.signOut(withToken: token);
+      if (status == 0) throw const SocketException('offline');
+      debugPrint('🚪 [LOGOUT API] sign-out → $status');
+      await WfAuth.clearToken();
     } on SocketException {
-      // ── OFFLINE: queue mein save karo ──────────────────────────────────────
-      debugPrint('⚠️ [LOGOUT API] No internet — saving to offline queue');
-      await _enqueue(prefs);
+      debugPrint('⚠️ [LOGOUT API] offline — sign-out kept for later');
+      if (token != null) await _enqueue(token);
+      await WfAuth.clearToken();
     } catch (e) {
-      debugPrint('⚠️ [LOGOUT API] Error: $e');
+      debugPrint('⚠️ [LOGOUT API] error: $e');
     }
   }
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // flushPendingLogouts — jab bhi online ho, yeh call karo
-  // Sidebar ke onConfirm mein ya login success ke baad call kar sakte hain
-  // ───────────────────────────────────────────────────────────────────────────
-  static Future<void> flushPendingLogouts(SharedPreferences prefs) async {
-    final List<Map<String, dynamic>> queue = _loadQueue(prefs);
+  static bool _flushing = false;
 
-    if (queue.isEmpty) return;
-
-    debugPrint('🔄 [LOGOUT QUEUE] ${queue.length} pending logout(s) mil gaye — flush ho rahe hain...');
-
-    final List<Map<String, dynamic>> stillPending = [];
-
-    for (final body in queue) {
-      try {
-        final response = await http
-            .post(
-          Uri.parse(_logoutUrl),
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept'      : 'application/json',
-          },
-          body: jsonEncode(body),
-        )
-            .timeout(const Duration(seconds: 10));
-
-        if (response.statusCode >= 200 && response.statusCode < 300) {
-          debugPrint('✅ [LOGOUT QUEUE] Flushed: ${body['emp_id']} @ ${body['logout_time']}');
-        } else {
-          debugPrint('⚠️ [LOGOUT QUEUE] Server error ${response.statusCode} — queue mein rakhte hain');
-          stillPending.add(body);
+  /// Sends the kept sign-outs (also the ones an older build kept in preferences).
+  static Future<void> flushPendingLogouts([SharedPreferences? prefs]) async {
+    if (_flushing) return;
+    _flushing = true;
+    try {
+      await _moveOldQueue(prefs ?? await SharedPreferences.getInstance());
+      final queue = await _load();
+      if (queue.isEmpty) return;
+      final still = <Map<String, dynamic>>[];
+      for (final e in queue) {
+        final t = (e['token'] ?? '').toString();
+        if (t.isEmpty) continue;
+        int status;
+        try {
+          status = await WfAuth.signOut(withToken: t);
+        } catch (_) {
+          status = 0;
         }
-      } on SocketException {
-        debugPrint('⚠️ [LOGOUT QUEUE] Abhi bhi offline — queue mein rakhte hain');
-        stillPending.add(body);
-      } catch (e) {
-        debugPrint('⚠️ [LOGOUT QUEUE] Error: $e');
-        stillPending.add(body);
+        // 2xx done; 401 = the token was already ended; anything else is tried again later
+        if (status == 0 || status == 423 || status == 429 || status >= 500) still.add(e);
       }
-    }
-
-    await _saveQueue(prefs, stillPending);
-
-    if (stillPending.isEmpty) {
-      debugPrint('✅ [LOGOUT QUEUE] Sab pending logouts successfully flush ho gaye');
-    } else {
-      debugPrint('⚠️ [LOGOUT QUEUE] ${stillPending.length} logout(s) abhi bhi pending hain');
+      await _save(still);
+      debugPrint('🚪 [LOGOUT QUEUE] sent ${queue.length - still.length}, left ${still.length}');
+    } finally {
+      _flushing = false;
     }
   }
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // PRIVATE HELPERS
-  // ───────────────────────────────────────────────────────────────────────────
-
-  /// Current user ka data queue mein add karo
-  static Future<void> _enqueue(SharedPreferences prefs) async {
-    final String empId       = _firstNonEmpty(prefs, ['emp_id', 'userId']);
-    final String empName     = _firstNonEmpty(prefs, ['emp_name', 'userName', 'user_name']);
-    final String companyCode = _firstNonEmpty(prefs, ['company_code', 'companyCode']);
-    final String logoutTime  =
-    DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now());
-
-    final Map<String, dynamic> body = {
-      'emp_id'      : empId,
-      'emp_name'    : empName,
-      'company_code': companyCode,
-      'logout_time' : logoutTime,
-    };
-
-    final List<Map<String, dynamic>> queue = _loadQueue(prefs);
-    queue.add(body);
-    await _saveQueue(prefs, queue);
-
-    debugPrint('📦 [LOGOUT QUEUE] Queued: $body');
+  static Future<void> _enqueue(String token) async {
+    final q = await _load();
+    q.add({'token': token, 'at': DateTime.now().toUtc().toIso8601String()});
+    await _save(q);
   }
 
-  /// SharedPreferences se queue load karo
-  static List<Map<String, dynamic>> _loadQueue(SharedPreferences prefs) {
-    final String? raw = prefs.getString(pendingLogoutsKey);
+  static Future<List<Map<String, dynamic>>> _load() async {
+    final raw = await WfAuth.secureRead(pendingLogoutsKey);
     if (raw == null || raw.isEmpty) return [];
     try {
-      final List<dynamic> list = jsonDecode(raw) as List<dynamic>;
-      return list.whereType<Map<String, dynamic>>().toList();
+      return (jsonDecode(raw) as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     } catch (_) {
       return [];
     }
   }
 
-  /// Queue SharedPreferences mein save karo
-  static Future<void> _saveQueue(
-      SharedPreferences prefs,
-      List<Map<String, dynamic>> queue,
-      ) async {
-    await prefs.setString(pendingLogoutsKey, jsonEncode(queue));
+  static Future<void> _save(List<Map<String, dynamic>> q) async {
+    if (q.isEmpty) {
+      await WfAuth.secureDelete(pendingLogoutsKey);
+    } else {
+      await WfAuth.secureWrite(pendingLogoutsKey, jsonEncode(q));
+    }
   }
 
-  static String _firstNonEmpty(SharedPreferences prefs, List<String> keys) {
-    for (final key in keys) {
-      final val = (prefs.get(key) ?? '').toString().trim();
-      if (val.isNotEmpty) return val;
-    }
-    return '';
+  static Future<void> _moveOldQueue(SharedPreferences prefs) async {
+    final raw = prefs.getString(_oldPrefsKey);
+    if (raw == null) return;
+    try {
+      for (final e in (jsonDecode(raw) as List).whereType<Map>()) {
+        final t = (e['_token'] ?? '').toString();
+        if (t.isNotEmpty) await _enqueue(t);
+      }
+    } catch (_) {}
+    await prefs.remove(_oldPrefsKey);
   }
 }

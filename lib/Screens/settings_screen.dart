@@ -1,0 +1,514 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// SettingsScreen — opened from the side menu.
+//   Appearance  : theme (System / Light / Dark), text size
+//   Permissions : live status of location, notifications, battery; opens the
+//                 matching phone settings
+//   Data        : sync now (existing sync dialog), clear image cache
+//   About       : app version, company, employee code
+// Settings only — attendance, tracking and sync behaviour are unchanged.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../AppColors.dart';
+import '../Database/util.dart' show emp_id;
+import '../Services/theme_controller.dart';
+import '../constants.dart';
+import '../ui/app_toast.dart';
+import '../ui/app_ui.dart';
+import 'attendance_sync_dialog_screen.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver {
+  String _version = '';
+  String _company = '';
+  String _name = '';
+  String _role = '';
+  PermissionStatus? _location;
+  PermissionStatus? _notifications;
+  PermissionStatus? _battery;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Back from the phone's settings → show the new status.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _loadPermissions();
+  }
+
+  Future<void> _load() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      setState(() {
+        _version = '${info.version} (${info.buildNumber})';
+        final name = (prefs.getString(prefCompanyName) ?? '').trim();
+        _company = name.isNotEmpty ? name : (prefs.getString(prefCompanyCode) ?? '');
+        _name = (prefs.getString('userName') ?? '').trim();
+        _role = (prefs.getString('designation') ?? '').trim();
+      });
+    } catch (_) {}
+    await _loadPermissions();
+  }
+
+  Future<void> _loadPermissions() async {
+    try {
+      final l = await Permission.location.status;
+      final n = await Permission.notification.status;
+      final b = await Permission.ignoreBatteryOptimizations.status;
+      if (!mounted) return;
+      setState(() {
+        _location = l;
+        _notifications = n;
+        _battery = b;
+      });
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tc = ThemeController.instance;
+    return BannerScaffold(
+      banner: AppBanner(
+        eyebrow: 'My account',
+        title: 'Settings',
+        subtitle: 'Appearance, permissions and app info',
+        leading: const BannerBackButton(),
+      ),
+      children: [
+        _profileCard(),
+
+        // ── Appearance ─────────────────────────────────────────────────────
+        _section('Appearance', Icons.palette_rounded, [
+          _label('Theme'),
+          const SizedBox(height: 10),
+          ValueListenableBuilder<AppThemeChoice>(
+            valueListenable: tc.choice,
+            builder: (_, c, __) => Row(children: [
+              for (final v in AppThemeChoice.values) ...[
+                if (v != AppThemeChoice.values.first) const SizedBox(width: 10),
+                Expanded(child: _themeCard(v, selected: c == v, onTap: () => tc.setChoice(v))),
+              ],
+            ]),
+          ),
+          const SizedBox(height: 18),
+          _label('Text size'),
+          const SizedBox(height: 10),
+          ValueListenableBuilder<double>(
+            valueListenable: tc.textScale,
+            builder: (_, v, __) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _segmented<double>(
+                values: const [1.0, 1.12, 1.25],
+                selected: v,
+                icon: (_) => Icons.text_fields_rounded,
+                label: (x) => x == 1.0 ? 'Default' : (x == 1.12 ? 'Large' : 'Larger'),
+                onTap: (x) => tc.setTextScale(x),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(color: AppColors.tileBg, borderRadius: BorderRadius.circular(16)),
+                child: Row(children: [
+                  Text('Aa', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.tealLight)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text('This is how text looks across the app.',
+                        style: TextStyle(fontSize: 13.5, height: 1.35, color: AppColors.textPrimary)),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+        ]),
+
+        // ── Permissions & device ───────────────────────────────────────────
+        _section('Permissions & device', Icons.verified_user_rounded, [
+          _tile(
+            icon: Icons.location_on_rounded,
+            title: 'Location',
+            status: 'Needed for clock-in and route tracking',
+            good: _location == null ? null : _location!.isGranted,
+            pill: _pillText(_location),
+            onTap: () => Geolocator.openLocationSettings(),
+          ),
+          _divider(),
+          _tile(
+            icon: Icons.notifications_active_rounded,
+            title: 'Notifications',
+            status: 'Reminders, approvals and messages',
+            good: _notifications == null ? null : _notifications!.isGranted,
+            pill: _pillText(_notifications),
+            onTap: () => openAppSettings(),
+          ),
+          _divider(),
+          _tile(
+            icon: Icons.battery_charging_full_rounded,
+            title: 'Battery optimization',
+            status: _battery == null
+                ? '…'
+                : (_battery!.isGranted ? 'Off · the app keeps running in the background' : 'On · Android may stop tracking'),
+            good: _battery == null ? null : _battery!.isGranted,
+            pill: _battery == null ? null : (_battery!.isGranted ? 'Good' : 'Fix'),
+            onTap: () => openAppSettings(),
+          ),
+          _divider(),
+          _tile(
+            icon: Icons.settings_applications_rounded,
+            title: 'All app permissions',
+            status: 'Open the phone\'s settings for this app',
+            onTap: () => openAppSettings(),
+          ),
+        ]),
+
+        // ── Data ───────────────────────────────────────────────────────────
+        _section('Data', Icons.cloud_sync_rounded, [
+          _tile(
+            icon: Icons.sync_rounded,
+            title: 'Sync now',
+            status: 'Send records saved on this phone',
+            onTap: () => AttendanceSyncDialog.show(context),
+          ),
+          _divider(),
+          _tile(
+            icon: Icons.cleaning_services_rounded,
+            title: 'Clear image cache',
+            status: 'Frees memory used by photos in the app',
+            onTap: () {
+              PaintingBinding.instance.imageCache.clear();
+              PaintingBinding.instance.imageCache.clearLiveImages();
+              AppToast.show('Image cache cleared', tone: ToastTone.success);
+            },
+          ),
+        ]),
+
+        // ── About ──────────────────────────────────────────────────────────
+        _section('About', Icons.info_outline_rounded, [
+          _info('App version', _version.isEmpty ? '…' : _version),
+          _divider(),
+          _info('Company', _company.isEmpty ? '—' : _company),
+          _divider(),
+          _info('Employee code', emp_id.isEmpty ? '—' : emp_id),
+        ]),
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 8),
+          child: Text('GPS Workforce Monitor${_version.isEmpty ? '' : ' · v$_version'}',
+              textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+        ),
+      ],
+    );
+  }
+
+  // ── Profile header ─────────────────────────────────────────────────────
+  Widget _profileCard() {
+    final display = _name.isNotEmpty ? _name : 'Employee';
+    final parts = display.split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+    final initials = parts.length >= 2
+        ? '${parts[0][0]}${parts[1][0]}'.toUpperCase()
+        : (display.length >= 2 ? display.substring(0, 2) : display).toUpperCase();
+    final sub = [if (emp_id.isNotEmpty) emp_id, if (_role.isNotEmpty) _role].join(' · ');
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: AppColors.brandGradient,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: AppUi.liftShadow,
+      ),
+      child: Row(children: [
+        Container(
+          width: 52,
+          height: 52,
+          padding: const EdgeInsets.all(2),
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: LinearGradient(colors: [Color(0xFF8FE3C6), Color(0xFF3DAF93)]),
+          ),
+          child: Container(
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0A5F4D)),
+            child: Text(initials,
+                style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(display,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+            if (sub.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.white.withOpacity(0.78), fontSize: 12.5)),
+            ],
+            if (_company.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: Colors.white.withOpacity(0.18)),
+                ),
+                child: Text(_company,
+                    style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  // ── Theme preview card (mini screen) ───────────────────────────────────
+  Widget _themeCard(AppThemeChoice v, {required bool selected, required VoidCallback onTap}) {
+    Widget mini(bool dark) {
+      final bg = dark ? const Color(0xFF0E1715) : const Color(0xFFF4F6F5);
+      final card = dark ? const Color(0xFF17221F) : Colors.white;
+      final line = dark ? const Color(0xFF33433E) : const Color(0xFFD5DDDA);
+      return Container(
+        color: bg,
+        child: Column(children: [
+          Container(height: 16, decoration: BoxDecoration(gradient: AppColors.brandGradient)),
+          Padding(
+            padding: const EdgeInsets.all(6),
+            child: Container(
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(6)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(height: 4, width: 28, color: line),
+                const SizedBox(height: 3),
+                Container(height: 4, width: 18, color: line),
+              ]),
+            ),
+          ),
+        ]),
+      );
+    }
+
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: AppColors.tileBg,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: selected ? AppColors.tealLight : AppColors.divider, width: selected ? 2 : 1),
+        ),
+        child: Column(children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              height: 62,
+              child: v == AppThemeChoice.system
+                  ? Row(children: [Expanded(child: mini(false)), Expanded(child: mini(true))])
+                  : mini(v == AppThemeChoice.dark),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(selected ? Icons.check_circle_rounded : Icons.circle_outlined,
+                size: 15, color: selected ? AppColors.tealLight : AppColors.textMuted),
+            const SizedBox(width: 5),
+            Text(ThemeController.label(v),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? AppColors.textPrimary : AppColors.textSecondary,
+                )),
+          ]),
+          const SizedBox(height: 2),
+        ]),
+      ),
+    );
+  }
+
+  String? _pillText(PermissionStatus? s) {
+    if (s == null) return null;
+    if (s.isGranted) return 'Allowed';
+    if (s.isLimited) return 'Limited';
+    return 'Fix';
+  }
+
+  // ── Pieces ─────────────────────────────────────────────────────────────
+
+  Widget _section(String title, IconData icon, List<Widget> children) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      decoration: BoxDecoration(
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.divider),
+        boxShadow: AppColors.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(gradient: AppColors.primaryButtonGradient, borderRadius: BorderRadius.circular(10)),
+              child: Icon(icon, size: 16, color: Colors.white),
+            ),
+            const SizedBox(width: 10),
+            Text(title,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: AppColors.textPrimary)),
+          ]),
+          const SizedBox(height: 12),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _label(String t) => Text(t.toUpperCase(),
+      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.0, color: AppColors.textSecondary));
+
+  Widget _segmented<T>({
+    required List<T> values,
+    required T selected,
+    required IconData Function(T) icon,
+    required String Function(T) label,
+    required ValueChanged<T> onTap,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.neutralBg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(children: [
+        for (final v in values)
+          Expanded(
+            child: GestureDetector(
+              onTap: () => onTap(v),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                height: 40,
+                decoration: BoxDecoration(
+                  gradient: v == selected ? AppColors.primaryButtonGradient : null,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(icon(v), size: 16, color: v == selected ? Colors.white : AppColors.textSecondary),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(label(v),
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: v == selected ? Colors.white : AppColors.textSecondary,
+                        )),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  Widget _tile({
+    required IconData icon,
+    required String title,
+    required String status,
+    bool? good,
+    String? pill,
+    VoidCallback? onTap,
+  }) {
+    final Color tint = good == null ? AppColors.tealSurface : (good ? AppColors.successBg : AppColors.errorBg);
+    final Color fg = good == null ? AppColors.tealLight : (good ? AppColors.success : AppColors.error);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        child: Row(children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(12)),
+            child: Icon(icon, size: 19, color: fg),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+              const SizedBox(height: 2),
+              Text(status,
+                  style: TextStyle(fontSize: 11.5, height: 1.3, color: AppColors.textSecondary)),
+            ]),
+          ),
+          if (pill != null) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: (good ?? false) ? AppColors.successBg : AppColors.errorBg,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: (good ?? false) ? AppColors.success : AppColors.error,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Text(pill,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: (good ?? false) ? AppColors.success : AppColors.error,
+                    )),
+              ]),
+            ),
+          ],
+          const SizedBox(width: 4),
+          Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.textMuted),
+        ]),
+      ),
+    );
+  }
+
+  Widget _info(String k, String v) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(children: [
+          Expanded(child: Text(k, style: TextStyle(fontSize: 13, color: AppColors.textSecondary))),
+          Text(v, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+        ]),
+      );
+
+  Widget _divider() => Padding(
+        padding: const EdgeInsets.only(left: 50),
+        child: Container(height: 1, color: AppColors.divider),
+      );
+}

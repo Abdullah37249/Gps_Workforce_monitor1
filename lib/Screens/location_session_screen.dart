@@ -1,3 +1,4 @@
+import '../Services/wf_api.dart';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
@@ -14,7 +15,7 @@ import '../../Services/remote_config_service.dart';
 // ══════════════════════════════════════════════════════════════════════════════
 
 class LocationItem {
-  final int     locationId;
+  final String  locationId;   // v10.5: the server's location id (a uuid; int.tryParse gave 0)
   final String  locationName;
   final double  lat;
   final double  lng;
@@ -36,8 +37,9 @@ class LocationItem {
 
   factory LocationItem.fromJson(Map<String, dynamic> json) {
     return LocationItem(
-      locationId      : int.tryParse(json['location_id']?.toString() ?? '0') ?? 0,
-      locationName    : (json['building_office'] ?? '').toString().trim(),
+      locationId      : (json['location_id'] ?? '').toString(),
+      // v10.5: the location's name (building_office is the floor / building line)
+      locationName    : (json['location_name'] ?? json['building_office'] ?? '').toString().trim(),
       lat             : double.parse(json['lat_in'].toString()),
       lng             : double.parse(json['lng_in'].toString()),
       radius          : double.parse(json['radius'].toString()),
@@ -109,8 +111,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
 
     try {
       final geofenceUrl = RemoteConfigService.getGeofenceUrl(_empId, _companyCode);
-      final response = await http.get(
-        Uri.parse(geofenceUrl),
+      final response = await WfApi.legacyGet('geofence', Uri.parse(geofenceUrl),
         headers: {
           'Content-Type': 'application/json',
           if (_token.isNotEmpty) 'Authorization': 'Bearer $_token',
@@ -180,6 +181,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
         _isOffline = true;
       });
     } catch (e) {
+      if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
         _isLoading = false;
         _error = 'Connection failed and cache is unavailable.\nPlease try again.';
@@ -199,7 +201,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
 
   Future<void> _saveAndGoBack(LocationItem item) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('selected_location_id', item.locationId);
+    await prefs.setString(WfConfig.kSelectedLocationId, item.locationId);   // v10.5: sent as locationId
     await prefs.setString('selected_location_name', item.locationName);
     await prefs.setDouble('selected_lat', item.lat);
     await prefs.setDouble('selected_lng', item.lng);
@@ -289,7 +291,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
   }
 
   Widget _buildLoader() {
-    return const Center(child: CircularProgressIndicator(color: AppColors.primary));
+    return Center(child: CircularProgressIndicator(color: AppColors.primary));
   }
 
   Widget _buildError() {
@@ -342,27 +344,21 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
             child: Container(
               decoration: BoxDecoration(
                 color: AppColors.cardBg,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(999),
                 border: Border.all(color: AppColors.divider),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.04),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
+                boxShadow: AppColors.cardShadow,
               ),
               child: TextField(
                 controller: _searchController,
                 onChanged: (value) => _searchQuery.value = value,
-                style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                style: TextStyle(fontSize: 14, color: AppColors.textPrimary),
                 decoration: InputDecoration(
                   hintText: 'Search location...',
                   hintStyle: TextStyle(color: AppColors.textSecondary.withOpacity(0.6), fontSize: 14),
-                  prefixIcon: const Icon(Icons.search_rounded, color: AppColors.textSecondary, size: 22),
+                  prefixIcon: Icon(Icons.search_rounded, color: AppColors.textSecondary, size: 22),
                   suffixIcon: _searchQuery.value.isNotEmpty
                       ? IconButton(
-                    icon: const Icon(Icons.close_rounded, color: AppColors.textSecondary, size: 20),
+                    icon: Icon(Icons.close_rounded, color: AppColors.textSecondary, size: 20),
                     onPressed: () {
                       _searchController.clear();
                       _searchQuery.value = '';
@@ -372,11 +368,11 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
                   filled: true,
                   fillColor: Colors.transparent,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(16),
-                    borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+                    borderSide: BorderSide(color: AppColors.primary, width: 1.5),
                   ),
                 ),
               ),
@@ -458,11 +454,9 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
           color: AppColors.cardBg,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(24),
           border: Border.all(color: AppColors.divider),
-          boxShadow: [
-            BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 14, offset: const Offset(0, 5)),
-          ],
+          boxShadow: AppColors.cardShadow,
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -470,15 +464,10 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
             Container(
               width: 56, height: 56,
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [AppColors.skyBlueDk.withOpacity(0.15), AppColors.cyan.withOpacity(0.08)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.skyBlueDk.withOpacity(0.20)),
+                gradient: AppColors.primaryButtonGradient,
+                borderRadius: BorderRadius.circular(18),
               ),
-              child: const Icon(Icons.location_on_rounded, size: 26, color: AppColors.skyBlueDk),
+              child: const Icon(Icons.location_on_rounded, size: 26, color: Colors.white),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -487,7 +476,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
                 children: [
                   Text(
                     item.locationName,
-                    style: const TextStyle(color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: 0.1),
+                    style: TextStyle(color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: 0.1),
                   ),
                   if (item.locationAddress.isNotEmpty) ...[
                     const SizedBox(height: 4),
@@ -517,7 +506,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
                         _InfoPill(
                           icon: item.shapeType == 'polygon' ? Icons.hexagon_outlined : Icons.radio_button_unchecked_rounded,
                           label: item.shapeType!,
-                          color: AppColors.skyBlueDk,
+                          color: AppColors.textSecondary,
                         ),
                     ],
                   ),
@@ -528,10 +517,10 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
             Container(
               width: 34, height: 34,
               decoration: BoxDecoration(
-                color: AppColors.skyBlueDk.withOpacity(0.10),
-                borderRadius: BorderRadius.circular(10),
+                color: AppColors.tealDarkLt,
+                shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.arrow_forward_ios_rounded, color: AppColors.skyBlueDk, size: 16),
+              child: Icon(Icons.arrow_forward_ios_rounded, color: AppColors.mintText, size: 15),
             ),
           ],
         ),
@@ -554,7 +543,7 @@ class _InfoPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: color.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(999),
         border: Border.all(color: color.withOpacity(0.18)),
       ),
       child: Row(

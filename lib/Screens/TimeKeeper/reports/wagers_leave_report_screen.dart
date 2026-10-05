@@ -95,7 +95,6 @@ import '../../../ui/app_ui.dart';
 //     setState(() { _loading = true; _error = ''; });
 //
 //     final uri = Uri.parse(
-//       'http://oracle.metaxperts.net/ords/gps_workforce/wagerleavesget/get/$_adminId/$_companyCode',
 //     );
 //
 //     debugPrint('📋 [FETCH ALL LEAVES] URL: $uri');
@@ -974,6 +973,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../ViewModels/login_view_model.dart';
 import '../../../Repositories/LoginRepositories/login_repository.dart';
 
+import '../../../Services/wf_modules.dart';
+
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // wagers_leave_report_screen.dart - Admin Leave Report (Read-Only)
@@ -1066,7 +1067,7 @@ class _WagersLeaveReportScreenState extends State<WagersLeaveReportScreen> {
     final prefs = await SharedPreferences.getInstance(); // ✅ Add this line
 
     final uri = Uri.parse(
-      'http://oracle.metaxperts.net/ords/gps_workforce/wagerleavesget/get/$_adminId/$_companyCode',
+      '${WfModules.noServer}/wagerleavesget/get/$_adminId/$_companyCode',
     );
 
     debugPrint('📋 [FETCH ALL LEAVES] URL: $uri');

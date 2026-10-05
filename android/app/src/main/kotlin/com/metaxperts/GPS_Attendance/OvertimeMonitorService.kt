@@ -88,7 +88,7 @@ class OvertimeMonitorService : Service() {
     private val FETCH_INTERVAL_MS     = 10_000L
 
     /** OT cap API endpoint */
-    private val OT_API_BASE           = "http://oracle.metaxperts.net/ords/gps_workforce/maxot/get"
+    private val OT_API_BASE           = ""   // v7: old server removed — the cap comes from /config (NEW_SERVER_ONLY)
 
     // ── SharedPreferences ────────────────────────────────────────────────────
     private val PREFS_NAME            = "FlutterSharedPreferences"
@@ -218,10 +218,10 @@ class OvertimeMonitorService : Service() {
     private var empName     = ""
     private var depId       = ""
 
-    private val sdfFull  = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault())
-    private val sdfFull2 = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.getDefault())
-    private val sdfDate  = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-    private val sdfTime  = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    private val sdfFull  = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+    private val sdfFull2 = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US)
+    private val sdfDate  = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    private val sdfTime  = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     // ════════════════════════════════════════════════════════════════════════
     // SERVICE LIFECYCLE
@@ -257,7 +257,7 @@ class OvertimeMonitorService : Service() {
             Log.e(TAG, "❌ [OT] startForeground() in onCreate() failed: ${e.message}")
         }
 
-        acquireWakeLock()
+        // v10.5 (audit 12): no permanent wake lock — the exact alarm (scheduleOtAlarm) wakes the phone
         logBlock("OvertimeMonitorService onCreate()")
     }
 
@@ -527,6 +527,25 @@ class OvertimeMonitorService : Service() {
         Log.d(TAG, "🌐 [OT API] ── fetchAndEvaluate() ──────────────────────────────")
         Log.d(TAG, "🌐 [OT API] depId = \"$depId\"")
         Log.d(TAG, "🌐 [OT API] OT clock-in time = $overtimeClockInTime")
+
+        // New server: the daily overtime cap comes from GET /config (overtime.dailyCapMinutes),
+        // cached by the Dart client as "flutter.wf_config". No call to the old maxot/get.
+        if (WfNative.NEW_SERVER_ONLY) {
+            val capMinutes = try {
+                val cfg = org.json.JSONObject(prefs.getString("flutter.wf_config", null) ?: "{}")
+                cfg.optJSONObject("overtime")?.optInt("dailyCapMinutes", 0) ?: 0
+            } catch (_: Exception) { 0 }
+            if (capMinutes <= 0) {
+                Log.w(TAG, "⚠️ [OT] No overtime cap in /config — using cached cap")
+                evaluateWithCachedCap(prefs)
+                return
+            }
+            prefs.edit().putInt(KEY_OT_CAP_MINUTES, capMinutes).putString(KEY_OT_LAST_FETCH, sdfFull.format(Date())).apply()
+            cachedCapMinutes = capMinutes
+            Log.d(TAG, "✅ [OT] Daily overtime cap from /config = ${capMinutes}min")
+            evaluateOtExpiry(prefs, capMinutes)
+            return
+        }
 
         if (depId.isEmpty()) {
             Log.w(TAG, "⚠️ [OT API] dep_id empty — skipping API call. Using cached cap if available.")

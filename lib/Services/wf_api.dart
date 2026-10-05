@@ -1,0 +1,2287 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// WfApi — one client for the new server (Mobile API v1, Stage 1)
+//
+// Every call here sends: Authorization: Bearer <token>, X-Install-Id,
+// X-App-Build (real versionCode), X-App-Version, Accept, Content-Type.
+//
+// The old screens/services still build their old ORDS bodies and still read
+// old ORDS-shaped answers ({"items":[...]} with old column names). The
+// adapters below translate in both directions, so the old code paths keep
+// working unchanged while talking to the new server:
+//   • legacyGet(kind, …)      → GET /config, answered in the old ORDS shape
+//   • eventPost(type, …)      → POST /events from an old body
+//   • clockInFromLegacy(…)    → POST /files + POST /attendance/clock-in
+//   • clockOutFromLegacy(…)   → POST /files + POST /attendance/clock-out
+//   • postLocations(…)        → POST /locations
+//   • heartbeat(…)            → POST /heartbeat (+ commands)
+//   • pushToken(…)            → POST /push-token
+//
+// Network failures are re-thrown as SocketException so every existing
+// offline queue keeps working exactly as before.
+// ═════════════════════════════════════════════════════════════════════════════
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:battery_plus/battery_plus.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/data/latest_all.dart' as tz_data;
+import 'package:timezone/timezone.dart' as tz;
+import 'package:uuid/uuid.dart';
+
+import '../ViewModels/location_tracker_bulk_viewmodel.dart';
+import 'fcm_service.dart';
+import 'wf_auth.dart';
+import 'wf_auth_state.dart';
+import 'wf_shift_clock.dart';
+import 'wf_visit_actions.dart';
+import 'wf_field_ops.dart';
+import 'wf_travel.dart';
+import 'wf_breaks.dart';
+import 'wf_network.dart';
+import 'wf_identity.dart';
+import 'wf_tasks.dart';
+import 'wf_modules.dart';
+import 'wf_outbox.dart';
+import 'wf_saved_login.dart';
+
+class WfApi {
+  /// v10.3 (D-101, §22.1): the server's apiUrl after sign-in (built-in address as fallback).
+  static String get base => WfNetwork.base;
+
+  // Pref keys the rest of the app can read.
+  static const String kSessionId      = 'wf_session_id';
+  static const String kLastSessionId  = 'wf_last_session_id';   // v10.5: the session closed last
+  static const String kPresenceScheduled = 'wf_presence_scheduled';   // v10.5: capturedAt → scheduledAt
+  static const String kAuthExpired    = 'wf_auth_expired';
+  static const String kFrozen         = 'wf_account_frozen';
+  static const String kUpdateRequired = 'wf_update_required';
+  static const String kPendingSignOut = 'wf_pending_sign_out';
+  static const String kPendingSignOutAt = 'wf_pending_sign_out_at';
+  static const String kLastHeartbeat  = 'wf_last_heartbeat_at';
+  static const String kLastServerTime = 'wf_last_server_time';
+  /// v7: the server signed this phone out (another authorized phone signed in,
+  /// or the administrator revoked this one): {"code", "message"} as JSON.
+  static const String kDeviceSignedOut = 'wf_device_signed_out';
+
+  // ── low level ─────────────────────────────────────────────────────────────
+
+  static Future<http.Response> _send(
+      String method, String path, {Object? body, Map<String, String>? extra}) async {
+    // v9.4 (D-94): at a sign-out the queues' requests are kept for the send-only sender
+    final captured = WfOutbox.captureJson(method, path, body);
+    if (captured != null) return captured;
+    final h = await WfAuth.headers();
+    if (extra != null) h.addAll(extra);
+    final uri = Uri.parse('$base$path');
+    // v10.3 (§22.1): history uploads are sent compressed when the server asks for it
+    final zip = method == 'POST' && path == '/locations' && body != null && WfNetwork.gzip;
+    if (zip) h['Content-Encoding'] = 'gzip';
+    http.Response r;
+    try {
+      if (method == 'GET') {
+        r = await http.get(uri, headers: h).timeout(const Duration(seconds: 30));
+      } else if (method == 'PUT') {
+        // v8: Task Manager timesheet entries (PUT /timesheet/entries/:id)
+        r = await http
+            .put(uri, headers: h, body: body == null ? null : jsonEncode(body))
+            .timeout(const Duration(seconds: 30));
+      } else {
+        r = await http
+            .post(uri, headers: h, body: body == null ? null : (zip ? gzip.encode(utf8.encode(jsonEncode(body))) : jsonEncode(body)))
+            .timeout(const Duration(seconds: 30));
+      }
+    } on TimeoutException {
+      WfNetwork.noteNetworkError();
+      throw const SocketException('timeout');
+    } on HandshakeException catch (e) {
+      WfNetwork.noteNetworkError();
+      throw SocketException('ssl: $e');
+    } on http.ClientException catch (e) {
+      WfNetwork.noteNetworkError();
+      throw SocketException(e.message);
+    } on SocketException {
+      WfNetwork.noteNetworkError();
+      rethrow;
+    }
+    WfNetwork.noteOk();
+    await _afterResponse(r, path);
+    return r;
+  }
+
+  static Future<http.Response> post(String path, Object? body) => _send('POST', path, body: body ?? {});
+  static Future<http.Response> put(String path, Object? body) => _send('PUT', path, body: body ?? {});
+  static Future<http.Response> get(String path, {Map<String, String>? extra}) =>
+      _send('GET', path, extra: extra);
+
+  /// App-wide reactions (guide B.9): flags that the UI layer can act on.
+  static Future<void> _afterResponse(http.Response r, String path) async {
+    if (r.statusCode < 400) return;
+    debugPrint('⚠️ [WfApi] $path → ${r.statusCode} ${r.body.length > 300 ? r.body.substring(0, 300) : r.body}');
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (r.statusCode == 401) {
+        await prefs.setBool(kAuthExpired, true);
+        final code = errorCode(r);
+        // v9.6 (D-96): a revoked phone or "Reset device" removes the remembered password at once
+        if (code == 'DEVICE_REVOKED' || code == 'TOKEN_REVOKED') await WfSavedLogin.forget();
+        if (code == 'SIGNED_IN_ELSEWHERE' || code == 'DEVICE_REVOKED') {
+          String msg = code == 'SIGNED_IN_ELSEWHERE'
+              ? 'You signed in on another phone, so this phone was signed out.'
+              : 'This phone is no longer authorized for your account. Please contact your administrator.';
+          try { msg = ((jsonDecode(r.body) as Map)['message'] ?? msg).toString(); } catch (_) {}
+          await prefs.setString(kDeviceSignedOut, jsonEncode({'code': code, 'message': msg}));
+        }
+      }
+      if (r.statusCode == 423) await prefs.setBool(kFrozen, true);
+      if (r.statusCode == 426) await prefs.setBool(kUpdateRequired, true);
+      // D-86: no accepted consent on the server (e.g. a new notice version):
+      // the notice is shown again at the next sign-in; queued data waits.
+      if (r.statusCode == 409 && errorCode(r) == 'CONSENT_REQUIRED') {
+        await prefs.setBool('wf_consent_required', true);
+        await prefs.setBool('location_consent_given', false);
+      }
+      // v10.5 (audit 7): the app reacts at once (sign-in screen, consent, freeze, update)
+      await WfAuthState.onResponse(r, path, errorCode(r));
+    } catch (_) {}
+  }
+
+  static String errorCode(http.Response r) {
+    try {
+      final j = jsonDecode(r.body);
+      if (j is Map && j['code'] is String) return j['code'] as String;
+    } catch (_) {}
+    return '';
+  }
+
+  // ── time helpers (Mobile API §3.3) ───────────────────────────────────────
+
+  static String? _tzCache;
+
+  /// IANA zone of the phone, e.g. "Asia/Karachi".
+  static Future<String> tz() async {
+    if (_tzCache != null) return _tzCache!;
+    try {
+      final dynamic r = await FlutterTimezone.getLocalTimezone();
+      final String s = r is String ? r : (r as dynamic).identifier.toString();
+      _tzCache = s;
+      return s;
+    } catch (_) {
+      return 'UTC';
+    }
+  }
+
+  static void resetTz() => _tzCache = null;
+
+  static String utcIso(DateTime d) => d.toUtc().toIso8601String();
+
+  /// v10.6 (audit 2): the exact instant a queued record stored (`at_utc`, UTC ISO), or null for
+  /// records saved before 10.6 (their local date / time text is read as before).
+  static DateTime? atUtcOf(Map<dynamic, dynamic>? m) {
+    final v = m?['at_utc'];
+    if (v == null || '$v'.isEmpty) return null;
+    final d = DateTime.tryParse('$v');
+    return d == null ? null : (d.isUtc ? d : d.toUtc()).toLocal();
+  }
+
+  /// The instant to store with a new queued record.
+  static String atUtcNow() => DateTime.now().toUtc().toIso8601String();
+
+  static Future<Map<String, dynamic>> stamp([DateTime? local]) async {
+    final d = local ?? DateTime.now();
+    return {'at': utcIso(d), 'tz': await tz(), 'tzOffsetMin': d.timeZoneOffset.inMinutes};
+  }
+
+  /// Parses the many old local date/time formats into a local DateTime.
+  static DateTime? parseLocal(String? date, [String? time]) {
+    final d = (date ?? '').trim();
+    final t = (time ?? '').trim();
+    if (d.isEmpty && t.isEmpty) return null;
+
+    // A full timestamp in one field.
+    for (final s in [d, t]) {
+      if (!s.contains(':') || s.length < 15) continue;
+      if (s.length >= 16 && (s.contains('T') || RegExp(r'^\d{4}-\d{2}-\d{2} ').hasMatch(s))) {
+        final p = DateTime.tryParse(s.replaceFirst(' ', 'T'));
+        if (p != null) return p.isUtc ? p.toLocal() : p;
+      }
+      for (final f in ['dd-MMM-yyyy HH:mm:ss', 'dd-MMM-yy HH:mm:ss', 'MM/dd/yyyy HH:mm:ss']) {
+        try {
+          return DateFormat(f, 'en_US').parseLoose(s);
+        } catch (_) {}
+      }
+    }
+
+    DateTime? day;
+    for (final f in ['yyyy-MM-dd', 'MM/dd/yyyy', 'dd-MMM-yyyy', 'dd-MMM-yy', 'dd/MM/yyyy']) {
+      try {
+        day = DateFormat(f, 'en_US').parseStrict(d.length > 11 && f == 'yyyy-MM-dd' ? d.substring(0, 10) : d);
+        break;
+      } catch (_) {}
+    }
+    day ??= DateTime.now();
+
+    int h = 0, m = 0, s = 0;
+    final tm = RegExp(r'(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?').firstMatch(t);
+    if (tm != null) {
+      h = int.parse(tm.group(1)!);
+      m = int.parse(tm.group(2)!);
+      s = int.tryParse(tm.group(3) ?? '0') ?? 0;
+      final ap = (tm.group(4) ?? '').toUpperCase();
+      if (ap == 'PM' && h != 12) h += 12;
+      if (ap == 'AM' && h == 12) h = 0;
+    }
+    return DateTime(day.year, day.month, day.day, h, m, s);
+  }
+
+  /// Stable clientRef: the same old record always gives the same UUID, so
+  /// re-sending from the existing offline queues is a harmless duplicate.
+  /// v9.5: every client ref is scoped to the employee (`<employee id>|<seed>`), so two employees
+  /// can never share one. Before, local attendance ids cut the employee to "00" and EMP-0001 and
+  /// EMP-0007 sent the SAME ref for their first clock-in of the day; the server answered
+  /// "duplicate" and kept nothing. Records already queued with an old id ("ATD-EMP-00-…") keep
+  /// their old ref, so a re-send still matches what the server may already hold.
+  static String ref(String seed) {
+    final emp = WfIds.employeeId;
+    if (emp == null || _legacyAtd.hasMatch(seed)) return const Uuid().v5(Uuid.NAMESPACE_URL, 'wf:$seed');
+    return const Uuid().v5(Uuid.NAMESPACE_URL, 'wf:$emp|$seed');
+  }
+
+  static final RegExp _legacyAtd = RegExp(r'ATD-EMP-\d{2}-');
+
+  static String newRef() => const Uuid().v4();
+
+  // ── v10.5 (audit 2): clock-in refs unique per record ─────────────────────
+  // Before 10.5 a clock-in's clientRef was ref('in|<id>'); the id's day serial restarts after a
+  // sign-out / reinstall, so a second clock-in could get the same ref and be taken as a re-send
+  // (silently lost). Clock-ins made from 10.5 on also carry their own date and time. Records made
+  // before 10.5 keep their old ref, so the 7-day re-check never re-sends them.
+  static const String kRefV2Since = 'wf_ref_v2_since';
+  static DateTime? _refV2Since;
+  static Future<void> loadRefV2() async {
+    final prefs = await SharedPreferences.getInstance();
+    var s = prefs.getString(kRefV2Since);
+    if (s == null) {
+      s = DateTime.now().toIso8601String();
+      await prefs.setString(kRefV2Since, s);
+    }
+    _refV2Since = DateTime.tryParse(s);
+  }
+
+  /// The seed of a clock-in record (its clientRef = ref(seed); its selfie's = ref('file|selfie_in|seed')).
+  static String clockInSeed(String id, dynamic date, dynamic time) {
+    final at = parseLocal(date?.toString(), time?.toString());
+    final since = _refV2Since;
+    if (since != null && at != null && !at.isBefore(since)) return 'in|$id|$date|$time';
+    return 'in|$id';
+  }
+
+  static int? _i(dynamic v) {
+    if (v == null) return null;
+    if (v is num) return v.toInt();
+    return int.tryParse(v.toString().trim());
+  }
+
+  static double? _d(dynamic v) {
+    if (v == null) return null;
+    if (v is num) return v.toDouble();
+    final p = double.tryParse(v.toString().trim());
+    return (p == null || p.isNaN) ? null : p;
+  }
+
+  static Map<String, dynamic> _decodeBody(Object? body) {
+    if (body == null) return {};
+    if (body is Map) return Map<String, dynamic>.from(body);
+    final s = body is List<int> ? utf8.decode(body) : body.toString();
+    try {
+      final j = jsonDecode(s);
+      if (j is Map) return Map<String, dynamic>.from(j);
+    } catch (_) {}
+    try {
+      return Map<String, dynamic>.from(Uri.splitQueryString(s));
+    } catch (_) {}
+    return {};
+  }
+
+  static http.Response _ok(Object body, [int code = 200]) =>
+      http.Response(jsonEncode(body), code, headers: {'content-type': 'application/json'});
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // EVENTS  (POST /events, §9)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /// Sends events in the new shape. [events] items: {type, at?(local DateTime),
+  /// lat?, lng?, data, seed}.
+  static Future<http.Response> sendEvents(List<Map<String, dynamic>> events) async {
+    final z = await tz();
+    final list = <Map<String, dynamic>>[];
+    for (final e in events) {
+      final DateTime at = (e['at'] as DateTime?) ?? DateTime.now();
+      final m = <String, dynamic>{
+        'clientRef': ref('${e['type']}|${e['seed'] ?? newRef()}'),
+        'type': e['type'],
+        'at': utcIso(at),
+        'tz': z,
+        'data': e['data'] ?? <String, dynamic>{},
+      };
+      final lat = _d(e['lat']), lng = _d(e['lng']);
+      if (lat != null && lng != null && !(lat == 0 && lng == 0)) {
+        m['lat'] = lat;
+        m['lng'] = lng;
+      }
+      list.add(m);
+    }
+    return post('/events', {'events': list});
+  }
+
+  /// Drop-in for `http.post(url, headers:, body:)` at the old event call
+  /// sites: reads the OLD body and sends the matching NEW event(s).
+  static Future<http.Response> eventPost(String type, Uri url,
+      {Map<String, String>? headers, Object? body, Encoding? encoding}) async {
+    final legacy = _decodeBody(body);
+    // v10.5 (audit MEDIUM): the event's own fields make its clientRef — never the time it was
+    // SENT (synced_time changed on every retry, so a re-send after a lost answer was a new event)
+    final seed = jsonEncode(Map<String, dynamic>.from(legacy)..removeWhere((k, _) => const {'synced_time', 'posted', 'sync_attempts'}.contains(k)));
+    final events = await _mapLegacyEvent(type, legacy, seed);
+    if (events.isEmpty) return _ok({'results': []});
+    // v10.6 (audit 2): a queued record carries the exact instant it was made (`at_utc`)
+    final exact = atUtcOf(legacy);
+    if (exact != null) {
+      for (final e in events) { e['at'] = exact; }
+    }
+    return sendEvents(events);
+  }
+
+  static Future<List<Map<String, dynamic>>> _mapLegacyEvent(
+      String type, Map<String, dynamic> b, String seed) async {
+    DateTime? at(List<String> keys) {
+      for (final k in keys) {
+        final v = b[k];
+        if (v != null && v.toString().trim().isNotEmpty) {
+          final p = parseLocal(v.toString());
+          if (p != null) return p;
+        }
+      }
+      return null;
+    }
+
+    Map<String, dynamic> ev(String t, Map<String, dynamic> data,
+        {DateTime? when, dynamic lat, dynamic lng}) =>
+        {'type': t, 'data': data, 'at': when, 'lat': lat, 'lng': lng, 'seed': seed};
+
+    switch (type) {
+      case 'PROCESS_EXIT':
+        final ms = int.tryParse((b['died_at_epoch_ms'] ?? '').toString());
+        final died = ms != null ? DateTime.fromMillisecondsSinceEpoch(ms) : null;
+        return [
+          ev('PROCESS_EXIT', {
+            'classification': b['classification'] ?? 'OTHER',
+            'reason': (b['reason_text'] ?? b['description'] ?? '').toString(),
+            'diedAt': died != null ? utcIso(died) : null,
+          }, when: died)
+        ];
+
+      case 'GPS_FRAUD':
+        return [
+          ev('GPS_FRAUD', {
+            'level': (b['fraud_level'] ?? 'CLEAN').toString(),
+            'satellites': b['satellites_used'] ?? 0,
+            'accuracyM': _d(b['accuracy_meters']) ?? 0,
+          }, when: at(['timestamp']))
+        ];
+
+      case 'AUTO_TIME':
+        final pt = at(['phone_time']) ?? DateTime.now();
+        return [
+          ev('AUTO_TIME', {
+            'enabled': (b['auto_time_enabled'] ?? '').toString().toUpperCase() == 'YES',
+            'phoneTime': utcIso(pt),
+          }, when: pt)
+        ];
+
+      case 'BATTERY_MODE':
+        final raw = (b['battery_mode'] ?? '').toString().toLowerCase();
+        final mode = raw.contains('unrestrict')
+            ? 'unrestricted'
+            : raw.contains('restrict')
+            ? 'restricted'
+            : raw.contains('optim')
+            ? 'optimized'
+            : raw;
+        return [ev('BATTERY_MODE', {'mode': mode}, when: at(['event_time']))];
+
+      case 'TIME_DIFF':
+        final phone = at(['mobile_timestamp']) ?? DateTime.now();
+        final server = at(['server_timestamp']);
+        return [
+          ev('TIME_DIFF', {
+            'phoneTime': utcIso(phone),
+            'diffSeconds': server == null ? 0 : phone.difference(server).inSeconds,
+          }, when: phone)
+        ];
+
+      case 'TIMEZONE':
+        final offset = (b['device_timezone'] ?? '').toString();
+        int offsetMin = DateTime.now().timeZoneOffset.inMinutes;
+        final m = RegExp(r'([+-])(\d{2}):?(\d{2})').firstMatch(offset);
+        if (m != null) {
+          offsetMin = (int.parse(m.group(2)!) * 60 + int.parse(m.group(3)!)) * (m.group(1) == '-' ? -1 : 1);
+        }
+        return [
+          ev('TIMEZONE', {
+            'tz': await tz(),
+            'offsetMin': offsetMin,
+            'allowed': (b['timezone_status'] ?? 'ok').toString() == 'ok',
+          }, when: at(['timestamp']))
+        ];
+
+      case 'CLOCKIN_CHECK':
+        return [
+          ev('CLOCKIN_CHECK', {
+            'check': (b['check_id'] ?? b['check_title'] ?? '').toString(),
+            'status': (b['status'] ?? '').toString().toUpperCase(),
+            'detail': (b['detail'] ?? '').toString(),
+          }, when: at(['device_time']), lat: b['lat'], lng: b['lng'])
+        ];
+
+      case 'DEV_OPTIONS':
+        return [
+          ev('DEV_OPTIONS', {'on': (b['developer_opions'] ?? b['developer_options'] ?? '').toString() == 'on'},
+              when: at(['timestamp']))
+        ];
+
+      case 'CRASH':
+        return [
+          ev('CRASH', {
+            'kind': (b['error_type'] ?? '').toString(),
+            'message': (b['error_message'] ?? '').toString(),
+            'stack': (b['stack_trace'] ?? '').toString(),
+            'screen': (b['screen_name'] ?? '').toString(),
+          }, when: at(['crash_time']))
+        ];
+
+      case 'APP_UPDATE':
+        return [
+          ev('APP_UPDATE', {
+            'action': (b['update_action'] ?? '').toString().toUpperCase() == 'YES' ? 'update_now' : 'later'
+          }, when: at(['action_date']))
+        ];
+
+      case 'DEVICE_INFO':
+        return [
+          ev('DEVICE_INFO', {
+            'appVersion': b['app_version'],
+            'appBuild': int.tryParse((b['build_number'] ?? '').toString()),
+            'model': null,
+            'osVersion': null,
+            'storageFreeGb': _d(b['free_storage_gb']),
+            'ramFreeGb': _d(b['free_ram_gb']),
+          }, when: at(['sync_datetime']))
+        ];
+
+      case 'POWER_OFF':
+        final t = at(['event_time']);
+        return [
+          ev('POWER_OFF', {'shutdownAt': t != null ? utcIso(t) : null}, when: t),
+        ];
+
+      case 'SYNC_REPORT':
+        final sr = Map<String, dynamic>.from(b)
+          ..remove('emp_id')
+          ..remove('emp_name')
+          ..remove('company_code');
+        return [ev('SYNC_REPORT', sr, when: at(['sync_time']))];
+
+      case 'FAKE_GPS':
+        return [
+          ev('FAKE_GPS', {
+            'realLat': _d(b['real_latitude']),
+            'realLng': _d(b['real_longitude']),
+            'fakeLat': _d(b['fake_latitude']),
+            'fakeLng': _d(b['fake_longitude']),
+            'distanceKm': _d(b['distance_km']),
+          }, when: at(['detected_at']), lat: b['real_latitude'], lng: b['real_longitude'])
+        ];
+
+      case 'GEOFENCE':
+        final name = (b['location_name'] ?? '').toString();
+        final loc = await WfConfig.locationByName(name);
+        final isIn = (b['event_type'] ?? '').toString().toLowerCase() == 'in';
+        return [
+          ev(isIn ? 'GEOFENCE_ENTER' : 'GEOFENCE_EXIT', {
+            'locationId': loc?['id'],
+            'versionNo': loc?['versionNo'],
+          }, when: parseLocal(b['violation_date']?.toString(), (isIn ? b['in_time'] : b['out_time'])?.toString()))
+        ];
+
+      case 'NAVIGATION_SUMMARY':
+        final data = <String, dynamic>{};
+        b.forEach((k, v) {
+          if (k == 'emp_id' || k == 'emp_name' || k == 'company_code') return;
+          final parts = k.split('_');
+          final camel = parts.first +
+              parts.skip(1).map((p) => p.isEmpty ? '' : p[0].toUpperCase() + p.substring(1)).join();
+          data[camel] = v;
+        });
+        return [ev('NAVIGATION_SUMMARY', data)];
+
+      case 'VISIT_START':
+        return [
+          ev('VISIT_START', {'visitId': (b['schedule_no'] ?? '').toString()},
+              when: at(['start_action_time']))
+        ];
+
+      case 'VISIT_COMPLETE':
+        return [
+          ev('VISIT_COMPLETE', {'visitId': (b['schedule_no'] ?? '').toString()},
+              when: at(['complete_action_time']))
+        ];
+
+      case 'BREAK_START':
+        return [
+          ev('BREAK_START', {
+            'breakType': (b['break_type'] ?? 'short').toString().toLowerCase(),
+            'name': (b['break_type'] ?? 'Break').toString(),
+          }, when: at(['start_timestamp']), lat: b['lat'], lng: b['lng'])
+        ];
+
+      case 'BREAK_LOG': // old long-break log: one row with start and end
+        final day = (b['break_date'] ?? '').toString();
+        final st = parseLocal(day, b['start_time']?.toString());
+        final en = parseLocal(day, b['end_time']?.toString());
+        return [
+          ev('BREAK_START', {'breakType': 'lunch', 'name': 'Break'},
+              when: st, lat: b['start_lat'], lng: b['start_lng']),
+          if ((b['end_time'] ?? '').toString().isNotEmpty && !(b['end_time'].toString().endsWith('00:00:00')))
+            ev('BREAK_END', {'selfieFileId': null}, when: en, lat: b['end_lat'], lng: b['end_lng']),
+        ];
+    }
+    // Unknown types are stored and ignored by the server (§9.2).
+    return [ev(type, Map<String, dynamic>.from(b))];
+  }
+
+  /// Short break end: selfie through /files, then BREAK_END.
+  static Future<http.Response> breakEnd({
+    required String breakType,
+    required String startTimestamp,
+    required String endTimestamp,
+    required double endLat,
+    required double endLng,
+    required Uint8List selfie,
+  }) async {
+    final seed = 'break_end|$breakType|$startTimestamp|$endTimestamp';
+    final end = parseLocal(endTimestamp) ?? DateTime.now();
+    String? fileId;
+    if (selfie.isNotEmpty) {
+      fileId = await uploadFile(selfie, kind: 'selfie_break', seed: seed, at: end, lat: endLat, lng: endLng);
+    }
+    return sendEvents([
+      {
+        'type': 'BREAK_END',
+        'at': end,
+        'lat': endLat,
+        'lng': endLng,
+        'seed': seed,
+        'data': {'selfieFileId': fileId},
+      }
+    ]);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // FILES  (POST /files, §7.4)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /// Uploads a JPEG. Returns the fileId, or null when the company storage is
+  /// full (409 STORAGE_FULL → continue without the selfie).
+  /// Throws SocketException when offline so callers keep their queue.
+  static Future<String?> uploadFile(Uint8List bytes,
+      {required String kind, required String seed, DateTime? at, double? lat, double? lng}) async {
+    if (WfOutbox.capturing) {   // v9.4: kept for the send-only sender (placeholder file id)
+      return WfOutbox.captureFile(bytes, {
+        'kind': kind, 'clientRef': ref('file|$kind|$seed'), 'at': utcIso(at ?? DateTime.now()),
+        if (lat != null && lng != null && !(lat == 0 && lng == 0)) 'lat': lat.toString(),
+        if (lat != null && lng != null && !(lat == 0 && lng == 0)) 'lng': lng.toString(),
+      }, '$kind.jpg');
+    }
+    final h = await WfAuth.headers();
+    h.remove('Content-Type');
+    final req = http.MultipartRequest('POST', Uri.parse('$base/files'))
+      ..headers.addAll(h)
+      ..fields['kind'] = kind
+      ..fields['clientRef'] = ref('file|$kind|$seed')
+      ..fields['at'] = utcIso(at ?? DateTime.now());
+    if (lat != null && lng != null && !(lat == 0 && lng == 0)) {
+      req.fields['lat'] = lat.toString();
+      req.fields['lng'] = lng.toString();
+    }
+    req.files.add(http.MultipartFile.fromBytes('file', bytes, filename: '$kind.jpg'));
+    http.Response r;
+    try {
+      r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
+    } on TimeoutException {
+      throw const SocketException('timeout');
+    } on HandshakeException catch (e) {
+      throw SocketException('ssl: $e');          // v10.5: like every other call (kept queued)
+    } on http.ClientException catch (e) {
+      throw SocketException(e.message);
+    }
+    await _afterResponse(r, '/files');
+    if (r.statusCode == 200 || r.statusCode == 201) {
+      final j = jsonDecode(r.body);
+      return (j is Map ? j['fileId'] : null)?.toString();
+    }
+    if (r.statusCode == 409 && errorCode(r) == 'STORAGE_FULL') return null;
+    // v10.5 (audit 13): the server's status and code, so callers can tell "later" from "never"
+    String msg = 'Upload refused (${r.statusCode})';
+    try { msg = '${(jsonDecode(r.body) as Map)['message'] ?? msg}'; } catch (_) {}
+    throw WfApiError(r.statusCode, errorCode(r), msg);
+  }
+
+  /// Selfie after automatic clock-out (old selfiepost/post multipart fields).
+  static Future<http.Response> postShiftSelfie(Uint8List bytes, Map<String, String> fields) async {
+    final captured = atUtcOf(fields) ?? parseLocal(fields['captured_at']) ?? DateTime.now();   // v10.6 (audit 2)
+    final lat = _d(fields['latitude']), lng = _d(fields['longitude']);
+    final seed = 'post_shift|${fields['captured_at']}|${fields['attendance_out_id']}';
+    try {
+      final fileId = await uploadFile(bytes,
+          kind: 'selfie_post_shift', seed: seed, at: captured, lat: lat, lng: lng);
+      final prefs = await SharedPreferences.getInstance();
+      return sendEvents([
+        {
+          'type': 'POST_SHIFT_SELFIE',
+          'at': captured,
+          'lat': lat,
+          'lng': lng,
+          'seed': seed,
+          // v10.5 (audit 16): the session just closed by the automatic clock-out
+          'data': {'sessionId': prefs.getString(kSessionId) ?? prefs.getString(kLastSessionId), 'selfieFileId': fileId},
+        }
+      ]);
+    } on WfApiError catch (e) {
+      // v10.5: 5xx / 423 / 429 → retry later (503); other refusals are final (their status)
+      final later = e.status >= 500 || const {401, 423, 426, 429}.contains(e.status);
+      return http.Response(jsonEncode({'code': e.code, 'message': e.message}), later ? 503 : e.status);
+    }
+  }
+
+  /// Presence-check selfie (old presencecheckpost/selfie).
+  static Future<http.Response> postPresenceSelfie(
+      Uint8List bytes, double lat, double lng, String capturedAt, {String? atUtc}) async {
+    // v10.6 (audit 2): the stored instant first (rows from before 10.6: the local text)
+    final captured = atUtcOf({'at_utc': atUtc}) ?? parseLocal(capturedAt) ?? DateTime.now();
+    final seed = 'presence|$capturedAt';
+    // v10.5 (audit 17): the real time the check was asked (before: the capture time twice)
+    final prefs = await SharedPreferences.getInstance();
+    Map sched = {};
+    try { sched = jsonDecode(prefs.getString(kPresenceScheduled) ?? '{}') as Map; } catch (_) {}
+    final scheduled = DateTime.tryParse('${sched[capturedAt] ?? ''}') ?? captured;
+    final hasFix = !(lat.abs() < 0.001 && lng.abs() < 0.001);   // never 0,0
+    try {
+      final fileId = await uploadFile(bytes,
+          kind: 'selfie_presence', seed: seed, at: captured, lat: lat, lng: lng);
+      final r = await sendEvents([
+        {
+          'type': 'PRESENCE_CHECK',
+          'at': captured,
+          'lat': hasFix ? lat : null,
+          'lng': hasFix ? lng : null,
+          'seed': seed,
+          'data': {
+            'scheduledAt': utcIso(scheduled),
+            'respondedAt': utcIso(captured),
+            'selfieFileId': fileId,
+          },
+        }
+      ]);
+      if (r.statusCode == 200) {
+        sched.remove(capturedAt);
+        await prefs.setString(kPresenceScheduled, jsonEncode(sched));
+      }
+      return r;
+    } on WfApiError catch (e) {
+      // v10.5: 5xx / 423 / 429 → retry later (503); other refusals are final (their status)
+      final later = e.status >= 500 || const {401, 423, 426, 429}.contains(e.status);
+      return http.Response(jsonEncode({'code': e.code, 'message': e.message}), later ? 503 : e.status);
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // ATTENDANCE  (§7.1, §7.2)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  static Future<int?> _battery() async {
+    try {
+      return await Battery().batteryLevel;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Old clock-in payload → POST /files (selfie) + POST /attendance/clock-in.
+  /// A successful answer is returned with an empty body so the old
+  /// classifier reads it as success; the sessionId is saved in prefs.
+  static Future<http.Response> clockInFromLegacy(Map<String, dynamic> p) async {
+    final id = (p['attendance_in_id'] ?? '').toString();
+    // v10.6 (audit 2): the stored instant first; older rows: their local date / time text
+    final when = atUtcOf(p) ?? parseLocal(p['attendance_in_date']?.toString(), p['attendance_in_time']?.toString()) ??
+        DateTime.now();
+    final lat = _d(p['lat_in']), lng = _d(p['lng_in']);
+
+    if (_refV2Since == null) await loadRefV2();
+    final seed = clockInSeed(id, p['attendance_in_date'], p['attendance_in_time']);
+    String? fileId;
+    final b64 = (p['profile'] ?? '').toString();
+    if (b64.isNotEmpty) {
+      try {
+        fileId = await uploadFile(base64Decode(b64),
+            kind: 'selfie_in', seed: seed, at: when, lat: lat, lng: lng);
+      } on WfApiError catch (e) {
+        // v10.5: server busy → the clock-in waits in the queue with its selfie; refused → sent without
+        if (e.status >= 500 || const {401, 423, 426, 429}.contains(e.status)) throw SocketException('files ${e.status}');
+        debugPrint('⚠️ [WfApi] clock-in selfie upload refused: $e');
+      }
+    }
+
+    final loc = await WfConfig.locationByName((p['location_name'] ?? '').toString());
+    // v10.5 (audit 11): a record sent later from the queue is an offline clock-in (the employee
+    // already started working; §7.1 never refuses it) — only a just-made one is "online".
+    final fresh = DateTime.now().difference(when).inMinutes.abs() <= 2;
+    final offline = (p['attendance_mode'] ?? 'online').toString() == 'offline' || !fresh;
+    // Accuracy + mock of the fix (Mobile API §3.5). Never 0,0: without a position, `location` is
+    // null (§24); a fresh fix is looked up only for a record made just now, never for an old one.
+    final fix = await _fixFor(lat, lng, when, lookUp: !offline && fresh);
+    final body = <String, dynamic>{
+      'clientRef': ref(seed),
+      ...await stamp(when),
+      'location': fix == null
+          ? null
+          : {
+              'lat': fix.lat,
+              'lng': fix.lng,
+              'accuracyM': fix.accuracy,
+              'mock': fix.mock,
+              'provider': 'fused',
+              'satellites': null,
+            },
+      'locationId': loc?['id'],
+      'visitId': null,
+      'selfieFileId': fileId,
+      'batteryPct': await _battery(),
+      'offline': offline,
+      'checks': await lastChecks(when),
+    };
+    var r = await post('/attendance/clock-in', body);
+    r = await _confirmIfDuplicate(r, body['clientRef']?.toString());   // v9.5
+    if (r.statusCode == 200) {
+      try {
+        final j = jsonDecode(r.body);
+        if (j is Map && j['sessionId'] != null) {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(kSessionId, j['sessionId'].toString());
+          await prefs.setString('wf_session_in_$id', j['sessionId'].toString());
+        }
+      } catch (_) {}
+    }
+    return r;
+  }
+
+  /// v9.5: a 200 with `duplicate: true` counts as sent ONLY when /attendance/verify confirms the
+  /// server holds this record for this employee. Otherwise the record stays pending (503 here →
+  /// the queue keeps it and sends it again).
+  static Future<http.Response> _confirmIfDuplicate(http.Response r, String? clientRef) async {
+    if (r.statusCode != 200 || clientRef == null) return r;
+    try {
+      final j = jsonDecode(r.body);
+      if (j is! Map || j['duplicate'] != true) return r;
+      final v = await post('/attendance/verify', {'refs': [clientRef]});
+      if (v.statusCode == 200) {
+        final found = (jsonDecode(v.body) as Map)['found'] as List? ?? const [];
+        if (found.any((f) => (f is Map ? f['ref'] : f).toString() == clientRef)) return r;
+      }
+      debugPrint('⚠️ [WfApi] duplicate not confirmed by verify — kept pending: $clientRef');
+      return http.Response('{"code":"DUPLICATE_NOT_CONFIRMED","message":"Not on the server yet"}', 503);
+    } catch (_) {
+      return r;
+    }
+  }
+
+  /// v10.5 (audit 11): the pre-clock-in check results, sent in `checks` (before: fixed values).
+  static Future<void> noteCheck(String key, bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    Map<String, dynamic> m = {};
+    try { m = Map<String, dynamic>.from(jsonDecode(prefs.getString('wf_last_checks') ?? '{}') as Map); } catch (_) {}
+    m[key] = value;
+    m['at'] = DateTime.now().toUtc().toIso8601String();
+    await prefs.setString('wf_last_checks', jsonEncode(m));
+  }
+
+  /// The checks of the last pre-clock-in run when it was made within 30 minutes before [when];
+  /// otherwise only what the phone can tell now (time zone against the allowed list).
+  static Future<Map<String, dynamic>> lastChecks(DateTime when) async {
+    final prefs = await SharedPreferences.getInstance();
+    final out = <String, dynamic>{};
+    try {
+      final m = Map<String, dynamic>.from(jsonDecode(prefs.getString('wf_last_checks') ?? '{}') as Map);
+      final at = DateTime.tryParse('${m['at'] ?? ''}');
+      if (at != null && when.toUtc().difference(at).inMinutes.abs() <= 30) {
+        for (final k in const ['devOptions', 'autoTime', 'timezoneAllowed']) {
+          if (m[k] is bool) out[k] = m[k];
+        }
+      }
+    } catch (_) {}
+    if (!out.containsKey('timezoneAllowed')) {
+      final allowed = prefs.getStringList('wf_allowed_timezones');
+      if (allowed != null && allowed.isNotEmpty) out['timezoneAllowed'] = allowed.contains(await tz());
+    }
+    return out;
+  }
+
+  /// The position to send with a clock event and its accuracy / mock flag.
+  /// The old payloads carry only lat/lng: the accuracy comes from the phone's
+  /// last fix when it is the same place (≤ 150 m, ≤ 10 min from the event).
+  /// Without a usable lat/lng (null or 0,0) and when online, a fresh fix is
+  /// taken (10 s). Returns null when there is no position at all.
+  static Future<_Fix?> _fixFor(double? lat, double? lng, DateTime when, {required bool lookUp}) async {
+    Position? last;
+    try {
+      last = await Geolocator.getLastKnownPosition();
+    } catch (_) {}
+    if (lat != null && lng != null && !(lat.abs() < 0.001 && lng.abs() < 0.001)) {
+      if (last != null &&
+          Geolocator.distanceBetween(lat, lng, last.latitude, last.longitude) <= 150 &&
+          last.timestamp.difference(when).inMinutes.abs() <= 10) {
+        return _Fix(lat, lng, last.accuracy > 0 ? last.accuracy : null, last.isMocked);
+      }
+      return _Fix(lat, lng, null, false);
+    }
+    if (!lookUp) return null;
+    try {
+      final p = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 10)),
+      );
+      return _Fix(p.latitude, p.longitude, p.accuracy > 0 ? p.accuracy : null, p.isMocked);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Old clock-out reason → new reason (guide B.5.3).
+  static String mapReason(String? old) {
+    final r = (old ?? '').toLowerCase();
+    if (r.contains('admin')) return 'admin_signout';
+    if (r.contains('overtime')) return 'overtime_end';
+    if (r.contains('shift end') || r.contains('shift_end')) return 'shift_end';
+    if (r.contains('location')) return 'location_off';
+    if (r.contains('midnight') || r.contains('11:58')) return 'midnight';
+    if (r.contains('stale')) return 'stale_session';
+    if (r.contains('data cleared') || r.contains('app_data')) return 'app_data_cleared';
+    if (r.contains('permission')) return 'permission_revoked';
+    if (r.contains('auto time')) return 'auto_time_off';
+    return 'user';
+  }
+
+  /// Old clock-out payload → POST /files (selfie) + POST /attendance/clock-out.
+  static Future<http.Response> clockOutFromLegacy(Map<String, dynamic> p) async {
+    final id = (p['attendance_out_id'] ?? '').toString();
+    final when = atUtcOf(p) ?? parseLocal(p['attendance_out_date']?.toString(), p['attendance_out_time']?.toString()) ??
+        DateTime.now();
+    final lat = _d(p['lat_out']), lng = _d(p['lng_out']);
+
+    String? fileId;
+    final b64 = (p['clock_out_image'] ?? '').toString();
+    if (b64.isNotEmpty) {
+      try {
+        fileId = await uploadFile(base64Decode(b64),
+            kind: 'selfie_out', seed: 'out|$id', at: when, lat: lat, lng: lng);
+      } on WfApiError catch (e) {
+        if (e.status >= 500 || const {401, 423, 426, 429}.contains(e.status)) throw SocketException('files ${e.status}');
+        debugPrint('⚠️ [WfApi] clock-out selfie upload refused: $e');
+      }
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    final sessionId = prefs.getString('wf_session_in_$id') ?? prefs.getString(kSessionId);
+    final loc = await WfConfig.locationByName((p['location_name'] ?? '').toString());
+    final offline = (p['attendance_mode'] ?? 'online').toString() == 'offline';
+    // v10.5: a fresh fix only for a clock-out made just now, never for an old queued one
+    final fix = await _fixFor(lat, lng, when, lookUp: !offline && DateTime.now().difference(when).inMinutes.abs() <= 2);
+    final body = <String, dynamic>{
+      'clientRef': ref('out|$id|${p['attendance_out_date']}|${p['attendance_out_time']}'),
+      'sessionId': sessionId,
+      'reason': mapReason(p['reason']?.toString()),
+      ...await stamp(when),
+      // clock-out is always allowed: without a position no location is sent (never 0,0)
+      'location': fix == null ? null : {'lat': fix.lat, 'lng': fix.lng, 'accuracyM': fix.accuracy, 'mock': fix.mock, 'provider': 'fused'},
+      'locationId': loc?['id'],
+      'selfieFileId': fileId,
+      'batteryPct': await _battery(),
+      'offline': offline,
+      'distanceKm': _d(p['total_distance']),
+    };
+    var r = await post('/attendance/clock-out', body);
+    r = await _confirmIfDuplicate(r, body['clientRef']?.toString());   // v9.5
+    if (r.statusCode == 200 || errorCode(r) == 'NOT_CLOCKED_IN') {
+      if (sessionId != null) await prefs.setString(kLastSessionId, sessionId);   // v10.5: for POST_SHIFT_SELFIE
+      await prefs.remove('wf_session_in_$id');   // v10.5: no longer needed (was never removed)
+      if (prefs.getString(kSessionId) == sessionId) await prefs.remove(kSessionId);
+    }
+    return r;
+  }
+
+  /// Guide B.8.2 "Close" in the recovery dialog.
+  /// v10.5 (audit 5): ONE clock-out for the session the employee chose to close — the server's
+  /// own sessionId, and a clientRef from it, so a repeat never makes a second clock-out.
+  static Future<http.Response> closeForeignSession(String sessionId) async {
+    return post('/attendance/clock-out', {
+      'clientRef': ref('close|$sessionId'),
+      'sessionId': sessionId,
+      'reason': 'app_data_cleared',
+      ...await stamp(),
+    });
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // LOCATIONS  (POST /locations, §8.2)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /// [rows]: the old SQLite rows (db_id, locationtracking_date/time, lat_in, lng_in).
+  /// The SQLite row id is the never-resetting per-install seq.
+  static Future<http.Response> postLocations(List<Map<String, dynamic>> rows) async {
+    final prefs = await SharedPreferences.getInstance();
+    int? battery = await _battery();
+    final points = <Map<String, dynamic>>[];
+    for (final r in rows) {
+      // v10.2 (§21.2): the point's own seq and GPS time, exactly as saved on the phone
+      final seq = r['seq'] ?? r['db_id'] ?? r['id'];
+      if (seq == null) continue;
+      final saved = DateTime.tryParse('${r['at_utc'] ?? ''}');
+      final at = saved ?? parseLocal(r['locationtracking_date']?.toString(), r['locationtracking_time']?.toString()) ??
+          DateTime.now();
+      points.add({
+        'seq': seq,
+        'at': utcIso(at),
+        'lat': _d(r['lat_in']),
+        'lng': _d(r['lng_in']),
+        'accuracyM': _d(r['accuracy']),
+        'speedMps': _d(r['speed']),
+        'bearing': _d(r['bearing']),
+        'altitudeM': _d(r['altitude']),
+        'battery': _i(r['battery']) ?? battery,
+        'charging': null,
+        'mock': _i(r['is_mock']) == 1,
+        'provider': 'fused',
+        'screenOn': null,
+        // v10.5 (audit 13): a point without a usable position is a 'weak' fix (the only kind the
+        // server accepts without lat/lng) instead of a 400 that blocked every later point
+        'kind': (_d(r['lat_in']) == null || _d(r['lng_in']) == null || (_d(r['lat_in'])!.abs() < 0.001 && _d(r['lng_in'])!.abs() < 0.001))
+            ? 'weak'
+            : _i(r['is_mock']) == 1 ? 'mock' : (r['kind'] == 'heartbeat' ? 'heartbeat' : 'move'),
+      });
+      if (points.last['kind'] == 'weak') { points.last['lat'] = null; points.last['lng'] = null; }
+    }
+    return post('/locations', {'sessionId': prefs.getString(kSessionId), 'points': points});
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // HEARTBEAT  (§9.3)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  static Map<String, dynamic>? _lastBeat;
+
+  /// v9.3: forget what is held in memory (sign-out wipe).
+  static void resetMemory() {
+    WfIds.employeeId = null;
+    WfIds.employeeCode = null;
+    _lastBeat = null;
+    _tzCache = null;
+    WfConfig._inFlight = null;
+  }
+
+  /// POST /heartbeat, at most once a minute (callers poll more often).
+  /// Acts on commands: RELOAD_CONFIG, SIGN_OUT, UPDATE_APP.
+  static Future<Map<String, dynamic>?> heartbeat({bool force = false, double? lat, double? lng}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final last = DateTime.tryParse(prefs.getString(kLastHeartbeat) ?? '');
+    if (!force && _lastBeat != null && last != null && DateTime.now().difference(last).inSeconds < 60) {
+      return _lastBeat;
+    }
+    if (await WfAuth.token() == null) return null;
+
+    final clockedIn = prefs.getBool('isClockedIn') ?? false;
+    final cfg = await WfConfig.cached();
+    final loc = (lat != null && lng != null) ? {'lat': lat, 'lng': lng, 'accuracyM': null} : null;
+    final r = await post('/heartbeat', {
+      'at': utcIso(DateTime.now()),
+      'sessionId': clockedIn ? prefs.getString(kSessionId) : null,
+      'clockedIn': clockedIn,
+      'onBreak': prefs.getBool('isOnBreak') ?? false,
+      'location': loc,
+      'battery': await _battery(),
+      'charging': null,
+      'network': null,
+      'configVersion': cfg?['configVersion'],
+      // v9.4 (D-94): real counts of records on this phone not yet accepted by the server
+      'pending': await WfOutbox.pendingCounts(),
+    });
+    if (r.statusCode != 200) return null;
+    final j = jsonDecode(r.body);
+    if (j is! Map) return null;
+    final beat = Map<String, dynamic>.from(j);
+    _lastBeat = beat;
+    // Stage 2 (D-87): unread count of the employee's inbox → the bell badge.
+    WfInbox.setUnread(beat['unreadNotifications']);
+    // v8 (D-90): Task Manager on/off and the Chats badge follow each heartbeat.
+    WfTasks.fromHeartbeat(beat['unreadChats']);   // v8.1: badge from the heartbeat (null = no Task Manager)
+    await prefs.setString(kLastHeartbeat, DateTime.now().toIso8601String());
+    if (beat['serverTime'] != null) await prefs.setString(kLastServerTime, beat['serverTime'].toString());
+
+    for (final c in (beat['commands'] as List? ?? const [])) {
+      await handleCommand((c is Map ? c['type'] : c)?.toString() ?? '');
+    }
+    // Events the native (Kotlin) services queued while the app was closed.
+    unawaited(drainNativeOutbox());
+    // Clocked in: the tracker must run (also after the app was closed and reopened)
+    // and every queued point — also the ones the native service queued — is uploaded.
+    if (clockedIn) unawaited(LocationBulkTracker.instance.start());   // also starts the live feed (v10.3)
+    unawaited(LocationBulkTracker.instance.syncPendingRecords());
+    // v10.0 (D-98): shops, visits and location fixes made offline in Field Operations
+    unawaited(WfFieldOps.syncQueue());
+    // v10.2 (D-100): Start / End Travel made offline
+    unawaited(WfTravel.syncQueue());
+    // v10.5 (§7.3): break events made offline; a break past its planned end is ended
+    unawaited(WfBreaks.expireIfDue().then((_) => WfBreaks.syncQueue()));
+    // v10.5: Scheduler visit actions made offline
+    unawaited(WfVisitActions.syncQueue());
+    return beat;
+  }
+
+  /// GET /consent — the notice to show at sign-in (§10, D-86):
+  /// {version, text, textAr, accepted}; null when the server cannot be reached.
+  static Future<Map<String, dynamic>?> consentNotice() async {
+    try {
+      final r = await get('/consent');
+      if (r.statusCode != 200) return null;
+      final j = jsonDecode(r.body);
+      return j is Map ? Map<String, dynamic>.from(j) : null;
+    } on SocketException {
+      return null;
+    } catch (e) {
+      debugPrint('⚠️ [WfApi] consent notice: $e');
+      return null;
+    }
+  }
+
+  /// POST /consent — the employee's answer. Refusing ends the sign-in on the
+  /// server. True when the server recorded it (204).
+  static Future<bool> answerConsent(String version, bool accepted) async {
+    try {
+      final r = await post('/consent', {'version': version, 'accepted': accepted, 'at': utcIso(DateTime.now())});
+      final ok = r.statusCode == 204 || r.statusCode == 200;
+      if (ok) debugPrint('✅ [WfApi] consent ${accepted ? 'accepted' : 'refused'} (version $version)');
+      return ok;
+    } on SocketException {
+      return false;
+    } catch (e) {
+      debugPrint('⚠️ [WfApi] consent answer: $e');
+      return false;
+    }
+  }
+
+  static bool _draining = false;
+
+  /// v10.6 (audit 6): Kotlin appends events to its OWN file `<files>/wf_native_outbox/pending.jsonl`
+  /// (WfNative.enqueueEvent). Dart takes it with an atomic rename (`draining-<ms>.jsonl`), so
+  /// Kotlin's next event starts a new file — nobody rewrites what the other side writes. A taken
+  /// file is sent in batches of 200 (the native id is the event's seed: re-sends are no-ops) and
+  /// deleted after a 200; a failure keeps it for the next heartbeat. The old preference queue
+  /// (before 10.6) is read and cleared once.
+  static Future<Directory> nativeQueueDir() async => Directory('${(await getApplicationSupportDirectory()).path}/wf_native_outbox');
+
+  static Future<void> drainNativeOutbox() async {
+    if (_draining || await WfAuth.token() == null) return;
+    _draining = true;
+    try {
+      final dir = await nativeQueueDir();
+      if (!await dir.exists()) await dir.create(recursive: true);
+      // 0. the old shared preference (Kotlin no longer writes it): moved into a taken file once
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final old = prefs.getString('wf_native_outbox');
+      if (old != null && old.isNotEmpty) {
+        final lines = (jsonDecode(old) as List).whereType<Map>().map(jsonEncode).join('\n');
+        if (lines.isNotEmpty) await File('${dir.path}/draining-0-legacy.jsonl').writeAsString('$lines\n', flush: true);
+        await prefs.remove('wf_native_outbox');
+      }
+      // 1. take the current file (atomic rename on the same file system)
+      final pending = File('${dir.path}/pending.jsonl');
+      if (await pending.exists() && await pending.length() > 0) {
+        await pending.rename('${dir.path}/draining-${DateTime.now().millisecondsSinceEpoch}.jsonl');
+      }
+      // 2. send every taken file, oldest first
+      final taken = (await dir.list().where((f) => f is File && f.path.contains('draining-')).cast<File>().toList())
+        ..sort((a, b) => a.path.compareTo(b.path));
+      for (final f in taken) {
+        final all = <Map<String, dynamic>>[];
+        for (final l in await f.readAsLines()) {
+          if (l.trim().isEmpty) continue;
+          try { all.add(Map<String, dynamic>.from(jsonDecode(l) as Map)); } catch (_) {}
+        }
+        var ok = true;
+        for (var i = 0; i < all.length; i += 200) {
+          final batch = all.sublist(i, i + 200 > all.length ? all.length : i + 200);
+          final r = await sendEvents(batch.map((e) => <String, dynamic>{
+                'type': e['type'],
+                'at': DateTime.tryParse(e['at']?.toString() ?? '') ?? DateTime.now(),
+                'lat': e['lat'],
+                'lng': e['lng'],
+                'seed': 'native|${e['id']}',
+                'data': e['data'] is Map ? Map<String, dynamic>.from(e['data'] as Map) : <String, dynamic>{},
+              }).toList());
+          if (r.statusCode != 200) { ok = false; break; }   // the whole file again next time (re-sends are no-ops)
+        }
+        if (!ok) break;
+        await f.delete();
+        debugPrint('📤 [WfApi] native queue: sent ${all.length}');
+      }
+    } on SocketException {
+      // offline: the taken files stay
+    } catch (e) {
+      debugPrint('⚠️ [WfApi] native queue: $e');
+    } finally {
+      _draining = false;
+    }
+  }
+
+  /// Events waiting in the native queue (for the "not sent yet" counts).
+  static Future<int> nativeQueueCount() async {
+    try {
+      final dir = await nativeQueueDir();
+      if (!await dir.exists()) return 0;
+      var n = 0;
+      await for (final f in dir.list()) {
+        if (f is File && f.path.endsWith('.jsonl')) n += (await f.readAsLines()).where((l) => l.trim().isNotEmpty).length;
+      }
+      return n;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Heartbeat command or push data.type (§9.3, §13).
+  static Future<void> handleCommand(String type) async {
+    final prefs = await SharedPreferences.getInstance();
+    switch (type.toUpperCase()) {
+      case 'RELOAD_CONFIG':
+        unawaited(WfConfig.load(force: true));
+        break;
+      case 'SIGN_OUT':
+        await prefs.setBool(kPendingSignOut, true);
+        await prefs.setString(kPendingSignOutAt, DateTime.now().toUtc().toIso8601String());
+        break;
+      case 'UPDATE_APP':
+        await prefs.setBool('wf_update_prompt', true);
+        break;
+    }
+  }
+
+  /// Old servertime/get → {"server_time": "yyyy-MM-dd HH:mm:ss"} (local).
+  static Future<http.Response> legacyServerTime(Uri _, {Map<String, String>? headers}) async {
+    final beat = await heartbeat(force: true);
+    final st = DateTime.tryParse((beat?['serverTime'] ?? '').toString());
+    if (st == null) return http.Response('{}', 503);
+    return _ok({'server_time': DateFormat('yyyy-MM-dd HH:mm:ss').format(st.toLocal())});
+  }
+
+  /// Old logout/get → items with a 'requested' row when the server sent SIGN_OUT.
+  static Future<http.Response> legacyLogoutCheck(Uri _, {Map<String, String>? headers}) async {
+    await heartbeat();
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(kPendingSignOut) ?? false) {
+      final ts = prefs.getString(kPendingSignOutAt) ?? DateTime.now().toUtc().toIso8601String();
+      return _ok({
+        'items': [
+          {'id': ts, 'status': 'Requested', 'request_timestamp': ts}
+        ]
+      });
+    }
+    return _ok({'items': []});
+  }
+
+  /// Old updatelogout/put → nothing to send any more; clears the local flag.
+  static Future<http.Response> legacyLogoutAck(Uri _, {Map<String, String>? headers, Object? body, Encoding? encoding}) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(kPendingSignOut);
+    return http.Response('', 204);
+  }
+
+  /// Old sessionrecovery/post (BEACON / HEARTBEAT / STATE / RESOLVE).
+  static Future<http.Response> legacySessionRecovery(Uri _, {Map<String, String>? headers, Object? body, Encoding? encoding}) async {
+    final b = _decodeBody(body);
+    switch ((b['action'] ?? '').toString().toUpperCase()) {
+      case 'HEARTBEAT':
+        final beat = await heartbeat(force: true, lat: _d(b['lat']), lng: _d(b['lng']));
+        return beat == null ? http.Response('{}', 503) : _ok({'status': 'SUCCESS'});
+      case 'STATE':
+        final cfg = await WfConfig.load(force: true);
+        final s = cfg?['session'];
+        if (s is! Map) return _ok({'status': 'SUCCESS', 'session_status': 'NONE'});
+        final cin = DateTime.tryParse((s['clockInAt'] ?? '').toString());
+        return _ok({
+          'status': 'SUCCESS',
+          'session_status': (s['status'] ?? '').toString().toUpperCase(),
+          'install_id_out': (s['installId'] ?? '').toString(),
+          'attendance_id_out': (s['sessionId'] ?? '').toString(),   // v10.5: the server's session id
+          'on_break': s['onBreak'] == true ? 1 : 0,
+          'clock_in_time': cin == null ? '' : DateFormat('yyyy-MM-dd HH:mm:ss').format(cin.toLocal()),
+          'in_row_exists': 1,
+          'out_row_exists': 0,
+        });
+      case 'RESOLVE':
+        final sid = (b['attendance_id'] ?? '').toString();
+        if ((b['resolution'] ?? '').toString().toUpperCase() == 'CLOSE' && sid.isNotEmpty) {
+          final r = await closeForeignSession(sid);
+          final gone = r.statusCode == 409 && r.body.contains('NOT_CLOCKED_IN');   // already closed elsewhere
+          return r.statusCode == 200 || gone ? _ok({'status': 'SUCCESS'}) : r;
+        }
+        return _ok({'status': 'SUCCESS'});
+      default: // BEACON — clock-in/out already reach the server themselves
+        return _ok({'status': 'SUCCESS'});
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // PUSH TOKEN  (§13)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  static Future<http.Response> pushToken(Uri _, {Map<String, String>? headers, Object? body, Encoding? encoding}) async {
+    final b = _decodeBody(body);
+    final token = (b['FCM_TOKEN'] ?? b['token'] ?? '').toString();
+    if (token.isEmpty) return http.Response('', 400);
+    return post('/push-token', {'token': token});
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // CONFIG, old shape  (§6)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /// Drop-in for `http.get(url, headers:)` at the old settings call sites.
+  /// Answers {"items":[...]} with the old column names, built from /config.
+  static Future<http.Response> legacyGet(String kind, Uri _, {Map<String, String>? headers}) async {
+    final cfg = await WfConfig.load();
+    if (cfg == null) throw const SocketException('config unavailable');
+    return _ok({'items': WfConfig.legacyItems(kind, cfg)});
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// WfConfig — GET /config, cached for offline use, mapped to the old prefs
+// ═════════════════════════════════════════════════════════════════════════════
+
+class WfConfig {
+  static const String _kConfig = 'wf_config';
+  static const String _kEtag = 'wf_config_etag';
+  static const String _kFetchedAt = 'wf_config_fetched_at';
+
+  /// Whether the company's selfie policy asks for a selfie at clock-in / clock-out
+  /// (GET /config → selfie.clockIn / selfie.clockOut). Without a config yet: true.
+  static Future<bool> selfieRequired({required bool clockIn}) async {
+    final cfg = await cached();
+    final sp = cfg?['selfie'];
+    if (sp is! Map) return true;
+    return (clockIn ? sp['clockIn'] : sp['clockOut']) == true;
+  }
+
+  static bool _tzReady = false;
+
+  /// v10.5 (audit MEDIUM): today's date in the COMPANY's time zone (/config company.timezone), for
+  /// screens that ask the server for "a day" (team, Field Operations). The phone's own date can
+  /// differ (allowed GCC zones, travel); without /config the phone's date.
+  static Future<DateTime> companyToday() async {
+    try {
+      final zone = ((await cached())?['company'] as Map?)?['timezone']?.toString();
+      if (zone != null && zone.isNotEmpty) {
+        if (!_tzReady) {
+          tz_data.initializeTimeZones();
+          _tzReady = true;
+        }
+        final n = tz.TZDateTime.now(tz.getLocation(zone));
+        return DateTime(n.year, n.month, n.day);
+      }
+    } catch (_) {}
+    final n = DateTime.now();
+    return DateTime(n.year, n.month, n.day);
+  }
+
+  static Future<Map<String, dynamic>?> cached() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kConfig);
+      if (raw == null || raw.isEmpty) return null;
+      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>?>? _inFlight;
+
+  /// Cached copy if younger than [maxAge]; otherwise GET /config with
+  /// If-None-Match. Falls back to the cached copy when offline.
+  static Future<Map<String, dynamic>?> load(
+      {bool force = false, Duration maxAge = const Duration(minutes: 5)}) {
+    return _inFlight ??= _load(force, maxAge).whenComplete(() => _inFlight = null);
+  }
+
+  static Future<Map<String, dynamic>?> _load(bool force, Duration maxAge) async {
+    final prefs = await SharedPreferences.getInstance();
+    final c = await cached();
+    final fetched = DateTime.tryParse(prefs.getString(_kFetchedAt) ?? '');
+    if (!force && c != null && fetched != null && DateTime.now().difference(fetched) < maxAge) {
+      return c;
+    }
+    if (await WfAuth.token() == null) return c;
+    try {
+      final etag = prefs.getString(_kEtag);
+      final r = await WfApi.get('/config',
+          extra: (c != null && etag != null && etag.isNotEmpty) ? {'If-None-Match': etag} : null);
+      if (r.statusCode == 304 && c != null) {
+        await prefs.setString(_kFetchedAt, DateTime.now().toIso8601String());
+        return c;
+      }
+      if (r.statusCode == 200) {
+        final cfg = Map<String, dynamic>.from(jsonDecode(r.body) as Map);
+        await prefs.setString(_kConfig, r.body);
+        await prefs.setString(_kEtag, r.headers['etag'] ?? (cfg['configVersion'] ?? '').toString());
+        await prefs.setString(_kFetchedAt, DateTime.now().toIso8601String());
+        final oldEnd = prefs.getString('cached_end_time') ?? '';
+        final oldEntry = prefs.getString('cached_entry_time') ?? '';
+        await applyToLegacyPrefs(cfg);
+        // The shift changed on the server (e.g. while the employee is clocked in): tell the
+        // clock-in screen the same way a push refresh does, so it re-schedules the automatic
+        // clock-out at the new shift end (TimerCard._onFcmRefresh).
+        final newEnd = prefs.getString('cached_end_time') ?? '';
+        final newEntry = prefs.getString('cached_entry_time') ?? '';
+        if ((newEnd != oldEnd || newEntry != oldEntry) && FcmService.isRegistered) {
+          debugPrint('⏰ [WfConfig] shift changed $oldEntry–$oldEnd → $newEntry–$newEnd');
+          FcmService.instance.lastRefresh.value = FcmRefreshEvent(
+            at: DateTime.now(), reason: 'config', oldEndTime: oldEnd, newEndTime: newEnd, oldEntryTime: oldEntry, newEntryTime: newEntry);
+        }
+        return cfg;
+      }
+      return c;
+    } catch (e) {
+      debugPrint('⚠️ [WfConfig] load failed: $e');
+      return c;
+    }
+  }
+
+  // ── helpers ───────────────────────────────────────────────────────────────
+
+  static String _hm(dynamic iso) {
+    final d = DateTime.tryParse((iso ?? '').toString());
+    return d == null ? '' : DateFormat('HH:mm').format(d.toLocal());
+  }
+
+  static const _dow = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+  static const _dayName = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+  static Map<String, dynamic>? todayShift(Map<String, dynamic> cfg) {
+    final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    for (final s in (cfg['shifts'] as List? ?? const [])) {
+      if (s is Map && s['date']?.toString() == today) return Map<String, dynamic>.from(s);
+    }
+    return null;
+  }
+
+  /// v10.5 (audit MEDIUM): the location the employee picked (its id), preferred over a name match.
+  static const String kSelectedLocationId = 'selected_location_uuid';
+
+  static Future<Map<String, dynamic>?> locationByName(String name) async {
+    final cfg = await cached();
+    if (cfg == null) return null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final id = prefs.getString(kSelectedLocationId);
+      final picked = prefs.getString('selected_location_name') ?? '';
+      if (id != null && id.isNotEmpty && picked.trim().toLowerCase() == name.trim().toLowerCase()) {
+        for (final l in (cfg['locations'] as List? ?? const [])) {
+          if (l is Map && '${l['id']}' == id) return Map<String, dynamic>.from(l);
+        }
+      }
+    } catch (_) {}
+    final n = name.trim().toLowerCase();
+    Map<String, dynamic>? first;
+    for (final l in (cfg['locations'] as List? ?? const [])) {
+      if (l is! Map) continue;
+      final m = Map<String, dynamic>.from(l);
+      first ??= m;
+      if (n.isNotEmpty &&
+          ((m['name'] ?? '').toString().toLowerCase() == n || (m['code'] ?? '').toString().toLowerCase() == n)) {
+        return m;
+      }
+    }
+    return null;
+  }
+
+  static Map<String, dynamic> _legacyLocation(Map<String, dynamic> l) {
+    final shape = (l['shape'] is Map) ? Map<String, dynamic>.from(l['shape'] as Map) : <String, dynamic>{};
+    final type = (shape['type'] ?? 'circle').toString();
+    double lat = 0, lng = 0, radius = 0;
+    String coords = '';
+    if (type == 'circle') {
+      final c = shape['center'] is Map ? shape['center'] as Map : const {};
+      lat = (c['lat'] as num?)?.toDouble() ?? 0;
+      lng = (c['lng'] as num?)?.toDouble() ?? 0;
+      radius = (shape['radiusM'] as num?)?.toDouble() ?? 0;
+    } else if (type == 'polygon') {
+      final pts = (shape['coordinates'] as List? ?? const []).whereType<Map>().toList();
+      if (pts.isNotEmpty) {
+        lat = pts.map((p) => (p['lat'] as num).toDouble()).reduce((a, b) => a + b) / pts.length;
+        lng = pts.map((p) => (p['lng'] as num).toDouble()).reduce((a, b) => a + b) / pts.length;
+      }
+      coords = jsonEncode({'coordinates': pts});
+    } else if (type == 'rectangle') {
+      final ne = shape['ne'] is Map ? shape['ne'] as Map : const {};
+      final sw = shape['sw'] is Map ? shape['sw'] as Map : const {};
+      lat = (((ne['lat'] as num?) ?? 0) + ((sw['lat'] as num?) ?? 0)) / 2;
+      lng = (((ne['lng'] as num?) ?? 0) + ((sw['lng'] as num?) ?? 0)) / 2;
+      coords = jsonEncode({'ne': ne, 'sw': sw});
+    }
+    return {
+      'location_id': l['id'],
+      'location_code': l['code'],
+      'location_name': l['name'],
+      'building_office': l['building'] ?? '',
+      'location_address': l['address'] ?? '',
+      'lat_in': lat,
+      'lng_in': lng,
+      'radius': radius,
+      'shape_type': type,
+      'shape_coords': coords,
+      'version_no': l['versionNo'],
+    };
+  }
+
+  /// The old ORDS rows each old caller expects.
+  static List<Map<String, dynamic>> legacyItems(String kind, Map<String, dynamic> cfg) {
+    final emp = cfg['employee'] is Map ? Map<String, dynamic>.from(cfg['employee'] as Map) : <String, dynamic>{};
+    final shift = todayShift(cfg);
+    final ot = cfg['overtime'] is Map ? cfg['overtime'] as Map : const {};
+    final clockIn = cfg['clockIn'] is Map ? cfg['clockIn'] as Map : const {};
+    final tracking = cfg['tracking'] is Map ? cfg['tracking'] as Map : const {};
+
+    switch (kind) {
+      case 'geofence':
+        return (cfg['locations'] as List? ?? const [])
+            .whereType<Map>()
+            .map((l) => _legacyLocation(Map<String, dynamic>.from(l)))
+            .toList();
+
+      case 'gps_interval':
+        return [
+          {'post_interval_seconds': tracking['intervalSeconds'] ?? 30}
+        ];
+
+      case 'max_ot':
+        final enabled = ot['enabled'] == true;
+        final mins = (ot['dailyCapMinutes'] as num?) ?? 0;
+        return [
+          {'daily_ot_cap': enabled ? mins / 60 : 0}
+        ];
+
+      case 'selfie_policy':
+        final sp = cfg['selfie'] is Map ? cfg['selfie'] as Map : const {};
+        return [
+          {
+            'shift_grace_time': '${sp['clockOutWindowMinutes'] ?? 0}',
+            'shift_notif_count': sp['postShift'] == true ? '1' : '0',   // v10.5 (audit 16): selfie.postShift, not clockOut
+          }
+        ];
+
+      case 'presence':
+        final p = cfg['presenceCheck'] is Map ? cfg['presenceCheck'] as Map : const {};
+        return [
+          {
+            'notif_count': p['enabled'] == true ? (p['checksPerShift'] ?? 0) : 0,
+            'notif_time': '${p['responseMinutes'] ?? 0}MIN',
+            'emp_name': emp['name'] ?? '',
+            'emp_id': emp['code'] ?? '',
+          }
+        ];
+
+      case 'shift':
+        final nowD = DateTime.now();
+        final todayKey = DateTime(nowD.year, nowD.month, nowD.day);
+        final future = <int, Map<String, dynamic>>{};
+        final past = <int, Map<String, dynamic>>{};
+        for (final sh in (cfg['shifts'] as List? ?? const [])) {
+          if (sh is! Map) continue;
+          final date = DateTime.tryParse((sh['date'] ?? '').toString());
+          if (date == null) continue;
+          final breaks = (sh['breaks'] as List? ?? const []).whereType<Map>().toList();
+          final working = (sh['kind'] ?? 'workday').toString() == 'workday';
+          final row = <String, dynamic>{
+            'day_of_week': _dow[date.weekday - 1],
+            'is_working_day': working ? 'Yes' : 'No',
+            'start_time': working ? _hm(sh['start']) : '',
+            'end_time': working ? _hm(sh['end']) : '',
+            'spans_midnight': sh['spansMidnight'] == true ? 'Yes' : 'No',
+            'break_start': breaks.isNotEmpty ? (breaks.first['start'] ?? '').toString() : '',
+            'break_end': breaks.isNotEmpty ? (breaks.first['end'] ?? '').toString() : '',
+          };
+          // Today onwards wins; yesterday only fills a missing weekday.
+          if (date.isBefore(todayKey)) {
+            past[date.weekday] = row;
+          } else {
+            future.putIfAbsent(date.weekday, () => row);
+          }
+        }
+        past.forEach((k, v) => future.putIfAbsent(k, () => v));
+        return future.values.toList();
+
+      case 'routes':
+        final todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
+        // v10.5 (audit 14): only routes allocated for today's weekday (days: 0 = Sunday; none = every day)
+        final weekday = DateTime.now().weekday % 7;
+        bool today(dynamic days) => days is! List || days.isEmpty || days.map((e) => '$e').contains('$weekday');
+        final allocated = (cfg['routes'] as List? ?? const []).whereType<Map>().map((r) {
+          final stops = (r['stops'] as List? ?? const []).whereType<Map>().toList();
+          // v10.5 (audit 14): start and end are the route's own origin / destination (§6); every
+          // stop is a waypoint. Without them (older server) the first / last stop as before.
+          final hasEnds = r['origin'] is Map && r['destination'] is Map;
+          final o = hasEnds ? r['origin'] as Map : (stops.isNotEmpty ? stops.first : const {});
+          final d = hasEnds ? r['destination'] as Map : (stops.length > 1 ? stops.last : o);
+          final mid = hasEnds ? stops : (stops.length > 2 ? stops.sublist(1, stops.length - 1) : <Map>[]);
+          final w = r['window'] is Map ? r['window'] as Map : const {};
+          return <String, dynamic>{
+            'route_id': r['id'],
+            'route_name': r['name'],
+            'route_desc': r['code'] ?? '',
+            'route_status': 'Approved',
+            'status': 'Approved',
+            'route_date': todayStr,
+            'start_time': w['start'] ?? '',
+            'end_time': w['end'] ?? '',
+            'travel_mode': r['travelMode'] ?? 'driving',
+            'route_color': r['color'],
+            'origin_lat': o['lat'],
+            'origin_lng': o['lng'],
+            'origin_address': o['address'] ?? '',
+            'dest_lat': d['lat'],
+            'dest_lng': d['lng'],
+            'dest_address': d['address'] ?? '',
+            'total_waypoints': mid.length,
+            'waypoints': jsonEncode(mid
+                .asMap()
+                .entries
+                .map((e) => {
+              'lat': e.value['lat'],
+              'lng': e.value['lng'],
+              'waypoint_name': 'Stop ${e.key + 1}',
+              'waypoint_address': e.value['address'] ?? '',
+            })
+                .toList()),
+            'polyline': r['polyline'],
+            'buffer_m': r['bufferM'],
+            'days': r['days'],
+          };
+        }).toList();
+        // route visits (Scheduler) use the geometry of any route; the allocation list only today's
+        return [...allocated.where((r) => today(r['days'])), ...routeVisitRows(cfg, allocated)];
+
+      case 'visits':
+        final locs = <String, Map<String, dynamic>>{};
+        for (final l in (cfg['locations'] as List? ?? const []).whereType<Map>()) {
+          locs[(l['id'] ?? '').toString()] = _legacyLocation(Map<String, dynamic>.from(l));
+        }
+        final routeNames = <String, String>{
+          for (final r in (cfg['routes'] as List? ?? const []).whereType<Map>()) (r['id'] ?? '').toString(): (r['name'] ?? '').toString(),
+        };
+        return (cfg['visits'] as List? ?? const []).whereType<Map>().map((v) {
+          final loc = locs[(v['targetId'] ?? '').toString()] ?? const <String, dynamic>{};
+          // v7.1: the place is the location's (or route's) name; v['name'] is the
+          // schedule's title (e.g. "5"), shown under the place.
+          final place = (loc['location_name'] ?? routeNames[(v['targetId'] ?? '').toString()] ?? '').toString();
+          final title = (v['name'] ?? '').toString();
+          return <String, dynamic>{
+            ...loc,
+            'schedule_no': v['id'],
+            'schedule_code': v['scheduleCode'],
+            'target': v['target'],            // v9.1: 'location' | 'route' (Locations vs Routes)
+            'target_id': v['targetId'],
+            'schedule_date': v['date'],
+            'start_time': _hm(v['start']),
+            'end_time': _hm(v['end']),
+            'location_name': place.isNotEmpty ? place : title,
+            'title': place.isNotEmpty && title != place ? title : '',
+          };
+        }).toList();
+
+      case 'visit_status':
+        return const []; // not on the new server; the screen falls back to its local status
+
+      case 'employee':
+        return [
+          {
+            'emp_id': null,
+            'emp_code': emp['code'],
+            'emp_name': emp['name'],
+            'job': emp['designation'],
+            'geo_fencing': emp['geofencing'] == false ? 'no' : 'yes',
+            'company_code': (cfg['company'] is Map ? (cfg['company'] as Map)['code'] : null),
+            'image_url': emp['photoUrl'],
+            'END_TIME': shift == null ? '' : _hm(shift['end']),
+            'ENTRY_TIME': shift == null ? '' : _hm(shift['start']),
+            'OVER_TIME': (ot['enabled'] == true && emp['overtimeEligible'] != false) ? 'yes' : 'no',
+            'SHIFT': (shift != null && shift['spansMidnight'] == true) ? 'Night' : 'Day',
+            'ALLOW_CHECK_IN_BEFORE_SHIFT': '${clockIn['minutesBeforeShift'] ?? 0}MIN',
+            'timekeeper': 'no',
+          }
+        ];
+    }
+    return const [];
+  }
+
+  /// Writes the values the old code reads from SharedPreferences.
+  /// v9.1: planned visits to a ROUTE (Scheduler) show under Routes on their day.
+  /// The route's stops come from /config.routes when the route is also allocated;
+  /// otherwise the row has the name, day and window only ("Scheduled", no navigation).
+  static List<Map<String, dynamic>> routeVisitRows(Map<String, dynamic> cfg, List<Map<String, dynamic>> allocated) {
+    final byId = {for (final r in allocated) '${r['route_id']}': r};
+    return (cfg['visits'] as List? ?? const []).whereType<Map>().where((v) => v['target'] == 'route').map((v) {
+      final base = byId['${v['targetId']}'];
+      return <String, dynamic>{
+        ...?base,
+        'route_id': v['targetId'],
+        'route_name': base?['route_name'] ?? v['name'] ?? 'Route',
+        'route_desc': [v['scheduleCode'], if (base != null && v['name'] != null && v['name'] != base['route_name']) v['name']].whereType<Object>().join(' · '),
+        'route_status': base == null ? 'Scheduled' : 'Approved',
+        'status': base == null ? 'Scheduled' : 'Approved',
+        'route_date': v['date'],
+        'start_time': _hm(v['start']),
+        'end_time': _hm(v['end']),
+        'schedule_no': v['id'],
+        'schedule_code': v['scheduleCode'],
+      };
+    }).toList();
+  }
+
+  static Future<void> applyToLegacyPrefs(Map<String, dynamic> cfg) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final e = legacyItems('employee', cfg).first;
+
+      if ((e['ENTRY_TIME'] as String).isNotEmpty) await prefs.setString('cached_entry_time', e['ENTRY_TIME'] as String);
+      if ((e['END_TIME'] as String).isNotEmpty) await prefs.setString('cached_end_time', e['END_TIME'] as String);
+      await prefs.setString('cached_overtime', e['OVER_TIME'] as String);
+      await prefs.setString('cached_shift', e['SHIFT'] as String);
+      await prefs.setString('cached_shift_type', e['SHIFT'] == 'Night' ? 'Night Shift' : 'Day Shift');
+      await prefs.setString('cached_allow_check_in_before_shift', e['ALLOW_CHECK_IN_BEFORE_SHIFT'] as String);
+      await prefs.setString('geoFencing', e['geo_fencing'] as String);
+
+      final interval = legacyItems('gps_interval', cfg).first['post_interval_seconds'];
+      // v10.2 (D-100): never below 10 s
+      if (interval is num && interval > 0) await prefs.setInt('gps_post_interval_seconds', interval < 10 ? 10 : interval.toInt());
+      // Read by LocationBulkTracker: batch upload interval and the weakest fix accepted.
+      final tracking = cfg['tracking'];
+      if (tracking is Map) {
+        final every = tracking['uploadEverySeconds'];
+        if (every is num && every >= 10) await prefs.setInt('wf_upload_every_seconds', every.toInt());
+        // v10.2 (§21.1): movement gate, turns and the heartbeat while standing still
+        final minD = tracking['minDistanceM'], turn = tracking['turnDegrees'], beat = tracking['heartbeatSeconds'];
+        if (minD is num && minD >= 0) await prefs.setDouble('wf_tracking_min_distance_m', minD.toDouble());
+        if (turn is num && turn > 0) await prefs.setDouble('wf_tracking_turn_degrees', turn.toDouble());
+        if (beat is num && beat >= 10) await prefs.setInt('wf_tracking_heartbeat_seconds', beat.toInt());
+        final maxAcc = tracking['maxAccuracyM'];
+        if (maxAcc is num && maxAcc > 0) await prefs.setDouble('wf_max_accuracy_m', maxAcc.toDouble());
+      }
+
+      await prefs.setString('cached_locations', jsonEncode(legacyItems('geofence', cfg)));
+
+      final schedule = <String, dynamic>{};
+      for (final r in legacyItems('shift', cfg)) {
+        final i = WfConfig._dow.indexOf(r['day_of_week'] as String);
+        if (i < 0) continue;
+        schedule[_dayName[i]] = {
+          'working': r['is_working_day'],
+          'start_time': r['start_time'],
+          'end_time': r['end_time'],
+          'spans_midnight': r['spans_midnight'],
+          'break_start': r['break_start'],
+          'break_end': r['break_end'],
+        };
+      }
+      if (schedule.isNotEmpty) await prefs.setString('cached_shift_schedule', jsonEncode(schedule));
+
+      // v10.5 (audit 11): the open session's automatic clock-out follows the new shift times
+      unawaited(WfShiftClock.arm());
+
+      final allowed = (cfg['company'] is Map ? (cfg['company'] as Map)['allowedTimezones'] : null);
+      if (allowed is List) await prefs.setStringList('wf_allowed_timezones', allowed.map((e) => e.toString()).toList());
+
+      // v9.5: the employee identity for local ids and client refs (also for phones signed in before 9.5)
+      final emp = cfg['employee'];
+      if (emp is Map && emp['id'] != null) await WfIds.set('${emp['id']}', emp['code']?.toString());
+
+      // v10.4 (§23.1): ID and phone formats of the company's country (kept for offline forms)
+      await WfIdentity.apply(cfg['identity']);
+
+      // v10.3 (D-101): how the app connects (API address, live feed, intervals) — kept for offline restarts
+      await WfNetwork.apply(cfg['network']);
+
+      // v10.2 (D-100): the travel the server has running (when nothing of ours is waiting)
+      final travel = cfg['travel'];
+      if (travel is Map) await WfTravel.applyServer(travel['current']);
+
+      final features = cfg['features'];
+      if (features is Map) {
+        await prefs.setString('wf_features', jsonEncode(features));
+        await WfModules.apply(features);   // v8.1: shops / crm / timekeeper only from /config
+      }
+      final app = cfg['app'];
+      if (app is Map) await prefs.setString('wf_app_version_control', jsonEncode(app));
+    } catch (e) {
+      debugPrint('⚠️ [WfConfig] applyToLegacyPrefs: $e');
+    }
+  }
+}
+
+
+/// A position for a clock event (see WfApi._fixFor).
+class _Fix {
+  final double lat;
+  final double lng;
+  final double? accuracy;
+  final bool mock;
+  const _Fix(this.lat, this.lng, this.accuracy, this.mock);
+}
+
+
+// ═════════════════════════════════════════════════════════════════════════════
+// STAGE 2 — employee self-service (Mobile API §17, D-87)
+//
+//   Leave (full day / half day), loans & salary advances, expense claims and
+//   the employee's inbox. Requests are decided by HR in the company portal;
+//   the app shows the state (pending → approved | rejected; withdrawn by the
+//   employee while pending; cancelled by HR; paid / repaid via payroll) and
+//   the approval history.
+//
+//   Every create sends a clientRef made ONCE per draft (WfSelf.newDraftRef):
+//   sending the same draft again returns the first request (duplicate: true),
+//   so a timeout can simply be retried.
+// ═════════════════════════════════════════════════════════════════════════════
+
+/// A refused call: HTTP status + the server's {code, message}.
+class WfApiError implements Exception {
+  final int status;
+  final String code;
+  final String message;
+  /// v10.4: the field the server named (400 VALIDATION_FAILED fields[0].path), e.g. ownerCnic.
+  final String? field;
+  /// v10.8: the whole error body when a screen needs more (CRM 409 POSSIBLE_DUPLICATE candidates).
+  final Map<String, dynamic>? data;
+  const WfApiError(this.status, this.code, this.message, {this.field, this.data});
+  @override
+  String toString() => message;
+}
+
+/// Company plan switches from /config.features (hide what the plan does not have).
+class WfFeatures {
+  static Future<Map<String, dynamic>> all() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('wf_features');
+      if (raw != null) {
+        final j = jsonDecode(raw);
+        if (j is Map) return Map<String, dynamic>.from(j);
+      }
+    } catch (_) {}
+    return const {};
+  }
+
+  /// Leave / loans / expenses default to hidden until /config says otherwise;
+  /// the inbox defaults to shown.
+  static Future<bool> on(String key) async {
+    final f = await all();
+    if (!f.containsKey(key)) return key == 'notifications';
+    return f[key] == true;
+  }
+}
+
+/// Unread inbox count for the bell (from /heartbeat and the inbox calls).
+class WfInbox {
+  static final ValueNotifier<int> unread = ValueNotifier<int>(0);
+  static void setUnread(dynamic v) {
+    final n = v is int ? v : int.tryParse('${v ?? ''}');
+    if (n != null && n >= 0) unread.value = n;
+  }
+}
+
+/// v10.5 (audit MEDIUM): one clientRef per draft — but a NEW one when the employee changed the
+/// request after a failed attempt (the server would otherwise return the first version).
+class WfDraft {
+  String ref = WfApi.newRef();
+  String? _tried;
+  String refFor(List<Object?> fields) {
+    final k = jsonEncode(fields.map((f) => f is DateTime ? f.toIso8601String() : f).toList());
+    if (_tried != null && _tried != k) ref = WfApi.newRef();
+    _tried = k;
+    return ref;
+  }
+}
+
+class WfSelf {
+  WfSelf._();
+
+  /// One per draft: keep it until the request is accepted, then make a new one.
+  static String newDraftRef() => WfApi.newRef();
+
+  /// v10.5 (audit MEDIUM): "Already sent as <code>" when the server answered with the original
+  /// record of this clientRef (duplicate: true, §24); otherwise [fresh].
+  static String sentText(Map<String, dynamic> r, String fresh) =>
+      r['duplicate'] == true ? 'Already sent as ${r['code'] ?? 'an earlier request'} — nothing new was created.' : fresh;
+
+
+  static Map<String, dynamic> _json(http.Response r) {
+    dynamic j;
+    try {
+      j = r.body.isEmpty ? {} : jsonDecode(r.body);
+    } catch (_) {
+      j = {};
+    }
+    if (r.statusCode >= 200 && r.statusCode < 300) {
+      return j is Map ? Map<String, dynamic>.from(j) : <String, dynamic>{'items': j};
+    }
+    final code = j is Map && j['code'] is String ? j['code'] as String : 'HTTP_${r.statusCode}';
+    var msg = j is Map && j['message'] != null ? j['message'].toString() : '';
+    if (j is Map && j['message'] is List) msg = (j['message'] as List).join('\n');
+    if (msg.isEmpty) {
+      msg = switch (r.statusCode) {
+        401 => 'Please sign in again.',
+        403 => 'This is not part of your company’s plan.',
+        404 => 'Not found.',
+        423 => 'Your company account is on hold. Please contact your HR.',
+        426 => 'Please update the app.',
+        _ => 'Something went wrong (${r.statusCode}). Please try again.',
+      };
+    }
+    throw WfApiError(r.statusCode, code, msg);
+  }
+
+  static Future<Map<String, dynamic>> _get(String path) async => _json(await WfApi.get(path));
+  static Future<Map<String, dynamic>> _post(String path, [Object? body]) async => _json(await WfApi.post(path, body ?? {}));
+
+  static String _q(Map<String, String?> q) {
+    final parts = q.entries.where((e) => e.value != null && e.value!.isNotEmpty)
+        .map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value!)}').toList();
+    return parts.isEmpty ? '' : '?${parts.join('&')}';
+  }
+
+  static String day(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+
+  // ── leave ────────────────────────────────────────────────────────────────
+  /// {leaveYear, today, types:[{id, code, name, nameAr, color, description, isPaid,
+  ///  allowHalfDay, document:{required: never|always|above_days, aboveDays}, balance}]}
+  static Future<Map<String, dynamic>> leaveTypes() => _get('/leave/types');
+
+  /// dayPart: full | first_half | second_half →
+  /// {days:[{date, fraction, kind, holiday}], total, isPaid, documentRequired, balance, warnings}
+  static Future<Map<String, dynamic>> leavePreview({required String leaveTypeId, required DateTime from, required DateTime to, String dayPart = 'full'}) =>
+      _post('/leave/preview', {'leaveTypeId': leaveTypeId, 'from': day(from), 'to': day(to), 'dayPart': dayPart});
+
+  static Future<Map<String, dynamic>> leaveCreate({required String clientRef, required String leaveTypeId, required DateTime from,
+      required DateTime to, String dayPart = 'full', required String reason, String? documentFileId}) =>
+      _post('/leave', {'clientRef': clientRef, 'leaveTypeId': leaveTypeId, 'from': day(from), 'to': day(to), 'dayPart': dayPart,
+        'reason': reason, 'documentFileId': documentFileId});
+
+  /// {summary:{total, pending, approved, rejected, approvedDays, pendingDays}, items:[…]}
+  static Future<Map<String, dynamic>> leaveList({String? state, String? year}) => _get('/leave${_q({'state': state, 'year': year})}');
+  static Future<Map<String, dynamic>> leaveGet(String id) => _get('/leave/$id');
+  static Future<Map<String, dynamic>> leaveWithdraw(String id, {String? reason}) => _post('/leave/$id/withdraw', {'reason': reason});
+
+  // ── loans and salary advances ────────────────────────────────────────────
+  /// {currency, decimals, requestsOpen, basicSalary, advance:{maxAmount, percentOfBasic, installments},
+  ///  loan:{maxAmount, monthsOfBasic, maxInstallments}, maxOpen, open, canRequest, blockedReason, firstMonth}
+  static Future<Map<String, dynamic>> loanRules() => _get('/loans/rules');
+
+  /// kind: loan | advance (an advance is one instalment). amount as text, e.g. "15000".
+  static Future<Map<String, dynamic>> loanCreate({required String clientRef, required String kind, required String amount,
+      int? installments, String? startMonth, required String reason}) =>
+      _post('/loans', {'clientRef': clientRef, 'kind': kind, 'amount': amount, 'installments': kind == 'advance' ? 1 : installments,
+        'startMonth': startMonth, 'reason': reason});
+
+  /// {summary:{total, pending, pendingAmount, approvedAmount, rejectedAmount, outstanding, currency}, items:[…]}
+  static Future<Map<String, dynamic>> loanList({String? state}) => _get('/loans${_q({'state': state})}');
+  static Future<Map<String, dynamic>> loanGet(String id) => _get('/loans/$id');
+  static Future<Map<String, dynamic>> loanWithdraw(String id, {String? reason}) => _post('/loans/$id/withdraw', {'reason': reason});
+
+  // ── expense claims ───────────────────────────────────────────────────────
+  /// {currency, categories:[{id, code, name, nameAr, limitPerLine, receipt:{required: never|always|above_amount, aboveAmount}}]}
+  static Future<Map<String, dynamic>> expenseCategories() => _get('/expenses/categories');
+
+  /// lines: [{categoryId, date: DateTime, description, amount: "1200", receiptFileId?}]
+  static Future<Map<String, dynamic>> expenseCreate({required String clientRef, required String title, required List<Map<String, dynamic>> lines}) =>
+      _post('/expenses', {
+        'clientRef': clientRef,
+        'title': title,
+        'lines': [
+          for (final l in lines)
+            {'categoryId': l['categoryId'], 'date': l['date'] is DateTime ? day(l['date'] as DateTime) : l['date'], 'description': l['description'],
+              'amount': l['amount'], 'receiptFileId': l['receiptFileId']},
+        ],
+      });
+
+  /// {summary:{total, pending, pendingAmount, approvedAmount, paidAmount, rejectedAmount, currency}, items:[…]}
+  static Future<Map<String, dynamic>> expenseList({String? state}) => _get('/expenses${_q({'state': state})}');
+  static Future<Map<String, dynamic>> expenseGet(String id) => _get('/expenses/$id');
+  static Future<Map<String, dynamic>> expenseWithdraw(String id, {String? reason}) => _post('/expenses/$id/withdraw', {'reason': reason});
+
+  // ── files: receipts and leave documents (PDF / JPEG / PNG ≤ 5 MB) ────────
+  /// kind: expense_receipt | leave_document | complaint_file | visit_photo. Returns the fileId.
+  static Future<String> uploadDocument(Uint8List bytes, {required String kind, required String fileName}) async {
+    if (bytes.length > 5 * 1024 * 1024) throw const WfApiError(413, 'FILE_TOO_LARGE', 'The file must be 5 MB or smaller.');
+    final h = await WfAuth.headers();
+    h.remove('Content-Type');
+    final req = http.MultipartRequest('POST', Uri.parse('${WfApi.base}/files'))
+      ..headers.addAll(h)
+      ..fields['kind'] = kind
+      ..fields['clientRef'] = WfApi.newRef()
+      ..fields['at'] = WfApi.utcIso(DateTime.now());
+    req.files.add(http.MultipartFile.fromBytes('file', bytes, filename: fileName));
+    http.Response r;
+    try {
+      r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 90)));
+    } on TimeoutException {
+      throw const SocketException('timeout');
+    } on http.ClientException catch (e) {
+      throw SocketException(e.message);
+    }
+    final j = _json(r);
+    return j['fileId'].toString();
+  }
+
+  /// The employee's own leave document / receipt: (bytes, content type).
+  static Future<(Uint8List, String)> download(String path) async {
+    final r = await WfApi.get(path);
+    if (r.statusCode != 200) _json(r);
+    return (r.bodyBytes, r.headers['content-type'] ?? 'application/octet-stream');
+  }
+
+  static Future<(Uint8List, String)> leaveDocument(String id) => download('/leave/$id/document');
+  static Future<(Uint8List, String)> expenseReceipt(String id, int lineNo) => download('/expenses/$id/receipts/$lineNo');
+
+  // ── inbox ────────────────────────────────────────────────────────────────
+  /// {unread, items:[{id, kind, event, title, body, refType, refId, at, readAt}]}
+  /// v10.5 (§24): paging with `before` AND `beforeId` (two notices of the same moment are never skipped).
+  static Future<Map<String, dynamic>> notifications({bool unreadOnly = false, String? before, String? beforeId, int limit = 50}) async {
+    final j = await _get('/notifications${_q({'unread': unreadOnly ? 'true' : null, 'before': before, 'beforeId': beforeId, 'limit': '$limit'})}');
+    WfInbox.setUnread(j['unread']);
+    return j;
+  }
+
+  static Future<void> markRead(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final j = await _post('/notifications/read', {'ids': ids});
+    WfInbox.setUnread(j['unread']);
+  }
+
+  static Future<void> markAllRead() async {
+    final j = await _post('/notifications/read-all');
+    WfInbox.setUnread(j['unread']);
+  }
+
+  // ══ v7 (owner 2026-09-30): the rest of the self-service on our server ═══
+
+  // ── profile (replaces empinfo/get) ───────────────────────────────────────
+  /// {id, code, name, nameAr, designation, department, branch, company, managerName, hiringDate,
+  ///  employmentType, phone, email, idType, idNumber (masked), emergency…, photoUrl, teams:[…]}
+  static Future<Map<String, dynamic>> me() => _get('/me');
+
+  /// v8.1: POST /auth/password (204). The server checks the rules and answers with a message.
+  static Future<void> changePassword({required String current, required String next}) async {
+    _json(await WfApi.post('/auth/password', {'current': current, 'next': next}));
+  }
+
+  // ── my attendance (§18.9) ────────────────────────────────────────────────
+  /// {from, to, summary:{days, present, late, absent, leave, workedMinutes, overtimeMinutes}, items:[{date, status, clockIn, clockOut, workedMinutes, lateMinutes, late, earlyMinutes, overtimeMinutes, overtimeStatus, events}]}
+  static Future<Map<String, dynamic>> attendanceHistory({DateTime? from, DateTime? to}) =>
+      _get('/attendance/history${_q({'from': from == null ? null : day(from), 'to': to == null ? null : day(to)})}');
+
+  // ── payslips (replaces salaryslip/get) ───────────────────────────────────
+  /// {items:[{runId, month, runType, status, currency, gross, deductions, net, lockedAt, paidAt}]}
+  static Future<Map<String, dynamic>> payslips() => _get('/payslips');
+  /// {month, currency, gross, deductions, net, days:{…}, snapshot:{…}, lines:[{kind, label, amount, quantity}]}
+  static Future<Map<String, dynamic>> payslip(String runId) => _get('/payslips/$runId');
+  static Future<(Uint8List, String)> payslipPdf(String runId) => download('/payslips/$runId/pdf');
+
+  // ── complaints (HR cases; replaces gpscomplaint/post) ────────────────────
+  /// type: grievance | harassment (always confidential) | payroll_query | attendance_query | service_request
+  static Future<Map<String, dynamic>> complaintCreate({required String clientRef, required String type, required String subject,
+          required String description, DateTime? incidentDate, List<String> fileIds = const []}) =>
+      _post('/complaints', {
+        'clientRef': clientRef, 'type': type, 'subject': subject, 'description': description,
+        if (incidentDate != null) 'incidentDate': day(incidentDate), if (fileIds.isNotEmpty) 'fileIds': fileIds,
+      });
+  /// {summary:{total, open, resolved, cancelled}, items:[{id, code, type, subject, status, confidential, resolution, submittedAt, history:[…]}]}
+  static Future<Map<String, dynamic>> complaints() => _get('/complaints');
+  static Future<Map<String, dynamic>> complaint(String id) => _get('/complaints/$id');
+
+  // ── suggestions (replaces gpssuggestion/post) ────────────────────────────
+  /// category: workplace | process | safety | wellbeing | customer | other
+  static Future<Map<String, dynamic>> suggestionCreate({required String clientRef, required String category, required String text, bool anonymous = false}) =>
+      _post('/suggestions', {'clientRef': clientRef, 'category': category, 'text': text, 'anonymous': anonymous});
+  /// {items:[{id, code, category, text, status, response, decidedAt, submittedAt}]} (own, not anonymous ones)
+  static Future<Map<String, dynamic>> suggestions() => _get('/suggestions');
+
+  // ── news and policies (replaces gpsnew/get) ──────────────────────────────
+  /// {unread, toAcknowledge, items:[{id, code, kind, title, titleAr, preview, pinned, requiresAck, publishedAt, hasFile, readAt, acknowledgedAt}]}
+  static Future<Map<String, dynamic>> announcements({String? kind}) => _get('/announcements${_q({'kind': kind})}');
+  /// Opening one marks it read. {…, body, bodyAr, fileName, fileType}
+  static Future<Map<String, dynamic>> announcement(String id) => _get('/announcements/$id');
+  static Future<Map<String, dynamic>> announcementAck(String id) => _post('/announcements/$id/acknowledge');
+  static Future<(Uint8List, String)> announcementFile(String id) => download('/announcements/$id/file');
+
+  // ── my team (leaders; replaces attendanceanalytics / gpsattendancereport) ─
+  /// {date, summary:{total, present, late, absent, onLeave, notIn, off, onDuty}, items:[{id, code, name, designation, state, clockIn, clockOut, lateMinutes, onDuty, lastContactAt, battery}]}
+  static Future<Map<String, dynamic>> team({DateTime? date}) => _get('/team${_q({'date': date == null ? null : day(date)})}');
+
+  // ── planned visits: the result (visitId from /config visits[].id) ────────
+  /// outcome: done | not_done | rescheduled (reason required unless done); photos via uploadDocument(kind: 'visit_photo')
+  static Future<Map<String, dynamic>> visitResult({required String visitId, required String clientRef, required String outcome, String? reason,
+          String? notes, List<String> photoFileIds = const [], double? lat, double? lng, DateTime? at}) =>
+      _post('/visits/${Uri.encodeComponent(visitId)}/result', {
+        'clientRef': clientRef, 'outcome': outcome, if (reason != null && reason.isNotEmpty) 'reason': reason,
+        if (notes != null && notes.isNotEmpty) 'notes': notes, if (photoFileIds.isNotEmpty) 'photoFileIds': photoFileIds,
+        'at': WfApi.utcIso(at ?? DateTime.now()), if (lat != null) 'lat': lat, if (lng != null) 'lng': lng,   // v10.5: the time of the tap
+      });
+}
+
+
+// ═════════════════════════════════════════════════════════════════════════════
+// WfGeo — map services through OUR server only (Mobile API §18.10, v7).
+// The app never calls Nominatim, OSRM or the phone's platform geocoder.
+// ═════════════════════════════════════════════════════════════════════════════
+class WfGeoPlace {
+  final double lat;
+  final double lng;
+  final String name;
+  final String address;
+  final bool exhausted;   // the company's map actions are used up: address = coordinates
+  const WfGeoPlace(this.lat, this.lng, this.name, this.address, {this.exhausted = false});
+  static String coords(double lat, double lng) => '${lat.toStringAsFixed(6)}, ${lng.toStringAsFixed(6)}';
+}
+
+class WfRoute {
+  final List<List<double>> path;   // [lat, lng] pairs
+  final double distanceM;
+  final double durationS;
+  const WfRoute(this.path, this.distanceM, this.durationS);
+}
+
+class WfGeo {
+  /// v10.5 (audit MEDIUM): "open in a maps app" without Google — the phone's map app via a geo:
+  /// link (any installed app), else OpenStreetMap in the browser.
+  static Uri mapLink(dynamic lat, dynamic lng) => Uri.parse('geo:$lat,$lng?q=$lat,$lng');
+  static Uri osmLink(dynamic lat, dynamic lng) => Uri.parse('https://www.openstreetmap.org/?mlat=$lat&mlon=$lng#map=17/$lat/$lng');
+
+  /// v10.5 (audit 14): the route line the server sends in /config (Google encoded polyline,
+  /// precision 5) → [[lat, lng], …]. Drawing it costs no metered directions call.
+  static List<List<double>> decodePolyline(String? encoded) {
+    final out = <List<double>>[];
+    if (encoded == null || encoded.isEmpty) return out;
+    int index = 0, lat = 0, lng = 0;
+    try {
+      while (index < encoded.length) {
+        for (var k = 0; k < 2; k++) {
+          int shift = 0, result = 0, b;
+          do {
+            b = encoded.codeUnitAt(index++) - 63;
+            result |= (b & 0x1f) << shift;
+            shift += 5;
+          } while (b >= 0x20);
+          final d = (result & 1) != 0 ? ~(result >> 1) : (result >> 1);
+          if (k == 0) { lat += d; } else { lng += d; }
+        }
+        out.add([lat / 1e5, lng / 1e5]);
+      }
+    } catch (_) {
+      return const [];
+    }
+    return out;
+  }
+
+  WfGeo._();
+  static final Map<String, WfGeoPlace> _memo = {};
+
+  /// POST /geo/reverse. Offline or refused → the coordinates as the address (never throws).
+  static Future<WfGeoPlace> reverse(double lat, double lng) async {
+    final key = '${lat.toStringAsFixed(4)},${lng.toStringAsFixed(4)}';
+    final hit = _memo[key];
+    if (hit != null) return hit;
+    final fallback = WfGeoPlace(lat, lng, '', WfGeoPlace.coords(lat, lng), exhausted: true);
+    if (lat == 0 && lng == 0) return fallback;
+    try {
+      final r = await WfApi.post('/geo/reverse', {'lat': lat, 'lng': lng}).timeout(const Duration(seconds: 12));
+      if (r.statusCode != 200) return fallback;
+      final j = jsonDecode(r.body) as Map;
+      final exhausted = j['exhausted'] == true;
+      final addr = (j['address'] ?? '').toString();
+      final p = WfGeoPlace(lat, lng, (j['name'] ?? '').toString(), exhausted || addr.isEmpty ? WfGeoPlace.coords(lat, lng) : addr,
+          exhausted: exhausted);
+      if (!exhausted) _memo[key] = p;
+      return p;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  /// POST /geo/directions (2–27 points). mode: driving | walking | bicycle | two_wheeler.
+  /// Throws WfApiError (e.g. 409 GEOFENCING_ACTIONS_EXHAUSTED) or SocketException.
+  static Future<WfRoute> directions(List<List<double>> points, {String mode = 'driving'}) async {
+    final r = await WfApi.post('/geo/directions', {
+      'points': [for (final p in points) {'lat': p[0], 'lng': p[1]}],
+      'mode': mode,
+    }).timeout(const Duration(seconds: 25));
+    final j = WfSelf._json(r);
+    return WfRoute(
+      [for (final p in (j['path'] as List? ?? const [])) [(p[0] as num).toDouble(), (p[1] as num).toDouble()]],
+      (j['distanceM'] as num?)?.toDouble() ?? 0,
+      (j['durationS'] as num?)?.toDouble() ?? 0,
+    );
+  }
+
+  /// OSRM-style profile names used by the old screens → our travel modes.
+  static String modeOf(String profile) => switch (profile) {
+        'foot' || 'walking' || 'walk' => 'walking',
+        'bike' || 'bicycle' || 'cycling' => 'bicycle',
+        'motorbike' || 'two_wheeler' => 'two_wheeler',
+        _ => 'driving',
+      };
+}
+
+
+/// One opened map (Mobile API §12): which tiles to show and how to fetch them.
+class WfMapSession {
+  final String provider;          // osm (v10.4: OpenStreetMap only)
+  final String? osmReason;        // null | exhausted | no_key | osm_only (v10.4: always OpenStreetMap)
+  final String tileUrl;           // our server's tile address (Authorization header required)
+  final Map<String, String> headers;
+  final double? homeLat, homeLng;
+  final bool offline;             // /maps/open failed: only tiles already cached on the phone show
+  const WfMapSession(this.provider, this.osmReason, this.tileUrl, this.headers, this.homeLat, this.homeLng,
+      {this.offline = false});
+
+  /// The short note under the map (null = nothing to say).
+  String? get note => offline
+      ? 'Offline — showing map areas already saved on this phone.'
+      : osmReason == 'exhausted'
+          ? 'Your company\'s map views for this month are used up — showing the basic map.'
+          : null;
+}
+
+/// Maps through OUR server only (§12): POST /maps/open once per opened map screen
+/// (one map action, like the portal), tiles from /maps/tiles/{z}/{x}/{y}.png with the
+/// sign-in token. The phone never calls a map service itself. v10.4 (§23.2): OpenStreetMap
+/// only — every map draws with flutter_map and our server's tile proxy; no Google SDK.
+class WfMaps {
+  WfMaps._();
+  static const String _tilePath = '/maps/tiles/{z}/{x}/{y}.png';
+
+  static Future<WfMapSession> open() async {
+    final h = await WfAuth.headers();
+    final headers = <String, String>{if (h['Authorization'] != null) 'Authorization': h['Authorization']!};
+    final fallbackUrl = '${WfApi.base}$_tilePath';
+    try {
+      final r = await WfApi.post('/maps/open', {}).timeout(const Duration(seconds: 12));
+      if (r.statusCode != 200) return WfMapSession('osm', null, fallbackUrl, headers, null, null, offline: true);
+      final j = jsonDecode(r.body) as Map;
+      final home = j['home'] is Map ? j['home'] as Map : const {};
+      final url = (j['tileUrl'] is String && (j['tileUrl'] as String).startsWith(WfApi.base)) ? j['tileUrl'] as String : fallbackUrl;
+      return WfMapSession('${j['provider'] ?? 'osm'}', j['osmReason']?.toString(), url, headers,
+          (home['lat'] as num?)?.toDouble(), (home['lng'] as num?)?.toDouble());
+    } catch (_) {
+      return WfMapSession('osm', null, fallbackUrl, headers, null, null, offline: true);
+    }
+  }
+}
+
+/// App updates (v7): from /config app.latestBuild / storeUrl — no call to the Play Store.
+class WfAppVersion {
+  WfAppVersion._();
+  static Future<Map<String, dynamic>> _app() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('wf_app_version_control');
+      if (raw != null) return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {}
+    return const {};
+  }
+  static Future<bool> updateAvailable(int currentBuild) async {
+    final latest = (await _app())['latestBuild'];
+    return latest is num && latest > currentBuild;
+  }
+  /// v10.5 (§11): an update is REQUIRED only below `minimumBuild` once `forceFrom` has passed
+  /// (the server then answers 426); a newer `latestBuild` alone is a reminder the employee may close.
+  static Future<bool> updateRequired(int currentBuild) async {
+    final a = await _app();
+    final min = a['minimumBuild'];
+    if (min is! num || currentBuild >= min) return false;
+    final from = DateTime.tryParse('${a['forceFrom'] ?? ''}');
+    return from == null || !DateTime.now().toUtc().isBefore(from.toUtc());
+  }
+  static Future<String?> storeUrl() async {
+    final u = (await _app())['storeUrl'];
+    return u is String && u.isNotEmpty ? u : null;
+  }
+}
+
+/// v9.5: who the records belong to — the server's employee id (uuid) and code (EMP-0007).
+/// Set at sign-in and from /config; loaded at app start (main.dart) before anything is recorded.
+class WfIds {
+  WfIds._();
+  static String? employeeId;
+  static String? employeeCode;
+
+  static Future<void> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      employeeId = prefs.getString('wf_employee_id');
+      employeeCode = prefs.getString('wf_employee_code');
+      if (employeeId == null) {
+        final raw = prefs.getString('wf_config');
+        final emp = raw == null ? null : (jsonDecode(raw) as Map)['employee'];
+        if (emp is Map && emp['id'] != null) await set('${emp['id']}', emp['code']?.toString());
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> set(String id, String? code) async {
+    employeeId = id;
+    if (code != null && code.isNotEmpty) employeeCode = code;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('wf_employee_id', id);
+      if (code != null && code.isNotEmpty) await prefs.setString('wf_employee_code', code);
+    } catch (_) {}
+  }
+
+  /// The employee part of a local attendance id: the FULL code (EMP-0007), never cut.
+  /// Without a code (should not happen): the first 8 characters of the employee id.
+  /// Only when neither is known: the old number (behaviour before 9.5).
+  static String attendancePart(String legacyEmpId) {
+    final c = employeeCode?.trim();
+    if (c != null && c.isNotEmpty) return c.replaceAll(RegExp(r'[^A-Za-z0-9-]'), '');
+    final id = employeeId;
+    if (id != null && id.length >= 8) return 'E${id.substring(0, 8)}';
+    return 'EMP-${legacyEmpId.padLeft(2, '0')}';
+  }
+}
+

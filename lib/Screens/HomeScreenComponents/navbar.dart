@@ -10,11 +10,15 @@ import '../../Database/db_helper.dart';                         // ← [ADD]
 import '../../Services/sync_report_service.dart';               // ← [ADD]
 
 import '../attendance_sync_dialog_screen.dart';
+import '../notifications_inbox_screen.dart' show NotificationBell;
 import '../sync_status_card_screen.dart' show SyncController;
 import 'package:intl/intl.dart';
 import '../../Database/util.dart' show emp_id, emp_job;
 import '../../ui/app_ui.dart';
+import '../../AppColors.dart';
+import '../../Services/wf_server.dart';
 
+import '../../ui/app_toast.dart';
 // ── StatefulWidget so we can show loading spinner on the button ──────────────
 class Navbar extends StatefulWidget implements PreferredSizeWidget {
   final String userName;
@@ -28,19 +32,24 @@ class Navbar extends StatefulWidget implements PreferredSizeWidget {
   final String? eyebrow;
   final String? subtitle;
 
+  /// Home screen only: compact header with the employee's avatar (presentation only).
+  final bool homeStyle;
+  static const double homeBannerHeight = 168;
+
   const Navbar({
     super.key,
-    this.userName = 'Ahmed Khan',
-    this.userInitials = 'AK',
+    this.userName = '',
+    this.userInitials = '',
     this.lastSync,
     this.scaffoldKey,
     this.title,
     this.eyebrow,
     this.subtitle,
+    this.homeStyle = false,
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(AppUi.bannerHeight);
+  Size get preferredSize => Size.fromHeight(homeStyle ? homeBannerHeight : AppUi.bannerHeight);
 
   @override
   State<Navbar> createState() => _NavbarState();
@@ -92,8 +101,8 @@ class _NavbarState extends State<Navbar> {
     bool isOnline = false;
     try {
       final Socket socket = await Socket.connect(
-        '1.1.1.1',
-        80,
+        WfServer.host,
+        443,
         timeout: const Duration(seconds: 3),
       );
       socket.destroy();
@@ -104,16 +113,7 @@ class _NavbarState extends State<Navbar> {
 
     if (!isOnline) {
       setState(() => _isSyncing = false);
-      Get.showSnackbar(
-        GetSnackBar(
-          message: 'No internet — sync not possible',
-          duration: const Duration(seconds: 3),
-          backgroundColor: Colors.orange.shade700,
-          icon: const Icon(Icons.wifi_off_rounded, color: Colors.white),
-          borderRadius: 10,
-          margin: const EdgeInsets.all(12),
-        ),
-      );
+      AppToast.show('No internet — sync not possible', tone: AppToast.toneFrom(color: Colors.orange.shade700));
       debugPrint('🌐 [Navbar] Sync skipped — no internet');
       return;
     }
@@ -154,27 +154,9 @@ class _NavbarState extends State<Navbar> {
       final String msg = gpsSynced > 0
           ? 'All data synced ($gpsSynced GPS records)'
           : 'All data synced successfully';
-      Get.showSnackbar(
-        GetSnackBar(
-          message: msg,
-          duration: const Duration(seconds: 3),
-          backgroundColor: const Color(0xFF1F9D78),
-          icon: const Icon(Icons.check_circle_outline_rounded, color: Colors.white),
-          borderRadius: 10,
-          margin: const EdgeInsets.all(12),
-        ),
-      );
+      AppToast.show(msg, tone: AppToast.toneFrom(color: const Color(0xFF1F9D78)));
     } else {
-      Get.showSnackbar(
-        GetSnackBar(
-          message: 'Sync failed — please try again',
-          duration: const Duration(seconds: 3),
-          backgroundColor: Colors.red.shade700,
-          icon: const Icon(Icons.error_outline_rounded, color: Colors.white),
-          borderRadius: 10,
-          margin: const EdgeInsets.all(12),
-        ),
-      );
+      AppToast.show('Sync failed — please try again', tone: AppToast.toneFrom(color: Colors.red.shade700));
     }
   }
 
@@ -184,6 +166,13 @@ class _NavbarState extends State<Navbar> {
     final String id = emp_id.isNotEmpty ? emp_id : '';
     final String job = emp_job.isNotEmpty ? emp_job : '';
     final String sub = [id, job].where((e) => e.isNotEmpty).join(' · ');
+
+    if (widget.homeStyle) {
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: _homeHeader(context, first, sub),
+      );
+    }
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -203,7 +192,18 @@ class _NavbarState extends State<Navbar> {
           },
         ),
         // Sync pill — same source as the Sync Status card (SyncController)
-        action: Obx(() {
+        // Bell (D-87: decisions on leave / loan / expense requests) + sync pill
+        action: _actions(),
+      ),
+    );
+  }
+
+  // ── Shared action slot: notification bell + sync pill ─────────────────────
+  Widget _actions() {
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+        const NotificationBell(),
+        const SizedBox(width: 8),
+        Obx(() {
           final ok = Get.isRegistered<SyncController>();
           final lv = ok ? SyncController.to.lastVerifiedAt.value : '';
           return GestureDetector(
@@ -240,7 +240,154 @@ class _NavbarState extends State<Navbar> {
             ),
           );
         }),
+        ]);
+  }
+
+  // ── Home header (presentation only) ───────────────────────────────────────
+  // Same brand gradient and ring motif as the clock card; compact so the clock
+  // card stays the hero of the page.
+  Widget _homeHeader(BuildContext context, String first, String sub) {
+    final top = MediaQuery.of(context).padding.top;
+    final String initials = widget.userInitials.trim().isEmpty ? '?' : widget.userInitials.trim().toUpperCase();
+    return Container(
+      width: double.infinity,
+      height: Navbar.homeBannerHeight + top,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF0B6B57), Color(0xFF0A5F4D), Color(0xFF083C32)],
+          stops: [0.0, 0.5, 1.0],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.bannerEnd.withOpacity(0.45),
+            blurRadius: 26,
+            spreadRadius: -18,
+            offset: const Offset(0, 12),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+        child: Stack(
+          children: [
+            // soft mint glow — top right (same as the clock card)
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: const Alignment(1.0, -1.0),
+                    radius: 1.1,
+                    colors: [AppColors.bannerGlow.withOpacity(0.30), AppColors.bannerGlow.withOpacity(0.0)],
+                    stops: const [0.0, 0.6],
+                  ),
+                ),
+              ),
+            ),
+            const Positioned(right: -30, top: -40, child: IgnorePointer(child: CustomPaint(size: Size(220, 200), painter: _HomeRingsPainter()))),
+            Padding(
+              padding: EdgeInsets.fromLTRB(18, top + 10, 18, 26),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    height: 44,
+                    child: Row(children: [
+                      BannerIconButton(
+                        icon: Icons.menu_rounded,
+                        tooltip: 'Open menu',
+                        onTap: () {
+                          if (widget.scaffoldKey != null) {
+                            widget.scaffoldKey!.currentState?.openDrawer();
+                          } else {
+                            Scaffold.of(context).openDrawer();
+                          }
+                        },
+                      ),
+                      const Spacer(),
+                      _actions(),
+                    ]),
+                  ),
+                  const Spacer(),
+                  Row(
+                    children: [
+                      // Avatar — initials on a mint ring
+                      Container(
+                        width: 50,
+                        height: 50,
+                        padding: const EdgeInsets.all(2),
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(colors: [Color(0xFF8FE3C6), Color(0xFF3DAF93)]),
+                        ),
+                        child: Container(
+                          alignment: Alignment.center,
+                          decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0A5F4D)),
+                          child: Text(
+                            initials,
+                            style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: 0.5),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '$_greeting · ${DateFormat('EEE d MMM').format(DateTime.now())}'.toUpperCase(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: AppColors.bannerEyebrow),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              first,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -0.3, height: 1.1, color: Colors.white),
+                            ),
+                            if (sub.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                sub,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12.5, color: Colors.white.withOpacity(0.75)),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+class _HomeRingsPainter extends CustomPainter {
+  const _HomeRingsPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = Colors.white.withOpacity(0.07);
+    final c = Offset(size.width - 30, 40);
+    for (final r in const [50.0, 90.0, 130.0, 170.0]) {
+      canvas.drawCircle(c, r, p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

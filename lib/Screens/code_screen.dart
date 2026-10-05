@@ -8,52 +8,33 @@ import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../constants.dart';
 import '../AppColors.dart';
+import '../ui/auth_flow.dart';
 import '../Database/db_helper.dart';
 import '../Repositories/LoginRepositories/login_repository.dart';
 import '../../Services/remote_config_service.dart';
+import '../Services/wf_company_check.dart';
 
-/// Auto-formats company code input as: XX-XXX-XXX-...
-/// e.g. PK-PUN-SKT-MX04
+import '../ui/app_toast.dart';
+/// Company code input: upper-case, no spaces, no automatic dashes.
 class CompanyCodeFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
       TextEditingValue oldValue,
       TextEditingValue newValue,
       ) {
-    // Detect if user is deleting (backspace)
-    final isDeleting = newValue.text.length < oldValue.text.length;
-
-    // Strip dashes + spaces, force uppercase
-    final rawText = newValue.text
-        .replaceAll('-', '')
-        .replaceAll(' ', '')
-        .toUpperCase();
-
-    // Rebuild with auto dashes at positions 2, 5, 8 in raw text
-    // Result pattern: XX-XXX-XXX-...
-    final buffer = StringBuffer();
-    for (int i = 0; i < rawText.length; i++) {
-      if (i == 2 || i == 5 || i == 8) {
-        buffer.write('-');
-      }
-      buffer.write(rawText[i]);
-    }
-
-    // Auto-append trailing dash right after boundary (only while typing, not deleting)
-    if (!isDeleting &&
-        (rawText.length == 2 || rawText.length == 5 || rawText.length == 8)) {
-      buffer.write('-');
-    }
-
-    final formattedText = buffer.toString();
-
+    // Upper-case only, no spaces. No automatic dashes: the code is sent
+    // exactly as typed (e.g. METAX1).
+    final text = newValue.text.replaceAll(' ', '').toUpperCase();
+    final removed = newValue.text.length - text.length;
+    final offset = (newValue.selection.baseOffset - removed).clamp(0, text.length).toInt();
     return TextEditingValue(
-      text: formattedText,
-      selection: TextSelection.collapsed(offset: formattedText.length),
+      text: text,
+      selection: TextSelection.collapsed(offset: offset),
     );
   }
 }
@@ -108,9 +89,8 @@ class _CodeScreenState extends State<CodeScreen>
     connectivitySubscription = Connectivity()
         .onConnectivityChanged
         .listen((results) {
-      final result = results.isNotEmpty ? results.first : ConnectivityResult.none;
       if (mounted) {
-        setState(() => isOffline = result == ConnectivityResult.none);
+        setState(() => isOffline = !results.any((r) => r != ConnectivityResult.none));   // v10.5: any connection counts
       }
     });
   }
@@ -133,25 +113,17 @@ class _CodeScreenState extends State<CodeScreen>
 
   Future<bool> _hasInternet() async {
     try {
-      final result = await InternetAddress.lookup('google.com')
-          .timeout(const Duration(seconds: 5));
-      return result.isNotEmpty && result[0].rawAddress.isNotEmpty;
+      // v10.5 (audit MEDIUM): a connection is enough — the company check itself tells "server not
+      // reached" (a DNS look-up of google.com failed on networks that block Google)
+      final r = await Connectivity().checkConnectivity();
+      return r.any((x) => x != ConnectivityResult.none);
     } catch (_) {
       return false;
     }
   }
 
   void _showSnackBar(String message, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message, style: const TextStyle(color: Colors.white)),
-        backgroundColor: isError ? AppColors.error : AppColors.primary,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        margin: const EdgeInsets.all(16),
-        duration: const Duration(seconds: 3),
-      ),
-    );
+    AppToast.show(message, tone: isError ? ToastTone.error : null);
   }
 
   void _resetLoadingState() {
@@ -189,30 +161,17 @@ class _CodeScreenState extends State<CodeScreen>
       final companyApiUrl = RemoteConfigService.getCompanyValidationUrl(companyCode);
       debugPrint('🔍 Validating company: $companyCode | URL: $companyApiUrl');
 
-      final companyResponse = await http
-          .get(Uri.parse(companyApiUrl))
-          .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
-
-      if (companyResponse.statusCode != 200) {
-        throw Exception('Server unreachable. Please try again later.');
+      // POST /company { "companyCode": ... } (Mobile API v1 §4.1)
+      final result = await WfCompanyCheck.check(companyCode);
+      if (!result.ok) {
+        throw Exception(result.message);
       }
-
-      final Map<String, dynamic> companyData = json.decode(companyResponse.body);
-      final List<dynamic> companies = companyData['items'] ?? [];
-
-      final company = companies.firstWhere(
-            (c) => (c['company_code']?.toString().toUpperCase() ?? '') == companyCode,
-        orElse: () => null,
-      );
-
-      if (company == null) {
-        throw Exception('Company code "$companyCode" not found.');
-      }
+      final Map<String, dynamic> company = result.company!;
 
       // Save company data
       final prefs = await SharedPreferences.getInstance();
-      final String companyName = company['company_name'] ?? 'Unknown';
-      final String workspaceName = company['workspace_name'] ?? 'gps_workforce';
+      final String companyName = company['name']?.toString() ?? 'Unknown';
+      final String workspaceName = 'gps_workforce';
 
       await prefs.setString(prefCompanyCode, companyCode);
       await prefs.setString(prefCompanyName, companyName);
@@ -225,16 +184,25 @@ class _CodeScreenState extends State<CodeScreen>
 
       debugPrint('✅ Company validated: $companyName ($companyCode)');
 
-      // Pre-fetch employees
-      final loginRepository = Get.find<LoginRepository>();
-      await loginRepository.fetchAndCacheEmployeesForCompany(companyCode);
+      // v10.5: no employee list is downloaded any more (the server checks the sign-in)
 
       _showSnackBar('Welcome to $companyName!');
       await Future.delayed(const Duration(milliseconds: 700));
-      if (mounted) Get.toNamed('/permissions');
+      // Skip the three permission screens when location, camera and notifications
+      // are all allowed already (e.g. after "Switch company"); otherwise as before.
+      final bool allGranted = await Permission.location.isGranted &&
+          await Permission.camera.isGranted &&
+          await Permission.notification.isGranted;
+      if (!mounted) return;
+      if (allGranted) {
+        Get.offAllNamed('/login');
+      } else {
+        Get.toNamed('/permissions');
+      }
 
     } catch (e) {
       final errorMsg = e.toString().replaceAll('Exception: ', '');
+      if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() => errorMessage = errorMsg);
       _showSnackBar(errorMsg, isError: true);
     } finally {
@@ -247,33 +215,20 @@ class _CodeScreenState extends State<CodeScreen>
     final size = MediaQuery.of(context).size;
     final isSmallScreen = size.height < 680;
 
-    return Scaffold(
+    return AuthBackdrop(
+      child: Scaffold(
       resizeToAvoidBottomInset: true,
-      backgroundColor: AppColors.surface,
+      backgroundColor: Colors.transparent,
       body: Column(
         children: [
-          AppBanner(
-            eyebrow: 'Step 1 of 2 · Company',
+          const AuthHero(
+            stepIndex: 0,
             title: 'Find your workspace',
             subtitle: 'Enter the code from your administrator',
-            leading: Row(mainAxisSize: MainAxisSize.min, children: [
-              Container(
-                width: 34, height: 34,
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: Image.asset('assets/images/applogo.png', fit: BoxFit.contain),
-              ),
-              const SizedBox(width: 8),
-              const Text('GPS Workforce Monitor',
-                  style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
-            ]),
           ),
           Expanded(
-            child: Transform.translate(
-              offset: const Offset(0, -36),
+            child: Padding(
+              padding: const EdgeInsets.only(top: AuthHero.gap),
               child: FadeTransition(
                 opacity: _fadeAnimation,
                 child: SlideTransition(
@@ -292,24 +247,6 @@ class _CodeScreenState extends State<CodeScreen>
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      'Company code',
-                                      style: TextStyle(
-                                        fontSize: isSmallScreen ? 21 : 24,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppColors.textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      'Enter the unique code provided by your company',
-                                      style: TextStyle(
-                                        fontSize: 13.5,
-                                        color: AppColors.textSecondary.withOpacity(0.85),
-                                        height: 1.4,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 32),
                                     _buildLabel('COMPANY CODE'),
                                     const SizedBox(height: 8),
                                     TextFormField(
@@ -328,40 +265,41 @@ class _CodeScreenState extends State<CodeScreen>
                                           letterSpacing: 1,
                                         ),
                                         filled: true,
-                                        fillColor: const Color(0xFFF4F6F5),
-                                        prefixIcon: const Icon(
+                                        fillColor: AppColors.inputFill,
+                                        prefixIcon: Icon(
                                           Icons.business_rounded,
                                           color: AppColors.cyan,
                                         ),
                                         border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(14),
+                                          borderRadius: BorderRadius.circular(16),
                                           borderSide: BorderSide(
                                             color: AppColors.divider,
                                             width: 1.3,
                                           ),
                                         ),
                                         enabledBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(14),
+                                          borderRadius: BorderRadius.circular(16),
                                           borderSide: BorderSide(
                                             color: AppColors.divider,
                                             width: 1.3,
                                           ),
                                         ),
                                         focusedBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(14),
-                                          borderSide: const BorderSide(
+                                          borderRadius: BorderRadius.circular(16),
+                                          borderSide: BorderSide(
                                             color: AppColors.cyan,
                                             width: 2.2,
                                           ),
                                         ),
                                         errorBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(14),
-                                          borderSide: const BorderSide(
+                                          borderRadius: BorderRadius.circular(16),
+                                          borderSide: BorderSide(
                                             color: AppColors.error,
                                             width: 1.8,
                                           ),
                                         ),
                                         errorText: errorMessage,
+                                        errorMaxLines: 3,
                                         contentPadding: const EdgeInsets.symmetric(
                                           horizontal: 18,
                                           vertical: 18,
@@ -372,7 +310,7 @@ class _CodeScreenState extends State<CodeScreen>
                                           ? 'Company code is required'
                                           : null,
                                     ),
-                                    const SizedBox(height: 40),
+                                    const SizedBox(height: 22),
                                     SizedBox(
                                       width: double.infinity,
                                       height: 56,
@@ -382,16 +320,17 @@ class _CodeScreenState extends State<CodeScreen>
                                               ? null
                                               : AppColors.brandGradient,
                                           color: isOffline
-                                              ? const Color(0xFFE1E9FB)
+                                              ? AppColors.neutralBg
                                               : null,
-                                          borderRadius: BorderRadius.circular(16),
+                                          borderRadius: BorderRadius.circular(999),
                                           boxShadow: isOffline
                                               ? []
                                               : [
                                             BoxShadow(
-                                              color: AppColors.cyan.withOpacity(0.45),
-                                              blurRadius: 20,
-                                              offset: const Offset(0, 8),
+                                              color: AppColors.bannerEnd.withOpacity(0.40),
+                                              blurRadius: 22,
+                                              spreadRadius: -8,
+                                              offset: const Offset(0, 10),
                                             ),
                                           ],
                                         ),
@@ -405,9 +344,7 @@ class _CodeScreenState extends State<CodeScreen>
                                             foregroundColor: isOffline
                                                 ? AppColors.textSecondary
                                                 : Colors.white,
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.circular(16),
-                                            ),
+                                            shape: const StadiumBorder(),
                                           ),
                                           child: isLoading
                                               ? const SizedBox(
@@ -471,11 +408,14 @@ class _CodeScreenState extends State<CodeScreen>
                             message: 'No internet connection. Connect to Wi-Fi or mobile data to verify.',
                           ),
                         ],
-                        const SizedBox(height: 12),
-                        const AppInfoBanner(
-                          icon: Icons.info_outline_rounded,
-                          tone: InfoTone.success,
-                          message: 'Your company code links this app to your organization’s attendance policies and work sites.',
+                        const SizedBox(height: 18),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text(
+                            'Your company code links this app to your organization’s attendance policies and work sites.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12.5, height: 1.5, color: Colors.white.withOpacity(0.7)),
+                          ),
                         ),
                       ],
                     ),
@@ -486,7 +426,7 @@ class _CodeScreenState extends State<CodeScreen>
           ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _buildLabel(String text) {

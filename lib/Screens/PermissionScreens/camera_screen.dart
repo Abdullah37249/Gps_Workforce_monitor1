@@ -3,276 +3,6 @@
 // import '../../AppColors.dart';
 // import 'package:flutter/material.dart';
 import '../../ui/app_ui.dart';
-// import 'package:get/get.dart';
-// import 'package:permission_handler/permission_handler.dart';
-// import '../../constants.dart';
-//
-// class CameraScreen extends StatelessWidget {
-//   final VoidCallback? onNext;
-//
-//   const CameraScreen({super.key, this.onNext});
-//
-//   @override
-//   Widget build(BuildContext context) {
-//     return Scaffold(
-//       body: Stack(
-//         children: [
-//           // ── Full-screen gradient background ──────────────────────────
-//           Container(
-//             decoration: const BoxDecoration(
-//               gradient: LinearGradient(
-//                 colors: [AppColors.cyan, AppColors.greenTeal],
-//                 begin: Alignment.topLeft,
-//                 end: Alignment.bottomRight,
-//               ),
-//             ),
-//           ),
-//
-//           // ── Subtle circle decorations on background ──────────────────
-//           Positioned(
-//             top: -80,
-//             left: -80,
-//             child: Container(
-//               width: 260,
-//               height: 260,
-//               decoration: BoxDecoration(
-//                 shape: BoxShape.circle,
-//                 color: Colors.white.withOpacity(0.07),
-//               ),
-//             ),
-//           ),
-//           Positioned(
-//             bottom: 60,
-//             right: -60,
-//             child: Container(
-//               width: 200,
-//               height: 200,
-//               decoration: BoxDecoration(
-//                 shape: BoxShape.circle,
-//                 color: Colors.white.withOpacity(0.06),
-//               ),
-//             ),
-//           ),
-//           Positioned(
-//             top: 160,
-//             right: 30,
-//             child: Container(
-//               width: 60,
-//               height: 60,
-//               decoration: BoxDecoration(
-//                 shape: BoxShape.circle,
-//                 color: Colors.white.withOpacity(0.10),
-//               ),
-//             ),
-//           ),
-//
-//           // ── Main content ─────────────────────────────────────────────
-//           SafeArea(
-//             child: Column(
-//               children: [
-//                 // ── Top header area ─────────────────────────────────
-//                 Expanded(
-//                   flex: 3,
-//                   child: Column(
-//                     crossAxisAlignment: CrossAxisAlignment.stretch,
-//                     children: [
-//                       // ── Icon + Title centered in gradient area ───
-//                       Expanded(
-//                         child: Column(
-//                           mainAxisAlignment: MainAxisAlignment.center,
-//                           children: [
-//                             Container(
-//                               padding: const EdgeInsets.all(28),
-//                               decoration: BoxDecoration(
-//                                 color: Colors.white.withOpacity(0.20),
-//                                 shape: BoxShape.circle,
-//                                 border: Border.all(
-//                                     color: Colors.white.withOpacity(0.40),
-//                                     width: 2.5),
-//                                 boxShadow: [
-//                                   BoxShadow(
-//                                     color: Colors.black.withOpacity(0.12),
-//                                     blurRadius: 24,
-//                                     offset: const Offset(0, 10),
-//                                   ),
-//                                 ],
-//                               ),
-//                               child: const Icon(
-//                                 Icons.camera_alt_rounded,
-//                                 size: 64,
-//                                 color: Colors.white,
-//                               ),
-//                             ),
-//                             const SizedBox(height: 20),
-//                             const Text(
-//                               'Camera Permission',
-//                               style: TextStyle(
-//                                 fontSize: 25,
-//                                 fontWeight: FontWeight.w700,
-//                                 color: Colors.white,
-//                                 letterSpacing: 0.2,
-//                               ),
-//                             ),
-//                             const SizedBox(height: 4),
-//                             Text(
-//                               'Grant access to continue',
-//                               style: TextStyle(
-//                                 fontSize: 13,
-//                                 color: Colors.white.withOpacity(0.75),
-//                                 fontWeight: FontWeight.w400,
-//                               ),
-//                             ),
-//                           ],
-//                         ),
-//                       ),
-//                     ],
-//                   ),
-//                 ),
-//
-//                 // ── White bottom sheet card ─────────────────────────
-//                 Expanded(
-//                   flex: 4,
-//                   child: Container(
-//                     width: double.infinity,
-//                     decoration: const BoxDecoration(
-//                       color: Colors.white,
-//                       borderRadius:
-//                       BorderRadius.vertical(top: Radius.circular(32)),
-//                     ),
-//                     child: SingleChildScrollView(
-//                       padding: const EdgeInsets.fromLTRB(28, 32, 28, 24),
-//                       child: Column(
-//                         crossAxisAlignment: CrossAxisAlignment.center,
-//                         children: [
-//                           const Text(
-//                             'Allow Camera Access',
-//                             style: TextStyle(
-//                               fontSize: 22,
-//                               fontWeight: FontWeight.w800,
-//                               color: AppColors.textPrimary,
-//                             ),
-//                           ),
-//                           const SizedBox(height: 6),
-//
-//                           // ── Accent divider ──────────────────────────
-//                           Container(
-//                             width: 32,
-//                             height: 3,
-//                             decoration: BoxDecoration(
-//                               color: AppColors.cyan,
-//                               borderRadius: BorderRadius.circular(2),
-//                             ),
-//                           ),
-//
-//                           SizedBox(height: 14),
-//
-//                           Center(
-//                             child: Text(
-//                               'Allow access to use the camera feature.\nThis helps you capture photos.',
-//                               textAlign: TextAlign.center,
-//                               style: TextStyle(
-//                                 fontSize: 14,
-//                                 color: AppColors.textSecondary.withOpacity(0.8),
-//                                 height: 1.6,
-//                               ),
-//                             ),
-//                           ),
-//
-//                           SizedBox(height: 36),
-//
-//                           // ── Allow Button ────────────────────────────
-//                           SizedBox(
-//                             width: double.infinity,
-//                             height: 54,
-//                             child: DecoratedBox(
-//                               decoration: BoxDecoration(
-//                                 gradient: AppColors.brandGradient,
-//                                 borderRadius: BorderRadius.circular(14),
-//                                 boxShadow: [
-//                                   BoxShadow(
-//                                     color: AppColors.cyan.withOpacity(0.40),
-//                                     blurRadius: 18,
-//                                     offset: const Offset(0, 6),
-//                                   ),
-//                                 ],
-//                               ),
-//                               child: ElevatedButton(
-//                                 onPressed: () async {
-//                                   PermissionStatus status =
-//                                   await Permission.camera.request();
-//                                   if (status.isGranted) {
-//                                     onNext?.call();
-//                                   } else {
-//                                     Get.snackbar(
-//                                       'Permission Required',
-//                                       'Please enable camera access in settings.',
-//                                       snackPosition: SnackPosition.BOTTOM,
-//                                       backgroundColor: AppColors.error,
-//                                       colorText: Colors.white,
-//                                     );
-//                                   }
-//                                 },
-//                                 style: ElevatedButton.styleFrom(
-//                                   backgroundColor: Colors.transparent,
-//                                   shadowColor: Colors.transparent,
-//                                   foregroundColor: Colors.white,
-//                                   shape: RoundedRectangleBorder(
-//                                     borderRadius: BorderRadius.circular(14),
-//                                   ),
-//                                 ),
-//                                 child: const Row(
-//                                   mainAxisAlignment: MainAxisAlignment.center,
-//                                   children: [
-//                                     Text(
-//                                       'Allow',
-//                                       style: TextStyle(
-//                                         fontSize: 16,
-//                                         fontWeight: FontWeight.w700,
-//                                         letterSpacing: 0.3,
-//                                       ),
-//                                     ),
-//                                     SizedBox(width: 8),
-//                                     Icon(Icons.arrow_forward_rounded, size: 18),
-//                                   ],
-//                                 ),
-//                               ),
-//                             ),
-//                           ),
-//
-//                           const SizedBox(height: 16),
-//
-//                           // ── Footer ───────────────────────────────────
-//                           Row(
-//                             mainAxisAlignment: MainAxisAlignment.center,
-//                             children: [
-//                               Icon(Icons.lock_outline_rounded,
-//                                   size: 12,
-//                                   color:
-//                                   AppColors.textSecondary.withOpacity(0.5)),
-//                               const SizedBox(width: 5),
-//                               Text(
-//                                 'Secured & Encrypted Connection',
-//                                 style: TextStyle(
-//                                   fontSize: 11,
-//                                   color:
-//                                   AppColors.textSecondary.withOpacity(0.5),
-//                                 ),
-//                               ),
-//                             ],
-//                           ),
-//                         ],
-//                       ),
-//                     ),
-//                   ),
-//                 ),
-//               ],
-//             ),
-//           ),
-//         ],
-//       ),
-//     );
-//   }
-// }
 
 ////responsive
 import 'package:flutter/material.dart';
@@ -280,8 +10,10 @@ import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../AppColors.dart';
+import '../../ui/auth_flow.dart';
 import '../../constants.dart';
 
+import '../../ui/app_toast.dart';
 class CameraScreen extends StatelessWidget {
   final VoidCallback? onNext;
 
@@ -292,75 +24,73 @@ class CameraScreen extends StatelessWidget {
     final size = MediaQuery.of(context).size;
     final isSmallScreen = size.height < 680;
 
-    return Scaffold(
-      backgroundColor: AppColors.surface,
+    return AuthBackdrop(
+      child: Scaffold(
+      backgroundColor: Colors.transparent,
       body: Column(
         children: [
-          const AppBanner(
-            eyebrow: 'Permissions · Camera',
+          const AuthHero(
+            stepIndex: 2,
             title: 'Camera access',
             subtitle: 'Selfie verification and photo attachments',
           ),
           Expanded(
-            child: Transform.translate(
-              offset: const Offset(0, -36),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: ClipRRect(
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+            child: Padding(
+              padding: const EdgeInsets.only(top: AuthHero.gap),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 64),
+                child: Align(
+                  alignment: Alignment.topCenter,
                   child: Container(
                     width: double.infinity,
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.vertical(
-                        top: Radius.circular(40),
-                      ),
+                    decoration: BoxDecoration(
+                      color: AppColors.cardBg,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: AppColors.divider),
+                      boxShadow: AppUi.liftShadow,
                     ),
-                    child: SingleChildScrollView(
+                    child: Padding(
                       padding: EdgeInsets.fromLTRB(
                         28,
-                        isSmallScreen ? 28 : 36,
-                        28,
-                        32,
+                        isSmallScreen ? 24 : 30,
+                        24,
+                        26,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
+                          // Professional icon (replaces the thin accent line)
+                          Container(
+                            width: 68,
+                            height: 68,
+                            decoration: BoxDecoration(
+                              gradient: AppColors.brandGradient,
+                              borderRadius: BorderRadius.circular(22),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.bannerEnd.withOpacity(0.30),
+                                  blurRadius: 18,
+                                  spreadRadius: -6,
+                                  offset: const Offset(0, 10),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(Icons.photo_camera_rounded, size: 32, color: Colors.white),
+                          ),
+
+                          const SizedBox(height: 16),
                           Text(
-                            'Allow Camera Access',
+                            'Why we need your camera',
                             style: TextStyle(
-                              fontSize: isSmallScreen ? 21 : 23,
+                              fontSize: isSmallScreen ? 19 : 20,
                               fontWeight: FontWeight.w800,
                               color: AppColors.textPrimary,
                             ),
                           ),
-                          const SizedBox(height: 8),
-
-                          // Professional icon (replaces the thin accent line)
-                          Container(
-                            width: 56,
-                            height: 56,
-                            decoration: BoxDecoration(
-                              color: AppColors.tealSurface,
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(color: AppColors.tealTint, width: 1.5),
-                            ),
-                            child: Icon(Icons.photo_camera_rounded, size: 28, color: AppColors.tealLight),
-                          ),
-
-                          const SizedBox(height: 20),
-
-                          Text(
-                            'We need camera access to capture photos and support attendance & verification features.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              height: 1.65,
-                              color: AppColors.textSecondary.withOpacity(0.85),
-                            ),
-                          ),
-
-                          const SizedBox(height: 40),
+                          const SizedBox(height: 16),
+                          
+                          const PermissionReasons(items: [(Icons.face_rounded, 'Attendance selfie check'), (Icons.storefront_rounded, 'Shop and visit photos'), (Icons.attach_file_rounded, 'Photos on your requests')]),
+                          const SizedBox(height: 24),
 
                           // Allow Button
                           SizedBox(
@@ -369,10 +99,11 @@ class CameraScreen extends StatelessWidget {
                             child: DecoratedBox(
                               decoration: BoxDecoration(
                                 gradient: AppColors.brandGradient,
-                                borderRadius: BorderRadius.circular(16),
+                                borderRadius: BorderRadius.circular(999),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: AppColors.cyan.withOpacity(0.45),
+                                    color: AppColors.bannerEnd.withOpacity(0.40),
+                                    spreadRadius: -8,
                                     blurRadius: 22,
                                     offset: const Offset(0, 8),
                                   ),
@@ -385,7 +116,7 @@ class CameraScreen extends StatelessWidget {
                                   if (status.isGranted) {
                                     onNext?.call();
                                   } else if (status.isPermanentlyDenied) {
-                                    Get.snackbar(
+                                    AppToast.getSnackbar(
                                       'Permission denied',
                                       'Please enable Camera permission from Settings.',
                                       snackPosition: SnackPosition.BOTTOM,
@@ -395,7 +126,7 @@ class CameraScreen extends StatelessWidget {
                                     );
                                     await openAppSettings();
                                   } else {
-                                    Get.snackbar(
+                                    AppToast.getSnackbar(
                                       'Permission required',
                                       'Camera access is needed to continue.',
                                       snackPosition: SnackPosition.BOTTOM,
@@ -408,9 +139,7 @@ class CameraScreen extends StatelessWidget {
                                   backgroundColor: Colors.transparent,
                                   shadowColor: Colors.transparent,
                                   foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
+                                  shape: const StadiumBorder(),
                                 ),
                                 child: const Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
@@ -462,6 +191,6 @@ class CameraScreen extends StatelessWidget {
           ),
         ],
       ),
-    );
+    ));
   }
 }

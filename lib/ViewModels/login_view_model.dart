@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../Screens/device_not_authorized_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,8 @@ import '../Services/biometric_service.dart';
 import '../Services/fcm_service.dart';
 import '../constants.dart';
 import '../ViewModels/attendance_view_model.dart';
+import '../Services/wf_wipe.dart';
+import '../Services/wf_saved_login.dart';
 
 class LoginViewModel extends GetxController {
   final LoginRepository _loginRepository = Get.find<LoginRepository>();
@@ -47,6 +50,8 @@ class LoginViewModel extends GetxController {
   @override
   void onInit() {
     super.onInit();
+    // v9.6 (D-96): earlier versions kept the biometric password in plain preferences — removed
+    SharedPreferences.getInstance().then((p) { p.remove(prefBiometricPassword); p.remove(prefBiometricUserId); });
     _loadCurrentCompany();
     _loadBiometricState();
     _loadTimekeeperState();
@@ -131,11 +136,13 @@ class LoginViewModel extends GetxController {
         currentUser.value = employee;
 
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(prefUserId,          employeeId);
+        // v10.5 (audit 9): the code as the server knows it (not the typed text)
+        await prefs.setString(prefUserId,          prefs.getString('wf_employee_code') ?? employeeId);
+        await WfSavedLogin.setLastCode(employeeId);   // v9.6: filled in again after any sign-out
         await prefs.setString(prefUserName,        employee.emp_name ?? '');
         await prefs.setString(prefUserDesignation, employee.job ?? '');
         await prefs.setInt('emp_id',               employee.emp_id ?? 0);
-        await prefs.setBool(prefIsAuthenticated,   true);
+        // v10.5 (audit 8): isAuthenticated is set when the consent notice is accepted (LocationConsentDialog)
         await prefs.setString('last_login_at', DateTime.now().toIso8601String());
         await prefs.setString('geoFencing',        employee.geo_fencing ?? '');
 
@@ -151,8 +158,8 @@ class LoginViewModel extends GetxController {
         // Truthy values: 'yes', '1', 'true'
         final rawTk  = (employee.timekeeper ?? '').toString().trim().toLowerCase();
         final hasTk  = rawTk == 'yes' || rawTk == '1' || rawTk == 'true';
-        isTimekeeper.value = hasTk;
-        await prefs.setBool(prefIsTimekeeper, hasTk);
+        // v8.1: TimeKeeper comes only from /config.features.timekeeper (WfModules.apply).
+        debugPrint('⏱️ [TIMEKEEPER] employee field ignored: $hasTk');
         debugPrint('⏱️ [TIMEKEEPER] raw="$rawTk"  granted=$hasTk');
         // ─────────────────────────────────────────────────────────────────
 
@@ -209,8 +216,8 @@ class LoginViewModel extends GetxController {
 
         // ── Fetch & cache wager detail at login time ───────────────────────
         // So WagersDetailScreen can show data even with no internet later.
-        _loginRepository
-            .fetchAndCacheWagers(employeeId, currentCompanyCode.value)
+        // v8.1: no wager cache (TimeKeeper hidden until built on our server)
+        Future<bool>.value(false)
             .then((ok) => debugPrint(ok
             ? '✅ [LoginVM] Wager detail cached for offline use'
             : '⚠️ [LoginVM] Wager detail cache skipped (no response/offline)'))
@@ -228,7 +235,13 @@ class LoginViewModel extends GetxController {
               'Please check your Employee ID or contact your administrator.';
           break;
         case LoginStatus.wrongPassword:
-          loginError.value = 'Incorrect password. Please try again.';
+          loginError.value = 'Wrong employee code or password.';
+          // v9.6: the remembered password is wrong (changed by HR / the employee) → removed at once
+          if ((await WfSavedLogin.passwordFor(employeeId)) == password) {
+            await WfSavedLogin.forget();
+            isBiometricEnabled.value = false;
+            loginError.value = 'The saved password is no longer correct and was removed. Please type your password.';
+          }
           break;
         case LoginStatus.noCompany:
           loginError.value = 'Company code not set. Please go back and enter your company code.';
@@ -242,7 +255,13 @@ class LoginViewModel extends GetxController {
           loginError.value = 'Could not connect to the server. Please check your internet connection and try again.';
           break;
         case LoginStatus.deviceConflict:
-          loginError.value = 'This account is already logged in on another device.\nPlease log out from that device first.';
+          // v7: this phone is not authorized — a clear screen with what to tell the administrator
+          loginError.value = result.errorMessage ??
+              'This phone is not authorized for your account. Ask your administrator to authorize this phone.';
+          Get.to(() => DeviceNotAuthorizedScreen(message: loginError.value, rejected: result.code == 'DEVICE_REJECTED'));
+          break;
+        case LoginStatus.serverMessage:
+          loginError.value = result.errorMessage ?? 'Login failed. Please try again.';
           break;
         default:
           loginError.value = 'Login failed. Please try again.';
@@ -263,22 +282,9 @@ class LoginViewModel extends GetxController {
   String getHomeRoute() => routeHome;
 
   Future<void> logout() async {
-    // FCM: clear local token bookkeeping only (backend row is kept —
-    // existing backend design, no delete API). Next login POSTs afresh.
-    if (FcmService.isRegistered) {
-      await FcmService.instance.onLogout();
-    }
-    final prefs = await SharedPreferences.getInstance();
-    await LoginRepository.clearSessionKeys(prefs); // session keys only
-
-    currentUser.value  = null;
-    isTimekeeper.value = false;                  // ← reset observable
-    isCrmEnabled.value = false;                  // ← reset observable
-    isShopVisitEnabled.value = false;            // ← reset observable
-    _cachedEmpId       = '';
-    _cachedPassword    = '';
-
-    Get.offAllNamed(routeCodeScreen);
+    // v9.3 (§19.8): one full sign-out for every path (ends the server session, deletes
+    // everything of the employee, re-creates the controllers, opens the company-code screen)
+    await WfWipe.signOutAndWipe(tellServer: true);
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -286,8 +292,7 @@ class LoginViewModel extends GetxController {
   // ══════════════════════════════════════════════════════════════════════════
 
   Future<void> _loadBiometricState() async {
-    final prefs = await SharedPreferences.getInstance();
-    isBiometricEnabled.value = prefs.getBool(prefBiometricEnabled) ?? false;
+    isBiometricEnabled.value = await WfSavedLogin.biometricOn();   // v9.6: secure storage
     biometricModality.value  = await BiometricService.getPrimaryModality();
     debugPrint('🔏 Biometric enabled: ${isBiometricEnabled.value}');
     debugPrint('🔏 Biometric modality: ${biometricModality.value}');
@@ -301,7 +306,11 @@ class LoginViewModel extends GetxController {
     }
   }
 
+  /// 'both' = Android phone with face and fingerprint (see WfSavedLogin.biometricKind).
+  String? _bioKind;
+
   String get _authReason {
+    if (_bioKind == 'both') return 'Use your fingerprint or face to sign in';
     switch (biometricModality.value) {
       case BiometricModality.face:        return 'Look at your phone to sign in';
       case BiometricModality.fingerprint: return 'Scan your fingerprint to sign in';
@@ -317,74 +326,58 @@ class LoginViewModel extends GetxController {
     }
   }
 
+  /// v9.6: fingerprint / face unlocks the password kept in secure storage (never preferences).
   Future<String> enableBiometricLogin({BiometricModality? chosenModality}) async {
     biometricModality.value = chosenModality ?? await BiometricService.getPrimaryModality();
-
-    final available = await BiometricService.isAvailable();
-    if (!available) {
-      final lbl = biometricModality.value == BiometricModality.face ? 'Face ID' : 'biometric authentication';
-      return 'Your device does not support $lbl, or no biometric has been enrolled in device settings.';
+    final policy = await WfSignInPolicy.load();
+    if (!policy.biometric || !policy.rememberPassword) return 'Your company does not allow fingerprint / face sign-in.';
+    if (await WfSavedLogin.biometricKind() == null) {
+      return 'This phone has no screen lock or no fingerprint / face enrolled. Set one up in the phone settings first.';
     }
-
     if (_cachedEmpId.isEmpty || _cachedPassword.isEmpty) {
       return 'Session credentials unavailable. Please log out and sign in with your password once, then try again.';
     }
-
-    final verified = await BiometricService.authenticate(reason: _enableReason);
-    if (!verified) {
+    if (!await WfSavedLogin.unlock(_enableReason)) {
       return biometricModality.value == BiometricModality.face
           ? 'Face verification failed or was cancelled.'
           : 'Fingerprint verification failed or was cancelled.';
     }
-
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(prefBiometricEnabled,   true);
-    await prefs.setString(prefBiometricUserId,   _cachedEmpId);
-    await prefs.setString(prefBiometricPassword, _cachedPassword);
+    await WfSavedLogin.save(_cachedEmpId, _cachedPassword);
+    await WfSavedLogin.setBiometric(true);
     isBiometricEnabled.value = true;
-
-    debugPrint('✅ $biometricLabel login enabled for: $_cachedEmpId');
     return '';
   }
 
   Future<void> disableBiometricLogin() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(prefBiometricEnabled);
-    await prefs.remove(prefBiometricUserId);
-    await prefs.remove(prefBiometricPassword);
+    await WfSavedLogin.setBiometric(false);
     isBiometricEnabled.value = false;
-    debugPrint('🚫 $biometricLabel login disabled');
   }
 
   Future<bool> loginWithBiometric() async {
     try {
       loginError.value        = '';
       biometricModality.value = await BiometricService.getPrimaryModality();
-
-      final authenticated = await BiometricService.authenticate(reason: _authReason);
-      if (!authenticated) {
-        loginError.value = biometricModality.value == BiometricModality.face
-            ? 'Face ID authentication was cancelled or failed.'
-            : 'Biometric authentication was cancelled or failed.';
-        return false;
-      }
-
-      final prefs    = await SharedPreferences.getInstance();
-      final empId    = prefs.getString(prefBiometricUserId)   ?? '';
-      final password = prefs.getString(prefBiometricPassword) ?? '';
-
-      if (empId.isEmpty || password.isEmpty) {
+      _bioKind = await WfSavedLogin.biometricKind();
+      final code = await WfSavedLogin.lastCode() ?? '';
+      final password = code.isEmpty ? null : await WfSavedLogin.passwordFor(code);
+      if (password == null || !await WfSavedLogin.biometricOn()) {
         await disableBiometricLogin();
-        loginError.value = '$biometricLabel session expired. Please sign in with your password.';
+        loginError.value = 'Please sign in with your password.';
         return false;
       }
-
-      debugPrint('🔓 $biometricLabel login for: $empId');
-      return await login(empId, password);
-    } catch (e) {
+      if (!await WfSavedLogin.unlock(_authReason)) {
+        loginError.value = _bioKind == 'both'
+            ? 'Fingerprint / face authentication was cancelled or failed.'
+            : biometricModality.value == BiometricModality.face
+            ? 'Face authentication was cancelled or failed.'
+            : 'Fingerprint authentication was cancelled or failed.';
+        return false;
+      }
+      return await login(code, password);   // the stored password goes only to /auth/sign-in
+    } catch (_) {
       loginError.value = '$biometricLabel authentication failed. Please try again.';
-      debugPrint('❌ loginWithBiometric error: $e');
       return false;
     }
   }
+
 }

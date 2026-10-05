@@ -1,9 +1,12 @@
+import 'dart:async';
+import '../Database/util.dart' show loadEmployeeData;
 import 'package:GPS_Workforce_Monitor/Screens/schedule_hub_screen.dart';
 
 import 'package:GPS_Workforce_Monitor/Screens/schedule_screen.dart';
 import 'package:GPS_Workforce_Monitor/Screens/sync_status_card_screen.dart';
 import 'package:GPS_Workforce_Monitor/Screens/task_screen.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
@@ -23,24 +26,29 @@ import '../ViewModels/attendance_view_model.dart';
 import '../ViewModels/break_viewmodel.dart';
 import '../ViewModels/short_break_viewmodel.dart';
 import '../ViewModels/location_view_model.dart';
-import '../ViewModels/task_view_model.dart';
+import '../Services/wf_tasks.dart';
+import 'SelfService/change_password_screen.dart';
 import 'HomeScreenComponents/DeviceHealthWidget.dart';
 import 'HomeScreenComponents/app_bottom_navbar.dart';
-import 'WidgetDesignes/travel_session_card.dart';
 import 'actions_screen.dart';
 import 'attendance_sync_dialog_screen.dart';
 import 'break_screen.dart';
-import 'leave_report_get_screen.dart';
-import 'my_task_activity_screen.dart';
 import 'HomeScreenComponents/navbar.dart';
-import 'HomeScreenComponents/profile_section.dart';
 import 'HomeScreenComponents/sidebar_drawer.dart';
 import 'HomeScreenComponents/timer_card.dart' hide LocationViewModel;
-import 'leave_screen.dart';
 import 'location_session_screen.dart';
-import 'short_break_screen.dart';
+import '../Services/wf_api.dart';
+import 'location_consent_dialog.dart';
+import '../Services/wf_auth_state.dart';
+import '../ViewModels/location_tracker_bulk_viewmodel.dart';
+import 'HomeScreenComponents/wf_travel_card.dart';
+import '../Services/wf_network.dart';
+import '../Services/wf_status.dart';
+import '../Services/background_location_permission.dart';
 
 
+import '../ui/app_toast.dart';
+import 'HomeScreenComponents/app_usage_card.dart';
 // ── Responsive helper ────────────────────────────────────────────────────────
 extension Responsive on BuildContext {
   double get screenW => MediaQuery.of(this).size.width;
@@ -66,6 +74,9 @@ class AppSetupDialog extends StatelessWidget {
   // pop up again on subsequent visits to HomeScreen.
   static const String prefSetupDialogAcknowledged = 'setup_dialog_acknowledged';
 
+  /// True once the dialog was shown in this run of the app (reset on every app start).
+  static bool shownThisLaunch = false;
+
   // ✅ Saves the "don't show again" flag, then closes the dialog.
   static Future<void> _dismissPermanently(BuildContext context) async {
     final prefs = await SharedPreferences.getInstance();
@@ -77,52 +88,56 @@ class AppSetupDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Standard app pop-up: white card r28, icon tile + title + message, pill buttons.
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      backgroundColor: AppColors.cardBg,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+        side: BorderSide(color: AppColors.divider),
+      ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // ── Header ──
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [AppColors.tealLight, AppColors.tealLight],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-              ),
-              child: Row(
-                children: const [
-                  Icon(Icons.checklist_rounded, color: Colors.white, size: 22),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Before you start',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Please ensure the following requirements are met',
-                          style: TextStyle(color: Colors.white70, fontSize: 12),
-                        ),
-                        Text(
-                          'براہ کرم درج ذیل شرائط کو یقینی بنائیں',
-                          textDirection: TextDirection.rtl,
-                          style: TextStyle(color: Colors.white60, fontSize: 11),
-                        ),
-                      ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  IconTile(
+                    icon: Icons.checklist_rounded,
+                    color: AppColors.tealLight,
+                    background: AppColors.tealSurface,
+                    size: 56,
+                  ),
+                  SizedBox(height: 12),
+                  Text(
+                    'Before you start',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.2,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  SizedBox(height: 8),
+                  Text(
+                    'Please ensure the following requirements are met',
+                    style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary),
+                  ),
+                  SizedBox(height: 2),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      'براہ کرم درج ذیل شرائط کو یقینی بنائیں',
+                      textDirection: TextDirection.rtl,
+                      style: TextStyle(fontSize: 12.5, height: 1.5, color: AppColors.textSecondary),
                     ),
                   ),
                 ],
@@ -132,7 +147,7 @@ class AppSetupDialog extends StatelessWidget {
             // ── Requirements List ──
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
                 child: Column(
                   children: const [
                     _RequirementTile(
@@ -185,92 +200,47 @@ class AppSetupDialog extends StatelessWidget {
               ),
             ),
 
-            // ── Warning Message (Redesigned - Full Width) ──
+            // ── Warning Message ──
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
               child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      const Color(0xFFFDEBCF).withOpacity(0.9),
-                      const Color(0xFFFDEBCF).withOpacity(0.9),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: const Color(0xFFB45309).withOpacity(0.5),
-                    width: 1.5,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFFB45309).withOpacity(0.15),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
+                  color: AppColors.warningBg,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFF2C77C)),
                 ),
-                child: Column(
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 4),
-
-                    // ── English Message ──
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 4,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFB45309),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        const Expanded(
-                          child: Text(
+                  children: const [
+                    Icon(Icons.warning_amber_rounded, size: 20, color: Color(0xFF9A4A06)),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
                             'Failure to meet these requirements may prevent accurate attendance or location tracking.',
                             style: TextStyle(
                               fontSize: 12.5,
-                              color: Color(0xFFB45309),
-                              fontWeight: FontWeight.w500,
+                              color: Color(0xFF9A4A06),
+                              fontWeight: FontWeight.w600,
                               height: 1.5,
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    // ── Urdu Message ──
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFDEBCF).withOpacity(0.7),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border(
-                          right: BorderSide(
-                            color: const Color(0xFFB45309).withOpacity(0.5),
-                            width: 3,
+                          SizedBox(height: 6),
+                          Text(
+                            'ان شرائط کو پورا نہ کرنے سے حاضری یا لوکیشن ٹریکنگ درست نہیں ہو سکتی',
+                            textDirection: TextDirection.rtl,
+                            textAlign: TextAlign.right,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: Color(0xFF9A4A06),
+                              fontWeight: FontWeight.w500,
+                              height: 1.6,
+                            ),
                           ),
-                        ),
-                      ),
-                      child: Text(
-                        'ان شرائط کو پورا نہ کرنے سے حاضری یا لوکیشن ٹریکنگ درست نہیں ہو سکتی',
-                        textDirection: TextDirection.rtl,
-                        textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: Color(0xFFB45309),
-                          fontWeight: FontWeight.w500,
-                          height: 1.6,
-                        ),
+                        ],
                       ),
                     ),
                   ],
@@ -278,45 +248,28 @@ class AppSetupDialog extends StatelessWidget {
               ),
             ),
 
-            const SizedBox(height: 6),
-
             // ── Footer ──
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: Colors.blueGrey.shade100, width: 0.5),
-                ),
-              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  TextButton(
-                    onPressed: () => _dismissPermanently(context),
-                    child: Text(
-                      'Later',
-                      style: TextStyle(
-                        color: Colors.blueGrey.shade400,
-                        fontSize: 13,
-                      ),
+                  Expanded(
+                    flex: 2,
+                    child: AppButton(
+                      label: 'Later',
+                      kind: AppButtonKind.secondary,
+                      height: 48,
+                      onPressed: () => _dismissPermanently(context),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: () => _dismissPermanently(context),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0B6B57),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      elevation: 0,
-                    ),
-                    icon: const Icon(Icons.check, size: 16),
-                    label: const Text(
-                      'I Understand',
-                      style: TextStyle(fontSize: 13),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 3,
+                    child: AppButton(
+                      label: 'I Understand',
+                      icon: Icons.check_rounded,
+                      height: 48,
+                      onPressed: () => _dismissPermanently(context),
                     ),
                   ),
                 ],
@@ -344,60 +297,56 @@ class _RequirementTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.blueGrey.shade50,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: const Color(0xFF0B6B57).withOpacity(0.15),
-          width: 0.5,
-        ),
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.divider),
       ),
       child: Row(
         children: [
           Container(
-            width: 26,
-            height: 26,
+            width: 34,
+            height: 34,
             decoration: BoxDecoration(
-              color: const Color(0xFF0B6B57).withOpacity(0.12),
-              shape: BoxShape.circle,
+              color: AppColors.tealSurface,
+              borderRadius: BorderRadius.circular(11),
             ),
-            child: Icon(
-              icon,
-              color: const Color(0xFF0B6B57),
-              size: 14,
-            ),
+            child: Icon(icon, color: AppColors.tealLight, size: 18),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: Color(0xFF0F1F1B),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    height: 1.35,
+                    color: AppColors.textPrimary,
                   ),
                 ),
+                const SizedBox(height: 2),
                 Text(
                   urduTitle,
                   textDirection: TextDirection.rtl,
                   style: TextStyle(
-                    fontSize: 10,
-                    color: Colors.blueGrey.shade500,
-                    fontWeight: FontWeight.w400,
+                    fontSize: 11.5,
+                    height: 1.4,
+                    color: AppColors.textSecondary,
                   ),
                 ),
               ],
             ),
           ),
-          Icon(
+          const SizedBox(width: 8),
+          const Icon(
             Icons.check_circle_rounded,
-            color: const Color(0xFF1F9D78),
-            size: 16,
+            color: AppColors.greenDot,
+            size: 18,
           ),
         ],
       ),
@@ -414,13 +363,14 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
+  DateTime? _lastBackPress; // Home: "press back again to exit"
+
   // ── ViewModels ─────────────────────────────────────────────────────────────
   final LocationViewModel locationVM              = Get.put(LocationViewModel());
   final AttendanceViewModel attendanceViewModel   = Get.put(AttendanceViewModel());
   final AttendanceOutViewModel attendanceOutViewModel = Get.put(AttendanceOutViewModel());
   final BreakViewModel breakViewModel             = Get.put(BreakViewModel());
   final ShortBreakViewModel shortBreakVM          = Get.put(ShortBreakViewModel());
-  final TaskViewModel taskVM                      = Get.put(TaskViewModel());
 
   // ── State ──────────────────────────────────────────────────────────────────
   String _empName  = '';
@@ -444,6 +394,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void initState() {
+    // v10.5: the employee data the hidden ProfileSection used to load (that widget is gone)
+    unawaited(loadEmployeeData());
     super.initState();
     _fadeCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 500));
@@ -452,15 +404,44 @@ class _HomeScreenState extends State<HomeScreen>
 
     WidgetsBinding.instance.addObserver(this);
 
-    Get.put(SelfieNotificationPolicyService());
-    Get.put(IntervalSelfieService());
+    // v9.1: one permanent instance (their static .to getters are read from other screens too)
+    if (!Get.isRegistered<SelfieNotificationPolicyService>()) Get.put(SelfieNotificationPolicyService(), permanent: true);
+    if (!Get.isRegistered<IntervalSelfieService>()) Get.put(IntervalSelfieService(), permanent: true);
     SyncController.init(); // navbar + sync card read times from here
 
     _loadUserData();
-    taskVM.fetchAssignedTasks();
+    WfTasks.refreshState(force: true);   // v8: Task Manager on our server (D-90)
+    // v9.5: background location only for companies that track, asked after sign-in with an explanation
+    Future.delayed(const Duration(seconds: 3), () { if (mounted) BackgroundLocationPermission.ensure(); });
+    // v9.4 (D-94): the old phone still holds records not sent — told once after sign-in
+    SharedPreferences.getInstance().then((p) async {
+      final raw = p.getString('wf_previous_phone');
+      if (raw == null || !mounted) return;
+      await p.remove('wf_previous_phone');
+      try {
+        final prev = jsonDecode(raw) as Map;
+        final model = '${prev['model'] ?? 'unknown model'}';
+        Get.dialog(AppDialog(
+          icon: Icons.phonelink_erase_rounded,
+          tone: ChipTone.warning,
+          title: 'Your old phone has unsent records',
+          message: 'Your old phone ($model) still has ${prev['pending']} records not sent. '
+              'Open the app on it with internet once to send them.',
+          actions: [AppButton(label: 'OK', height: 48, onPressed: () => Get.back())],
+        ));
+      } catch (_) {}
+    });
+    // v8.1: a password given by HR must be changed before using the app (POST /auth/password)
+    SharedPreferences.getInstance().then((p) {
+      if ((p.getBool('wf_must_change_password') ?? false) && mounted) {
+        Get.to(() => const ChangePasswordScreen(required: true));
+      }
+    });
 
+    WfAuthState.onUpdateRequired = () { if (mounted) _checkForUpdate(); };   // v10.5: a 426 from any call
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkForUpdate();
+      _checkConsent();
       _checkDeveloperOptions();
       // ✅ Show setup dialog - HAR BAR home screen open ho to show
       _showSetupDialog();
@@ -490,21 +471,20 @@ class _HomeScreenState extends State<HomeScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
+      WfApi.resetTz();   // v10.5 (audit 6): the employee may have changed the phone's time zone
       debugPrint('🔄 [HOME] App resumed — re-checking developer options...');
       _checkDeveloperOptions();
-
-      // ✅ HAR BAR jab app foreground mein aaye to show dialog
-      // Thoda delay do taake screen properly load ho jaye
-      Future.delayed(const Duration(milliseconds: 500), () {
-        if (mounted) {
-          _showSetupDialog();
-        }
-      });
+      // v10.5: the setup dialog is not shown again on every resume
     }
   }
 
   // ── Show Setup Dialog - HAR BAR show hoga ──────────────────────────────
-  void _showSetupDialog() {
+  Future<void> _showSetupDialog() async {
+    // Shown once per app launch: not again when Home re-opens or the app comes
+    // back from the background during the same run.
+    if (AppSetupDialog.shownThisLaunch) return;
+    if (!mounted) return;
+
     // ✅ Check if dialog is currently showing
     if (_isDialogShowing) {
       debugPrint('⚠️ Dialog already showing, skipping...');
@@ -528,7 +508,9 @@ class _HomeScreenState extends State<HomeScreen>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
+        if (AppSetupDialog.shownThisLaunch) return;
         debugPrint('📋 Showing setup dialog...');
+        AppSetupDialog.shownThisLaunch = true;
         _isDialogShowing = true;
         showDialog(
           context: context,
@@ -551,7 +533,7 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() {
       _empName = prefs.getString('userName')    ?? 'Employee';
       _empId   = prefs.getString('userId')      ?? '--';
-      _empRole = prefs.getString('designation') ?? 'Staff';
+      _empRole = prefs.getString('designation') ?? '';
     });
 
     String empId = prefs.getInt('emp_id')?.toString()
@@ -575,76 +557,66 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   // ── Force Update Check ────────────────────────────────────────────────────────
-  Future<void> _checkForUpdate() async {
-    final required = await UpdateCheckService.isUpdateRequired();
-    if (required && mounted) _showForceUpdateDialog();
+  /// v10.5 (audit 8): a notice the server still needs (new version, or the app was closed during
+  /// the sign-in notice) is asked before anything is recorded (D-86).
+  Future<void> _checkConsent() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!(prefs.getBool('wf_consent_required') ?? false) || !mounted) return;
+    await LocationConsentDialog.show(context, onConsentGranted: () {});
   }
 
-  void _showForceUpdateDialog() {
+  bool _updateDialogShown = false, _updateReminderShown = false;
+  Future<void> _checkForUpdate() async {
+    final required = await UpdateCheckService.isUpdateRequired();
+    // v10.5 (§11): a newer build without a forced minimum is a reminder that can be closed
+    final optional = !required && !_updateReminderShown && await UpdateCheckService.isUpdateAvailable();
+    if (!mounted || _updateDialogShown) return;
+    if (required) {
+      _updateDialogShown = true;
+      _showForceUpdateDialog();
+    } else if (optional) {
+      _updateReminderShown = true;
+      _showForceUpdateDialog(dismissible: true);
+    }
+  }
+
+  void _showForceUpdateDialog({bool dismissible = false}) {
     showDialog(
       context: context,
-      barrierDismissible: false,
+      barrierDismissible: dismissible,
       builder: (ctx) => PopScope(
-        canPop: false,
-        child: Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          elevation: 0,
-          backgroundColor: Colors.transparent,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(24, 32, 24, 28),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0F1F1B),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.cyan.withOpacity(0.30), width: 1),
-              boxShadow: [BoxShadow(color: AppColors.cyan.withOpacity(0.15), blurRadius: 30, offset: const Offset(0, 8))],
+        canPop: dismissible,
+        child: AppDialog(
+          icon: Icons.system_update_alt_rounded,
+          tone: ChipTone.success,
+          title: dismissible ? 'Update available' : 'Update required',
+          message: dismissible
+              ? 'A newer version is available.'
+              : 'A newer version is available. Please update to continue.',
+          actions: [
+            if (dismissible)
+              AppButton(
+                label: 'Later',
+                kind: AppButtonKind.secondary,
+                height: 48,
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+            AppButton(
+              label: 'Update Now',
+              icon: Icons.open_in_new_rounded,
+              height: 48,
+              onPressed: () async {
+                final prefs = await SharedPreferences.getInstance();
+                UpdateCheckService.postUpdateAction(
+                  empId       : _empId,
+                  empName     : _empName,
+                  companyCode : prefs.getString('company_code') ?? '',
+                );
+                final uri = Uri.parse(UpdateCheckService.playStoreUrlOr(await WfAppVersion.storeUrl()));
+                if (await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication);
+              },
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 72, height: 72,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(colors: [AppColors.cyan.withOpacity(0.20), AppColors.greenTeal.withOpacity(0.20)]),
-                    border: Border.all(color: AppColors.cyan.withOpacity(0.40), width: 1.5),
-                  ),
-                  child: const Icon(Icons.system_update_alt_rounded, color: AppColors.cyan, size: 36),
-                ),
-                const SizedBox(height: 20),
-                const Text('Update required', textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: 0.3)),
-                const SizedBox(height: 12),
-                Text('A newer version is available. Please update to continue.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white.withOpacity(0.65), fontSize: 13.5, height: 1.55)),
-                const SizedBox(height: 28),
-                SizedBox(width: double.infinity, height: 50,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(colors: [AppColors.tealLight, AppColors.tealLight]),
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [BoxShadow(color: AppColors.cyan.withOpacity(0.35), blurRadius: 14, offset: const Offset(0, 5))],
-                    ),
-                    child: TextButton.icon(
-                      onPressed: () async {
-                        // ✅ Oracle APEX ko update action POST karo (fire-and-forget)
-                        final prefs = await SharedPreferences.getInstance();
-                        UpdateCheckService.postUpdateAction(
-                          empId       : _empId,
-                          empName     : _empName,
-                          companyCode : prefs.getString('company_code') ?? '',
-                        );
-                        final uri = Uri.parse(UpdateCheckService.playStoreUrl);
-                        if (await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication);
-                      },
-                      icon: const Icon(Icons.open_in_new_rounded, color: Colors.white, size: 18),
-                      label: const Text('Update Now', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          ],
         ),
       ),
     );
@@ -652,6 +624,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _checkDeveloperOptions() async {
     final result = await DeveloperOptionsCheckService.checkAndPost();
+    if (DeveloperOptionsCheckService.bypassForTesting) return; // TEMP: testing only (debug builds)
     if (result.isDeveloperOptionsEnabled && mounted) _showDeveloperOptionsDialog();
   }
 
@@ -661,57 +634,23 @@ class _HomeScreenState extends State<HomeScreen>
       barrierDismissible: false,
       builder: (ctx) => PopScope(
         canPop: false,
-        child: Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          elevation: 0,
-          backgroundColor: Colors.transparent,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(24, 32, 24, 28),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0F1F1B),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.primary.withOpacity(0.60), width: 1.5),
-              boxShadow: [BoxShadow(color: AppColors.primary.withOpacity(0.25), blurRadius: 30, offset: const Offset(0, 8))],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(width: 72, height: 72,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight, AppColors.tealLight]),
-                  ),
-                  child: const Icon(Icons.developer_mode_rounded, color: Colors.white, size: 36),
-                ),
-                const SizedBox(height: 20),
-                const Text('Developer options are on', textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 12),
-                Text('Developer Options are currently ON.\nPlease turn them OFF to use the app.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white.withOpacity(0.70), fontSize: 13.5, height: 1.6)),
-                const SizedBox(height: 28),
-                SizedBox(width: double.infinity, height: 50,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight, AppColors.tealLight]),
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [BoxShadow(color: AppColors.primary.withOpacity(0.35), blurRadius: 14, offset: const Offset(0, 5))],
-                    ),
-                    child: TextButton.icon(
-                      onPressed: () {
+        child: AppDialog(
+          icon: Icons.developer_mode_rounded,
+          tone: ChipTone.warning,
+          title: 'Developer options are on',
+          message: 'Developer Options are currently ON.\nPlease turn them OFF to use the app.',
+          actions: [
+            AppButton(
+              label: 'Open Settings',
+              icon: Icons.settings_rounded,
+              height: 48,
+              onPressed: () {
                         Navigator.of(ctx).pop();
                         const MethodChannel('com.metaxperts.GPS_Workforce_Monitor/location_monitor')
                             .invokeMethod('openDeveloperSettings').catchError((_) {});
                       },
-                      icon: const Icon(Icons.settings_rounded, color: Colors.white, size: 18),
-                      label: const Text('Open Settings', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                ),
-              ],
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -734,36 +673,6 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   // Previous inline sync (kept for reference — replaced by the dialog above)
-  Future<void> _doSyncLegacy() async {
-    setState(() {
-      _lastSyncTime = 'Just now';
-    });
-
-    // Get.showSnackbar(GetSnackBar(
-    //   message: 'Syncing data...',
-    //   duration: const Duration(seconds: 2),
-    //   backgroundColor: AppColors.cyan,
-    //   icon: const Icon(Icons.sync, color: Colors.white),
-    //   borderRadius: 10,
-    //   margin: const EdgeInsets.all(12),
-    // ));
-
-    await attendanceViewModel.syncUnposted();
-    await attendanceOutViewModel.syncUnposted();
-
-    setState(() {
-      _lastSyncTime = DateTime.now().toString().substring(11, 16);
-    });
-
-    Get.showSnackbar(const GetSnackBar(
-      message: 'All data synced successfully.',
-      duration: Duration(seconds: 2),
-      backgroundColor: AppColors.greenTeal,
-      icon: Icon(Icons.check_circle_outline_rounded, color: Colors.white),
-      borderRadius: 10,
-      margin: EdgeInsets.all(12),
-    ));
-  }
 
   // ══════════════════════════════════════════════════════════════════════════
   // MAIN BUILD - FIXED NAVBAR + PROFILE SECTION (NO SCROLL)
@@ -776,13 +685,30 @@ class _HomeScreenState extends State<HomeScreen>
     ));
 
     // Get user initials for navbar
-    String initials = _empName.isNotEmpty ?
-    _empName.split(' ').map((e) => e.isNotEmpty ? e[0] : '').take(2).join() : 'AK';
-    if (initials.length < 2 && _empName.isNotEmpty) initials = _empName.substring(0, 1) + (_empName.length > 1 ? _empName.substring(1, 2) : 'K');
-    if (initials.isEmpty) initials = 'AK';
+    // v10.5: from the employee's own name (no "AK" / "Ahmed Khan" placeholder)
+    // Same rule as the side menu: first letters of two words, or the first two letters of one word.
+    final _nameParts = _empName.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+    String initials = _nameParts.length >= 2
+        ? '${_nameParts[0][0]}${_nameParts[1][0]}'.toUpperCase()
+        : (_nameParts.isEmpty ? '?' : _nameParts[0].substring(0, _nameParts[0].length >= 2 ? 2 : 1).toUpperCase());
 
     return WillPopScope(
-      onWillPop: () async => false,
+      onWillPop: () async {
+        // Back closes the side menu when it is open.
+        if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+          _scaffoldKey.currentState?.closeDrawer();
+          return false;
+        }
+        // Otherwise: press back twice within 2 seconds to leave the app.
+        final now = DateTime.now();
+        if (_lastBackPress == null || now.difference(_lastBackPress!) > const Duration(seconds: 2)) {
+          _lastBackPress = now;
+          AppToast.show('Press back again to exit', tone: ToastTone.info, duration: const Duration(seconds: 2));
+          return false;
+        }
+        SystemNavigator.pop();
+        return false;
+      },
       child: Scaffold(
         key: _scaffoldKey,
         drawer: const AppDrawer(),
@@ -801,15 +727,10 @@ class _HomeScreenState extends State<HomeScreen>
                     // Space for the fixed banner (minus the lifted overlap)
                     SliverToBoxAdapter(
                       child: SizedBox(
-                        height: AppUi.bannerHeight + MediaQuery.of(context).padding.top - 14,
+                        height: Navbar.homeBannerHeight + MediaQuery.of(context).padding.top + 16,
                       ),
                     ),
 
-                    // ProfileSection — identity now shown in the banner; kept mounted
-                    // (off-stage) so its data-refresh behaviour is unchanged.
-                    const SliverToBoxAdapter(
-                      child: Offstage(offstage: true, child: ProfileSection()),
-                    ),
 
                     // ✅ Main Content
                     SliverPadding(
@@ -829,23 +750,30 @@ class _HomeScreenState extends State<HomeScreen>
                           SizedBox(height: context.rs(12)),
                           Padding(
                             padding: EdgeInsets.symmetric(horizontal: context.rs(5)),
-                            child: const TravelSessionCard(),
+                            // v10.2 (D-100): Start / End Travel on our server (the old card clocked out and in)
+                            child: const WfTravelCard(),
                           ),
                           SizedBox(height: context.rs(14)),
                           const SelfieGraceButton(),
                           const IntervalSelfieButton(),
-                          SizedBox(height: context.rs(11)),
+                          SizedBox(height: context.rs(4)),
                           _buildQuickActions(),
-                          SizedBox(height: context.rs(22)),
+                          SizedBox(height: context.rs(16)),
                           Padding(
                             padding: EdgeInsets.symmetric(horizontal: context.rs(5)),
                             child: SyncStatusCard(onSyncNow: _doSync),
                           ),
-                          SizedBox(height: context.rs(14)),
+                          SizedBox(height: context.rs(16)),
                           // ✅ Device Health Card
                           Padding(
                             padding: EdgeInsets.symmetric(horizontal: context.rs(5)),
                             child: const DeviceHealthWidget(),
+                          ),
+                          SizedBox(height: context.rs(16)),
+                          // App usage today — screen time, data, points (measured on this phone)
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: context.rs(5)),
+                            child: const AppUsageCard(),
                           ),
                           SizedBox(height: context.rs(30)),
                         ]),
@@ -863,10 +791,11 @@ class _HomeScreenState extends State<HomeScreen>
               left: 0,
               right: 0,
               child: Navbar(
-                userName: _empName.isEmpty ? 'Ahmed Khan' : _empName,
+                userName: _empName,
                 userInitials: initials,
                 lastSync: _lastSyncTime,
                 scaffoldKey: _scaffoldKey,
+                homeStyle: true,
               ),
             ),
           ],
@@ -887,62 +816,23 @@ class _HomeScreenState extends State<HomeScreen>
   // ══════════════════════════════════════════════════════════════════════════
 
 
-  Widget _buildDividerWithIcon() {
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: context.rs(20), vertical: context.rs(6)),
-      child: Row(
-        children: [
-          Expanded(child: _gradientLine()),
-          Container(
-            margin: EdgeInsets.symmetric(horizontal: context.rs(8)),
-            padding: EdgeInsets.all(context.rs(4)),
-            decoration: BoxDecoration(color: AppColors.cyan.withOpacity(0.08), shape: BoxShape.circle),
-            child: Icon(Icons.swap_vert_rounded, size: context.rs(10), color: AppColors.cyan.withOpacity(0.55)),
-          ),
-          Expanded(child: _gradientLine()),
-        ],
-      ),
-    );
-  }
 
   Widget _buildQuickActions() {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: context.rs(5)),
-      child: Column(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+        decoration: BoxDecoration(
+          color: AppColors.cardBg,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: AppColors.divider),
+          boxShadow: AppColors.cardShadow,
+        ),
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // ── Section Header ───────────────────────────────────────────────
-          Row(
-            children: [
-              Container(
-                width: context.rs(28), height: context.rs(28),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0B6B57),
-                  borderRadius: BorderRadius.circular(context.rs(8)),
-                ),
-                child: Icon(Icons.flash_on_rounded,
-                    size: context.rs(15), color: Colors.white),
-              ),
-              SizedBox(width: context.rs(8)),
-              Text(
-                'Quick actions',
-                style: TextStyle(
-                  color: const Color(0xFF0F1F1B),
-                  fontSize: context.rs(15),
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-          // ElevatedButton.icon(
-          //   onPressed: () async {
-          //     final prefs = await SharedPreferences.getInstance();
-          //     await prefs.setBool('debug_force_deadzone', true);
-          //   },
-          //   icon: const Icon(Icons.location_off),
-          //   label: const Text('Test Dead Zone'),
-          //   style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
-          // ),
+          _cardHeader('Quick actions', Icons.bolt_rounded),
           SizedBox(height: context.rs(12)),
 
           // ── Row 1 — Leave / Tasks ─────────────────────────────────────────
@@ -960,7 +850,9 @@ class _HomeScreenState extends State<HomeScreen>
                 icon: Icons.checklist_rounded,
                 label: 'Tasks',
                 iconBg: const Color(0xFF93C5FD),
-                onTap: () => Get.to(
+                onTap: () => !WfTasks.enabled.value
+                    ? AppToast.getSnackbar('Tasks', 'Task Manager is not enabled for your company.', snackPosition: SnackPosition.BOTTOM)
+                    : Get.to(
                       () => TaskScreen(
                     currentIndex: 3,
                     chatBadgeCount: 0,
@@ -986,7 +878,7 @@ class _HomeScreenState extends State<HomeScreen>
                 iconBg: const Color(0xFF0B6B57),
                 onTap: () => Get.to(
                       () => BreaksScreen(
-                    currentIndex: 5,
+                    currentIndex: 4,   // v10.5: the Breaks tab is index 4
                     chatBadgeCount: 0,
                     onNavTap: (int index) {
                       setState(() {
@@ -1028,55 +920,81 @@ class _HomeScreenState extends State<HomeScreen>
             ],
           ),
         ],
+        ),
       ),
     );
   }
 
-  // ── Quick Action card — white background
+  // Card header used by the home cards: teal-gradient icon chip + title.
+  Widget _cardHeader(String title, IconData icon) {
+    return Row(
+      children: [
+        Container(
+          width: 30, height: 30,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
+              begin: Alignment.topLeft, end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 17, color: Colors.white),
+        ),
+        const SizedBox(width: 10),
+        Text(title, style: TextStyle(color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
+      ],
+    );
+  }
+
+  // ── Quick Action tile — teal-gradient icon (clock card style), label beneath
   Widget _quickActionCard({
     required IconData icon,
     required String label,
     required Color iconBg,
     required VoidCallback onTap,
   }) {
-    // Approved compact tile: soft tinted icon, label beneath, hairline card.
-    final bool warm = iconBg == const Color(0xFF93C5FD);
-    final Color tileBg = warm ? const Color(0xFFE1E9FB) : const Color(0xFFE1F2EC);
-    final Color tileFg = warm ? const Color(0xFF1C43A8) : const Color(0xFF0B6B57);
     return Expanded(
       child: Material(
-        color: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: Color(0xFFE3E8E6)),
-        ),
+        color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
+            padding: const EdgeInsets.symmetric(vertical: 6),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Container(
-                  width: 40,
-                  height: 40,
+                  width: 52,
+                  height: 52,
                   decoration: BoxDecoration(
-                    color: tileBg,
-                    borderRadius: BorderRadius.circular(12),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF0B6B57), Color(0xFF0A5F4D), Color(0xFF083C32)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF0A5F4D).withOpacity(0.28),
+                        blurRadius: 14,
+                        spreadRadius: -6,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
                   ),
-                  child: Icon(icon, size: 20, color: tileFg),
+                  child: Icon(icon, size: 23, color: Colors.white),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Text(
                   label,
                   textAlign: TextAlign.center,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11.5,
+                  style: TextStyle(
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: Color(0xFF0F1F1B),
+                    color: AppColors.textPrimary,
                   ),
                 ),
               ],
@@ -1101,20 +1019,41 @@ class _HomeScreenState extends State<HomeScreen>
     ]);
   }
 
-  Widget _gradientLine() => Container(height: 1,
-    decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.transparent, AppColors.divider, Colors.transparent])),
-  );
 }
 
 // ── Foreground task ──────────────────────────────────────────────────────────
 /// Persistent "Shift Active" notification/service — started at clock-in,
 /// stopped at clock-out (timer_card) and at app start when clocked in.
+/// v10.2 (D-100, §21.2): the service also keeps recording points while the app is closed
+/// (MyTaskHandler → LocationBulkTracker.backgroundTick every 10 s; the app's own loop wins
+/// while it runs) and starts again after a reboot. Before 10.2 it was never initialised,
+/// so startService() always failed quietly.
 void startShiftForegroundTask() {
-  FlutterForegroundTask.startService(
-    notificationTitle: 'Shift Active',
-    notificationText: 'GPS and time tracking active',
-    callback: startCallback,
+  FlutterForegroundTask.init(
+    // v10.3 (§22.4): the same channel and id as the native service — ONE notification
+    androidNotificationOptions: AndroidNotificationOptions(
+      channelId: WfStatus.channelId,
+      channelName: 'Location monitor',
+      channelDescription: 'Shown while you are on duty: tracking and points waiting to be sent',
+      onlyAlertOnce: true,
+    ),
+    iosNotificationOptions: const IOSNotificationOptions(showNotification: false, playSound: false),
+    foregroundTaskOptions: ForegroundTaskOptions(
+      eventAction: ForegroundTaskEventAction.repeat(10000),
+      autoRunOnBoot: true,
+      autoRunOnMyPackageReplaced: true,
+      allowWakeLock: true,
+      allowWifiLock: true,
+    ),
   );
+  WfStatus.compute().then((t) => FlutterForegroundTask.startService(
+    serviceId: WfStatus.notificationId,
+    notificationTitle: t.$1,
+    notificationText: t.$2,
+    callback: startCallback,
+  )).then((r) {
+    if (r is ServiceRequestFailure) debugPrint('⚠️ [SHIFT SERVICE] not started: ${r.error}');
+  });
 }
 
 Future<void> stopShiftForegroundTask() async {
@@ -1125,15 +1064,23 @@ Future<void> stopShiftForegroundTask() async {
   } catch (_) {}
 }
 
+@pragma('vm:entry-point')
 void startCallback() {
   FlutterForegroundTask.setTaskHandler(MyTaskHandler());
 }
 
 class MyTaskHandler extends TaskHandler {
   @override
-  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {}
+  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
+    await WfIds.load();   // client refs / seq owner for this isolate
+    await WfNetwork.load();   // v10.3: API address, pacing and live feed for this isolate
+  }
+
   @override
-  Future<void> onRepeatEvent(DateTime timestamp) async {}
+  void onRepeatEvent(DateTime timestamp) {
+    unawaited(LocationBulkTracker.instance.backgroundTick());
+  }
+
   @override
-  Future<void> onDestroy(DateTime timestamp, bool restart) async {}
+  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}
 }

@@ -1,0 +1,233 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// fo_visit_form_screen.dart — Log visit, step 2 (v10.0, D-98, MOBILE_API.md §20.3)
+//
+// GPS (accuracy, mock), the distance to the shop vs the allowed distance (shown; the server
+// decides), purpose, remarks and the company's min…max CAMERA photos (no gallery).
+// Online refusal 409 OUTSIDE_SHOP_RADIUS → "Move closer" / "Fix shop location".
+// Offline → kept on the phone, sent later as offline (never refused, only flagged).
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_field_ops.dart';
+import '../../ui/app_ui.dart';
+import '../SelfService/self_service_ui.dart';
+import 'fo_add_shop_screen.dart';
+import 'fo_shop_detail_screen.dart';
+import 'fo_widgets.dart';
+
+class FoVisitFormScreen extends StatefulWidget {
+  final Map<String, dynamic> shop;
+  const FoVisitFormScreen({super.key, required this.shop});
+  @override
+  State<FoVisitFormScreen> createState() => _FoVisitFormScreenState();
+}
+
+class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
+  final _remarks = TextEditingController();
+  final List<FoPhoto> _photos = [];
+  String _clientRef = WfApi.newRef();   // one per draft
+  Map<String, dynamic>? _home;
+  String? _purposeId;
+  FoFix? _fix;
+  bool _locating = false, _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    () async {
+      final h = await WfFieldOps.cachedHome() ?? await WfFieldOps.home().catchError((_) => <String, dynamic>{});
+      if (mounted) setState(() => _home = h);
+    }();
+    _locate();
+  }
+
+  @override
+  void dispose() {
+    _remarks.dispose();
+    super.dispose();
+  }
+
+  Map get _rules => (_home?['rules'] as Map?) ?? const {};
+  int get _min => int.tryParse('${_rules['minPhotos'] ?? 1}') ?? 1;
+  int get _max => int.tryParse('${_rules['maxPhotos'] ?? 3}') ?? 3;
+  double get _shopLat => (widget.shop['latitude'] as num).toDouble();
+  double get _shopLng => (widget.shop['longitude'] as num).toDouble();
+  double get _radius => (widget.shop['radius_m'] as num?)?.toDouble() ?? 100;
+  double get _tolerance => (num.tryParse('${_rules['toleranceM'] ?? 30}') ?? 30).toDouble();
+  /// Same rule as the server: radius + least(tolerance, accuracy).
+  double get _allowed => _radius + (_fix == null ? _tolerance : (_fix!.accuracy < _tolerance ? _fix!.accuracy : _tolerance));
+  double? get _distance => _fix == null ? null : WfFieldOps.distanceM(_fix!.lat, _fix!.lng, _shopLat, _shopLng);
+
+  Future<void> _locate() async {
+    setState(() { _locating = true; _error = null; });
+    try {
+      final f = await FoFix.take();
+      if (mounted) setState(() => _fix = f);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    if (_fix == null) { setState(() => _error = 'Capture your location first'); return; }
+    if (_photos.length < _min) { setState(() => _error = _min == 1 ? 'Take a photo of the visit' : 'Take at least $_min photos'); return; }
+    setState(() { _saving = true; _error = null; });
+    try {
+      final r = await WfFieldOps.logVisit({
+        'clientRef': _clientRef, 'shopId': widget.shop['id'], 'at': WfApi.utcIso(_fix!.at),
+        'lat': _fix!.lat, 'lng': _fix!.lng, 'accuracy': _fix!.accuracy, 'mock': _fix!.mock,
+        'purposeId': _purposeId, 'remarks': _remarks.text.trim().isEmpty ? null : _remarks.text.trim(),
+      }, _photos);
+      if (!mounted) return;
+      _clientRef = WfApi.newRef();
+      await _result(r);
+      if (mounted) Navigator.pop(context, true);
+    } on WfApiError catch (e) {
+      if (e.code == 'OUTSIDE_SHOP_RADIUS') {
+        await _outside(e.message);
+      } else {
+        if (!mounted) return;   // v10.5: the screen may be closed by now
+        setState(() => _error = e.message);
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _result(FoResult r) async {
+    final a = r.answer ?? const {};
+    final flags = (a['flagLabels'] as List?) ?? const [];
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (_) => SafeArea(child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            IconTile(icon: r.queued ? Icons.schedule_send_rounded : flags.isEmpty ? Icons.check_circle_rounded : Icons.flag_rounded,
+                color: r.queued ? AppColors.tealLight : flags.isEmpty ? AppColors.success : AppColors.warning,
+                background: r.queued ? AppColors.tealDarkLt : flags.isEmpty ? AppColors.successBg : AppColors.warningBg),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(r.queued ? 'Saved on this phone' : 'Visit saved', style: AppUi.title.copyWith(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
+              Text(r.queued ? 'It will be sent when you are online.' : '${a['code'] ?? ''} · ${foName(widget.shop)}', style: AppUi.caption),
+            ])),
+          ]),
+          if (!r.queued) ...[
+            const SizedBox(height: 12),
+            Text('${foDistance(a['distance_m'])} from the shop · allowed ${foDistance(a['allowed_m'])}', style: AppUi.body),
+            if (flags.isNotEmpty) ...[const SizedBox(height: 10), FoFlagChips(flags)],
+          ],
+          const SizedBox(height: 16),
+          AppButton(label: 'Done', onPressed: () => Navigator.pop(context)),
+        ]),
+      )),
+    );
+  }
+
+  Future<void> _outside(String message) async {
+    final choice = await showDialog<String>(context: context, builder: (_) => AlertDialog(
+      title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [_popIcon(Icons.wrong_location_rounded, AppColors.warning), const Text('Too far from the shop')]),
+      content: Text('$message\n\nMove closer to the shop and try again. If the shop is marked in the wrong place, ask to fix its location.'),
+      actions: [
+        TextButton(style: _popCancel, onPressed: () => Navigator.pop(context, 'fix'), child: const Text('Fix shop location')),
+        FilledButton(style: _popPrimary, onPressed: () => Navigator.pop(context, 'closer'), child: const Text('Move closer')),
+      ],
+    ));
+    if (choice == 'fix' && mounted) {
+      await foFixLocation(context, widget.shop);
+    } else if (choice == 'closer') {
+      _locate();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _distance;
+    final inside = d != null && d <= _allowed;
+    final purposes = [for (final e in ((_home?['lists'] as Map?)?['purposes'] as List? ?? const [])) e as Map];
+    final purpose = purposes.cast<Map?>().firstWhere((e) => e?['id'] == _purposeId, orElse: () => null);
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'LOG VISIT', title: foName(widget.shop),
+          subtitle: [widget.shop['code'], widget.shop['area_name']].where((e) => e != null).join(' · ')),
+      bottomBar: AppBottomBar(child: AppButton(label: 'Save visit', icon: Icons.check_rounded, loading: _saving, onPressed: _save)),
+      children: [
+        AppCard(
+          lifted: true,
+          color: d == null ? AppColors.cardBg : inside ? AppColors.successBg : AppColors.warningBg,
+          onTap: _locating ? null : _locate,
+          child: Row(children: [
+            Icon(d == null ? Icons.gps_not_fixed_rounded : inside ? Icons.where_to_vote_rounded : Icons.wrong_location_rounded,
+                color: d == null ? AppColors.textMuted : inside ? AppColors.success : AppColors.warning, size: 30),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(_locating ? 'Getting your location…' : d == null ? (_error ?? 'Tap to capture your location') : '${foDistance(d)} from the shop',
+                  style: AppUi.title),
+              Text(d == null ? 'Allowed within ${foDistance(_allowed)}'
+                  : inside ? 'Inside the allowed ${foDistance(_allowed)}'
+                  : (_rules['outsideAction'] == 'refuse' ? 'Outside the allowed ${foDistance(_allowed)} — the visit will be refused online'
+                      : 'Outside the allowed ${foDistance(_allowed)} — the visit will be flagged'),
+                  style: AppUi.caption),
+              if (_fix != null) Text('GPS accuracy ${_fix!.accuracy.round()} m${_fix!.mock ? ' · mock GPS detected' : ''}', style: AppUi.caption.copyWith(fontSize: 11.5)),
+            ])),
+            Icon(Icons.refresh_rounded, color: AppColors.tealLight),
+          ]),
+        ),
+        if (d != null && !inside)
+          AppInfoBanner(icon: Icons.edit_location_alt_rounded, tone: InfoTone.warning,
+              message: 'Is the shop marked in the wrong place?', actionLabel: 'Fix shop location',
+              onAction: () => foFixLocation(context, widget.shop)),
+        SectionCard(number: 1, title: 'Photos (camera)', trailing: Text('${_photos.length}/$_max', style: AppUi.caption), children: [
+          FoPhotoStrip(photos: _photos, max: _max, label: 'Take photo', onChanged: () => setState(() => _error = null), fix: () => _fix),
+          Text(_min == 1 ? 'At least 1 photo is required.' : 'At least $_min photos are required.', style: AppUi.caption),
+        ]),
+        SectionCard(number: 2, title: 'Visit', children: [
+          if (purposes.isNotEmpty)
+            InkWell(
+              onTap: () async {
+                final v = await foPickFromList(context, 'Purpose', purposes, _purposeId);
+                if (v != null) setState(() => _purposeId = v.isEmpty ? null : v);
+              },
+              child: InputDecorator(decoration: fieldDecoration('Purpose', suffix: const Icon(Icons.expand_more_rounded)),
+                  child: Text(purpose == null ? 'Choose' : foName(purpose), style: purpose == null ? AppUi.caption : AppUi.body)),
+            ),
+          TextField(controller: _remarks, maxLength: 2000, minLines: 2, maxLines: 5,
+              decoration: fieldDecoration('Remarks (optional)', hint: 'e.g. stock checked, display arranged')),
+        ]),
+        if (_error != null && _fix != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _error!),
+      ],
+    );
+  }
+}
+
+
+// ── Pop-up style (shared look for every dialog in the app) ──────────────────
+final ButtonStyle _popCancel = TextButton.styleFrom(
+  foregroundColor: AppColors.textPrimary,
+  minimumSize: const Size(96, 48),
+  padding: const EdgeInsets.symmetric(horizontal: 20),
+  shape: StadiumBorder(side: BorderSide(color: AppColors.border)),
+  textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+);
+final ButtonStyle _popPrimary = FilledButton.styleFrom(
+  backgroundColor: AppColors.tealLight,
+  foregroundColor: Colors.white,
+  minimumSize: const Size(110, 48),
+  padding: const EdgeInsets.symmetric(horizontal: 22),
+  shape: const StadiumBorder(),
+  textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+);
+Widget _popIcon(IconData icon, Color color) => Container(
+      width: 56,
+      height: 56,
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(18)),
+      child: Icon(icon, size: 28, color: color),
+    );

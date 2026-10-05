@@ -11,7 +11,9 @@ object LegacyAndroidWarningNotification {
     private const val NOTIFICATION_ID = 4814
 
     fun showIfLegacy(context: Context) {
-        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        // v10.5 (audit MEDIUM): only phones below Android 10 (background-location model the app needs);
+        // before, every phone up to Android 14 — i.e. nearly all — got this warning
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(NotificationChannel(

@@ -1,3 +1,4 @@
+import 'wf_api.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -7,14 +8,15 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Database/db_helper.dart';
-import 'remote_config_service.dart';
+import 'wf_outbox.dart';
+import 'wf_server.dart';
 
 /// Result of the device time-zone check (mirrors DevOptionsCheckResult).
 class TimezoneCheckResult {
   final bool isAllowed;        // device offset is in the allowed list
   final String deviceOffset;   // e.g. "+05:00"
-  final String deviceTzName;   // e.g. "PKT"
-  final List<String> allowed;  // e.g. ["+05:00"]
+  final String deviceTzName;   // IANA, e.g. "Asia/Dubai"
+  final List<String> allowed;  // IANA, from /config company.allowedTimezones
   const TimezoneCheckResult({
     required this.isAllowed,
     required this.deviceOffset,
@@ -24,16 +26,15 @@ class TimezoneCheckResult {
 }
 
 /// Time-zone validation — same pattern as DeveloperOptionsCheckService:
-///   checkAndPost()  → evaluates; posts to EMP_TIMEZONE_LOG ONLY when the
-///                     device zone is not allowed (changed from +05:00);
+///   checkAndPost()  → evaluates; posts a TIMEZONE event ONLY when the
+///                     phone's zone is not one of the company's allowed zones;
 ///                     queues offline, returns result.
 ///   syncPendingQueue() → drains the offline queue.
 class TimezoneCheckService {
   static const String _kPendingQueueKey = 'timezone_log_pending_queue';
 
   static String _apiUrl() =>
-      RemoteConfigService.getApiBaseUrl().replaceAll(RegExp(r'/+$'), '') +
-          '/emptimezone/post/';
+      '${WfServer.mobile}/events';
 
   static String currentOffset() {
     final o = DateTime.now().timeZoneOffset;
@@ -43,16 +44,21 @@ class TimezoneCheckService {
     return '$sign$h:$m';
   }
 
+  /// v10.5 (audit 6): the phone's IANA zone (read fresh — the employee may have just changed it)
+  /// against the company's allowed zones from /config (`company.allowedTimezones`, the same list
+  /// the server checks at clock-in). Before /config was ever loaded nothing is blocked here; the
+  /// server still decides.
   static Future<TimezoneCheckResult> checkAndPost() async {
     final String offset = currentOffset();
-    final String name = DateTime.now().timeZoneName;
-    final List<String> allowed = RemoteConfigService.getAllowedTimezoneOffsets();
-    final bool ok = allowed.contains(offset);
+    WfApi.resetTz();
+    final String name = await WfApi.tz();
+    final prefs = await SharedPreferences.getInstance();
+    final List<String> allowed = prefs.getStringList('wf_allowed_timezones') ?? const <String>[];
+    final bool ok = allowed.isEmpty || allowed.contains(name);
 
-    debugPrint('🌍 [TIMEZONE] device=$offset ($name) allowed=$allowed → ${ok ? "OK" : "BLOCK"}');
+    debugPrint('🌍 [TIMEZONE] device=$name ($offset) allowed=$allowed → ${ok ? "OK" : "BLOCK"}');
 
-    // Post ONLY when the device is outside the allowed zone (a change from
-    // +05:00). Normal +05:00 checks are not logged.
+    // Posted ONLY when the phone's zone is not allowed.
     if (!ok) {
       await _postToApi(offset: offset, tzName: name, isAllowed: ok, allowed: allowed);
     }
@@ -81,10 +87,15 @@ class TimezoneCheckService {
       final body = Map<String, dynamic>.from(item as Map);
       if (!await _sendToApi(body)) failed.add(item);
     }
-    if (failed.isEmpty) {
+    // v10.5 (audit MEDIUM): records added WHILE sending are kept (the queue was overwritten)
+    await prefs.reload();
+    List<dynamic> now = [];
+    try { now = jsonDecode(prefs.getString(_kPendingQueueKey) ?? '[]') as List<dynamic>; } catch (_) {}
+    final rest = [...failed, ...now.skip(queue.length)];
+    if (rest.isEmpty) {
       await prefs.remove(_kPendingQueueKey);
     } else {
-      await prefs.setString(_kPendingQueueKey, jsonEncode(failed));
+      await prefs.setString(_kPendingQueueKey, jsonEncode(rest));
     }
   }
 
@@ -115,7 +126,7 @@ class TimezoneCheckService {
 
       bool online = true;
       try {
-        final c = await Connectivity().checkConnectivity();
+        final c = await WfNet.check();
         online = c.isNotEmpty && c.any((e) => e != ConnectivityResult.none);
       } catch (_) {}
 
@@ -135,13 +146,14 @@ class TimezoneCheckService {
 
   static Future<bool> _sendToApi(Map<String, dynamic> body) async {
     try {
-      final r = await http
-          .post(Uri.parse(_apiUrl()),
+      final r = await WfApi.eventPost('TIMEZONE', Uri.parse(_apiUrl()),
           headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
           body: jsonEncode(body))
           .timeout(const Duration(seconds: 10));
       debugPrint('📡 [TIMEZONE] API response: ${r.statusCode} ${r.body}');
-      return r.statusCode >= 200 && r.statusCode < 300;
+      // v10.5: a refusal for good (4xx other than 401/423/426/429) leaves the queue too
+      final c = r.statusCode;
+      return (c >= 200 && c < 300) || (c >= 400 && c < 500 && !const {401, 423, 426, 429}.contains(c));
     } catch (e) {
       debugPrint('⚠️ [TIMEZONE] _sendToApi error: $e');
       return false;
@@ -149,6 +161,7 @@ class TimezoneCheckService {
   }
 
   static Future<void> _saveToQueue(SharedPreferences prefs, Map<String, dynamic> body) async {
+    body['at_utc'] ??= WfApi.atUtcNow();   // v10.6 (audit 2): the exact instant, kept with the queued record
     try {
       final raw = prefs.getString(_kPendingQueueKey);
       final List<dynamic> queue = raw != null ? jsonDecode(raw) as List<dynamic> : [];

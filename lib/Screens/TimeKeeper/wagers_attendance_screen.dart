@@ -377,7 +377,6 @@ import '../../ui/app_ui.dart';
 // //     }
 // //   }
 // //
-// //   // ── HTTP Client (bypass SSL for oracle.metaxperts.net) ─────────────────────
 // //   IOClient _buildClient() {
 // //     final httpClient = HttpClient()
 // //       ..badCertificateCallback = (cert, host, port) => true;
@@ -456,7 +455,6 @@ import '../../ui/app_ui.dart';
 // //       final bodyJson = jsonEncode(body);
 // //
 // //       debugPrint('╔══ CLOCK IN POST ═══════════════════════════════');
-// //       debugPrint('║ URL: http://oracle.metaxperts.net/ords/gps_workforce/wagerattendancein/post/');
 // //       debugPrint('║ Wager: $wagerName ($wagerId)');
 // //       debugPrint('║ ID: $attendanceId');
 // //       debugPrint('║ Selfie Length: ${selfieBase64.length} chars');
@@ -466,7 +464,6 @@ import '../../ui/app_ui.dart';
 // //       debugPrint('🟢 [CLOCK-IN] Sending POST…');
 // //       final response = await _buildClient()
 // //           .post(
-// //         Uri.parse('http://oracle.metaxperts.net/ords/gps_workforce/wagerattendancein/post/'),
 // //         headers: {'Content-Type': 'application/json'},
 // //         body: bodyJson,
 // //       )
@@ -583,7 +580,6 @@ import '../../ui/app_ui.dart';
 // //       final bodyJson = jsonEncode(body);
 // //
 // //       debugPrint('╔══ CLOCK OUT POST ══════════════════════════════');
-// //       debugPrint('║ URL: http://oracle.metaxperts.net/ords/gps_workforce/wagerattendanceout/post/');
 // //       debugPrint('║ Wager: $wagerName ($wagerId)');
 // //       debugPrint('║ ID: $attendanceId');
 // //       debugPrint('║ Total Time: $totalTime');
@@ -594,7 +590,6 @@ import '../../ui/app_ui.dart';
 // //       debugPrint('🔴 [CLOCK-OUT] Sending POST…');
 // //       final response = await _buildClient()
 // //           .post(
-// //         Uri.parse('http://oracle.metaxperts.net/ords/gps_workforce/wagerattendanceout/post/'),
 // //         headers: {'Content-Type': 'application/json'},
 // //         body: bodyJson,
 // //       )
@@ -669,7 +664,6 @@ import '../../ui/app_ui.dart';
 // //     debugPrint('📋 [FETCH] company_code: "$companyCode"');
 // //
 // //     final uri = Uri.parse(
-// //       'http://oracle.metaxperts.net/ords/gps_workforce/wagerdetail/get',
 // //     ).replace(queryParameters: {
 // //       'emp_id':       empId,
 // //       'company_code': companyCode,
@@ -1709,7 +1703,6 @@ import '../../ui/app_ui.dart';
 //     }
 //   }
 //
-//   // ── HTTP Client (bypass SSL for oracle.metaxperts.net) ─────────────────────
 //   IOClient _buildClient() {
 //     final httpClient = HttpClient()
 //       ..badCertificateCallback = (cert, host, port) => true;
@@ -1800,7 +1793,6 @@ import '../../ui/app_ui.dart';
 //       debugPrint('📦 [CLOCK-IN] Total request body size: ${(bodyJson.length / 1024).toStringAsFixed(1)} KB');
 //
 //       debugPrint('╔══ CLOCK IN POST ═══════════════════════════════');
-//       debugPrint('║ URL: http://oracle.metaxperts.net/ords/gps_workforce/wagerattendancein/post/');
 //       debugPrint('║ Wager: $wagerName ($wagerId)');
 //       debugPrint('║ ID: $attendanceId');
 //       debugPrint('║ Selfie Length: ${selfieBase64.length} chars');
@@ -1811,7 +1803,6 @@ import '../../ui/app_ui.dart';
 //       debugPrint('🟢 [CLOCK-IN] Sending POST…');
 //       final response = await _buildClient()
 //           .post(
-//         Uri.parse('http://oracle.metaxperts.net/ords/gps_workforce/wagerattendancein/post/'),
 //         headers: {'Content-Type': 'application/json'},
 //         body: bodyJson,
 //       )
@@ -1940,7 +1931,6 @@ import '../../ui/app_ui.dart';
 //       debugPrint('📦 [CLOCK-OUT] Total request body size: ${(bodyJson.length / 1024).toStringAsFixed(1)} KB');
 //
 //       debugPrint('╔══ CLOCK OUT POST ══════════════════════════════');
-//       debugPrint('║ URL: http://oracle.metaxperts.net/ords/gps_workforce/wagerattendanceout/post/');
 //       debugPrint('║ Wager: $wagerName ($wagerId)');
 //       debugPrint('║ ID: $attendanceId');
 //       debugPrint('║ Total Time: $totalTime');
@@ -1952,7 +1942,6 @@ import '../../ui/app_ui.dart';
 //       debugPrint('🔴 [CLOCK-OUT] Sending POST…');
 //       final response = await _buildClient()
 //           .post(
-//         Uri.parse('http://oracle.metaxperts.net/ords/gps_workforce/wagerattendanceout/post/'),
 //         headers: {'Content-Type': 'application/json'},
 //         body: bodyJson,
 //       )
@@ -2027,7 +2016,6 @@ import '../../ui/app_ui.dart';
 //     debugPrint('📋 [FETCH] company_code: "$companyCode"');
 //
 //     final uri = Uri.parse(
-//       'http://oracle.metaxperts.net/ords/gps_workforce/wagerdetail/get',
 //     ).replace(queryParameters: {
 //       'emp_id':       empId,
 //       'company_code': companyCode,
@@ -2648,6 +2636,8 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../ViewModels/login_view_model.dart';
 
+import '../../Services/wf_modules.dart';
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // wagers_attendance_screen.dart
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -3138,7 +3128,7 @@ class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
       debugPrint('📦 [CLOCK-IN] Total request body size: ${(bodyJson.length / 1024).toStringAsFixed(1)} KB');
 
       debugPrint('╔══ CLOCK IN POST ═══════════════════════════════');
-      debugPrint('║ URL: http://oracle.metaxperts.net/ords/gps_workforce/wagerattendancein/post/');
+      debugPrint('║ URL: ${WfModules.noServer}/wagerattendancein/post/');
       debugPrint('║ Wager: $wagerName ($wagerId)');
       debugPrint('║ ID: $attendanceId');
       debugPrint('║ Selfie Length: ${selfieBase64.length} chars');
@@ -3149,7 +3139,7 @@ class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
       debugPrint('🟢 [CLOCK-IN] Sending POST…');
       final response = await _buildClient()
           .post(
-        Uri.parse('http://oracle.metaxperts.net/ords/gps_workforce/wagerattendancein/post/'),
+        Uri.parse('${WfModules.noServer}/wagerattendancein/post/'),
         headers: {'Content-Type': 'application/json'},
         body: bodyJson,
       )
@@ -3272,7 +3262,7 @@ class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
       debugPrint('📦 [CLOCK-OUT] Total request body size: ${(bodyJson.length / 1024).toStringAsFixed(1)} KB');
 
       debugPrint('╔══ CLOCK OUT POST ══════════════════════════════');
-      debugPrint('║ URL: http://oracle.metaxperts.net/ords/gps_workforce/wagerattendanceout/post/');
+      debugPrint('║ URL: ${WfModules.noServer}/wagerattendanceout/post/');
       debugPrint('║ Wager: $wagerName ($wagerId)');
       debugPrint('║ ID: $attendanceId');
       debugPrint('║ Total Time: $totalTime');
@@ -3284,7 +3274,7 @@ class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
       debugPrint('🔴 [CLOCK-OUT] Sending POST…');
       final response = await _buildClient()
           .post(
-        Uri.parse('http://oracle.metaxperts.net/ords/gps_workforce/wagerattendanceout/post/'),
+        Uri.parse('${WfModules.noServer}/wagerattendanceout/post/'),
         headers: {'Content-Type': 'application/json'},
         body: bodyJson,
       )
@@ -3358,7 +3348,7 @@ class _WagersAttendanceScreenState extends State<WagersAttendanceScreen> {
     debugPrint('📋 [FETCH] company_code: "$companyCode"');
 
     final uri = Uri.parse(
-      'http://oracle.metaxperts.net/ords/gps_workforce/wagerdetail/get',
+      '${WfModules.noServer}/wagerdetail/get',
     ).replace(queryParameters: {
       'emp_id':       empId,
       'company_code': companyCode,

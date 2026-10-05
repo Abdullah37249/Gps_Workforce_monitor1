@@ -1,4 +1,9 @@
+import 'dart:async';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:intl/intl.dart';
 // schedule_hub_screen.dart
+import '../Services/wf_api.dart';
+import '../Services/wf_visit_actions.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -10,7 +15,11 @@ import '../AppColors.dart';
 import 'HomeScreenComponents/app_bottom_navbar.dart';
 import 'HomeScreenComponents/navbar.dart';
 import 'schedule_screen.dart';
+import 'SelfService/visit_result_sheet.dart';
+import 'schedule_filter.dart';
+import '../Services/wf_server.dart';
 
+import '../ui/app_toast.dart';
 class ScheduleHubScreen extends StatefulWidget {
   final int currentIndex;
   final int chatBadgeCount;
@@ -28,15 +37,16 @@ class ScheduleHubScreen extends StatefulWidget {
 }
 
 class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
-  static const _teal = Color(0xFF0B6B57);
-  static const _tealDark = Color(0xFF0B6B57);
-  static const _pillBg = Color(0xFFFDEBCF);
+  static Color get _teal => AppColors.tealLight;
+  static Color get _tealDark => AppColors.tealLight;
+  static Color get _pillBg => AppColors.warningBg;
 
   // ✅ GPS-accuracy tolerance for rectangle/polygon geofence checks (meters)
   static const double _geofenceBufferMeters = 10.0;
 
   static const _periodTabs = ['Daily', 'Weekly', 'Monthly'];
   String _selectedPeriod = 'Daily';
+  DateTime? _pickedDay;   // v7.1: the day tapped on the calendar (null = whole week / month)
   DateTime _selectedFilterDate = DateTime.now();
 
   List<Map<String, dynamic>> _routesForCalendar = [];
@@ -53,19 +63,16 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
   String _empId = '';
   String _companyCode = '';
 
-  static const String _PENDING_ACTIONS_KEY = 'pending_schedule_actions';
-
-  // API Endpoints
-  static const String _POST_API =
-      'http://oracle.metaxperts.net/ords/gps_workforce/shedulelocation/post/';
-  static const String _UPDATE_API =
-      'http://oracle.metaxperts.net/ords/gps_workforce/sheduleupdate/put/';
 
   static const String _STATUS_GET_API =
-      'http://oracle.metaxperts.net/ords/gps_workforce/schedulelocationget/get/';
+      '${WfServer.mobile}/config';
 
   // Cache for location statuses - key is SCHEDULE_NO (e.g., "SCH-000021")
   final Map<String, Map<String, String>> _statusCache = {};
+
+  /// v10.5 (audit 13/14): today's statuses kept on the phone per visit id (WfVisitActions) —
+  /// a refresh no longer puts a started / completed visit back to "Pending".
+  Map<String, String> _savedStatus = {};
 
   @override
   void initState() {
@@ -73,17 +80,6 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     _loadEmployeeAndFetchLocations();
   }
 
-  String _formatOracleDateTime(DateTime dateTime) {
-    final monthNames = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
-      'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-    final day = dateTime.day.toString().padLeft(2, '0');
-    final month = monthNames[dateTime.month - 1];
-    final year = dateTime.year.toString();
-    final hour = dateTime.hour.toString().padLeft(2, '0');
-    final minute = dateTime.minute.toString().padLeft(2, '0');
-    final second = dateTime.second.toString().padLeft(2, '0');
-    return '$day-$month-$year $hour:$minute:$second';
-  }
 
   Future<void> _loadEmployeeAndFetchLocations() async {
     final prefs = await SharedPreferences.getInstance();
@@ -112,14 +108,15 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     debugPrint('📍 [ScheduleHubScreen] empId: "$_empId"');
     debugPrint('📍 [ScheduleHubScreen] companyCode: "$_companyCode"');
 
+    _savedStatus = await WfVisitActions.statuses();
     await _fetchLocations();
     await _fetchLocationStatuses();
-    await _syncPendingActions();
+    await WfVisitActions.syncQueue();   // v10.5: the outbox / heartbeat send it too
   }
 
   String _getInitials(String name) {
     if (name.isEmpty) return '??';
-    final parts = name.trim().split(' ');
+    final parts = name.trim().split(RegExp(r'\s+'));
     if (parts.length >= 2) {
       return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
     }
@@ -139,7 +136,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
 
       debugPrint('📊 [STATUS] Fetching: $uri');
 
-      final response = await http.get(
+      final response = await WfApi.legacyGet('visit_status', 
         uri,
         headers: {'Content-Type': 'application/json'},
       ).timeout(const Duration(seconds: 15));
@@ -203,17 +200,14 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
       _locationsError = null;
     });
 
-    if (_empId.isEmpty) {
-      setState(() {
-        _locationsError = 'Employee info not found.\nPlease log out and log in again.';
-        _isLoadingLocations = false;
-      });
-      return;
-    }
+    // v7.1: always a fresh /config when the list loads (screen open, pull-to-refresh,
+    // calendar refresh) so a visit planned in the portal shows at once; the cached
+    // copy is used only when offline. No emp_id gate (the token identifies the employee).
+    await WfConfig.load(force: true);
 
     try {
       final uri = Uri.parse(
-        'http://oracle.metaxperts.net/ords/gps_workforce/schedulelocation/get/',
+        '${WfServer.mobile}/config',
       ).replace(queryParameters: {
         'emp_id': _empId,
         'company_code': _companyCode,
@@ -221,7 +215,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
 
       debugPrint('📍 [ScheduleHubScreen] Fetching: $uri');
 
-      final response = await http.get(
+      final response = await WfApi.legacyGet('visits', 
         uri,
         headers: {'Content-Type': 'application/json'},
       ).timeout(const Duration(seconds: 15));
@@ -253,6 +247,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
       }
     } catch (e) {
       debugPrint('❌ [ScheduleHubScreen] Fetch error: $e');
+      if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
         _locationsError = 'Failed to load locations.\nCheck your connection and try again.';
         _isLoadingLocations = false;
@@ -298,7 +293,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     }
 
     // Fallback: check local status
-    final actionStatus = r['_local_status'];
+    final actionStatus = r['_local_status'] ?? _savedStatus[_getScheduleNo(r)];
     if (actionStatus != null) {
       return actionStatus.toString();
     }
@@ -497,202 +492,21 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
   bool _isSameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
-  bool _isSameWeek(DateTime a, DateTime b) {
-    final weekStart = b.subtract(Duration(days: b.weekday - 1));
-    final startDay = DateTime(weekStart.year, weekStart.month, weekStart.day);
-    final endDay = startDay.add(const Duration(days: 6));
-    final aDay = DateTime(a.year, a.month, a.day);
-    return !aDay.isBefore(startDay) && !aDay.isAfter(endDay);
+
+
+  /// v9.1: an honest empty state for the day / week / month on screen.
+  String _emptyText() {
+    String d(DateTime x) => DateFormat('EEE d MMM').format(x);
+    if (_pickedDay != null && _selectedPeriod != 'Daily') return 'No visits on ${d(_pickedDay!)}';
+    return switch (_selectedPeriod) {
+      'Weekly' => 'No visits in the week of ${d(_selectedFilterDate.subtract(Duration(days: _selectedFilterDate.weekday - 1)))}',
+      'Monthly' => 'No visits in ${DateFormat('MMMM yyyy').format(_selectedFilterDate)}',
+      _ => 'No visits today (${d(DateTime.now())})',
+    };
   }
 
-  bool _isSameMonth(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month;
-
-  List<Map<String, dynamic>> _applyPeriodFilter(
-      List<Map<String, dynamic>> items) {
-    if (_selectedPeriod == 'Kanban') return items;
-    final today = DateTime.now();
-    return items.where((r) {
-      final d = _getRawScheduleDate(r);
-      if (d == null) return false;
-      switch (_selectedPeriod) {
-        case 'Weekly':
-          return _isSameWeek(d, _selectedFilterDate);
-        case 'Monthly':
-          return _isSameMonth(d, _selectedFilterDate);
-        default:
-          return _isSameDay(d, today);
-      }
-    }).toList();
-  }
-
-  Future<void> _savePendingAction(Map<String, dynamic> action) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final pendingActions = _getPendingActionsFromPrefs(prefs);
-      final actionToSave = Map<String, dynamic>.from(action);
-      actionToSave['schedule_no'] = action['schedule_no']?.toString() ?? '';
-      pendingActions.add(actionToSave);
-      await prefs.setString(_PENDING_ACTIONS_KEY, jsonEncode(pendingActions));
-      debugPrint('💾 [ScheduleHubScreen] Saved pending action: $actionToSave');
-    } catch (e) {
-      debugPrint('❌ [ScheduleHubScreen] Error saving pending action: $e');
-    }
-  }
-
-  List<Map<String, dynamic>> _getPendingActionsFromPrefs(SharedPreferences prefs) {
-    final String? actionsJson = prefs.getString(_PENDING_ACTIONS_KEY);
-    if (actionsJson == null || actionsJson.isEmpty) return [];
-    try {
-      final List<dynamic> decoded = jsonDecode(actionsJson);
-      return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    } catch (e) {
-      return [];
-    }
-  }
-
-  Future<void> _removePendingAction(Map<String, dynamic> action) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final pendingActions = _getPendingActionsFromPrefs(prefs);
-      pendingActions.removeWhere((a) =>
-      a['schedule_no'] == action['schedule_no'] &&
-          a['action_type'] == action['action_type']);
-      await prefs.setString(_PENDING_ACTIONS_KEY, jsonEncode(pendingActions));
-    } catch (e) {
-      debugPrint('❌ [ScheduleHubScreen] Error removing pending action: $e');
-    }
-  }
-
-  Future<void> _syncPendingActions() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final pendingActions = _getPendingActionsFromPrefs(prefs);
-      if (pendingActions.isEmpty) return;
-
-      debugPrint('🔄 [ScheduleHubScreen] Syncing ${pendingActions.length} pending actions...');
-
-      final List<Map<String, dynamic>> actionsToRetry = [];
-      for (final action in pendingActions) {
-        final isComplete = action['action_type'] == 'complete';
-        final success = isComplete
-            ? await _updateToServer(action)
-            : await _postToServer(action);
-
-        if (success) {
-          await _removePendingAction(action);
-        } else {
-          actionsToRetry.add(action);
-        }
-      }
-
-      if (actionsToRetry.isNotEmpty) {
-        debugPrint('⚠️ [ScheduleHubScreen] ${actionsToRetry.length} actions failed to sync');
-      } else {
-        debugPrint('✅ [ScheduleHubScreen] All pending actions synced successfully');
-        await _fetchLocations();
-        await _fetchLocationStatuses();
-      }
-    } catch (e) {
-      debugPrint('❌ [ScheduleHubScreen] Error syncing pending actions: $e');
-    }
-  }
-
-  Future<bool> _postToServer(Map<String, dynamic> action) async {
-    try {
-      final url = Uri.parse(_POST_API);
-
-      // ✅ Use SCHEDULE_NO directly
-      final scheduleNo = action['schedule_no']?.toString() ?? '';
-      final empId = int.tryParse(_empId) ?? 0;
-
-      String startActionTime = '';
-      if (action['start_action_time'] != null && action['start_action_time'].toString().isNotEmpty) {
-        try {
-          final parsed = DateTime.parse(action['start_action_time'].toString());
-          startActionTime = _formatOracleDateTime(parsed);
-        } catch (_) {
-          startActionTime = action['start_action_time'].toString();
-        }
-      }
-
-      final payload = {
-        'emp_id': empId.toString(),
-        'emp_name': _empName,
-        'company_code': _companyCode,
-        'schedule_no': scheduleNo,  // ✅ Use SCHEDULE_NO
-        'location_name': action['location_name'] ?? '',
-        'start_action': 'STARTED',
-        'start_action_time': startActionTime,
-        'complete_action': 'INCOMPLETE',
-        'complete_action_time': '',
-      };
-
-      debugPrint('📤 [ScheduleHubScreen] POST Payload: $payload');
-
-      final response = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
-      ).timeout(const Duration(seconds: 15));
-
-      debugPrint('📤 [ScheduleHubScreen] POST Status: ${response.statusCode}');
-      debugPrint('📤 [ScheduleHubScreen] POST Response: ${response.body}');
-
-      return response.statusCode == 200 || response.statusCode == 201;
-    } catch (e) {
-      debugPrint('❌ [ScheduleHubScreen] POST error: $e');
-      return false;
-    }
-  }
-
-  Future<bool> _updateToServer(Map<String, dynamic> action) async {
-    try {
-      final url = Uri.parse(_UPDATE_API);
-
-      // ✅ Use SCHEDULE_NO directly
-      final scheduleNo = action['schedule_no']?.toString() ?? '';
-      final empId = int.tryParse(_empId) ?? 0;
-
-      String completeActionTime = '';
-      if (action['complete_action_time'] != null && action['complete_action_time'].toString().isNotEmpty) {
-        try {
-          final parsed = DateTime.parse(action['complete_action_time'].toString());
-          completeActionTime = _formatOracleDateTime(parsed);
-        } catch (_) {
-          completeActionTime = action['complete_action_time'].toString();
-        }
-      }
-
-      final payload = {
-        'emp_id': empId.toString(),
-        'emp_name': _empName,
-        'company_code': _companyCode,
-        'schedule_no': scheduleNo,  // ✅ Use SCHEDULE_NO
-        'location_name': action['location_name'] ?? '',
-        'start_action': 'STARTED',
-        'start_action_time': '',
-        'complete_action': 'COMPLETED',
-        'complete_action_time': completeActionTime,
-      };
-
-      debugPrint('📤 [ScheduleHubScreen] UPDATE Payload: $payload');
-
-      final response = await http.put(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
-      ).timeout(const Duration(seconds: 15));
-
-      debugPrint('📤 [ScheduleHubScreen] UPDATE Status: ${response.statusCode}');
-      debugPrint('📤 [ScheduleHubScreen] UPDATE Response: ${response.body}');
-
-      return response.statusCode == 200 || response.statusCode == 201;
-    } catch (e) {
-      debugPrint('❌ [ScheduleHubScreen] UPDATE error: $e');
-      return false;
-    }
-  }
+  List<Map<String, dynamic>> _applyPeriodFilter(List<Map<String, dynamic>> items) =>
+      filterSchedule(items, period: _selectedPeriod, reference: _selectedFilterDate, pickedDay: _pickedDay, today: DateTime.now());
 
   Future<bool> _isUserClockedIn() async {
     try {
@@ -713,60 +527,11 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     Duration duration = const Duration(seconds: 3),
   }) {
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.removeCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: color,
-        elevation: 6,
-        duration: duration,
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        content: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.18),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, color: Colors.white, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.92),
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                        height: 1.3,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+    AppToast.show(
+      subtitle ?? title,
+      title: subtitle != null ? title : null,
+      tone: AppToast.toneFrom(color: color, text: '$title ${subtitle ?? ''}'),
+      duration: duration,
     );
   }
 
@@ -777,7 +542,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Not clocked in',
         subtitle: 'Please clock in first before starting a location.',
         icon: Icons.timer_off_rounded,
-        color: const Color(0xFFB42318),
+        color: AppColors.error,
       );
       return;
     }
@@ -793,7 +558,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Error',
         subtitle: 'Schedule No not found for this location.',
         icon: Icons.error_outline_rounded,
-        color: const Color(0xFFB42318),
+        color: AppColors.error,
       );
       return;
     }
@@ -803,7 +568,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Location Not Configured',
         subtitle: 'No geo-fence boundary is set up for "$name". Please contact your administrator.',
         icon: Icons.location_off_rounded,
-        color: const Color(0xFF5B6B66),
+        color: AppColors.textSecondary,
       );
       return;
     }
@@ -818,7 +583,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Location permission required',
         subtitle: 'Please allow location access so we can verify you are on-site.',
         icon: Icons.location_disabled_rounded,
-        color: const Color(0xFFB42318),
+        color: AppColors.error,
       );
       return;
     }
@@ -828,7 +593,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Location Services Disabled',
         subtitle: 'Please turn on device location/GPS to continue.',
         icon: Icons.location_off_rounded,
-        color: const Color(0xFFB42318),
+        color: AppColors.error,
       );
       return;
     }
@@ -857,33 +622,25 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
       );
 
       if (isInside) {
-        final now = DateTime.now().toIso8601String();
-        final action = {
-          'schedule_no': scheduleNo,  // ✅ Use SCHEDULE_NO
-          'location_name': name,
-          'start_action_time': now,
-          'action_type': 'start',
-          'timestamp': now,
-        };
-
-        final success = await _postToServer(action);
+        // v10.5: stored first with the time and place of the tap, then sent (outbox, sign-out)
+        final success = await WfVisitActions.record(
+            type: 'start', visitId: scheduleNo, name: name, lat: pos.latitude, lng: pos.longitude);
 
         if (success) {
           _showStatusSnackBar(
             title: 'Started Successfully',
             subtitle: 'You have checked in at "$name" on ${DateTime.now().toString().substring(0, 19)}.',
             icon: Icons.check_circle_rounded,
-            color: const Color(0xFF0B6B57),
+            color: AppColors.tealLight,
           );
           _updateLocationStatus(loc, 'Started');
           await _fetchLocationStatuses();
         } else {
-          await _savePendingAction(action);
           _showStatusSnackBar(
             title: 'Started (Offline)',
             subtitle: 'You have checked in at "$name". Your action will sync when online.',
             icon: Icons.cloud_off_rounded,
-            color: const Color(0xFFB45309),
+            color: AppColors.warning,
           );
           _updateLocationStatus(loc, 'Started');
         }
@@ -893,7 +650,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
             title: 'Outside Location Range',
             subtitle: 'You must be inside the marked boundary of "$name" to start.',
             icon: Icons.wrong_location_rounded,
-            color: const Color(0xFFB42318),
+            color: AppColors.error,
             duration: const Duration(seconds: 4),
           );
         } else {
@@ -905,7 +662,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
             subtitle: 'You must be within ${geoRadius.toStringAsFixed(0)} m of "$name" to start. '
                 'You are currently ${distanceM.toStringAsFixed(0)} m away.',
             icon: Icons.wrong_location_rounded,
-            color: const Color(0xFFB42318),
+            color: AppColors.error,
             duration: const Duration(seconds: 4),
           );
         }
@@ -915,7 +672,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Location Unavailable',
         subtitle: 'Unable to get your current location. Please try again.',
         icon: Icons.gps_off_rounded,
-        color: const Color(0xFFB42318),
+        color: AppColors.error,
       );
     }
   }
@@ -927,7 +684,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Not clocked in',
         subtitle: 'Please clock in first before completing a location.',
         icon: Icons.timer_off_rounded,
-        color: const Color(0xFFB42318),
+        color: AppColors.error,
       );
       return;
     }
@@ -940,75 +697,51 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         title: 'Error',
         subtitle: 'Schedule No not found for this location.',
         icon: Icons.error_outline_rounded,
-        color: const Color(0xFFB42318),
+        color: AppColors.error,
       );
       return;
     }
 
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Complete Location?'),
-        content: Text(
-          'Are you sure you want to complete "$name"?\n\n'
-              'This will mark your visit as completed.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF0B6B57),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: const Text('Complete'),
-          ),
-        ],
-      ),
-    );
+    // v7: the employee gives the visit's result (done / not done / rescheduled,
+    // reason, notes, photos); it goes to our server with the completion.
+    final result = await showVisitResultSheet(context, name);
+    if (result == null) return;
 
-    if (confirm != true) return;
-
-    final now = DateTime.now().toIso8601String();
-    final action = {
-      'schedule_no': scheduleNo,  // ✅ Use SCHEDULE_NO
-      'location_name': name,
-      'complete_action_time': now,
-      'action_type': 'complete',
-      'timestamp': now,
-    };
-
-    final success = await _updateToServer(action);
+    final action = <String, dynamic>{...result};
+    // v10.5: stored first (time + position of the tap, photos as files, one result ref and one
+    // ref per photo), then sent — a retry never uploads the photos or the result twice
+    double? cLat, cLng;
+    try {
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null && DateTime.now().difference(last.timestamp).inMinutes <= 5) {
+        cLat = last.latitude;
+        cLng = last.longitude;
+      }
+    } catch (_) {}
+    final success = await WfVisitActions.record(
+        type: 'complete', visitId: scheduleNo, name: name, result: result, lat: cLat, lng: cLng);
 
     if (success) {
       _showStatusSnackBar(
         title: 'Completed Successfully',
         subtitle: 'You have completed your visit to "$name" on ${DateTime.now().toString().substring(0, 19)}.',
         icon: Icons.check_circle_rounded,
-        color: const Color(0xFF0B6B57),
+        color: AppColors.tealLight,
       );
 
-      _updateLocationStatus(loc, 'Completed');
+      _updateLocationStatus(loc, action['outcome'] == null || action['outcome'] == 'done' ? 'Completed' : kVisitOutcomes['${action['outcome']}']!);
       await _fetchLocationStatuses();
 
       debugPrint('✅ [COMPLETE] Location completed successfully: $scheduleNo');
 
     } else {
-      await _savePendingAction(action);
       _showStatusSnackBar(
         title: 'Completed (Offline)',
         subtitle: 'Your completion of "$name" will sync when online.',
         icon: Icons.cloud_off_rounded,
-        color: const Color(0xFFB45309),
+        color: AppColors.warning,
       );
-      _updateLocationStatus(loc, 'Completed');
+      _updateLocationStatus(loc, action['outcome'] == null || action['outcome'] == 'done' ? 'Completed' : kVisitOutcomes['${action['outcome']}']!);
       if (mounted) {
         setState(() {
           _locations = List.from(_locations);
@@ -1020,6 +753,8 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
 
   void _updateLocationStatus(Map<String, dynamic> loc, String newStatus) {
     final scheduleNo = _getScheduleNo(loc);
+    _savedStatus[scheduleNo] = newStatus;
+    unawaited(WfVisitActions.setStatus(scheduleNo, newStatus));
     setState(() {
       final index = _locations.indexWhere(
             (item) => _getScheduleNo(item) == scheduleNo,
@@ -1064,7 +799,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
             child: _buildViewToggle(),
           ),
           const SizedBox(height: 16),
-          if (_selectedPeriod == 'Weekly' || _selectedPeriod == 'Monthly') ...[
+          if (_routesActive && (_selectedPeriod == 'Weekly' || _selectedPeriod == 'Monthly')) ...[
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: _buildCalendarPicker(),
@@ -1077,6 +812,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
               showAppBar: false,
               periodFilter: _selectedPeriod,
               referenceDate: _selectedFilterDate,
+              pickedDay: _pickedDay,   // v9.1: a tapped day filters routes too
               onRoutesLoaded: (routes) {
                 if (mounted) setState(() => _routesForCalendar = routes);
               },
@@ -1100,30 +836,30 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: _pillBg,
-        borderRadius: BorderRadius.circular(16),
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppColors.divider),
+        boxShadow: AppColors.cardShadow,
       ),
       child: Row(
         children: _periodTabs.map((tab) {
           final isActive = tab == _selectedPeriod;
           return Expanded(
             child: GestureDetector(
-              onTap: () => setState(() => _selectedPeriod = tab),
+              onTap: () => setState(() { _selectedPeriod = tab; _pickedDay = null; }),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 decoration: BoxDecoration(
-                  color: isActive ? Colors.white : Colors.transparent,
-                  borderRadius: BorderRadius.circular(13),
-                  boxShadow: isActive
-                      ? [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.08),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
+                  gradient: isActive
+                      ? const LinearGradient(
+                          colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        )
                       : null,
+                  color: isActive ? null : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
                 ),
                 alignment: Alignment.center,
                 child: Text(
@@ -1131,7 +867,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: isActive ? _teal : const Color(0xFF5B6B66),
+                    color: isActive ? Colors.white : AppColors.textSecondary,
                   ),
                 ),
               ),
@@ -1191,37 +927,83 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
       height: 260, // tuned to be compact but usable; adjust if desired
       child: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
-          ],
+          color: AppColors.cardBg,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: AppColors.divider),
+          boxShadow: AppColors.cardShadow,
         ),
         child: _MiniCalendar(
           selectedDate: _selectedFilterDate,
           markedDates: markedDates,
-          onDateSelected: (date) => setState(() => _selectedFilterDate = date),
+          onDateSelected: (date) => setState(() {
+            _selectedFilterDate = date;
+            // tapping the picked day again shows the whole week / month again
+            _pickedDay = (_pickedDay != null && _isSameDay(_pickedDay!, date)) ? null : date;
+          }),
         ),
       ),
     );
   }
 
+  /// v7.1: the calendar (weekly / monthly) scrolls with the list, and a chip shows the tapped day.
+  Widget _listHeader() {
+    if (_selectedPeriod != 'Weekly' && _selectedPeriod != 'Monthly') return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 4, 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _buildCalendarPicker(),
+        if (_pickedDay != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: InputChip(
+              label: Text('Showing ${_pickedDay!.day}/${_pickedDay!.month}/${_pickedDay!.year} only'),
+              onDeleted: () => setState(() => _pickedDay = null),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  /// v9.2: "GPS View" opens the place on a map; hidden when the visit has no coordinates.
+  VoidCallback? _gpsTapOf(Map<String, dynamic> loc) {
+    final lat = double.tryParse('${loc['lat_in'] ?? ''}'), lng = double.tryParse('${loc['lng_in'] ?? ''}');
+    if (lat == null || lng == null || (lat == 0 && lng == 0)) return null;
+    // v10.5: no Google link — a map app (geo:) or OpenStreetMap
+    return () async {
+      if (!await launchUrl(WfGeo.mapLink(lat, lng), mode: LaunchMode.externalApplication)) {
+        await launchUrl(WfGeo.osmLink(lat, lng), mode: LaunchMode.externalApplication);
+      }
+    };
+  }
+
+  Future<void> _refreshList() async {
+    await _fetchLocations();
+    await _fetchLocationStatuses();
+  }
+
+  /// Loading / error / empty states under the calendar, pull-to-refresh everywhere.
+  Widget _scrollWrap(Widget child) => RefreshIndicator(
+        color: _teal,
+        onRefresh: _refreshList,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(12, 0, 16, 24),
+          children: [_listHeader(), const SizedBox(height: 32), child],
+        ),
+      );
+
   Widget _buildLocationsList() {
     if (_isLoadingLocations) {
-      return const Center(
+      return _scrollWrap(Center(
         child: CircularProgressIndicator(
           color: _teal,
           strokeWidth: 3,
         ),
-      );
+      ));
     }
 
     if (_locationsError != null) {
-      return Center(
+      return _scrollWrap(Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
           child: Column(
@@ -1232,7 +1014,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
               Text(
                 _locationsError!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.black54, fontSize: 14),
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
               ),
               const SizedBox(height: 24),
               ElevatedButton.icon(
@@ -1242,68 +1024,35 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _teal,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
+                  shape: const StadiumBorder(),
                 ),
               ),
             ],
           ),
         ),
-      );
+      ));
     }
 
     if (_locations.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.location_off_outlined,
-                color: _teal.withOpacity(0.5), size: 56),
-            const SizedBox(height: 16),
-            const Text(
-              'No locations scheduled',
-              style: TextStyle(
-                  color: Colors.black45,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500),
-            ),
-          ],
-        ),
-      );
+      return _scrollWrap(_ScheduleEmpty(icon: Icons.location_off_outlined, title: 'Nothing scheduled', message: _emptyText()));
     }
 
-    final filtered = _applyPeriodFilter(_locations);
+    // v9.1: Locations shows location visits; route visits are listed under Routes
+    final filtered = _applyPeriodFilter(_locations.where((r) => r['target'] != 'route').toList());
 
     if (filtered.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.event_busy_rounded,
-                color: _teal.withOpacity(0.5), size: 56),
-            const SizedBox(height: 16),
-            Text(
-              'No locations for ${_selectedPeriod.toLowerCase()} view',
-              style: const TextStyle(
-                  color: Colors.black45,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500),
-            ),
-          ],
-        ),
-      );
+      return _scrollWrap(_ScheduleEmpty(icon: Icons.event_busy_rounded, title: 'Nothing scheduled', message: _emptyText()));
     }
 
     return RefreshIndicator(
       color: _teal,
-      onRefresh: () async {
-        await _fetchLocations();
-        await _fetchLocationStatuses();
-      },
+      onRefresh: _refreshList,
       child: ListView.builder(
         padding: const EdgeInsets.fromLTRB(12, 0, 16, 24),
-        itemCount: filtered.length + 1,
-        itemBuilder: (context, index) {
+        itemCount: filtered.length + 2,
+        itemBuilder: (context, i) {
+          if (i == 0) return _listHeader();   // v7.1: calendar scrolls with the list
+          final index = i - 1;
           if (index == filtered.length) {
             return Padding(
               padding: const EdgeInsets.only(top: 2),
@@ -1328,7 +1077,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
             }
           } else {
             // ✅ Fallback to local status
-            status = loc['_local_status'] ?? 'Pending';
+            status = loc['_local_status'] ?? _savedStatus[_getScheduleNo(loc)] ?? 'Pending';
           }
 
           final isStarted = status.toLowerCase() == 'started';
@@ -1341,33 +1090,39 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
           // Approved timeline rail: status node + connector beside each site card
           final Color nodeColor = isCompleted
               ? const Color(0xFF1F9D78)
-              : (isStarted ? const Color(0xFF1C43A8) : const Color(0xFF9AA7A3));
+              : (isStarted ? const Color(0xFF3DAF93) : AppColors.textMuted);
           final bool isLast = index == filtered.length - 1;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Row(
+          // v9.1: a list item has no height limit, so a Row with "stretch" could not be laid
+          // out — in a release build every visit card was drawn as nothing (the bug in the
+          // screenshot: dots on the calendar, no list). IntrinsicHeight gives the row the card's height.
+          // The rail runs the full row height (card + gap), so the nodes stay joined
+          // and each node sits level with its card's date pill.
+          return IntrinsicHeight(child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(
                   width: 26,
                   child: Column(
                     children: [
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 24),
                       Container(
-                        width: 14,
-                        height: 14,
+                        width: 16,
+                        height: 16,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: (isCompleted || isStarted) ? nodeColor : Colors.white,
-                          border: Border.all(color: nodeColor, width: 2),
+                          color: (isCompleted || isStarted) ? nodeColor : AppColors.cardBg,
+                          border: Border.all(color: nodeColor, width: 2.5),
+                          boxShadow: [BoxShadow(color: nodeColor.withOpacity(0.25), blurRadius: 6)],
                         ),
                       ),
                       if (!isLast)
                         Expanded(
                           child: Container(
                             width: 2,
-                            margin: const EdgeInsets.only(top: 4),
-                            color: const Color(0xFFD5DDDA),
+                            decoration: BoxDecoration(
+                              color: AppColors.border,
+                              borderRadius: BorderRadius.circular(1),
+                            ),
                           ),
                         ),
                     ],
@@ -1375,22 +1130,25 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _LocationCard(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _LocationCard(
               date: _getScheduleDate(loc),
               status: status,
               title: _getLocationTitle(loc),
               time: _getLocationTimeRange(loc),
-              scheduleId: scheduleNo,  // ✅ Display SCHEDULE_NO
-              notes: _getLocationNotes(loc), // <-- NEW: pass notes to card
+              scheduleId: (loc['schedule_code'] ?? '').toString(),  // v9.2: the code (SCH-0005), never the internal id
+              onGpsTap: _gpsTapOf(loc),
+              notes: [ (loc['title'] ?? '').toString().trim(), _getLocationNotes(loc) ].where((t) => t.isNotEmpty).join(' · '), // v7.1: schedule title under the place
               showStart: showStart,
               showComplete: showComplete,
               onStartTap: showStart ? () => _handleStartTap(loc) : null,
               onCompleteTap: showComplete ? () => _handleCompleteTap(loc) : null,
                   ),
+                  ),
                 ),
               ],
-            ),
-          );
+            ));
         },
       ),
     );
@@ -1423,20 +1181,21 @@ class _ToggleButton extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: active
               ? const LinearGradient(
-            colors: [AppColors.tealLight, AppColors.tealLight],
+            colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           )
               : null,
           color: active ? null : AppColors.cardBg,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(999),
           border: active ? null : Border.all(color: AppColors.divider),
           boxShadow: active
               ? [
             BoxShadow(
-              color: AppColors.primary.withOpacity(0.30),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
+              color: const Color(0xFF083C32).withOpacity(0.30),
+              blurRadius: 12,
+              spreadRadius: -4,
+              offset: const Offset(0, 6),
             ),
           ]
               : null,
@@ -1474,6 +1233,7 @@ class _LocationCard extends StatelessWidget {
   final String title;
   final String time;
   final String scheduleId;
+  final VoidCallback? onGpsTap;   // v9.2: null = no coordinates, the button is hidden
   final String notes; // <- new
   final bool showStart;
   final bool showComplete;
@@ -1486,6 +1246,7 @@ class _LocationCard extends StatelessWidget {
     required this.title,
     required this.time,
     required this.scheduleId,
+    this.onGpsTap,
     required this.notes, // <- new
     required this.showStart,
     required this.showComplete,
@@ -1493,8 +1254,8 @@ class _LocationCard extends StatelessWidget {
     this.onCompleteTap,
   });
 
-  static const _teal = Color(0xFF0B6B57);
-  static const _tealDark = Color(0xFF0B6B57);
+  static Color get _teal => AppColors.tealLight;
+  static Color get _tealDark => AppColors.tealLight;
 
   @override
   Widget build(BuildContext context) {
@@ -1509,65 +1270,60 @@ class _LocationCard extends StatelessWidget {
 
     switch (statusLower) {
       case 'approved':
-        statusBg = const Color(0xFFDDF3E6);
-        statusFg = const Color(0xFF0B6B57);
+        statusBg = AppColors.successBg;
+        statusFg = AppColors.tealLight;
         statusLabel = 'Approved';
         break;
       case 'started':
-        statusBg = const Color(0xFFFDEBCF);
-        statusFg = const Color(0xFFB45309);
+        statusBg = AppColors.warningBg;
+        statusFg = AppColors.warning;
         statusLabel = 'Started';
         break;
       case 'completed':
-        statusBg = const Color(0xFFDDF3E6);
-        statusFg = const Color(0xFF0B6B57);
+        statusBg = AppColors.successBg;
+        statusFg = AppColors.tealLight;
         statusLabel = 'Completed';
         break;
       case 'pending':
-        statusBg = const Color(0xFFFDEBCF);
-        statusFg = const Color(0xFFB45309);
+        statusBg = AppColors.warningBg;
+        statusFg = AppColors.warning;
         statusLabel = 'Pending';
         break;
       case 'rejected':
-        statusBg = const Color(0xFFFBE0E0);
-        statusFg = const Color(0xFFB42318);
+        statusBg = AppColors.errorBg;
+        statusFg = AppColors.error;
         statusLabel = 'Rejected';
         break;
       case 'cancelled':
-        statusBg = const Color(0xFFFBE0E0);
-        statusFg = const Color(0xFFB42318);
+        statusBg = AppColors.errorBg;
+        statusFg = AppColors.error;
         statusLabel = 'Cancelled';
         break;
       default:
-        statusBg = const Color(0xFFF4F6F5);
-        statusFg = const Color(0xFF5B6B66);
+        statusBg = AppColors.surface;
+        statusFg = AppColors.textSecondary;
         statusLabel = status;
     }
 
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.divider),
+        boxShadow: AppColors.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // v9.2: date and status share the row without overflowing at 360 dp
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
+              Flexible(child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [AppColors.tealLight, AppColors.tealLight],
+                    colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                   ),
@@ -1575,13 +1331,17 @@ class _LocationCard extends StatelessWidget {
                 ),
                 child: Text(
                   date,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-              ),
+              )),
+              const SizedBox(width: 8),
+              const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
@@ -1590,6 +1350,8 @@ class _LocationCard extends StatelessWidget {
                 ),
                 child: Text(
                   statusLabel,
+                  maxLines: 1,
+                  softWrap: false,
                   style: TextStyle(
                     color: statusFg,
                     fontSize: 11,
@@ -1605,7 +1367,7 @@ class _LocationCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
               color: AppColors.primary.withOpacity(0.08),
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: AppColors.primary.withOpacity(0.2),
                 width: 0.5,
@@ -1620,14 +1382,16 @@ class _LocationCard extends StatelessWidget {
                   color: AppColors.primary,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  'Schedule #${scheduleId.isEmpty ? 'N/A' : scheduleId}',
+                Flexible(child: Text(
+                  scheduleId.isEmpty ? 'Planned visit' : scheduleId,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AppColors.primary,
                   ),
-                ),
+                )),
               ],
             ),
           ),
@@ -1636,25 +1400,38 @@ class _LocationCard extends StatelessWidget {
 
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF0F1F1B),
+              color: AppColors.textPrimary,
             ),
           ),
 
           // ---------- NEW: display notes if present ----------
           if (notes.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text(
-              notes,
-              style: const TextStyle(
-                fontSize: 12,
-                color: Color(0xFF5B6B66),
-                fontWeight: FontWeight.w500,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+            // Labelled with an icon so a short value (e.g. "5") doesn't sit alone.
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: EdgeInsets.only(top: 1),
+                  child: Icon(Icons.notes_rounded, size: 14, color: AppColors.textMuted),
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    notes,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
           ],
 
@@ -1662,29 +1439,35 @@ class _LocationCard extends StatelessWidget {
 
           Row(
             children: [
-              const Icon(Icons.access_time_rounded,
-                  size: 14, color: Color(0xFF7A8984)),
+              Icon(Icons.access_time_rounded,
+                  size: 14, color: AppColors.textMuted),
               const SizedBox(width: 5),
-              Text(
+              Expanded(child: Text(
                 time,
-                style: const TextStyle(
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
                   fontSize: 12,
-                  color: Color(0xFF5B6B66),
+                  color: AppColors.textSecondary,
                   fontWeight: FontWeight.w500,
                 ),
-              ),
+              )),
             ],
           ),
           const SizedBox(height: 12),
 
-          Row(
+          // v9.2: Wrap — the buttons go to a second line on a narrow phone instead of overflowing
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
             children: [
-              const _PillButton(
-                icon: Icons.map_rounded,
-                label: 'GPS View',
-                filled: true,
-              ),
-              if (showStart) const SizedBox(width: 10),
+              if (onGpsTap != null)
+                _PillButton(
+                  icon: Icons.map_rounded,
+                  label: 'GPS View',
+                  filled: true,
+                  onTap: onGpsTap,
+                ),
               if (showStart)
                 _PillButton(
                   icon: Icons.play_arrow_rounded,
@@ -1692,16 +1475,15 @@ class _LocationCard extends StatelessWidget {
                   filled: false,
                   onTap: onStartTap,
                 ),
-              if (showComplete) const SizedBox(width: 10),
               if (showComplete)
                 _PillButton(
                   icon: Icons.check_circle_rounded,
                   label: 'Complete',
                   filled: false,
                   onTap: onCompleteTap,
-                  iconColor: const Color(0xFF0B6B57),
-                  textColor: const Color(0xFF0B6B57),
-                  bgColor: const Color(0xFFDDF3E6),
+                  iconColor: AppColors.tealLight,
+                  textColor: AppColors.tealLight,
+                  bgColor: AppColors.successBg,
                 ),
             ],
           ),
@@ -1745,7 +1527,7 @@ class _PillButton extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: filled
               ? const LinearGradient(
-            colors: [AppColors.tealLight, AppColors.tealLight],
+            colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           )
@@ -1755,15 +1537,16 @@ class _PillButton extends StatelessWidget {
               : (bgColor ?? (isStart
               ? AppColors.primary.withOpacity(0.10)
               : (isComplete
-              ? const Color(0xFFDDF3E6)
+              ? AppColors.successBg
               : AppColors.primary.withOpacity(0.10)))),
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(999),
           boxShadow: filled
               ? [
             BoxShadow(
-              color: AppColors.primary.withOpacity(0.30),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
+              color: const Color(0xFF083C32).withOpacity(0.30),
+              blurRadius: 12,
+              spreadRadius: -4,
+              offset: const Offset(0, 6),
             ),
           ]
               : null,
@@ -1779,7 +1562,7 @@ class _PillButton extends StatelessWidget {
                   : (iconColor ?? (isStart
                   ? AppColors.primary
                   : (isComplete
-                  ? const Color(0xFF0B6B57)
+                  ? AppColors.tealLight
                   : AppColors.primary))),
             ),
             const SizedBox(width: 6),
@@ -1791,7 +1574,7 @@ class _PillButton extends StatelessWidget {
                     : (textColor ?? (isStart
                     ? AppColors.primary
                     : (isComplete
-                    ? const Color(0xFF0B6B57)
+                    ? AppColors.tealLight
                     : AppColors.primary))),
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
@@ -1820,7 +1603,7 @@ class _PageIndicator extends StatelessWidget {
             width: 24,
             height: 6,
             decoration: BoxDecoration(
-              color: const Color(0xFF0B6B57),
+              color: AppColors.tealLight,
               borderRadius: BorderRadius.circular(3),
             ),
           ),
@@ -1828,8 +1611,8 @@ class _PageIndicator extends StatelessWidget {
           Container(
             width: 6,
             height: 6,
-            decoration: const BoxDecoration(
-              color: Color(0xFFD5DDDA),
+            decoration: BoxDecoration(
+              color: AppColors.border,
               shape: BoxShape.circle,
             ),
           ),
@@ -1858,8 +1641,8 @@ class _MiniCalendar extends StatefulWidget {
 }
 
 class _MiniCalendarState extends State<_MiniCalendar> {
-  static const _teal = Color(0xFF0B6B57);
-  static const _tealDark = Color(0xFF0B6B57);
+  static Color get _teal => AppColors.tealLight;
+  static Color get _tealDark => AppColors.tealLight;
 
   static const _monthNames = [
     'January', 'February', 'March', 'April', 'May', 'June',
@@ -1934,10 +1717,10 @@ class _MiniCalendarState extends State<_MiniCalendar> {
                 child: Center(
                   child: Text(
                     '${_monthNames[_visibleMonth.month - 1]} ${_visibleMonth.year}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w800,
-                      color: Color(0xFF0F1F1B),
+                      color: AppColors.textPrimary,
                     ),
                   ),
                 ),
@@ -1958,10 +1741,10 @@ class _MiniCalendarState extends State<_MiniCalendar> {
               child: Center(
                 child: Text(
                   d,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
-                    color: Color(0xFF7A8984),
+                    color: AppColors.textMuted,
                   ),
                 ),
               ),
@@ -2002,15 +1785,13 @@ class _MiniCalendarState extends State<_MiniCalendar> {
                             decoration: BoxDecoration(
                               gradient: isSelected
                                   ? const LinearGradient(
-                                colors: [AppColors.tealLight, AppColors.tealLight],
+                                colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
                               )
                                   : null,
+                              color: (!isSelected && isToday) ? AppColors.tealDarkLt : null,
                               shape: BoxShape.circle,
-                              border: (!isSelected && isToday)
-                                  ? Border.all(color: _tealDark, width: 1.2)
-                                  : null,
                             ),
                             child: Stack(
                               alignment: Alignment.center,
@@ -2026,7 +1807,7 @@ class _MiniCalendarState extends State<_MiniCalendar> {
                                         ? Colors.white
                                         : (isToday
                                         ? _tealDark
-                                        : const Color(0xFF2B3B36)),
+                                        : AppColors.textPrimary),
                                   ),
                                 ),
                                 if (hasEvent)
@@ -2054,6 +1835,47 @@ class _MiniCalendarState extends State<_MiniCalendar> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Polished empty state: mint icon tile, title and one line, in a white card.
+class _ScheduleEmpty extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String message;
+  const _ScheduleEmpty({required this.icon, required this.title, required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 24),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(24, 30, 24, 30),
+        decoration: BoxDecoration(
+          color: AppColors.cardBg,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: AppColors.divider),
+          boxShadow: AppColors.cardShadow,
+        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(color: AppColors.tealDarkLt, shape: BoxShape.circle),
+            child: Icon(icon, size: 32, color: AppColors.mintText),
+          ),
+          const SizedBox(height: 14),
+          Text(title,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+          const SizedBox(height: 6),
+          Text(message,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, height: 1.45, color: AppColors.textSecondary)),
+        ]),
       ),
     );
   }

@@ -16,6 +16,9 @@ class AttendanceModel {
   String? profile;
   String? company_code;
   String? attendance_mode;   // 'online' | 'offline' — connectivity at clock-in
+  /// v10.6 (audit 2): the exact instant, UTC ISO — written when the record is made; sent as `at`.
+  /// Rows saved before 10.6 have none (the local date / time text is read as before).
+  String? at_utc;
 
   int posted;
 
@@ -34,6 +37,7 @@ class AttendanceModel {
     this.profile,
     this.company_code,
     this.attendance_mode,
+    this.at_utc,
     this.posted = 0,
   });
 
@@ -53,6 +57,7 @@ class AttendanceModel {
       profile: json['profile'],
       company_code: json['company_code'],
       attendance_mode: json['attendance_mode'],
+      at_utc: json['at_utc'] as String?,
       posted: json['posted'] ?? 0,
     );
   }
@@ -91,6 +96,7 @@ class AttendanceModel {
       'profile': profile,
       'company_code': company_code,
       'attendance_mode': attendance_mode,
+      'at_utc': at_utc ?? (attendance_in_time is DateTime ? (attendance_in_time as DateTime).toUtc().toIso8601String() : null),
       'posted': posted,
     };
   }

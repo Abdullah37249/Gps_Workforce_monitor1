@@ -1,12 +1,12 @@
 import '../../AppColors.dart';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../ui/app_ui.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../Database/util.dart';
-import '../../Services/remote_config_service.dart';
+import '../../Database/db_helper.dart';
+import '../../Services/wf_api.dart';
+import '../SelfService/self_service_ui.dart' show errorText;
 
 // Navigate simply:  Get.to(() => const AttendanceReportScreen());
 
@@ -34,10 +34,6 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
   late AnimationController _animController;
   late Animation<double>   _fadeAnim;
   late Animation<Offset>   _slideAnim;
-
-  // ✅ UPDATED: Using Remote Config for base URL
-  static String get _baseUrl =>
-      RemoteConfigService.getApiBaseUrl().trim().replaceAll(RegExp(r'/+$'), '');
 
   static const List<String> _possibleIdKeys = [
     'emp_id', 'user_id', 'userId', 'employee_id', 'employeeId',
@@ -106,72 +102,53 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
             'Could not find Employee ID.\nPlease log out and log in again.');
       }
 
-      final prefs       = await SharedPreferences.getInstance();
-      final companyCode = prefs.getString('companyCode')
-          ?? prefs.getString('company_code')
-          ?? prefs.getString('COMPANY_CODE')
-          ?? '';
-
-      debugPrint('>>> SENDING emp_id: $_resolvedId  company_code: $companyCode');
-
-      // ✅ UPDATED: Using Remote Config base URL
-      final uri = Uri.parse('$_baseUrl/attendancedata1/get').replace(queryParameters: {
-        'emp_id':       _resolvedId,
-        'company_code': companyCode,
-      });
-
-      debugPrint('Attendance URL: $uri');
-
-      final response = await http
-          .get(uri, headers: {'Accept': 'application/json'})
-          .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
-
-      debugPrint('Attendance status: ${response.statusCode}');
-      debugPrint('Attendance body: ${response.body}');
-
-      if (response.statusCode == 200) {
-        final dynamic raw = json.decode(response.body);
-        List<Map<String, dynamic>> parsed = [];
-
-        if (raw is Map<String, dynamic>) {
-          if (raw.containsKey('items') && raw['items'] is List) {
-            parsed = (raw['items'] as List)
-                .map((e) => Map<String, dynamic>.from(e))
-                .toList();
-          } else if (raw.containsKey('data') && raw['data'] is List) {
-            parsed = (raw['data'] as List)
-                .map((e) => Map<String, dynamic>.from(e))
-                .toList();
-          } else if (raw.containsKey('rows') && raw['rows'] is List) {
-            parsed = (raw['rows'] as List)
-                .map((e) => Map<String, dynamic>.from(e))
-                .toList();
-          } else if (raw.containsKey('results') && raw['results'] is List) {
-            parsed = (raw['results'] as List)
-                .map((e) => Map<String, dynamic>.from(e))
-                .toList();
-          } else {
-            for (final val in raw.values) {
-              if (val is List && val.isNotEmpty) {
-                parsed = val.map((e) => Map<String, dynamic>.from(e)).toList();
-                break;
-              }
-            }
-          }
-        } else if (raw is List) {
-          parsed = raw.map((e) => Map<String, dynamic>.from(e)).toList();
+      // v7 (§18.9): the employee's daily attendance from OUR server
+      // (GET /attendance/history, the last 62 days). Clock-ins / clock-outs still
+      // waiting on this phone are shown on top, marked "Not sent yet".
+      final db = await DBHelper().database;
+      final local = await db.rawQuery(
+        'SELECT i.attendance_in_id, i.emp_id, i.emp_name, i.attendance_in_date, i.attendance_in_time, '
+        '       coalesce(o.address, i.address) AS address, o.attendance_out_time, o.total_time, o.total_distance '
+        '  FROM ${DBHelper.attendanceTable} i LEFT JOIN ${DBHelper.attendanceOutTable} o ON o.attendance_out_id = i.attendance_in_id '
+        ' WHERE i.emp_id = ? AND (coalesce(i.posted, 0) = 0 OR (o.attendance_out_id IS NOT NULL AND coalesce(o.posted, 0) = 0)) '
+        ' ORDER BY i.attendance_in_date DESC, i.attendance_in_time DESC LIMIT 100',
+        [_resolvedId],
+      );
+      final List<Map<String, dynamic>> parsed = [
+        for (final e in local)
+          {...Map<String, dynamic>.from(e), 'pending': true,
+            'address': 'Not sent yet${(e['address'] ?? '').toString().isNotEmpty ? ' · ${e['address']}' : ''}'},
+      ];
+      Object? serverError;
+      try {
+        final now = DateTime.now();
+        final h = await WfSelf.attendanceHistory(from: now.subtract(const Duration(days: 61)), to: now);
+        for (final it in (h['items'] as List? ?? const [])) {
+          final d = Map<String, dynamic>.from(it as Map);
+          final worked = (d['workedMinutes'] as num?)?.toInt() ?? 0;
+          final lateMin = (d['lateMinutes'] as num?)?.toInt() ?? 0;
+          final ot = (d['overtimeMinutes'] as num?)?.toInt() ?? 0;
+          parsed.add({
+            'attendance_in_date': d['date'],
+            'attendance_in_time': d['clockIn'],
+            'attendance_out_time': d['clockOut'],
+            'total_time': worked > 0 ? '${worked ~/ 60}:${(worked % 60).toString().padLeft(2, '0')}' : null,
+            'address': [
+              _statusLabel('${d['status']}'),
+              if (lateMin > 0) '$lateMin min late',
+              if (ot > 0) 'overtime ${ot ~/ 60}h ${ot % 60}m',
+            ].join(' · '),
+          });
         }
-
+      } catch (e) {
+        serverError = e;
+      }
+      if (parsed.isEmpty && serverError != null) throw Exception(errorText(serverError));
         debugPrint('=== AttendanceScreen: parsed ${parsed.length} records');
 
         if (parsed.isEmpty) {
           setState(() {
-            errorMessage =
-            'API returned 0 records.\n\n'
-                'emp_id sent : $_resolvedId\n'
-                'company_code: $companyCode\n\n'
-                'Raw response:\n'
-                '${response.body.length > 400 ? response.body.substring(0, 400) + "\n…(truncated)" : response.body}';
+            errorMessage = 'No attendance in the last two months.';
             isLoading = false;
           });
           return;
@@ -186,11 +163,8 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
           isLoading = false;
         });
         _animController.forward();
-
-      } else {
-        throw Exception('Server error: HTTP ${response.statusCode}\n${response.body}');
-      }
     } catch (e) {
+      if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
         errorMessage = e.toString().replaceFirst('Exception: ', '');
         isLoading    = false;
@@ -269,10 +243,10 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
   Widget _datePickerTheme(BuildContext ctx, Widget? child) {
     return Theme(
       data: Theme.of(ctx).copyWith(
-        colorScheme: const ColorScheme.light(
+        colorScheme: (AppColors.isDark ? const ColorScheme.dark() : const ColorScheme.light()).copyWith(
           primary: AppColors.cyan,
           onPrimary: Colors.white,
-          surface: Colors.white,
+          surface: AppColors.cardBg,
           onSurface: AppColors.textPrimary,
         ),
       ),
@@ -312,10 +286,6 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     'TOTAL_TIME', 'total_time', 'Total_Time', 'totalTime',
   ]);
 
-  String _totalDist(Map<String, dynamic> r) => _v(r, [
-    'TOTAL_DISTANCE', 'total_distance', 'Total_Distance', 'totalDistance',
-  ]);
-
   String _address(Map<String, dynamic> r) => _v(r, [
     'ADDRESS', 'address', 'Address',
     'ATTENDANCE_ADDRESS', 'attendance_address',
@@ -347,6 +317,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
 
   String _formatDateHeader(String raw) {
     if (raw == '—') return '—';
+    if (raw == 'pending') return 'Not sent yet';
     final d = DateTime.tryParse(raw);
     if (d == null) return raw;
     const days   = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
@@ -387,12 +358,26 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
 
   List<Map<String, dynamic>> _groupByDate() {
     final Map<String, List<Map<String, dynamic>>> grouped = {};
+    final pending = <Map<String, dynamic>>[];
     for (final r in _filtered) {
+      if (r['pending'] == true) { pending.add(r); continue; }   // v7: unsent records first
       grouped.putIfAbsent(_dateOnly(_inDate(r)), () => []).add(r);
     }
     final sortedKeys = grouped.keys.toList()..sort((a, b) => b.compareTo(a));
-    return sortedKeys.map((k) => {'date': k, 'records': grouped[k]!}).toList();
+    return [
+      if (pending.isNotEmpty) {'date': 'pending', 'records': pending},
+      ...sortedKeys.map((k) => {'date': k, 'records': grouped[k]!}),
+    ];
   }
+
+  /// Daily attendance status from our server, in plain words.
+  static String _statusLabel(String s) => switch (s) {
+        'present' => 'Present', 'late' => 'Present (late)', 'half_day' => 'Half day', 'absent' => 'Absent',
+        'incomplete' => 'Missing clock-out', 'in_progress' => 'In progress', 'weekly_off' => 'Weekly off',
+        'holiday' => 'Holiday', 'leave' => 'On leave', 'weekly_off_worked' => 'Worked on weekly off',
+        'holiday_worked' => 'Worked on a holiday', 'no_shift' => 'No shift',
+        _ => s.replaceAll('_', ' '),
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -443,7 +428,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
           ),
         ),
         const SizedBox(height: 18),
-        const Text(
+        Text(
           'Loading attendance...',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
         ),
@@ -463,11 +448,11 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
               shape: BoxShape.circle,
               color: AppColors.error.withOpacity(0.08),
             ),
-            child: const Icon(Icons.error_outline_rounded,
+            child: Icon(Icons.error_outline_rounded,
                 color: AppColors.error, size: 34),
           ),
           const SizedBox(height: 20),
-          const Text(
+          Text(
             'Couldn’t load attendance',
             style: TextStyle(
               color: AppColors.textPrimary, fontSize: 17,
@@ -479,13 +464,13 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: AppColors.error.withOpacity(0.05),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(16),
               border: Border.all(color: AppColors.error.withOpacity(0.15)),
             ),
             child: Text(
               errorMessage,
               textAlign: TextAlign.left,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.textSecondary,
                 fontSize: 11,
                 fontFamily: 'monospace',
@@ -508,7 +493,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
         Text(
           'No records found for ID: $_resolvedId',
           textAlign: TextAlign.center,
-          style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
         ),
         const SizedBox(height: 16),
         _btn('Refresh', Icons.refresh_rounded, AppColors.cyan, _initAndFetch),
@@ -577,16 +562,16 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
         children: [
           Text(
             dateLabel,
-            style: const TextStyle(
-              fontSize: 15, fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary, letterSpacing: 0.1,
+            style: TextStyle(
+              fontSize: 15, fontWeight: FontWeight.w800,
+              color: AppColors.textPrimary, letterSpacing: -0.2,
             ),
           ),
           Text(
             totalLabel,
-            style: const TextStyle(
-              fontSize: 15, fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
+            style: TextStyle(
+              fontSize: 15, fontWeight: FontWeight.w800,
+              color: AppColors.tealLight,
             ),
           ),
         ],
@@ -603,6 +588,14 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     final rawTotal  = _totalTime(row);
     final duration  = _formatDuration(rawTotal);
     final timeRange = '${inT != '—' ? inT : '?'}  -  ${outT != '—' ? outT : '?'}';
+    final noPunches = inT == '—' && outT == '—';
+    // Icon tile colour follows the status text already shown on the card.
+    final st = '${addr} ${empName}'.toLowerCase();
+    final ({Color bg, Color fg, IconData icon, bool brand}) tone =
+        st.contains('absent') ? (bg: AppColors.errorBg, fg: AppColors.error, icon: Icons.event_busy_rounded, brand: false)
+        : (st.contains('weekly off') || st.contains('holiday') || st.contains('off day')) ? (bg: AppColors.neutralBg, fg: AppColors.textSecondary, icon: Icons.weekend_rounded, brand: false)
+        : (st.contains('half day') || st.contains('leave')) ? (bg: AppColors.warningBg, fg: AppColors.warning, icon: Icons.timelapse_rounded, brand: false)
+        : (bg: AppColors.tealLight, fg: Colors.white, icon: Icons.schedule_rounded, brand: true);
 
     final primaryLabel =
     addr != '—' ? addr : (empName != '—' ? empName : 'Unknown');
@@ -614,22 +607,33 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     return Container(
       decoration: BoxDecoration(
         color: AppColors.cardBg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.divider),
+        boxShadow: AppColors.cardShadow,
       ),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          Container(
+            width: 40, height: 40,
+            decoration: BoxDecoration(
+              gradient: tone.brand ? AppColors.primaryButtonGradient : null,
+              color: tone.brand ? null : tone.bg,
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Icon(tone.icon, size: 20, color: tone.fg),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   primaryLabel,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w700,
                     color: AppColors.textPrimary,
                   ),
                   overflow: TextOverflow.ellipsis,
@@ -639,10 +643,10 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
                   const SizedBox(height: 3),
                   Text(
                     subLabel,
-                    style: const TextStyle(
-                      fontSize: 10,
+                    style: TextStyle(
+                      fontSize: 11,
                       color: AppColors.textSecondary,
-                      fontWeight: FontWeight.w400,
+                      fontWeight: FontWeight.w500,
                     ),
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
@@ -656,11 +660,11 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(
+              if (duration != '—') Text(
                 duration,
                 style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w400,
                   color: duration != '—'
                       ? AppColors.textPrimary
                       : AppColors.textSecondary,
@@ -668,10 +672,11 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
               ),
               const SizedBox(height: 3),
               Text(
-                timeRange,
-                style: const TextStyle(
+                noPunches ? 'No punches' : timeRange,
+                style: TextStyle(
                   fontSize: 11,
-                  color: AppColors.textSecondary,
+                  color: noPunches ? AppColors.textMuted : AppColors.textSecondary,
+                  fontStyle: noPunches ? FontStyle.italic : FontStyle.normal,
                   fontWeight: FontWeight.w400,
                 ),
               ),
@@ -699,40 +704,37 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
 
   Widget _filterBar() {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.cardBg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(
           color: _isFiltered
-              ? AppColors.cyan.withOpacity(0.6)
+              ? AppColors.tealLight.withOpacity(0.45)
               : AppColors.divider,
           width: _isFiltered ? 1.5 : 1,
         ),
-        boxShadow: [BoxShadow(
-          color: Colors.black.withOpacity(0.03),
-          blurRadius: 8, offset: const Offset(0, 2),
-        )],
+        boxShadow: AppColors.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
             Container(
-              width: 26, height: 26,
+              width: 30, height: 30,
               decoration: BoxDecoration(
-                color: AppColors.greenTeal.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(7),
+                gradient: AppColors.primaryButtonGradient,
+                borderRadius: BorderRadius.circular(10),
               ),
               child: const Icon(Icons.filter_alt_outlined,
-                  size: 14, color: AppColors.greenTeal),
+                  size: 16, color: Colors.white),
             ),
-            const SizedBox(width: 8),
-            const Text(
+            const SizedBox(width: 10),
+            Text(
               'Filter by Date',
               style: TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w700,
-                color: AppColors.greenTeal, letterSpacing: 0.2,
+                fontSize: 15, fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary, letterSpacing: -0.2,
               ),
             ),
             const Spacer(),
@@ -743,10 +745,10 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: AppColors.error.withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(999),
                     border: Border.all(color: AppColors.error.withOpacity(0.25)),
                   ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: const [
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Icon(Icons.close_rounded, size: 11, color: AppColors.error),
                     SizedBox(width: 4),
                     Text('Clear', style: TextStyle(
@@ -778,21 +780,20 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: AppColors.skyBlue.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppColors.skyBlue.withOpacity(0.20)),
+                color: AppColors.tealSurface,
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Row(children: [
-                const Icon(Icons.info_outline_rounded,
-                    size: 12, color: AppColors.skyBlue),
+                Icon(Icons.info_outline_rounded,
+                    size: 12, color: AppColors.tealLight),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     'Showing ${_filtered.length} of ${records.length} records'
                         '${_fromDate != null ? '  •  From ${_fmt(_fromDate)}' : ''}'
                         '${_toDate   != null ? '  •  To ${_fmt(_toDate)}' : ''}',
-                    style: const TextStyle(
-                      fontSize: 10, color: AppColors.skyBlueDk,
+                    style: TextStyle(
+                      fontSize: 10.5, color: AppColors.mintText,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -816,11 +817,11 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
         decoration: BoxDecoration(
-          color: active ? AppColors.cyan.withOpacity(0.06) : AppColors.surface,
-          borderRadius: BorderRadius.circular(9),
+          color: active ? AppColors.tealDarkLt : AppColors.surface,
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: active
-                ? AppColors.cyan.withOpacity(0.35)
+                ? AppColors.tealLight.withOpacity(0.35)
                 : AppColors.divider,
           ),
         ),
@@ -860,7 +861,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: AppColors.brandGradient,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(999),
           boxShadow: AppColors.cyanGlow,
         ),
         child: Container(

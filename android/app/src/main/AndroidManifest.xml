@@ -154,6 +154,13 @@
             android:value="@integer/google_play_services_version" />
 
         <!-- Main Activity -->
+        <!-- v10.2: shift foreground service (flutter_foreground_task) keeps recording
+             location points while the app is closed and after a reboot -->
+        <service
+            android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
+            android:foregroundServiceType="location"
+            android:exported="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -173,9 +180,6 @@
         </activity>
 
         <!-- Background Services -->
-        <service
-            android:name="id.flutter.flutter_background_service.BackgroundService"
-            android:foregroundServiceType="location" />
 
         <!-- Flutter Embedding -->
         <meta-data

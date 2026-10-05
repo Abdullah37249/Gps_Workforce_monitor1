@@ -11,6 +11,7 @@
 // exactly pata chale flow kahan atak raha hai.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import 'wf_api.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/widgets.dart';
@@ -21,6 +22,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 
 import '../Database/db_helper.dart';
+import 'wf_server.dart';
 
 // ─────────────────────────────────────────────────────────────────────────
 // 1) NATIVE BRIDGE — MainActivity.kt ke "getBatteryMode" method ko call karta hai
@@ -64,7 +66,7 @@ class BatteryService {
 // ─────────────────────────────────────────────────────────────────────────
 class BatteryEventsApiService {
   static const String _endpoint =
-      'http://oracle.metaxperts.net/ords/gps_workforce/battery_events/post';
+      '${WfServer.mobile}/events';
 
   static Future<bool> postBatteryEvent({
     required String empId,
@@ -72,13 +74,12 @@ class BatteryEventsApiService {
     required String companyCode,
     required String batteryMode,
     required String eventTime,
+    String? atUtc,
   }) async {
     debugPrint(
         '📡 [BatteryApi] POST → url=$_endpoint empId=$empId mode=$batteryMode time=$eventTime');
     try {
-      final response = await http
-          .post(
-        Uri.parse(_endpoint),
+      final response = await WfApi.eventPost('BATTERY_MODE', Uri.parse(_endpoint),
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
@@ -89,6 +90,7 @@ class BatteryEventsApiService {
           'company_code': companyCode,
           'battery_mode': batteryMode,
           'event_time': eventTime,
+          if (atUtc != null) 'at_utc': atUtc,   // v10.6 (audit 2)
           'synced': 1,
         }),
       )
@@ -140,6 +142,7 @@ class BatterySyncService {
         companyCode: row['company_code'] ?? '',
         batteryMode: row['battery_mode'] ?? '',
         eventTime: row['event_time'] ?? '',
+        atUtc: row['at_utc'] as String?,
       );
 
       if (success) {
@@ -158,6 +161,19 @@ class BatterySyncService {
 // 5) WATCHER — mode-change detect karta hai + local save + turant sync try
 // ─────────────────────────────────────────────────────────────────────────
 class BatteryLifecycleWatcher with WidgetsBindingObserver {
+  /// v10.5 (audit MEDIUM): one watcher per signed-in employee — started at app start AND after
+  /// every sign-in (before: only at app start), stopped by the sign-out wipe.
+  static BatteryLifecycleWatcher? current;
+  static void startFor({required String empId, required String empName, required String companyCode}) {
+    current?.stop();
+    if (empId.isEmpty || companyCode.isEmpty) return;
+    current = BatteryLifecycleWatcher(empId: empId, empName: empName, companyCode: companyCode)..start();
+  }
+  static void stopCurrent() {
+    current?.stop();
+    current = null;
+  }
+
   final String empId;
   final String empName;
   final String companyCode;
@@ -178,7 +194,7 @@ class BatteryLifecycleWatcher with WidgetsBindingObserver {
 
     _connectivitySub = Connectivity().onConnectivityChanged.listen((result) {
       debugPrint('🌐 [BatteryWatcher] Connectivity changed → $result');
-      if (result != ConnectivityResult.none) {
+      if (result.any((r) => r != ConnectivityResult.none)) {   // v10.5: a list
         debugPrint('🌐 [BatteryWatcher] Internet wapas aaya — sync trigger');
         BatterySyncService.syncPendingBatteryEvents();
       }

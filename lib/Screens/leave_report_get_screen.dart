@@ -1,1014 +1,268 @@
-
-import 'dart:convert';
+// ═══════════════════════════════════════════════════════════════════════════
+// leave_report_get_screen.dart — my leave requests + details
+//
+// Mobile API stage 2 (D-87). Replaces the old ORDS leaves/get list
+// (LeaveRecord, LeaveHistoryViewModel):
+//   • GET /leave  → summary (total, approved, rejected, pending) + list
+//   • GET /leave/:id → dates, approval history (who, when, rejection reason)
+//   • POST /leave/:id/withdraw only while pending (canWithdraw)
+// An approved leave can only be cancelled by HR in the company portal.
+// ═══════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
-import '../ui/app_ui.dart';
-import 'package:get/get.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../AppColors.dart';
-import '../../Services/remote_config_service.dart';
+import '../Services/wf_api.dart';
+import '../ui/app_ui.dart';
+import 'SelfService/self_service_ui.dart';
+import 'leave_screen.dart';
 
-// ── Model ─────────────────────────────────────────────────────────────────────
-class LeaveRecord {
-  final int id;
-  final String empId;
-  final String empName;
-  final String leaveType;
-  final String startDate;
-  final String endDate;
-  final double totalDays;
-  final String isHalfDay;
-  final String reason;
-  final String applicationDate;
-  final String status;
-  final String companyCode;
-
-  LeaveRecord({
-    required this.id,
-    required this.empId,
-    required this.empName,
-    required this.leaveType,
-    required this.startDate,
-    required this.endDate,
-    required this.totalDays,
-    required this.isHalfDay,
-    required this.reason,
-    required this.applicationDate,
-    required this.status,
-    required this.companyCode,
-  });
-
-  factory LeaveRecord.fromJson(Map<String, dynamic> json) {
-    dynamic v(String key) =>
-        json[key] ?? json[key.toLowerCase()] ?? json[key.toUpperCase()];
-
-    final rawId = v('ID') ?? v('id') ?? 0;
-    final rawDays = v('TOTAL_DAYS') ?? v('total_days') ?? '0';
-    final rawStatus = v('STATUS') ?? v('status') ?? 'Pending';
-
-    return LeaveRecord(
-      id: rawId is int ? rawId : int.tryParse(rawId.toString()) ?? 0,
-      empId: v('EMP_ID')?.toString() ?? '',
-      empName: v('EMP_NAME')?.toString() ?? '',
-      leaveType: v('LEAVE_TYPE')?.toString() ?? '',
-      startDate: v('START_DATE')?.toString() ?? '',
-      endDate: v('END_DATE')?.toString() ?? '',
-      totalDays: double.tryParse(rawDays.toString()) ?? 0,
-      isHalfDay: v('IS_HALF_DAY')?.toString() ?? 'N',
-      reason: v('REASON')?.toString() ?? '',
-      applicationDate: v('APPLICATION_DATE')?.toString() ?? '',
-      status: rawStatus.toString(),
-      companyCode: v('COMPANY_CODE')?.toString() ?? '',
-    );
-  }
+String leaveSpan(Map<String, dynamic> r) {
+  final from = '${r['from'] ?? ''}', to = '${r['to'] ?? ''}';
+  final part = switch ('${r['dayPart'] ?? 'full'}') { 'first_half' => ' · first half', 'second_half' => ' · second half', _ => '' };
+  return from == to ? '${niceDate(from)}$part' : '${niceDate(from)} – ${niceDate(to)}';
 }
 
-// ── ViewModel ─────────────────────────────────────────────────────────────────
-class LeaveHistoryViewModel extends GetxController {
-  final RxList<LeaveRecord> leaves = <LeaveRecord>[].obs;
-  final RxBool isLoading = false.obs;
-  final RxString errorMessage = ''.obs;
-  final RxString filterStatus = 'All'.obs;
-
-  final List<String> statusFilters = ['All', 'Pending', 'Approved', 'Rejected'];
-
-  String _norm(String s) => s.trim().toLowerCase();
-
-  List<LeaveRecord> get filteredLeaves {
-    if (filterStatus.value == 'All') return leaves;
-    return leaves
-        .where((l) => _norm(l.status) == _norm(filterStatus.value))
-        .toList();
-  }
-
-  int get totalLeaves => leaves.length;
-  int get pendingCount =>
-      leaves.where((l) => _norm(l.status) == 'pending').length;
-  int get approvedCount =>
-      leaves.where((l) => _norm(l.status) == 'approved').length;
-  int get rejectedCount =>
-      leaves.where((l) => _norm(l.status) == 'rejected').length;
-
-  // ✅ UPDATED: Using Remote Config for leaves GET URL
-  Future<void> fetchLeaves(String empId, String companyCode) async {
-    isLoading.value = true;
-    errorMessage.value = '';
-    try {
-      final uri = Uri.parse(RemoteConfigService.getLeavesGetUrl(empId, companyCode));
-      final response = await http
-          .get(uri, headers: {'Content-Type': 'application/json'})
-          .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final items = data['items'] as List? ?? data as List? ?? [];
-        leaves.value = items.map((e) => LeaveRecord.fromJson(e)).toList();
-        leaves.sort((a, b) => b.applicationDate.compareTo(a.applicationDate));
-      } else {
-        errorMessage.value = 'Server error: ${response.statusCode}';
-      }
-    } catch (e) {
-      errorMessage.value =
-      'Failed to load leave data.\nPlease check your connection.';
-    } finally {
-      isLoading.value = false;
-    }
-  }
+String leaveDays(dynamic v) {
+  final n = double.tryParse('${v ?? ''}') ?? 0;
+  if (n == 0.5) return 'Half day';
+  final t = n == n.roundToDouble() ? n.toInt().toString() : n.toString();
+  return '$t day${n == 1 ? '' : 's'}';
 }
 
-// ── Screen ────────────────────────────────────────────────────────────────────
 class LeaveHistoryScreen extends StatefulWidget {
-  const LeaveHistoryScreen({super.key});
+  /// Opens this request's details at once (from a notification).
+  final String? openId;
+  const LeaveHistoryScreen({super.key, this.openId});
 
   @override
   State<LeaveHistoryScreen> createState() => _LeaveHistoryScreenState();
 }
 
-class _LeaveHistoryScreenState extends State<LeaveHistoryScreen>
-    with SingleTickerProviderStateMixin {
-  final LeaveHistoryViewModel vm = Get.put(LeaveHistoryViewModel());
-  String _empId = '';
-  String _empName = '';
-  String _companyCode = '';
-
-  late final AnimationController _fadeCtrl;
-  late final Animation<double> _fadeAnim;
+class _LeaveHistoryScreenState extends State<LeaveHistoryScreen> {
+  bool _loading = true;
+  Object? _error;
+  Map<String, dynamic> _summary = const {};
+  List<Map<String, dynamic>> _items = [];
+  int _filter = 0;
 
   @override
   void initState() {
     super.initState();
-    _fadeCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 500));
-    _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
-    _fadeCtrl.forward();
-    _loadAndFetch();
-  }
-
-  @override
-  void dispose() {
-    _fadeCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadAndFetch() async {
-    final prefs = await SharedPreferences.getInstance();
-    _empId = prefs.getString('userId') ?? '';
-    _empName = prefs.getString('userName') ?? 'Employee';
-    _companyCode = prefs.getString('companyCode') ?? '';
-    setState(() {});
-    if (_empId.isNotEmpty) vm.fetchLeaves(_empId, _companyCode);
-  }
-
-  Color _statusColor(String status) {
-    switch (status.trim().toLowerCase()) {
-      case 'approved':
-        return AppColors.greenTeal;
-      case 'rejected':
-        return AppColors.warning;
-      case 'pending':
-        return const Color(0xFFB45309);
-      default:
-        return AppColors.textSecondary;
+    _load();
+    if (widget.openId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _open(widget.openId!));
     }
   }
 
-  IconData _statusIcon(String status) {
-    switch (status.trim().toLowerCase()) {
-      case 'approved':
-        return Icons.check_circle_rounded;
-      case 'rejected':
-        return Icons.cancel_rounded;
-      case 'pending':
-        return Icons.hourglass_empty_rounded;
-      default:
-        return Icons.info_rounded;
-    }
-  }
-
-  Color _leaveTypeColor(String type) {
-    switch (type.trim().toLowerCase()) {
-      case 'annual':
-      case 'annual leave':
-        return AppColors.cyan;
-      case 'sick':
-      case 'sick leave':
-        return const Color(0xFFB45309);
-      case 'casual':
-      case 'casual leave':
-        return AppColors.skyBlueDk;
-      case 'unpaid':
-      case 'unpaid leave':
-        return AppColors.warning;
-      default:
-        return AppColors.primary;
-    }
-  }
-
-  String _formatDate(String raw) {
-    if (raw.isEmpty) return '—';
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
-      final dt = DateTime.parse(raw);
-      const months = [
-        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
-      ];
-      return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
-    } catch (_) {
-      return raw.length > 10 ? raw.substring(0, 10) : raw;
+      final j = await WfSelf.leaveList();
+      if (!mounted) return;   // v10.5: the screen may be closed by now
+      setState(() {
+        _summary = Map<String, dynamic>.from(j['summary'] as Map? ?? const {});
+        _items = (j['items'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;   // v10.5: the screen may be closed by now
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _open(String id) async {
+    final changed = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => LeaveDetailScreen(id: id)));
+    if (changed == true) _load();
+  }
+
+  Future<void> _new() async {
+    final sent = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const LeaveScreen()));
+    if (sent == true) _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = kFilterStates[_filter];
+    final shown = state == null ? _items : _items.where((r) => r['state'] == state || (state == 'withdrawn' && r['state'] == 'cancelled')).toList();
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'Requests', title: 'My leave', subtitle: 'Requests and decisions'),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: AppColors.tealLight,
+        foregroundColor: Colors.white,
+        onPressed: _new,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('New Request'),
+      ),
+      onRefresh: _load,
+      children: [
+        RequestSummaryTiles(
+          total: '${_summary['total'] ?? (_loading ? '–' : 0)}',
+          approved: _loading ? '–' : '${_summary['approved'] ?? 0} · ${leaveDays(_summary['approvedDays'])}',
+          rejected: '${_summary['rejected'] ?? (_loading ? '–' : 0)}',
+          pending: '${_summary['pending'] ?? (_loading ? '–' : 0)}',
+        ),
+        // Right-edge fade hints that the chips scroll
+        ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (r) => const LinearGradient(
+            colors: [Colors.black, Colors.black, Colors.transparent],
+            stops: [0.0, 0.88, 1.0],
+          ).createShader(r),
+          child: AppFilterChips(labels: filterLabels(kFilterStates), index: _filter, onChanged: (i) => setState(() => _filter = i)),
+        ),
+        if (_loading)
+          const AppLoadingList()
+        else if (_error != null)
+          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        else if (shown.isEmpty)
+          AppEmptyState(
+            icon: Icons.beach_access_rounded,
+            title: 'No leave requests',
+            message: state == null ? 'Your leave requests will show here.' : 'Nothing ${kStateLabel[state]?.toLowerCase()}.',
+            actionLabel: state == null ? 'Apply for leave' : null,
+            onAction: state == null ? _new : null,
+          )
+        else
+          for (final r in shown) _card(r),
+      ],
+    );
+  }
+
+  Widget _card(Map<String, dynamic> r) => AppCard(
+        onTap: () => _open('${r['id']}'),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text('${r['leaveType'] ?? ''}', style: AppUi.title)),
+            stateChip('${r['state']}'),
+          ]),
+          const SizedBox(height: 4),
+          Text(leaveSpan(r), style: AppUi.body.copyWith(fontSize: 13)),
+          const SizedBox(height: 2),
+          Text('${leaveDays(r['days'])} · ${r['code'] ?? ''} · sent ${niceDate(r['submittedAt'])}', style: AppUi.caption),
+          if (r['state'] == 'rejected' && '${r['note'] ?? ''}'.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text('Reason: ${r['note']}', style: AppUi.caption.copyWith(color: AppColors.error)),
+          ],
+        ]),
+      );
+}
+
+class LeaveDetailScreen extends StatefulWidget {
+  final String id;
+  const LeaveDetailScreen({super.key, required this.id});
+
+  @override
+  State<LeaveDetailScreen> createState() => _LeaveDetailScreenState();
+}
+
+class _LeaveDetailScreenState extends State<LeaveDetailScreen> {
+  Map<String, dynamic>? _r;
+  Object? _error;
+  bool _busy = false;
+  bool _changed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await WfSelf.leaveGet(widget.id);
+      if (mounted) {
+        setState(() {
+          _r = r;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  Future<void> _withdraw() async {
+    final reason = await confirmWithdraw(context, 'this leave request');
+    if (reason == null) return;
+    if (!mounted) return;   // v10.5: the screen may be closed by now
+    setState(() => _busy = true);
+    try {
+      await WfSelf.leaveWithdraw(widget.id, reason: reason.isEmpty ? null : reason);
+      _changed = true;
+      if (mounted) showDone(context, 'Leave request withdrawn');
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.surface,
-      body: FadeTransition(
-        opacity: _fadeAnim,
-        child: CustomScrollView(
-          physics: const BouncingScrollPhysics(),
-          slivers: [
-            _buildSliverHeader(),
-            SliverToBoxAdapter(child: _buildSummaryCards()),
-            SliverToBoxAdapter(child: _buildFilterBar()),
-            _buildLeaveList(),
-            const SliverToBoxAdapter(child: SizedBox(height: 40)),
-          ],
+    final r = _r;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.pop(context, _changed);
+      },
+      child: BannerScaffold(
+        banner: AppBanner(
+          eyebrow: 'Leave request',
+          title: r == null ? 'Leave' : '${r['leaveType']}',
+          subtitle: r == null ? null : '${r['code']} · ${leaveSpan(r)}',
+          leading: BannerBackButton(onTap: () => Navigator.pop(context, _changed)),
         ),
-      ),
-    );
-  }
-
-  Widget _buildSliverHeader() {
-    return SliverToBoxAdapter(
-      child: AppBanner(
-        eyebrow: 'Requests · Leave',
-        title: 'Leave history',
-        subtitle: _empName.isNotEmpty ? _empName : 'Loading…',
-        leading: BannerBackButton(onTap: () => Get.back()),
-        action: Obx(() => BannerIconButton(
-              icon: vm.isLoading.value ? Icons.hourglass_top_rounded : Icons.refresh_rounded,
-              tooltip: 'Refresh',
-              onTap: vm.isLoading.value ? null : () => vm.fetchLeaves(_empId, _companyCode),
-            )),
-      ),
-    );
-  }
-
-  Widget _buildSummaryCards() {
-    return Obx(() {
-      if (vm.isLoading.value && vm.leaves.isEmpty) {
-        return const SizedBox.shrink();
-      }
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-        child: Row(
-          children: [
-            _summaryCard(
-                'Total', vm.totalLeaves, Icons.event_note_rounded, AppColors.cyan),
-            const SizedBox(width: 10),
-            _summaryCard('Approved', vm.approvedCount,
-                Icons.check_circle_rounded, AppColors.greenTeal),
-            const SizedBox(width: 10),
-            _summaryCard('Pending', vm.pendingCount,
-                Icons.hourglass_empty_rounded, const Color(0xFFB45309)),
-            const SizedBox(width: 10),
-            _summaryCard('Rejected', vm.rejectedCount,
-                Icons.cancel_rounded, AppColors.warning),
-          ],
-        ),
-      );
-    });
-  }
-
-  Widget _summaryCard(String label, int count, IconData icon, Color color) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        decoration: BoxDecoration(
-          color: AppColors.cardBg,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: color.withOpacity(0.20)),
-          boxShadow: [
-            BoxShadow(
-              color: color.withOpacity(0.08),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
-            )
-          ],
-        ),
-        child: Column(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, size: 18, color: color),
-            ),
-            const SizedBox(height: 7),
-            Text(
-              '$count',
-              style: TextStyle(
-                  fontSize: 18, fontWeight: FontWeight.w800, color: color),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFilterBar() {
-    return Obx(() {
-      if (vm.isLoading.value && vm.leaves.isEmpty) {
-        return const SizedBox.shrink();
-      }
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 18, 16, 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              Container(
-                  width: 4,
-                  height: 18,
-                  decoration: BoxDecoration(
-                      gradient: AppColors.brandGradient,
-                      borderRadius: BorderRadius.circular(2))),
-              const SizedBox(width: 8),
-              const Text(
-                'Leave Records',
-                style: TextStyle(
-                  color: AppColors.primary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.3,
-                ),
-              ),
-              const Spacer(),
-              Obx(() => Text(
-                '${vm.filteredLeaves.length} records',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
-                  fontWeight: FontWeight.w500,
-                ),
-              )),
-            ]),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 34,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: vm.statusFilters.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (_, i) {
-                  final f = vm.statusFilters[i];
-                  final active = vm.filterStatus.value == f;
-                  return GestureDetector(
-                    onTap: () => vm.filterStatus.value = f,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 6),
-                      decoration: BoxDecoration(
-                        gradient: active ? AppColors.brandGradient : null,
-                        color: active ? null : AppColors.cardBg,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color:
-                          active ? Colors.transparent : AppColors.divider,
-                        ),
-                        boxShadow: active
-                            ? [
-                          BoxShadow(
-                            color: AppColors.cyan.withOpacity(0.30),
-                            blurRadius: 8,
-                            offset: const Offset(0, 3),
-                          )
-                        ]
-                            : [],
-                      ),
-                      child: Text(
-                        f,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color:
-                          active ? Colors.white : AppColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      );
-    });
-  }
-
-  Widget _buildLeaveList() {
-    return Obx(() {
-      if (vm.isLoading.value && vm.leaves.isEmpty) {
-        return SliverFillRemaining(child: _buildLoadingState());
-      }
-      if (vm.errorMessage.value.isNotEmpty) {
-        return SliverFillRemaining(child: _buildErrorState());
-      }
-      final items = vm.filteredLeaves;
-      if (items.isEmpty) {
-        return SliverFillRemaining(child: _buildEmptyState());
-      }
-      return SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-        sliver: SliverList(
-          delegate: SliverChildBuilderDelegate(
-                (context, index) => _buildLeaveCard(items[index], index),
-            childCount: items.length,
-          ),
-        ),
-      );
-    });
-  }
-
-  Widget _buildLeaveCard(LeaveRecord leave, int index) {
-    final statusColor = _statusColor(leave.status);
-    final typeColor = _leaveTypeColor(leave.leaveType);
-    final isHalf = leave.isHalfDay == 'Y' || leave.isHalfDay == '1';
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      decoration: BoxDecoration(
-        color: AppColors.cardBg,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: statusColor.withOpacity(0.20), width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: statusColor.withOpacity(0.07),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-            decoration: BoxDecoration(
-              color: typeColor.withOpacity(0.04),
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(18),
-                topRight: Radius.circular(18),
-              ),
-            ),
-            child: Row(
-              children: [
-                DateBlock(date: leave.startDate, fallbackIcon: Icons.calendar_today_rounded, color: typeColor),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              leave.leaveType,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
+        bottomBar: r != null && r['canWithdraw'] == true
+            ? AppBottomBar(child: AppButton(label: 'Withdraw request', icon: Icons.undo_rounded, kind: AppButtonKind.danger, loading: _busy, onPressed: _busy ? null : _withdraw))
+            : null,
+        onRefresh: _load,
+        children: _error != null
+            ? [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)]
+            : r == null
+                ? const [AppLoadingList(count: 2)]
+                : [
+                    AppCard(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [Expanded(child: Text('Status', style: AppUi.title)), stateChip('${r['state']}')]),
+                        const SizedBox(height: 8),
+                        InfoRow('Dates', leaveSpan(r)),
+                        InfoRow('Days counted', leaveDays(r['days'])),
+                        InfoRow('Leave', r['isPaid'] == true ? 'Paid' : 'Unpaid'),
+                        InfoRow('Reason', '${r['reason'] ?? '–'}'),
+                        InfoRow('Sent', niceDate(r['submittedAt'], withTime: true)),
+                        if (r['decidedAt'] != null) InfoRow('Decided', '${niceDate(r['decidedAt'], withTime: true)}${r['decidedBy'] != null ? ' by ${r['decidedBy']}' : ''}'),
+                        if ('${r['note'] ?? ''}'.isNotEmpty)
+                          InfoRow(r['state'] == 'rejected' ? 'Rejection reason' : 'Note', '${r['note']}', color: r['state'] == 'rejected' ? AppColors.error : null),
+                        if (r['hasDocument'] == true)
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: TextButton.icon(
+                              onPressed: () => openDocument(context, () => WfSelf.leaveDocument(widget.id)),
+                              icon: const Icon(Icons.attach_file_rounded),
+                              label: const Text('View document'),
                             ),
                           ),
-                          if (isHalf) ...[
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: AppColors.cyan.withOpacity(0.12),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Text(
-                                'Half Day',
-                                style: TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.cyan),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Applied: ${_formatDate(leave.applicationDate)}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                        color: statusColor.withOpacity(0.30), width: 1),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(_statusIcon(leave.status),
-                          size: 12, color: statusColor),
-                      const SizedBox(width: 4),
-                      Text(
-                        leave.status,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: statusColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Divider(
-              height: 1,
-              color: AppColors.divider.withOpacity(0.6),
-              indent: 16,
-              endIndent: 16),
-          Padding(
-            padding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              children: [
-                _dateChip(
-                    label: 'From',
-                    value: _formatDate(leave.startDate),
-                    icon: Icons.arrow_circle_right_outlined,
-                    color: AppColors.cyan),
-                Expanded(
-                  child: Column(
-                    children: [
-                      DashedDivider(color: AppColors.divider),
-                      const SizedBox(height: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          gradient: AppColors.brandGradient,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          '${leave.totalDays % 1 == 0 ? leave.totalDays.toInt() : leave.totalDays}'
-                              ' day${leave.totalDays == 1 ? '' : 's'}',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                _dateChip(
-                    label: 'To',
-                    value: _formatDate(leave.endDate),
-                    icon: Icons.arrow_circle_left_outlined,
-                    color: AppColors.greenTeal,
-                    alignRight: true),
-              ],
-            ),
-          ),
-          if (leave.reason.isNotEmpty)
-            Container(
-              margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-              padding:
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(10),
-                border:
-                Border.all(color: AppColors.divider.withOpacity(0.7)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.format_quote_rounded,
-                      size: 16,
-                      color: AppColors.textSecondary.withOpacity(0.5)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      leave.reason,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w500,
-                        height: 1.4,
-                      ),
+                      ]),
                     ),
-                  ),
-                ],
-              ),
-            )
-          else
-            const SizedBox(height: 14),
-        ],
-      ),
-    );
-  }
-
-  Widget _dateChip({
-    required String label,
-    required String value,
-    required IconData icon,
-    required Color color,
-    bool alignRight = false,
-  }) {
-    return Column(
-      crossAxisAlignment:
-      alignRight ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-      children: [
-        Text(label,
-            style: TextStyle(
-                fontSize: 10,
-                color: AppColors.textSecondary,
-                fontWeight: FontWeight.w500)),
-        const SizedBox(height: 2),
-        Text(value,
-            style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: color)),
-      ],
-    );
-  }
-
-  Widget _buildLoadingState() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      child: AppLoadingList(count: 3, message: 'Loading leave records…'),
-    );
-  }
-
-  Widget _buildErrorState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: AppColors.warning.withOpacity(0.10),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Icon(Icons.wifi_off_rounded,
-                  size: 36, color: AppColors.warning),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              vm.errorMessage.value,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 14,
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 20),
-            GestureDetector(
-              onTap: () => vm.fetchLeaves(_empId, _companyCode),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 24, vertical: 12),
-                decoration: BoxDecoration(
-                  gradient: AppColors.brandGradient,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.refresh_rounded,
-                        color: Colors.white, size: 18),
-                    SizedBox(width: 8),
-                    Text(
-                      'Try Again',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                      ),
-                    ),
+                    if ((r['dates'] as List? ?? const []).isNotEmpty)
+                      SectionCard(title: 'Days', children: [
+                        for (final d in (r['dates'] as List))
+                          Row(children: [
+                            Expanded(child: Text(niceDate((d as Map)['date']), style: AppUi.body.copyWith(fontSize: 13))),
+                            Text(d['kind'] == 'sandwich' ? 'Weekly off / holiday (counted)' : (d['fraction'] == 0.5 ? 'Half day' : 'Full day'),
+                                style: AppUi.caption),
+                          ]),
+                      ]),
+                    SectionCard(title: 'Approval history', children: [ApprovalHistory(history: (r['history'] as Map?)?.cast<String, dynamic>())]),
                   ],
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
-  }
-
-  Widget _buildEmptyState() {
-    return Center(
-      child: SingleChildScrollView(
-        child: AppEmptyState(
-          icon: Icons.inbox_rounded,
-          title: 'No leave records yet',
-          message: '',
-        ),
-      ),
-    );
-  }
-
-}
-
-class LeaveActivityStrip extends StatefulWidget {
-  const LeaveActivityStrip({super.key});
-
-  @override
-  State<LeaveActivityStrip> createState() => _LeaveActivityStripState();
-}
-
-class _LeaveActivityStripState extends State<LeaveActivityStrip> {
-  late final LeaveHistoryViewModel _vm;
-  String _empId = '';
-  String _companyCode = '';
-
-  @override
-  void initState() {
-    super.initState();
-    _vm = Get.put(LeaveHistoryViewModel());
-    _loadAndFetch();
-  }
-
-  Future<void> _loadAndFetch() async {
-    final prefs = await SharedPreferences.getInstance();
-    _empId = prefs.getString('userId') ?? '';
-    _companyCode = prefs.getString('companyCode') ?? '';
-    if (_empId.isNotEmpty) _vm.fetchLeaves(_empId, _companyCode);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 5),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Container(
-              width: 4,
-              height: 20,
-              decoration: BoxDecoration(
-                gradient: AppColors.brandGradient,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                color: AppColors.cyan.withOpacity(0.10),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(Icons.event_note_rounded,
-                  size: 15, color: AppColors.cyan),
-            ),
-            const SizedBox(width: 8),
-            const Text(
-              'Leave Overview',
-              style: TextStyle(
-                color: AppColors.primary,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.3,
-              ),
-            ),
-          ]),
-          const SizedBox(height: 12),
-          Obx(() {
-            final isLoading = _vm.isLoading.value;
-            final hasError = _vm.errorMessage.value.isNotEmpty;
-
-            return Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.cardBg,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.divider),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.04),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: isLoading && _vm.leaves.isEmpty
-                  ? const SizedBox(
-                height: 80,
-                child: Center(
-                  child: CircularProgressIndicator(
-                      color: AppColors.cyan, strokeWidth: 2.5),
-                ),
-              )
-                  : hasError
-                  ? SizedBox(
-                height: 80,
-                child: Center(
-                  child: GestureDetector(
-                    onTap: () =>
-                        _vm.fetchLeaves(_empId, _companyCode),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.refresh_rounded,
-                            size: 16, color: AppColors.cyan),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Tap to retry',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppColors.cyan,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              )
-                  : _buildContent(),
-            );
-          }),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildContent() {
-    final total = _vm.totalLeaves;
-    final pending = _vm.pendingCount;
-    final approved = _vm.approvedCount;
-    final rejected = _vm.rejectedCount;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            _statBox('Total', total, Icons.event_note_rounded, AppColors.cyan),
-            const SizedBox(width: 8),
-            _statBox('Approved', approved, Icons.check_circle_rounded,
-                AppColors.greenTeal),
-            const SizedBox(width: 8),
-            _statBox('Pending', pending, Icons.hourglass_empty_rounded,
-                const Color(0xFFB45309)),
-            const SizedBox(width: 8),
-            _statBox(
-                'Rejected', rejected, Icons.cancel_rounded, AppColors.warning),
-          ],
-        ),
-        const SizedBox(height: 14),
-        GestureDetector(
-          onTap: () => Get.to(
-                () => const LeaveHistoryScreen(),
-            transition: Transition.rightToLeft,
-            duration: const Duration(milliseconds: 300),
-          ),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  AppColors.cyan.withOpacity(0.15),
-                  AppColors.cyan.withOpacity(0.05),
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.cyan.withOpacity(0.3)),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.arrow_forward_rounded,
-                    size: 18, color: AppColors.cyan),
-                const SizedBox(width: 6),
-                Text(
-                  'View Details',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.cyan,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _statBox(String label, int count, IconData icon, Color color) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.05),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: color.withOpacity(0.15)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Icon(icon, size: 13, color: color),
-                Text(
-                  '$count',
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: color),
-                ),
-              ],
-            ),
-            const SizedBox(height: 5),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textSecondary),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class DashedDivider extends StatelessWidget {
-  final Color color;
-  const DashedDivider({super.key, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (_, constraints) {
-      final width = constraints.maxWidth;
-      const dash = 4.0;
-      const space = 3.0;
-      final count = (width / (dash + space)).floor();
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: List.generate(
-          count,
-              (_) => Container(
-            width: dash,
-            height: 1,
-            margin: const EdgeInsets.only(right: space),
-            color: color,
-          ),
-        ),
-      );
-    });
   }
 }

@@ -1,0 +1,284 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// timesheet_screen.dart — My timesheet (v8, D-90)
+//
+//   Time on tasks is recorded by the server from Start / Hold / Done and the
+//   task timer ("automatic"). The employee adds other work (meeting, travel …),
+//   removes own entries while the day is open, and submits each day.
+//   A lead may send a day back with a note ("Sent back by … : …").
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_tasks.dart';
+import '../../ui/app_ui.dart';
+import '../SelfService/self_service_ui.dart';
+
+class TimesheetScreen extends StatefulWidget {
+  const TimesheetScreen({super.key});
+
+  @override
+  State<TimesheetScreen> createState() => _TimesheetScreenState();
+}
+
+class _TimesheetScreenState extends State<TimesheetScreen> {
+  late DateTime _weekStart;
+  late DateTime _day;
+  Map<String, dynamic>? _s;
+  Object? _error;
+  bool _busy = false;
+
+  static DateTime _d(DateTime x) => DateTime(x.year, x.month, x.day);
+
+  @override
+  void initState() {
+    super.initState();
+    _day = _d(DateTime.now());
+    _weekStart = _day.subtract(Duration(days: _day.weekday - 1));
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final s = await WfTasks.timesheet(_weekStart, _weekStart.add(const Duration(days: 6)));
+      if (!mounted) return;
+      setState(() {
+        _s = s;
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  void _week(int dir) {
+    final next = _weekStart.add(Duration(days: 7 * dir));
+    if (next.isAfter(_d(DateTime.now()))) return;
+    setState(() {
+      _weekStart = next;
+      _day = next;
+      _s = null;
+    });
+    _load();
+  }
+
+  Future<void> _run(Future<void> Function() fn, String done) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await fn();
+      if (mounted) showDone(context, done);
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String get _dayKey => WfTasks.day(_day);
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _s;
+    final days = s == null ? <Map<String, dynamic>>[] : WfTasks.rows(s, 'days');
+    final d = days.where((x) => x['work_date'] == _dayKey).firstOrNull;
+    final entries = s == null ? <Map<String, dynamic>>[] : WfTasks.rows(s, 'entries').where((e) => e['work_date'] == _dayKey).toList();
+    final submitted = d?['status'] == 'submitted';
+    final future = _day.isAfter(_d(DateTime.now()));
+    final week = days.fold<int>(0, (n, x) => n + (int.tryParse('${x['minutes'] ?? 0}') ?? 0));
+    final noEmployee = s != null && s['employee'] == null;
+    return BannerScaffold(
+      banner: const AppBanner(eyebrow: 'Task Manager', title: 'My timesheet', subtitle: 'Time on tasks is recorded automatically', leading: BannerBackButton()),
+      onRefresh: _load,
+      bottomBar: s == null || submitted || future || noEmployee
+          ? null
+          : AppBottomBar(
+              child: Row(children: [
+                Expanded(child: AppButton(label: 'Add work', icon: Icons.add_rounded, kind: AppButtonKind.secondary, height: 46, onPressed: _busy ? null : _addWork)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: AppButton(
+                    label: 'Submit day', icon: Icons.send_rounded, height: 46, loading: _busy,
+                    // Nothing to submit yet → calm outlined look instead of a washed-out primary.
+                    kind: entries.isEmpty && !_busy ? AppButtonKind.secondary : AppButtonKind.primary,
+                    onPressed: _busy || entries.isEmpty ? null : () => _run(() => WfTasks.submitDay(_day), 'Timesheet submitted'),
+                  ),
+                ),
+              ]),
+            ),
+      children: _error != null
+          ? [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)]
+          : s == null
+              ? const [AppLoadingList(count: 3)]
+              : noEmployee
+                  ? [const AppEmptyState(icon: Icons.schedule_rounded, title: 'No timesheet', message: 'Timesheets are kept by employees.')]
+                  : [
+                      StatStrip(items: [
+                        StatItem(hm(d?['minutes']), 'This day'),
+                        StatItem(d?['clocked_minutes'] == null ? '–' : hm(d!['clocked_minutes']), 'Clocked in',
+                            color: d?['clocked_minutes'] == null ? AppColors.textMuted : null),
+                        StatItem(hm(week), 'This week'),
+                        StatItem(s['running'] is Map ? '${(s['running'] as Map)['code'] ?? (s['running'] as Map)['task_code'] ?? ''}' : '–', 'Running',
+                  color: s['running'] is Map ? AppColors.success : AppColors.textMuted),
+                      ]),
+                      AppCard(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                        child: Column(children: [
+                          Row(children: [
+                            IconButton(icon: const Icon(Icons.chevron_left_rounded), onPressed: () => _week(-1)),
+                            Expanded(child: Text('${DateFormat('d MMM').format(_weekStart)} – ${DateFormat('d MMM yyyy').format(_weekStart.add(const Duration(days: 6)))}',
+                                textAlign: TextAlign.center, style: AppUi.title.copyWith(fontSize: 14))),
+                            IconButton(icon: const Icon(Icons.chevron_right_rounded), onPressed: () => _week(1)),
+                          ]),
+                          Row(children: [
+                            for (var i = 0; i < 7; i++) Expanded(child: _dayChip(_weekStart.add(Duration(days: i)), days)),
+                          ]),
+                        ]),
+                      ),
+                      if (d?['status'] == 'returned')
+                        AppInfoBanner(icon: Icons.undo_rounded, tone: InfoTone.warning, message: 'Sent back by ${d!['returned_by_label'] ?? ''}: ${d['return_note'] ?? ''}'),
+                      if (submitted) const AppInfoBanner(icon: Icons.check_circle_rounded, tone: InfoTone.success, message: 'This day is submitted.'),
+                      if (entries.isEmpty)
+                        AppEmptyState(icon: Icons.schedule_rounded, title: 'Nothing recorded', message: 'Start a task or add other work for ${DateFormat('EEE d MMM').format(_day)}.')
+                      else
+                        AppCard(
+                          padding: EdgeInsets.zero,
+                          child: Column(children: [
+                            for (var i = 0; i < entries.length; i++) ...[
+                              if (i > 0) const Divider(height: 1),
+                              _entry(entries[i], canEdit: !submitted),
+                            ],
+                          ]),
+                        ),
+                    ],
+    );
+  }
+
+  Widget _dayChip(DateTime day, List<Map<String, dynamic>> days) {
+    final key = WfTasks.day(day);
+    final x = days.where((d) => d['work_date'] == key).firstOrNull;
+    final sel = key == _dayKey;
+    final future = day.isAfter(_d(DateTime.now()));
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: future ? null : () => setState(() => _day = day),
+      child: Container(
+        margin: const EdgeInsets.all(2),
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        decoration: BoxDecoration(gradient: sel ? AppColors.primaryButtonGradient : null, borderRadius: BorderRadius.circular(16)),
+        child: Column(children: [
+          Text(DateFormat('E').format(day), style: AppUi.caption.copyWith(fontSize: 11, color: sel ? Colors.white70 : null)),
+          Text('${day.day}', style: TextStyle(fontWeight: FontWeight.w800, color: sel ? Colors.white : future ? AppColors.textMuted : AppColors.textPrimary)),
+          Text(x == null ? '' : hm(x['minutes']), style: TextStyle(fontSize: 10.5, color: sel ? Colors.white70 : AppColors.textSecondary)),
+          Icon(
+            x?['status'] == 'submitted' ? Icons.check_circle_rounded : x?['status'] == 'returned' ? Icons.undo_rounded : Icons.circle_outlined,
+            size: 12,
+            color: x?['status'] == 'submitted' ? AppColors.success : x?['status'] == 'returned' ? AppColors.warning : AppColors.border,
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _entry(Map<String, dynamic> e, {required bool canEdit}) {
+    final running = e['running'] == true;
+    final auto = e['source'] == 'auto';
+    final from = DateTime.tryParse('${e['started_at'] ?? ''}')?.toLocal();
+    final to = DateTime.tryParse('${e['ended_at'] ?? ''}')?.toLocal();
+    final span = from == null ? '' : '${DateFormat('h:mm a').format(from)} – ${running ? 'now' : to == null ? '' : DateFormat('h:mm a').format(to)}';
+    return ListTile(
+      leading: Icon(e['kind'] == 'task' ? Icons.task_alt_rounded : Icons.work_outline_rounded, color: running ? AppColors.success : AppColors.tealLight),
+      title: Text(e['task_code'] != null ? '${e['task_code']} · ${e['task_title']}' : kWorkKinds['${e['kind']}'] ?? '${e['kind']}',
+          maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text([
+        if (auto) 'Automatic' else 'Added by you',
+        if (span.isNotEmpty) span,
+        if ((e['note'] ?? '').toString().isNotEmpty) '${e['note']}',
+      ].join(' · '), style: AppUi.caption),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text(hm(e['minutes']), style: TextStyle(fontWeight: FontWeight.w800, color: running ? AppColors.success : AppColors.textPrimary)),
+        if (canEdit && !running)
+          IconButton(
+            icon: Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 20),
+            onPressed: () => _run(() => WfTasks.removeWork('${e['id']}'), 'Entry removed'),
+          ),
+      ]),
+    );
+  }
+
+  Future<void> _addWork() async {
+    List<Map<String, dynamic>> tasks = const [];
+    try {
+      // v10.5 (audit MEDIUM): time goes on MY assignment of a group task (the group has no
+      // assignees), and only open tasks can be picked
+      tasks = [
+        for (final t in await WfTasks.list(mine: true))
+          if (!const {'done', 'cancelled'}.contains('${(t['my_assignment'] is Map ? t['my_assignment']['status'] : null) ?? t['status']}'))
+            t['is_group'] == true && t['my_assignment'] is Map
+                ? {...t, 'id': (t['my_assignment'] as Map)['id'], 'code': (t['my_assignment'] as Map)['code'] ?? t['code']}
+                : t,
+      ];
+    } catch (_) {}
+    if (!mounted) return;
+    var kind = 'meeting';
+    String? taskId;
+    var hours = 0, minutes = 30;
+    final note = TextEditingController();
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Add work · ${DateFormat('EEE d MMM').format(_day)}', style: AppUi.title.copyWith(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              for (final k in kWorkKinds.entries)
+                ChoiceChip(label: Text(k.value), selected: kind == k.key, selectedColor: AppColors.tealDarkLt, labelStyle: TextStyle(fontWeight: FontWeight.w600, color: AppColors.mintText), onSelected: (_) => set(() => kind = k.key)),
+            ]),
+            if (kind == 'task')
+              DropdownButtonFormField<String>(
+                value: taskId,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Task *'),
+                items: [for (final t in tasks) DropdownMenuItem(value: '${t['id']}', child: Text('${t['code']} · ${t['title']}', overflow: TextOverflow.ellipsis))],
+                onChanged: (v) => set(() => taskId = v),
+              ),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(
+                child: DropdownButtonFormField<int>(
+                  value: hours, decoration: const InputDecoration(labelText: 'Hours'),
+                  items: [for (var h = 0; h <= 12; h++) DropdownMenuItem(value: h, child: Text('$h'))],
+                  onChanged: (v) => set(() => hours = v ?? 0),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: DropdownButtonFormField<int>(
+                  value: minutes, decoration: const InputDecoration(labelText: 'Minutes'),
+                  items: [for (var m = 0; m < 60; m += 5) DropdownMenuItem(value: m, child: Text('$m'))],
+                  onChanged: (v) => set(() => minutes = v ?? 0),
+                ),
+              ),
+            ]),
+            TextField(controller: note, maxLength: 500, decoration: InputDecoration(labelText: kind == 'task' ? 'Note (optional)' : 'What did you do? *')),
+            const SizedBox(height: 8),
+            AppButton(label: 'Add', icon: Icons.check_rounded, onPressed: () {
+              if (hours * 60 + minutes <= 0) return;
+              if (kind == 'task' && taskId == null) return;
+              if (kind != 'task' && note.text.trim().isEmpty) return;
+              Navigator.pop(ctx, true);
+            }),
+          ]),
+        ),
+      ),
+    );
+    if (ok != true) return;
+    await _run(() => WfTasks.addWork(date: _day, kind: kind, taskId: kind == 'task' ? taskId : null, minutes: hours * 60 + minutes,
+        note: note.text.trim().isEmpty ? null : note.text.trim()), 'Work added');
+  }
+}
+

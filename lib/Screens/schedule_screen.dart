@@ -1,6 +1,7 @@
 
 
 
+import '../Services/wf_api.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../ui/app_ui.dart';
@@ -9,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../AppColors.dart';
 import 'route_map_screen.dart';
 import 'navigation_screen.dart';
+import '../Services/wf_server.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // schedule_screen.dart
@@ -16,7 +18,6 @@ import 'navigation_screen.dart';
 // Opens when user taps "Schedule" in the bottom nav bar.
 // Reads empId and companyCode from SharedPreferences (same as LeaveViewModel).
 // Fetches routes from:
-//   GET http://oracle.metaxperts.net/ords/gps_workforce/gpsroute/get/
 //   params: emp_id, company_code
 //
 // Displays cards exactly like the screenshot:
@@ -57,7 +58,11 @@ class ScheduleScreen extends StatefulWidget {
     this.periodFilter,
     this.referenceDate,
     this.onRoutesLoaded,
+    this.pickedDay,
   });
+
+  /// v9.1: the day tapped on the hub's calendar (null = the whole week / month).
+  final DateTime? pickedDay;
 
   @override
   State<ScheduleScreen> createState() => _ScheduleScreenState();
@@ -65,9 +70,9 @@ class ScheduleScreen extends StatefulWidget {
 
 class _ScheduleScreenState extends State<ScheduleScreen> {
   // ── Design tokens ──────────────────────────────────────────────────────
-  static const _bgPage  = Color(0xFFEDF1EF);
-  static const _teal    = Color(0xFF0B6B57);
-  static const _tealDark = Color(0xFF0B6B57);
+  static Color get _bgPage => AppColors.surface;
+  static Color get _teal => AppColors.tealLight;
+  static Color get _tealDark => AppColors.tealLight;
 
   // ── State ──────────────────────────────────────────────────────────────
   List<Map<String, dynamic>> _routes = [];
@@ -123,7 +128,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
     try {
       final uri = Uri.parse(
-        'http://oracle.metaxperts.net/ords/gps_workforce/gpsroute/get/',
+        '${WfServer.mobile}/config',
       ).replace(queryParameters: {
         'emp_id':       _empId,
         'company_code': _companyCode,
@@ -131,8 +136,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
       debugPrint('📅 [ScheduleScreen] Fetching: $uri');
 
-      final response = await http.get(
-        uri,
+      final response = await WfApi.legacyGet('routes', uri,
         headers: {'Content-Type': 'application/json'},
       ).timeout(const Duration(seconds: 15));
 
@@ -165,6 +169,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       }
     } catch (e) {
       debugPrint('❌ [ScheduleScreen] Fetch error: $e');
+      if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
         _error     = 'Failed to load schedule.\nCheck your connection and try again.';
         _isLoading = false;
@@ -259,6 +264,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     return items.where((r) {
       final d = _getRawDate(r);
       if (d == null) return false;
+      if (widget.pickedDay != null && period != 'Daily') return _isSameDay(d, widget.pickedDay!);
       switch (period) {
         case 'Weekly':
           return _isSameWeek(d, ref);
@@ -313,9 +319,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
   Widget _buildBody() {
     if (_isLoading) {
-      return const Center(
+      return Center(
         child: CircularProgressIndicator(
-          color: Color(0xFF0B6B57),
+          color: AppColors.tealLight,
           strokeWidth: 3,
         ),
       );
@@ -333,7 +339,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
               Text(
                 _error!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.black54, fontSize: 14),
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
               ),
               const SizedBox(height: 24),
               ElevatedButton.icon(
@@ -343,8 +349,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _teal,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
+                  shape: const StadiumBorder(),
                 ),
               ),
             ],
@@ -361,10 +366,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             Icon(Icons.calendar_today_outlined,
                 color: _teal.withOpacity(0.5), size: 56),
             const SizedBox(height: 16),
-            const Text(
+            Text(
               'No routes scheduled',
               style: TextStyle(
-                  color: Colors.black45,
+                  color: AppColors.textMuted,
                   fontSize: 15,
                   fontWeight: FontWeight.w500),
             ),
@@ -383,7 +388,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     final filtered = _applyPeriodFilter(_routes);
 
     if (filtered.isEmpty) {
-      final label = 'No routes for ${(widget.periodFilter ?? 'Daily').toLowerCase()} view';
+      final label = widget.pickedDay != null && widget.periodFilter != 'Daily'
+          ? 'No routes on ${widget.pickedDay!.day}/${widget.pickedDay!.month}/${widget.pickedDay!.year}'
+          : 'No routes for this ${switch (widget.periodFilter ?? 'Daily') { 'Weekly' => 'week', 'Monthly' => 'month', _ => 'day' }}';
       // Adapts to the available height (this list is also embedded in the
       // Schedule hub with very little room) — never overflows.
       return LayoutBuilder(
@@ -396,13 +403,13 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.event_busy_rounded, color: AppColors.textMuted, size: 20),
+                      Icon(Icons.event_busy_rounded, color: AppColors.textMuted, size: 20),
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(
                           label,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: AppColors.textSecondary, fontSize: 13, fontWeight: FontWeight.w600),
                         ),
                       ),
@@ -545,8 +552,8 @@ class _RouteCard extends StatelessWidget {
     required this.totalWaypoints,
   });
 
-  static const _teal     = Color(0xFF0B6B57);
-  static const _tealDark = Color(0xFF0B6B57);
+  static Color get _teal => AppColors.tealLight;
+  static Color get _tealDark => AppColors.tealLight;
 
   @override
   Widget build(BuildContext context) {
@@ -563,15 +570,10 @@ class _RouteCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.divider),
+        boxShadow: AppColors.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -579,14 +581,13 @@ class _RouteCard extends StatelessWidget {
 
           // ── Date badge + status badge ───────────────────────────────
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
+              Flexible(child: Container(
                 padding: const EdgeInsets.symmetric(
                     horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [AppColors.tealLight, AppColors.tealLight],
+                    colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                   ),
@@ -594,13 +595,17 @@ class _RouteCard extends StatelessWidget {
                 ),
                 child: Text(
                   date,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-              ),
+              )),
+              const Spacer(),
+              const SizedBox(width: 8),
               _StatusBadge(status: status),
             ],
           ),
@@ -610,10 +615,10 @@ class _RouteCard extends StatelessWidget {
           // ── Route name ────────────────────────────────────────────────
           Text(
             routeName,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF0F1F1B),
+              color: AppColors.textPrimary,
             ),
           ),
 
@@ -621,9 +626,9 @@ class _RouteCard extends StatelessWidget {
             const SizedBox(height: 3),
             Text(
               desc,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
-                color: Color(0xFF7A8984),
+                color: AppColors.textMuted,
                 fontWeight: FontWeight.w500,
               ),
               maxLines: 2,
@@ -636,17 +641,19 @@ class _RouteCard extends StatelessWidget {
             const SizedBox(height: 6),
             Row(
               children: [
-                const Icon(Icons.access_time_rounded,
-                    size: 14, color: Color(0xFF7A8984)),
+                Icon(Icons.access_time_rounded,
+                    size: 14, color: AppColors.textMuted),
                 const SizedBox(width: 5),
-                Text(
+                Expanded(child: Text(
                   timeRange,
-                  style: const TextStyle(
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
                     fontSize: 12,
-                    color: Color(0xFF5B6B66),
+                    color: AppColors.textSecondary,
                     fontWeight: FontWeight.w500,
                   ),
-                ),
+                )),
               ],
             ),
           ],
@@ -661,15 +668,15 @@ class _RouteCard extends StatelessWidget {
                       ? _travelModeIcon(travelMode)
                       : Icons.alt_route_rounded,
                   size: 14,
-                  color: const Color(0xFF7A8984),
+                  color: AppColors.textMuted,
                 ),
                 const SizedBox(width: 5),
                 Expanded(
                   child: Text(
                     statsLine,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      color: Color(0xFF5B6B66),
+                      color: AppColors.textSecondary,
                       fontWeight: FontWeight.w500,
                     ),
                     maxLines: 1,
@@ -683,10 +690,13 @@ class _RouteCard extends StatelessWidget {
           const SizedBox(height: 12),
 
           // ── Action buttons ───────────────────────────────────────────
+          // v9.2: GPS View only when the route's stops are on the phone (a scheduled route
+          // that is not allocated has none); the Start button takes the rest of the row.
           Row(
             children: [
-              _GpsViewButton(route: route),
-              if (!isApproved) ...[
+              if (route['origin_lat'] != null) _GpsViewButton(route: route),
+              // v10.5 (audit 14): allocated (approved) routes and route visits can be started too
+              if (route['origin_lat'] != null) ...[
                 const SizedBox(width: 10),
                 Expanded(child: _StartButton(route: route)),
               ],
@@ -719,16 +729,16 @@ class _KanbanColumn extends StatelessWidget {
     required this.children,
   });
 
-  static const _teal     = Color(0xFF0B6B57);
-  static const _tealDark = Color(0xFF0B6B57);
+  static Color get _teal => AppColors.tealLight;
+  static Color get _tealDark => AppColors.tealLight;
 
   Color get _dotColor {
     switch (title.toLowerCase()) {
       case 'approved':
-        return const Color(0xFF0B6B57);
+        return AppColors.tealLight;
       case 'rejected':
       case 'cancelled':
-        return const Color(0xFFB42318);
+        return AppColors.error;
       default:
         return _tealDark;
     }
@@ -740,8 +750,8 @@ class _KanbanColumn extends StatelessWidget {
       width: 280,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xFFFDEBCF).withOpacity(0.55),
-        borderRadius: BorderRadius.circular(18),
+        color: AppColors.tealDarkLt.withOpacity(0.6),
+        borderRadius: BorderRadius.circular(24),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -757,10 +767,10 @@ class _KanbanColumn extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF0F1F1B),
+                    color: AppColors.textPrimary,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -768,12 +778,12 @@ class _KanbanColumn extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
+                  color: AppColors.cardBg,
+                  borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
                   '$count',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: _tealDark,
@@ -825,16 +835,17 @@ class _GpsViewButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
-            colors: [AppColors.tealLight, AppColors.tealLight],
+            colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(999),
           boxShadow: [
             BoxShadow(
-              color: AppColors.primary.withOpacity(0.30),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
+              color: const Color(0xFF083C32).withOpacity(0.30),
+              blurRadius: 12,
+              spreadRadius: -4,
+              offset: const Offset(0, 6),
             ),
           ],
         ),
@@ -873,28 +884,28 @@ class _StatusBadge extends StatelessWidget {
 
     switch (status.toLowerCase()) {
       case 'approved':
-        bg    = const Color(0xFFDDF3E6);
-        fg    = const Color(0xFF0B6B57);
-        label = 'Approved';
+        bg    = AppColors.successBg;
+        fg    = AppColors.tealLight;
+        label = 'Allocated';   // v8.1: /config routes are the allocations in force (no approval step)
         break;
       case 'pending':
-        bg    = const Color(0xFFFDEBCF);
-        fg    = const Color(0xFFB45309);
+        bg    = AppColors.warningBg;
+        fg    = AppColors.warning;
         label = 'Pending';
         break;
       case 'rejected':
-        bg    = const Color(0xFFFBE0E0);
-        fg    = const Color(0xFFB42318);
+        bg    = AppColors.errorBg;
+        fg    = AppColors.error;
         label = 'Rejected';
         break;
       case 'cancelled':
-        bg    = const Color(0xFFFBE0E0);
-        fg    = const Color(0xFFB42318);
+        bg    = AppColors.errorBg;
+        fg    = AppColors.error;
         label = 'Cancelled';
         break;
       default:
-        bg    = const Color(0xFFF4F6F5);
-        fg    = const Color(0xFF5B6B66);
+        bg    = AppColors.surface;
+        fg    = AppColors.textSecondary;
         label = status;
     }
 
@@ -938,7 +949,7 @@ class _StartButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
           color: AppColors.primary.withOpacity(0.10),
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(999),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,

@@ -149,13 +149,21 @@ class RouteStatusBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(20),
+        color: onRoute ? null : bgColor,
+        gradient: onRoute
+            ? const LinearGradient(
+                colors: [Color(0xFF0B6B57), Color(0xFF0A5F4D), Color(0xFF083C32)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              )
+            : null,
+        borderRadius: BorderRadius.circular(999),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.25),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+            color: (onRoute ? const Color(0xFF083C32) : bgColor).withOpacity(0.35),
+            blurRadius: 14,
+            spreadRadius: -4,
+            offset: const Offset(0, 6),
           ),
         ],
       ),

@@ -1,3 +1,6 @@
+import '../Services/wf_api.dart';
+import '../Services/wf_outbox.dart';
+import '../Services/wf_vault.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -15,7 +18,7 @@ import '../Models/attendanceOut_model.dart';
 import '../Services/remote_config_service.dart';
 
 /// Outcome of one POST so the caller can decide retry vs. give-up.
-enum _PostOutcome { success, retryable, permanent }
+enum _PostOutcome { success, retryable, permanent, rejected }
 
 class AttendanceOutRepository {
   final DBHelper _dbHelper = DBHelper();
@@ -29,7 +32,8 @@ class AttendanceOutRepository {
   static const int _maxIdBytes           = 50;    // ATTENDANCE_OUT_ID VARCHAR2(50)
 
   /// ORDS implicit VARCHAR2 bind limit is 32,767 bytes. Keep a buffer.
-  static const int maxImageBase64Chars   = 24000;
+  // v10.5 (audit 4): the new server takes a JPEG up to 2 MB (the old 24 000-char Oracle limit is gone)
+  static const int maxImageBase64Chars   = 2800000;
 
   // ── Retry policy ─────────────────────────────────────────────────────────
   static const int _maxAttemptsPerSync = 3;
@@ -110,6 +114,7 @@ class AttendanceOutRepository {
     model.company_code ??= await DBHelper.getCompanyCodeAsync();
 
     final map = model.toMap();
+    map['clock_out_image'] = await WfVault.sealText(map['clock_out_image'] as String?);   // v10.6 (audit 3)
     debugPrint('📝 [OutRepo] add id=${model.attendance_out_id} '
         'emp=${model.emp_id} reason=${model.reason} '
         'image=${model.clock_out_image?.length ?? 0} chars');
@@ -231,6 +236,8 @@ class AttendanceOutRepository {
       'clock_out_image'    : image,                       // null, never ''
       'battery_used'       : m.battery_used?.toString(),  // VARCHAR2 on server
       'attendance_mode'    : m.attendance_mode ?? 'online',
+      // v10.6 (audit 2): the exact instant (rows from before 10.6: null → the date / time text)
+      'at_utc'             : m.at_utc ?? (m.attendance_out_time is DateTime ? (m.attendance_out_time as DateTime).toUtc().toIso8601String() : null),
     };
   }
 
@@ -254,6 +261,16 @@ class AttendanceOutRepository {
       status = body;
     }
     final up = status.toUpperCase();
+
+    // New server: 401 → keep queued until the next sign-in (§8.4).
+    if (code == 401) return _PostOutcome.retryable;
+    // D-86: no accepted consent on the server yet → keep queued (not "already posted").
+    if (code == 409 && body.contains('CONSENT_REQUIRED')) return _PostOutcome.retryable;
+    // v10.5 (audit 3): "not clocked in" is NOT a success — the server has no open session for this
+    // clock-out (e.g. its clock-in was refused). Final state posted = 3, shown, never re-sent.
+    if (code == 409 && body.contains('NOT_CLOCKED_IN')) return _PostOutcome.rejected;
+    if (code == 423 || code == 426 || code == 429) return _PostOutcome.retryable;
+    if (code == 400 || code == 422) return _PostOutcome.rejected;
 
     // Idempotent: already on server → treat as posted.
     if (up.contains('DUPLICATE') ||
@@ -293,16 +310,9 @@ class AttendanceOutRepository {
     final timeout = Duration(seconds: max(15, RemoteConfigService.getApiTimeout()));
     try {
       final Stopwatch sw = Stopwatch()..start();
-      final resp = await http
-          .post(
-        Uri.parse(_postApiUrl),
-        headers: const {
-          'Content-Type': 'application/json',
-          'Accept'      : 'application/json',
-        },
-        body: jsonBody,
-      )
-          .timeout(timeout);
+      final resp = await WfApi.clockOutFromLegacy(
+          Map<String, dynamic>.from(jsonDecode(jsonBody) as Map))
+          .timeout(timeout + const Duration(seconds: 90));
       sw.stop();
       AttendanceRepository.uploadBytes += utf8.encode(jsonBody).length;
       AttendanceRepository.uploadMs    += sw.elapsedMilliseconds;
@@ -316,6 +326,7 @@ class AttendanceOutRepository {
           model.attendance_out_id.toString(),
           'HTTP ${resp.statusCode}: $bodyPreview',
           permanent: outcome == _PostOutcome.permanent,
+          rejected: outcome == _PostOutcome.rejected,
         );
       }
       return outcome;
@@ -332,6 +343,7 @@ class AttendanceOutRepository {
   }
 
   Future<_PostOutcome> _postWithRetry(AttendanceOutModel model) async {
+    model.clock_out_image = await WfVault.openText(model.clock_out_image);   // v10.6: decrypted only to upload
     final payload  = buildPayload(model);
     final jsonBody = jsonEncode(payload);
 
@@ -357,6 +369,7 @@ class AttendanceOutRepository {
 
   /// Returns (posted, failedPermanently, stillPending).
   Future<({int posted, int failed, int pending})> syncUnposted() async {
+    if (WfOutbox.capturing) await WfOutbox.waitWhile(() => _syncInProgress || _held.isNotEmpty);   // v10.5
     if (_syncInProgress) {
       debugPrint('⏭️ [OutRepo] sync already running — skipped');
       return (posted: 0, failed: 0, pending: 0);
@@ -391,6 +404,9 @@ class AttendanceOutRepository {
           case _PostOutcome.permanent:
             failed++;
             debugPrint('🛑 [OutRepo] $id permanently rejected (posted=2)');
+          case _PostOutcome.rejected:
+            failed++;
+            debugPrint('🛑 [OutRepo] $id refused by the server (posted=3, final)');
           case _PostOutcome.retryable:
             pending++;
             debugPrint('⏸️ [OutRepo] $id still pending');
@@ -431,45 +447,4 @@ class AttendanceOutRepository {
   // ONE-TIME RECOVERY of rows lost to the HTTP-200-on-error handler
   // ══════════════════════════════════════════════════════════════════════════
 
-  /// Rows marked posted=1 by the old code may never have reached Oracle.
-  /// Re-posting is safe: the server answers DUPLICATE for rows it already has.
-  /// Runs once per install (pref-gated), only for the last [days] days.
-  Future<void> recoverPossiblyLostRecords({int days = 7, int maxRows = 10}) async {
-    const prefKey = 'out_recovery_v18_done';
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(prefKey) ?? false) return;
-
-    try {
-      final db = await _dbHelper.database;
-      final cutoff = DateTime.now().subtract(Duration(days: days));
-      final rows = await db.query(
-        DBHelper.attendanceOutTable,
-        // rows already re-verified keep last_sync_error = 'recovery: …'
-        where: "posted = 1 AND (last_sync_error IS NULL OR last_sync_error NOT LIKE 'recovery%')",
-        orderBy: 'rowid DESC',
-      );
-
-      int requeued = 0;
-      for (final r in rows) {
-        if (requeued >= maxRows) break; // small batches; rest on next launch
-        final dateStr = r['attendance_out_date']?.toString() ?? '';
-        DateTime? d;
-        try { d = DateFormat('dd-MMM-yyyy', 'en_US').parse(dateStr); } catch (_) {}
-        if (d == null || d.isBefore(cutoff)) continue;
-        await db.update(
-          DBHelper.attendanceOutTable,
-          {'posted': 0, 'last_sync_error': 'recovery: re-verify with server'},
-          where: 'attendance_out_id = ?',
-          whereArgs: [r['attendance_out_id']],
-        );
-        requeued++;
-      }
-      debugPrint('🩹 [OutRepo] recovery: re-queued $requeued row(s) from last $days days');
-      // Only mark done when nothing was left to re-queue in this pass.
-      if (requeued < maxRows) await prefs.setBool(prefKey, true);
-      if (requeued > 0) await syncUnposted();
-    } catch (e) {
-      debugPrint('❌ [OutRepo] recovery error: $e');
-    }
-  }
 }

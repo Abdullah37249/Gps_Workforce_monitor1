@@ -72,7 +72,6 @@ import '../../ui/app_ui.dart';
 //
 //       // Pass loginId as parameter — API filters by THIS employee only
 //       final uri = Uri.parse(
-//           'https://oracle.metaxperts.net/ords/gps_workforce/wagerid/get/?emp_id=$_loginId&company_code=$_companyCode'
 //       );
 //       final response = await ioClient.get(uri).timeout(const Duration(seconds: 10));
 //
@@ -227,7 +226,6 @@ import '../../ui/app_ui.dart';
 //
 //       // Make API call in background
 //       http.post(
-//         Uri.parse('http://oracle.metaxperts.net/ords/gps_workforce/wagerregister/post/'),
 //         headers: {'Content-Type': 'application/json'},
 //         body: jsonEncode(body),
 //       ).then((response) {
@@ -914,7 +912,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../Database/db_helper.dart';
 
+import '../../Services/wf_modules.dart';
 
+
+import '../../ui/app_toast.dart';
 // ═══════════════════════════════════════════════════════════════════════════════
 // Wagers_register_screen.dart
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -981,7 +982,7 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
 
       // Pass loginId as parameter — API filters by THIS employee only
       final uri = Uri.parse(
-          'https://oracle.metaxperts.net/ords/gps_workforce/wagerid/get/?emp_id=$_loginId&company_code=$_companyCode'
+          '${WfModules.noServer}/wagerid/get/?emp_id=$_loginId&company_code=$_companyCode'
       );
       final response = await ioClient.get(uri).timeout(const Duration(seconds: 10));
 
@@ -1022,7 +1023,7 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
 
   void _showErrorAndPop(String msg) {
     setState(() => _loadingEmpId = false);
-    Get.snackbar(
+    AppToast.getSnackbar(
       'Error', msg,
       snackPosition:   SnackPosition.BOTTOM,
       backgroundColor: Colors.red.shade700,
@@ -1032,7 +1033,6 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
   }
 
   // ── Load Department list (dep_id + dep_name) from API, filtered by company_code ─
-  // API: http://oracle.metaxperts.net/ords/gps_workforce/gpsdep/get/
   //      select dep_id, dep_name from department where company_code = :company_code
   Future<void> _loadDepartments() async {
     try {
@@ -1041,7 +1041,7 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
       );
 
       final uri = Uri.parse(
-          'https://oracle.metaxperts.net/ords/gps_workforce/gpsdep/get/?company_code=$_companyCode'
+          '${WfModules.noServer}/gpsdep/get/?company_code=$_companyCode'
       );
       final response = await ioClient.get(uri).timeout(const Duration(seconds: 10));
 
@@ -1072,7 +1072,7 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
       } else {
         if (!mounted) return;
         setState(() => _loadingDeps = false);
-        Get.snackbar(
+        AppToast.getSnackbar(
           'Error', 'Could not load departments (${response.statusCode})',
           snackPosition:   SnackPosition.BOTTOM,
           backgroundColor: Colors.red.shade700,
@@ -1084,7 +1084,7 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
       debugPrint('❌ [WagersRegister] Department fetch failed: $e');
       if (!mounted) return;
       setState(() => _loadingDeps = false);
-      Get.snackbar(
+      AppToast.getSnackbar(
         'Error', 'Could not load departments. Check your connection.',
         snackPosition:   SnackPosition.BOTTOM,
         backgroundColor: Colors.red.shade700,
@@ -1202,7 +1202,7 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
       };
 
       // Show loading snackbar (optional - just for user feedback)
-      final loadingSnackbar = Get.snackbar(
+      final loadingSnackbar = AppToast.getSnackbar(
         'Please wait', 'Registering Wagers...',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: _primary.withOpacity(0.93),
@@ -1213,7 +1213,7 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
 
       // Make API call in background
       http.post(
-        Uri.parse('http://oracle.metaxperts.net/ords/gps_workforce/wagerregister/post/'),
+        Uri.parse('${WfModules.noServer}/wagerregister/post/'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode(body),
       ).then((response) {
@@ -1231,7 +1231,7 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
       Get.back(); // Close the register screen
 
       // ✅ Show success snackbar on previous screen
-      Get.snackbar(
+      AppToast.getSnackbar(
         'Success', 'Wagers registered successfully!',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: _primary.withOpacity(0.93),
@@ -1244,7 +1244,7 @@ class _WagersRegisterScreenState extends State<WagersRegisterScreen> {
 
     } catch (e) {
       // Show error on current screen
-      Get.snackbar(
+      AppToast.getSnackbar(
         'Error', 'Registration failed. Please try again.',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: Colors.red.shade700,

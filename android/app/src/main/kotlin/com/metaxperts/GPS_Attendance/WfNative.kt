@@ -1,0 +1,180 @@
+package com.metaxperts.GPS_Workforce_Monitor
+
+// ═════════════════════════════════════════════════════════════════════════════
+// WfNative — how native (Kotlin) code hands data to the new server
+// (Mobile API v1, https://workforce.metaxperts.net/api/v1/mobile).
+//
+// Native code never calls the server itself and never holds the sign-in
+// token (it stays in flutter_secure_storage, Mobile API §4.2 / §14):
+//   • location points  → the Flutter SQLite queue `location_tracking` (posted = 0);
+//                        LocationBulkTracker uploads them with POST /locations.
+//   • device events    → the outbox `flutter.wf_native_outbox` (JSON array in
+//                        FlutterSharedPreferences); WfApi.drainNativeOutbox()
+//                        sends them with POST /events.
+// Nothing goes to the old servers (oracle.metaxperts.net, 103.120.70.171) any more.
+// ═════════════════════════════════════════════════════════════════════════════
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+
+object WfNative {
+    /** This build talks only to the new server: native uploads to the old servers are off. */
+    const val NEW_SERVER_ONLY = true
+    private const val TAG = "WfNative"
+    private const val PREFS = "FlutterSharedPreferences"
+    private const val QUEUE_DIR = "wf_native_outbox"      // v10.6: Kotlin's own event queue (Dart drains it)
+    private const val QUEUE_FILE = "pending.jsonl"
+    private const val MAX_QUEUE_BYTES = 2_000_000L
+    private const val DB_NAME = "employee_portal.db"
+    private const val TABLE = "location_tracking"
+    /** shared_preferences (Android) stores doubles as strings with this prefix. */
+    private const val DOUBLE_PREFIX = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu"
+    private val lock = Any()
+
+    /** UTC ISO 8601 with milliseconds and Z (Mobile API §3.3). */
+    fun utcNow(): String = utc(Date())
+
+    fun utc(d: Date): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+        .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(d)
+
+    /** A double written by Flutter's SharedPreferences.setDouble, or null. */
+    fun prefDouble(ctx: Context, key: String): Double? = try {
+        when (val v = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all[key]) {
+            is String -> v.removePrefix(DOUBLE_PREFIX).toDoubleOrNull()
+            is Number -> v.toDouble()
+            else -> null
+        }
+    } catch (_: Exception) { null }
+
+    /**
+     * Queues one device event for POST /events (§9.2 types, e.g. FAKE_GPS, DEAD_ZONE,
+     * TIME_CHANGED, NOTIFICATION_SHOWN). `id` is the event's clientRef: never changes.
+     */
+    fun enqueueEvent(ctx: Context, type: String, data: JSONObject = JSONObject(), lat: Double? = null, lng: Double? = null, at: String = utcNow()) {
+        // v10.6 (audit 6): Kotlin's OWN queue — one JSON line appended to
+        // <filesDir>/wf_native_outbox/pending.jsonl. Only Kotlin appends; Dart renames the file
+        // (atomic) before reading it, so nobody reads-modifies-writes a value the other side writes.
+        synchronized(lock) {
+            try {
+                val e = JSONObject().apply {
+                    put("id", UUID.randomUUID().toString())
+                    put("type", type)
+                    put("at", at)   // UTC ISO, Locale.US (utcNow)
+                    put("tz", TimeZone.getDefault().id)
+                    if (lat != null && lng != null && !(Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001)) { put("lat", lat); put("lng", lng) }
+                    put("data", data)
+                }
+                val dir = java.io.File(ctx.filesDir, QUEUE_DIR).apply { mkdirs() }
+                val f = java.io.File(dir, QUEUE_FILE)
+                if (f.length() > MAX_QUEUE_BYTES) { Log.w(TAG, "native queue full — $type dropped"); return }
+                java.io.FileOutputStream(f, true).use { out ->
+                    out.write((e.toString() + "\n").toByteArray(Charsets.UTF_8))
+                    out.fd.sync()
+                }
+                Log.d(TAG, "📥 queued $type")
+            } catch (e: Exception) {
+                Log.e(TAG, "enqueueEvent $type failed: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * Writes one location point into the Flutter SQLite queue (posted = 0), with the fix's
+     * quality. The Dart tracker uploads it; the row id is the point's never-resetting seq.
+     */
+    fun insertPoint(
+        ctx: Context, trackingId: String, date: String, time: String, userId: String, bookerName: String, designation: String, companyCode: String,
+        lat: Double, lng: Double, accuracy: Float?, speed: Float? = null, bearing: Float? = null, altitude: Double? = null, mock: Boolean = false, battery: Int? = null,
+        atUtc: String? = null,
+    ): Boolean {
+        val base = ContentValues().apply {
+            put("locationtracking_id", trackingId); put("locationtracking_date", date); put("locationtracking_time", time)
+            put("user_id", userId); put("lat_in", lat); put("lng_in", lng); put("booker_name", bookerName)
+            put("designation", designation); put("company_code", companyCode); put("posted", 0)
+        }
+        val full = ContentValues(base).apply {
+            if (accuracy != null) put("accuracy", accuracy.toDouble())
+            if (speed != null) put("speed", speed.toDouble())
+            if (bearing != null) put("bearing", bearing.toDouble())
+            if (altitude != null) put("altitude", altitude)
+            put("is_mock", if (mock) 1 else 0)
+            if (battery != null) put("battery", battery)
+            // v10.6 (audit 2): the exact instant in UTC ISO when it is known
+            if (atUtc != null) put("at_utc", atUtc)
+        }
+        synchronized(lock) {
+            var db: SQLiteDatabase? = null
+            return try {
+                val file = ctx.getDatabasePath(DB_NAME)
+                if (!file.exists()) { Log.w(TAG, "SQLite not created yet — point skipped"); return false }
+                db = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+                val id = try {
+                    db.insertWithOnConflict(TABLE, null, full, SQLiteDatabase.CONFLICT_IGNORE)
+                } catch (_: Exception) {
+                    // the app has not opened since the update (no quality columns yet)
+                    db.insertWithOnConflict(TABLE, null, base, SQLiteDatabase.CONFLICT_IGNORE)
+                }
+                id > 0
+            } catch (e: Exception) {
+                Log.e(TAG, "insertPoint failed: ${e.message}")
+                false
+            } finally {
+                try { db?.close() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /** Old-format records (lat_in / lng_in / locationtracking_*) still on disk → the SQLite queue. */
+    fun insertLegacyRecords(ctx: Context, records: List<JSONObject>): Int {
+        var n = 0
+        for (r in records) {
+            val lat = r.optDouble("lat_in", 0.0)
+            val lng = r.optDouble("lng_in", 0.0)
+            if (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) continue
+            val ok = insertPoint(
+                ctx, r.optString("locationtracking_id", "KT-${System.currentTimeMillis()}-$n"), r.optString("locationtracking_date"),
+                r.optString("locationtracking_time"), r.optString("user_id"), r.optString("booker_name"), r.optString("designation", "GPS"),
+                r.optString("company_code"), lat, lng, if (r.has("accuracy")) r.optDouble("accuracy").toFloat() else null,
+                atUtc = if (r.has("timestamp_ms")) utc(Date(r.optLong("timestamp_ms"))) else r.optString("at_utc").ifEmpty { null },
+            )
+            if (ok) n++
+        }
+        if (n > 0) Log.d(TAG, "moved $n saved record(s) into the SQLite queue")
+        return n
+    }
+
+    /**
+     * A phone time / zone change from DateTimeChangeReceiver → TIME_CHANGED (§9.2).
+     * DATE_CHANGED is the natural midnight tick and is not reported (a manual date
+     * change also fires TIME_SET). Always true: the event is queued locally.
+     */
+    fun queueTimeChange(ctx: Context, payloadJson: String): Boolean {
+        return try {
+            val p = JSONObject(payloadJson)
+            val type = p.optString("change_type")
+            if (type == "DATE_CHANGED") return true
+            enqueueEvent(ctx, if (type == "TIMEZONE_CHANGED") "TIMEZONE" else "TIME_CHANGED", JSONObject().apply {
+                put("kind", if (type == "TIMEZONE_CHANGED") "timezone" else "time")
+                put("changeType", type)
+                put("oldTime", p.optString("old_time"))
+                put("newTime", "${p.optString("new_date")} ${p.optString("new_time")}")
+                put("detectedAt", p.optString("detected_at"))
+                if (p.has("battery_percent")) put("battery", p.optInt("battery_percent"))
+                if (type == "TIMEZONE_CHANGED") put("tz", TimeZone.getDefault().id)
+            })
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "queueTimeChange failed: ${e.message}")
+            true
+        }
+    }
+}

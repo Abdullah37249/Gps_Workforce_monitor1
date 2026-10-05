@@ -1,0 +1,200 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// WfTravel — Start Travel / End Travel (v10.2, D-100, MOBILE_API.md §21.3)
+//
+// With geo-fencing on (/config.travel.required) leaving the clock-in location without
+// Start Travel is a violation. Travel is NOT attendance: it never clocks out or in.
+//   • start(reason, destination?, destinationLocationId?)  POST /travel/start
+//   • end()                                                POST /travel/end → endLocation
+//   • GET /travel and /config.travel.current tell the app what the server has running.
+// Offline: start / end are queued (pref `wf_travel_queue`, counted as "not sent yet") with
+// their phone time `at` and the same clientRef, sent in order by the heartbeat, the outbox
+// (also in the send-only pass after a sign-out) and when the card opens. The banner shows
+// the travel at once, even before the server has it.
+// Clock-out ends a running travel on the server by itself; markClockedOut() clears it here.
+// ═════════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:get/get.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'wf_api.dart';
+import 'wf_status.dart';
+
+/// English / Arabic for the travel screens (the app shows Arabic when the phone runs in Arabic).
+String trT(String en, String ar) => Get.locale?.languageCode == 'ar' ? ar : en;
+
+class WfTravelResult {
+  final bool queued;
+  final String? endLocation;
+  const WfTravelResult({this.queued = false, this.endLocation});
+}
+
+class WfTravel {
+  WfTravel._();
+
+  static const String _kCurrent = 'wf_travel_current';
+  static const String kQueue = 'wf_travel_queue';
+
+  /// The running travel: {clientRef, id?, startedAt (UTC ISO), reason, destination, pending}.
+  static final ValueNotifier<Map<String, dynamic>?> current = ValueNotifier<Map<String, dynamic>?>(null);
+
+  /// {required, reasons[], current} from the cached /config.
+  static Future<Map<String, dynamic>> config() async {
+    final cfg = await WfConfig.cached();
+    final t = cfg?['travel'];
+    return t is Map ? Map<String, dynamic>.from(t) : const {'required': false, 'reasons': <String>[]};
+  }
+
+  /// Locations allocated today (for "destination"), from the cached /config.
+  static Future<List<Map<String, dynamic>>> locations() async {
+    final cfg = await WfConfig.cached();
+    return [for (final l in (cfg?['locations'] as List? ?? const [])) if (l is Map) Map<String, dynamic>.from(l)];
+  }
+
+  static Future<void> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kCurrent);
+    current.value = raw == null ? null : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  }
+
+  static Future<void> _save(Map<String, dynamic>? v) async {
+    final prefs = await SharedPreferences.getInstance();
+    v == null ? await prefs.remove(_kCurrent) : await prefs.setString(_kCurrent, jsonEncode(v));
+    current.value = v;
+    unawaited(WfStatus.refresh());   // v10.3: "Travelling · <reason>" in the notification
+  }
+
+  /// What the server has (GET /travel or /config.travel.current) — used when nothing is waiting here.
+  static Future<void> applyServer(dynamic cur) async {
+    final prefs = await SharedPreferences.getInstance();
+    if ((prefs.getStringList(kQueue) ?? const []).isNotEmpty) return;   // ours are not sent yet: they win
+    if (cur is Map && cur['id'] != null) {
+      await _save({'id': cur['id'], 'clientRef': current.value?['clientRef'], 'startedAt': cur['started_at'], 'reason': cur['reason'],
+        'destination': cur['destination'] ?? cur['destination_location'], 'pending': false});
+    } else if (current.value != null && current.value!['pending'] != true) {
+      await _save(null);
+    }
+  }
+
+  static Future<void> refresh() async {
+    try {
+      final r = await WfApi.get('/travel');
+      if (r.statusCode == 200) await applyServer(r.body.isEmpty ? null : jsonDecode(r.body));
+    } catch (_) {}
+  }
+
+  static Future<Position?> _fix() async {
+    try {
+      return await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)));
+    } catch (_) {
+      return Geolocator.getLastKnownPosition();
+    }
+  }
+
+  static Future<WfTravelResult> start({required String reason, String? destination, String? destinationLocationId}) async {
+    final pos = await _fix();
+    final body = {
+      'clientRef': WfApi.newRef(), 'at': WfApi.utcIso(DateTime.now()), 'lat': pos?.latitude, 'lng': pos?.longitude, 'reason': reason,
+      'destination': (destination ?? '').trim().isEmpty ? null : destination!.trim(), 'destinationLocationId': destinationLocationId,
+    };
+    final local = {'clientRef': body['clientRef'], 'startedAt': body['at'], 'reason': reason, 'destination': body['destination'], 'pending': true};
+    try {
+      final r = await WfApi.post('/travel/start', body);
+      final j = _json(r);
+      await _save({...local, 'id': j['id'], 'pending': false});
+      return const WfTravelResult();
+    } on SocketException {
+      await _enqueue('/travel/start', body);
+      await _save(local);
+      return const WfTravelResult(queued: true);
+    } on TimeoutException {
+      await _enqueue('/travel/start', body);
+      await _save(local);
+      return const WfTravelResult(queued: true);
+    }
+  }
+
+  static Future<WfTravelResult> end() async {
+    final pos = await _fix();
+    final body = {'clientRef': WfApi.newRef(), 'at': WfApi.utcIso(DateTime.now()), 'lat': pos?.latitude, 'lng': pos?.longitude};
+    final prefs = await SharedPreferences.getInstance();
+    final waiting = prefs.getStringList(kQueue) ?? const [];
+    if (waiting.isNotEmpty) {
+      // the start is not on the server yet: the end waits behind it
+      await _enqueue('/travel/end', body);
+      await _save(null);
+      return const WfTravelResult(queued: true);
+    }
+    try {
+      final r = await WfApi.post('/travel/end', body);
+      if (r.statusCode == 409 && WfApi.errorCode(r) == 'NO_TRAVEL') {
+        await _save(null);
+        return const WfTravelResult();
+      }
+      final j = _json(r);
+      await _save(null);
+      return WfTravelResult(endLocation: j['endLocation']?.toString());
+    } on SocketException {
+      await _enqueue('/travel/end', body);
+      await _save(null);
+      return const WfTravelResult(queued: true);
+    } on TimeoutException {
+      await _enqueue('/travel/end', body);
+      await _save(null);
+      return const WfTravelResult(queued: true);
+    }
+  }
+
+  /// Clock-out (every path, markClockedOut): the server ends the travel by itself.
+  static Future<void> endLocally() => _save(null);
+
+  static Map<String, dynamic> _json(http.Response r) {
+    dynamic j;
+    try { j = r.body.isEmpty ? {} : jsonDecode(r.body); } catch (_) { j = {}; }
+    if (r.statusCode >= 200 && r.statusCode < 300) return j is Map ? Map<String, dynamic>.from(j) : {};
+    throw WfApiError(r.statusCode, j is Map && j['code'] is String ? j['code'] as String : 'HTTP_${r.statusCode}',
+        j is Map && j['message'] != null ? '${j['message']}' : trT('Something went wrong. Please try again.', 'حدث خطأ. يرجى المحاولة مرة أخرى.'));
+  }
+
+  static Future<void> _enqueue(String path, Map<String, dynamic> body) async {
+    final prefs = await SharedPreferences.getInstance();
+    final l = prefs.getStringList(kQueue) ?? <String>[];
+    l.add(jsonEncode({'path': path, 'body': body}));
+    await prefs.setStringList(kQueue, l);
+  }
+
+  static bool _syncing = false;
+
+  /// Sends queued starts / ends in order. Stops at the first network problem.
+  static Future<void> syncQueue() async {
+    if (_syncing) return;
+    _syncing = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      while (true) {
+        final l = prefs.getStringList(kQueue) ?? <String>[];
+        if (l.isEmpty) break;
+        final item = Map<String, dynamic>.from(jsonDecode(l.first) as Map);
+        final r = await WfApi.post('${item['path']}', item['body']);
+        if (r.statusCode == 401 || r.statusCode == 426 || r.statusCode == 429 || r.statusCode >= 500) break;   // later
+        // 2xx, or refused for good (NOT_CLOCKED_IN, TRAVEL_OPEN, NO_TRAVEL, AFTER_SIGN_OUT …): leaves the queue
+        if (r.statusCode >= 200 && r.statusCode < 300 && item['path'] == '/travel/start' && current.value?['clientRef'] == (item['body'] as Map)['clientRef']) {
+          try { await _save({...current.value!, 'id': (jsonDecode(r.body) as Map)['id'], 'pending': false}); } catch (_) {}
+        }
+        final now = prefs.getStringList(kQueue) ?? <String>[];
+        if (now.isNotEmpty) await prefs.setStringList(kQueue, now.sublist(1));
+      }
+    } on SocketException {
+      // offline: stays queued
+    } catch (e) {
+      debugPrint('⚠️ [TRAVEL] queue: $e');
+    } finally {
+      _syncing = false;
+    }
+  }
+}

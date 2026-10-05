@@ -1,14 +1,16 @@
+import 'wf_api.dart';
 import 'dart:convert';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'wf_server.dart';
 
 class CrashLogService {
   // ✅ REAL API — Sir Afaq ka endpoint
   static const String _apiUrl =
-      'http://oracle.metaxperts.net/ords/gps_workforce/crashlogs/post/';
+      '${WfServer.mobile}/events';
 
   // ── Post crash/error to Oracle server ────────────────────────────────────
   static Future<void> postCrashToServer({
@@ -54,8 +56,7 @@ class CrashLogService {
       debugPrint('   emp_id=$empId | device=$deviceModel | os=$osVersion');
       debugPrint('   error=${error.substring(0, error.length.clamp(0, 100))}...');
 
-      final response = await http.post(
-        Uri.parse(_apiUrl),
+      final response = await WfApi.eventPost('CRASH', Uri.parse(_apiUrl),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode(body),
       ).timeout(const Duration(seconds: 10));

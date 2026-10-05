@@ -1,3 +1,4 @@
+import 'wf_api.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -10,6 +11,8 @@ import 'package:uuid/uuid.dart';
 
 import '../Database/db_helper.dart';
 import 'remote_config_service.dart';
+import 'wf_outbox.dart';
+import 'wf_server.dart';
 
 /// Server-side shift state so a shift survives "clear storage" / uninstall.
 ///
@@ -28,13 +31,12 @@ class SessionBeaconService {
   static final SessionBeaconService instance = SessionBeaconService._();
 
   static const _kInstallId  = 'install_id';
-  static const _kQueue      = 'beacon_queue_v1';
   static const _kLastHb     = 'beacon_last_heartbeat_at';
   static const _kRecovChk   = 'session_recovery_checked_at';
 
   /// Single endpoint; the `action` field selects BEACON / HEARTBEAT / STATE / RESOLVE.
   static String _url() =>
-      RemoteConfigService.getApiBaseUrl().replaceAll(RegExp(r'/+$'), '') + '/sessionrecovery/post/';
+      '${WfServer.mobile}/heartbeat';
 
   // ── Install identity ─────────────────────────────────────────────────────
   /// Random id created on first launch; a wipe/reinstall produces a new one,
@@ -52,7 +54,7 @@ class SessionBeaconService {
 
   static Future<bool> _online() async {
     try {
-      final r = await Connectivity().checkConnectivity();
+      final r = await WfNet.check();
       return r.isNotEmpty && r.any((e) => e != ConnectivityResult.none);
     } catch (_) {
       return true;
@@ -67,37 +69,6 @@ class SessionBeaconService {
   static String _fmt(DateTime d) => DateFormat('yyyy-MM-dd HH:mm:ss').format(d);
 
   // ── Beacon ───────────────────────────────────────────────────────────────
-  /// Fire-and-forget. Never throws. Queued locally if it can't be sent now.
-  Future<void> beacon({
-    required String attendanceId,
-    required String punch, // 'IN' | 'OUT'
-    required DateTime punchTime,
-    required String attendanceMode, // 'online' | 'offline'
-    double? lat,
-    double? lng,
-  }) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final id = _identity(prefs);
-      if (id['emp_id']!.isEmpty || id['company_code']!.isEmpty || attendanceId.isEmpty) return;
-      final body = {
-        'action': 'BEACON',
-        ...id,
-        'attendance_id': attendanceId,
-        'punch': punch,
-        'punch_time': _fmt(punchTime),
-        'attendance_mode': attendanceMode,
-        'install_id': await installId(),
-        'lat': lat?.toString() ?? '',
-        'lng': lng?.toString() ?? '',
-      };
-      if (!await _postJson(_url(), body)) {
-        await _enqueue(prefs, body);
-      }
-    } catch (e) {
-      debugPrint('⚠️ [Beacon] $e');
-    }
-  }
 
   // ── Heartbeat ────────────────────────────────────────────────────────────
   /// Call from a periodic path while clocked in. Self-throttles to ≥ 4 min.
@@ -121,7 +92,6 @@ class SessionBeaconService {
         'lat': lat?.toString() ?? '',
         'lng': lng?.toString() ?? '',
       };
-      await flushQueue(); // any beacon that was stuck offline goes first
       if (await _postJson(_url(), body)) {
         await prefs.setString(_kLastHb, DateTime.now().toIso8601String());
       }
@@ -130,43 +100,10 @@ class SessionBeaconService {
     }
   }
 
-  // ── Offline queue (prefs; tiny) ──────────────────────────────────────────
-  Future<void> _enqueue(SharedPreferences prefs, Map<String, String> body) async {
-    final list = _readQueue(prefs)..add(body);
-    if (list.length > 200) list.removeRange(0, list.length - 200);
-    await prefs.setString(_kQueue, jsonEncode(list));
-    debugPrint('📥 [Beacon] queued (${list.length} pending)');
-  }
-
-  List<Map<String, String>> _readQueue(SharedPreferences prefs) {
-    try {
-      final raw = prefs.getString(_kQueue);
-      if (raw == null || raw.isEmpty) return [];
-      return (jsonDecode(raw) as List)
-          .map((e) => Map<String, String>.from(e as Map))
-          .toList();
-    } catch (_) {
-      return [];
-    }
-  }
-
-  /// Sends queued beacons oldest-first; stops at the first failure.
-  Future<void> flushQueue() async {
-    final prefs = await SharedPreferences.getInstance();
-    final list = _readQueue(prefs);
-    if (list.isEmpty || !await _online()) return;
-    while (list.isNotEmpty) {
-      if (!await _postJson(_url(), list.first)) break;
-      list.removeAt(0);
-      await prefs.setString(_kQueue, jsonEncode(list));
-    }
-  }
-
   Future<bool> _postJson(String url, Map<String, String> body) async {
     if (!await _online()) return false;
     try {
-      final r = await http
-          .post(Uri.parse(url),
+      final r = await WfApi.legacySessionRecovery(Uri.parse(url),
           headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
           body: jsonEncode(body))
           .timeout(const Duration(seconds: 12));
@@ -194,8 +131,7 @@ class SessionBeaconService {
       if (id['emp_id']!.isEmpty || id['company_code']!.isEmpty) return null;
       if (!await _online()) return null;
 
-      final r = await http
-          .post(Uri.parse(_url()),
+      final r = await WfApi.legacySessionRecovery(Uri.parse(_url()),
           headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
           body: jsonEncode({'action': 'STATE', ...id}))
           .timeout(const Duration(seconds: 12));
@@ -209,6 +145,9 @@ class SessionBeaconService {
       final myInstall = await installId();
       if (s.status != 'OPEN') return null;
       if (s.installId == myInstall) return null; // same install; local state is authoritative
+      // v10.5 (audit 5): a session with no install id was not started by the app (biometric device,
+      // HR entry, import) — it is never offered for closing here.
+      if (s.installId.isEmpty) return null;
       if (s.attendanceId.isEmpty || s.clockInTime == null) return null;
       if (s.outRowExists) return null;             // already closed server-side
       return s;
@@ -218,30 +157,33 @@ class SessionBeaconService {
     }
   }
 
-  Future<void> resolve({required ServerSession s, required String action}) async {
+  /// v10.5: returns true when the server took it (CLOSE = one clock-out with the session id).
+  Future<bool> resolve({required ServerSession s, required String action}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final id = _identity(prefs);
-      await _postJson(_url(), {
+      return await _postJson(_url(), {
         'action': 'RESOLVE',
         ...id,
         'attendance_id': s.attendanceId,
         'resolution': action, // 'RESUME' | 'CLOSE'
         'install_id': await installId(),
       });
-    } catch (_) {}
+    } catch (_) {
+      return false;
+    }
   }
 }
 
 class ServerSession {
   final String attendanceId, installId, status, lastLat, lastLng;
   final DateTime? clockInTime, lastSeen;
-  final bool inRowExists, outRowExists;
+  final bool inRowExists, outRowExists, onBreak;
   ServerSession({
     required this.attendanceId, required this.installId, required this.status,
     required this.lastLat, required this.lastLng,
     this.clockInTime, this.lastSeen,
-    required this.inRowExists, required this.outRowExists,
+    required this.inRowExists, required this.outRowExists, this.onBreak = false,
   });
   factory ServerSession.fromJson(Map<String, dynamic> j) => ServerSession(
     attendanceId: (j['attendance_id_out'] ?? '').toString(),
@@ -253,5 +195,6 @@ class ServerSession {
     lastSeen: DateTime.tryParse((j['last_seen'] ?? '').toString().replaceFirst(' ', 'T')),
     inRowExists: (j['in_row_exists'] ?? 0).toString() == '1',
     outRowExists: (j['out_row_exists'] ?? 0).toString() == '1',
+    onBreak: (j['on_break'] ?? 0).toString() == '1',
   );
 }

@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 
@@ -53,15 +56,42 @@ class BiometricService {
           types.contains(BiometricType.iris)) {
         return BiometricModality.face;
       }
-      if (types.contains(BiometricType.fingerprint) ||
-          types.contains(BiometricType.strong) ||
-          types.contains(BiometricType.weak)) {
-        return BiometricModality.fingerprint;
+      if (types.contains(BiometricType.fingerprint)) return BiometricModality.fingerprint;
+      if (types.contains(BiometricType.strong) || types.contains(BiometricType.weak)) {
+        // Android reports only "strong"/"weak", never face vs fingerprint:
+        // use the phone's hardware to tell them apart.
+        final hw = await hardware();
+        return hw.face && !hw.fingerprint ? BiometricModality.face : BiometricModality.fingerprint;
       }
       return BiometricModality.none;
     } on PlatformException catch (e) {
       _log('getPrimaryModality error: $e');
       return BiometricModality.none;
+    }
+  }
+
+  static const _kindChannel = MethodChannel('com.metaxperts.GPS_Workforce_Monitor/biometric_kind');
+
+  /// Android: which biometrics the phone lets APPS use. Android reports only
+  /// "strong"/"weak" to apps, and a face unlock rated "convenience" works on the lock
+  /// screen only, so the phone's sensors alone are not enough: Android 12+ names the
+  /// usable ones ("Use face" / "Use fingerprint" / "Use biometrics"). Older Android:
+  /// fingerprint. Other platforms: both false.
+  static Future<({bool face, bool fingerprint})> hardware() async {
+    if (!Platform.isAndroid) return (face: false, fingerprint: false);
+    try {
+      final f = (await DeviceInfoPlugin().androidInfo).systemFeatures;
+      final hasFace = f.contains('android.hardware.biometrics.face') || f.contains('android.hardware.biometrics.iris');
+      final hasFinger = f.contains('android.hardware.fingerprint');
+      final label = ((await _kindChannel.invokeMethod<String>('appBiometricLabel')) ?? '').toLowerCase();
+      _log('app biometric label: "$label" (face hw: $hasFace, fingerprint hw: $hasFinger)');
+      if (label.contains('face')) return (face: true, fingerprint: label.contains('fingerprint'));
+      if (label.contains('fingerprint')) return (face: false, fingerprint: true);
+      // "Use biometrics": more than one kind is usable by apps
+      if (label.isNotEmpty && hasFace && hasFinger) return (face: true, fingerprint: true);
+      return (face: false, fingerprint: hasFinger);
+    } catch (_) {
+      return (face: false, fingerprint: false);
     }
   }
 

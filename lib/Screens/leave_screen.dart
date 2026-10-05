@@ -1,1319 +1,454 @@
-// import 'dart:typed_data';
-// import 'package:flutter/material.dart';
-import '../ui/app_ui.dart';
-// import 'package:flutter/services.dart';
-// import 'package:get/get.dart';
-// import 'package:image_picker/image_picker.dart';
-// import 'package:intl/intl.dart';
+// ═══════════════════════════════════════════════════════════════════════════
+// leave_screen.dart — apply for leave (full days or half day)
 //
-// import '../AppColors.dart';
-// import '../ViewModels/leave_view_model.dart';
-//
-// class LeaveScreen extends StatelessWidget {
-//   LeaveScreen({super.key});
-//
-//   final LeaveViewModel vm = Get.put(LeaveViewModel());
-//
-//   @override
-//   Widget build(BuildContext context) {
-//     SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-//       statusBarColor: Colors.transparent,
-//       statusBarIconBrightness: Brightness.light,
-//     ));
-//
-//     return Scaffold(
-//       backgroundColor: AppColors.surface,
-//       body: Column(
-//         children: [
-//           _buildHeader(),
-//           Expanded(
-//             child: SingleChildScrollView(
-//               physics: const BouncingScrollPhysics(),
-//               padding: const EdgeInsets.fromLTRB(16, 24, 16, 40),
-//               child: Column(
-//                 crossAxisAlignment: CrossAxisAlignment.start,
-//                 children: [
-//                   // Employee Information
-//                   _sectionHeader('Employee Information', Icons.person_outline_rounded, AppColors.cyan),
-//                   const SizedBox(height: 10),
-//                   _card([
-//                     _readOnlyField('EMPLOYEE NAME', vm.empName, Icons.person_rounded, AppColors.skyBlue),
-//                     _cardDivider(),
-//                     _readOnlyField('EMPLOYEE ID', vm.empId, Icons.badge_rounded, AppColors.skyBlue),
-//                   ]),
-//
-//                   const SizedBox(height: 24),
-//
-//                   // Leave Type
-//                   _sectionHeader('Leave Type', Icons.event_note_outlined, AppColors.skyBlueDk),
-//                   const SizedBox(height: 10),
-//                   _card([_buildLeaveTypeDropdown()]),
-//
-//                   const SizedBox(height: 24),
-//
-//                   // Leave Duration
-//                   _sectionHeader('Leave Duration', Icons.access_time_rounded, AppColors.warning),
-//                   const SizedBox(height: 10),
-//                   _card([
-//                     _buildDateField(
-//                       label: 'START DATE',
-//                       icon: Icons.calendar_today_rounded,
-//                       iconColor: AppColors.warning,
-//                       dateObs: vm.startDate,
-//                       onTap: () => _selectDate(context, isStart: true),
-//                     ),
-//                     _cardDivider(),
-//                     _buildDateField(
-//                       label: 'END DATE',
-//                       icon: Icons.event_rounded,
-//                       iconColor: AppColors.warning,
-//                       dateObs: vm.endDate,
-//                       onTap: () => _selectDate(context, isStart: false),
-//                     ),
-//                     Obx(() {
-//                       final days = vm.totalDays.value;
-//                       if (days <= 0) return const SizedBox.shrink();
-//                       return Padding(
-//                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-//                         child: Container(
-//                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-//                           decoration: BoxDecoration(
-//                             color: AppColors.greenTeal.withOpacity(0.12),
-//                             borderRadius: BorderRadius.circular(12),
-//                             border: Border.all(color: AppColors.greenTeal.withOpacity(0.3)),
-//                           ),
-//                           child: Row(
-//                             mainAxisSize: MainAxisSize.min,
-//                             children: [
-//                               Icon(Icons.schedule_rounded, size: 16, color: AppColors.greenTeal),
-//                               const SizedBox(width: 8),
-//                               Text(
-//                                 '$days ${days == 1 ? 'day' : 'days'} selected',
-//                                 style: TextStyle(
-//                                   fontSize: 13,
-//                                   fontWeight: FontWeight.w600,
-//                                   color: AppColors.greenTeal,
-//                                 ),
-//                               ),
-//                             ],
-//                           ),
-//                         ),
-//                       );
-//                     }),
-//                   ]),
-//
-//                   const SizedBox(height: 24),
-//
-//                   // ── Half Day ─────────────────────────────────────────────
-//                   _sectionHeader('Half Day Option', Icons.timelapse_rounded, AppColors.greenTeal),
-//                   const SizedBox(height: 10),
-//                   // Wrap the whole card in Obx so it rebuilds when isHalfDay changes
-//                   Obx(() {
-//                     final children = <Widget>[_buildHalfDayDropdown()];
-//
-//                     // ── NEW: show time pickers only when half day = Yes ────
-//                     if (vm.isHalfDay.value) {
-//                       children.addAll([
-//                         _cardDivider(),
-//                         _buildTimeField(
-//                           context: context,
-//                           label: 'START TIME',
-//                           icon: Icons.access_time_rounded,
-//                           iconColor: AppColors.greenTeal,
-//                           timeObs: vm.halfDayStartTime,
-//                           onTap: () => _selectTime(context, isStart: true),
-//                         ),
-//                         _cardDivider(),
-//                         _buildTimeField(
-//                           context: context,
-//                           label: 'END TIME',
-//                           icon: Icons.timelapse_rounded,
-//                           iconColor: AppColors.greenTeal,
-//                           timeObs: vm.halfDayEndTime,
-//                           onTap: () => _selectTime(context, isStart: false),
-//                         ),
-//                       ]);
-//                     }
-//
-//                     return _card(children);
-//                   }),
-//
-//                   const SizedBox(height: 24),
-//
-//                   // Reason
-//                   _sectionHeader('Reason for Leave', Icons.notes_rounded, AppColors.error),
-//                   const SizedBox(height: 10),
-//                   _card([_buildReasonField()]),
-//
-//                   const SizedBox(height: 24),
-//
-//                   // Attachment
-//                   _sectionHeader('Attachment (Optional)', Icons.attach_file_rounded, AppColors.skyBlueDk),
-//                   const SizedBox(height: 6),
-//                   Text(
-//                     'Medical certificate or any supporting document',
-//                     style: TextStyle(fontSize: 12, color: AppColors.textSecondary.withOpacity(0.85)),
-//                   ),
-//                   const SizedBox(height: 14),
-//                   Obx(() => vm.attachmentBytes.value != null
-//                       ? _buildAttachmentPreview()
-//                       : _buildAttachmentPicker()),
-//
-//                   const SizedBox(height: 40),
-//
-//                   // Submit Button
-//                   _buildSubmitButton(),
-//                 ],
-//               ),
-//             ),
-//           ),
-//         ],
-//       ),
-//     );
-//   }
-//
-//   // ====================== HEADER ======================
-//   Widget _buildHeader() {
-//     return Container(
-//       decoration: BoxDecoration(
-//         gradient: const LinearGradient(
-//           colors: [AppColors.primaryDark, AppColors.primary, AppColors.cyan],
-//           begin: Alignment.topLeft,
-//           end: Alignment.bottomRight,
-//         ),
-//         borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
-//         boxShadow: [
-//           BoxShadow(color: AppColors.primary.withOpacity(0.25), blurRadius: 20, offset: const Offset(0, 8)),
-//         ],
-//       ),
-//       child: Stack(
-//         children: [
-//           Positioned(top: -40, right: -30, child: _decorCircle(160, 0.08)),
-//           Positioned(bottom: -40, left: -20, child: _decorCircle(110, 0.06)),
-//           SafeArea(
-//             bottom: false,
-//             child: Padding(
-//               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-//               child: Row(
-//                 children: [
-//                   GestureDetector(
-//                     onTap: () => Get.back(),
-//                     child: Container(
-//                       width: 44,
-//                       height: 44,
-//                       decoration: BoxDecoration(
-//                         color: Colors.white.withOpacity(0.18),
-//                         borderRadius: BorderRadius.circular(14),
-//                         border: Border.all(color: Colors.white.withOpacity(0.25)),
-//                       ),
-//                       child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 18),
-//                     ),
-//                   ),
-//                   const SizedBox(width: 16),
-//                   Expanded(
-//                     child: Column(
-//                       crossAxisAlignment: CrossAxisAlignment.start,
-//                       children: [
-//                         const Text(
-//                           'Leave Application',
-//                           style: TextStyle(
-//                             fontSize: 22,
-//                             fontWeight: FontWeight.w800,
-//                             color: Colors.white,
-//                             letterSpacing: 0.3,
-//                           ),
-//                         ),
-//                         Obx(() => Text(
-//                           vm.selectedLeaveType.value.isEmpty
-//                               ? 'Apply for leave'
-//                               : vm.selectedLeaveType.value,
-//                           style: TextStyle(
-//                             fontSize: 13.5,
-//                             color: Colors.white.withOpacity(0.75),
-//                           ),
-//                         )),
-//                       ],
-//                     ),
-//                   ),
-//                 ],
-//               ),
-//             ),
-//           ),
-//         ],
-//       ),
-//     );
-//   }
-//
-//   // ====================== SHARED HELPERS ======================
-//   Widget _sectionHeader(String title, IconData icon, Color color) {
-//     return Row(
-//       children: [
-//         Container(width: 5, height: 22, decoration: BoxDecoration(color: AppColors.greenTeal, borderRadius: BorderRadius.circular(3))),
-//         const SizedBox(width: 10),
-//         Container(
-//           padding: const EdgeInsets.all(7),
-//           decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(9)),
-//           child: Icon(icon, size: 17, color: color),
-//         ),
-//         const SizedBox(width: 12),
-//         Text(
-//           title,
-//           style: const TextStyle(
-//             fontSize: 15,
-//             fontWeight: FontWeight.w700,
-//             color: AppColors.textPrimary,
-//             letterSpacing: 0.2,
-//           ),
-//         ),
-//       ],
-//     );
-//   }
-//
-//   Widget _card(List<Widget> children) {
-//     return Container(
-//       decoration: BoxDecoration(
-//         color: Colors.white,
-//         borderRadius: BorderRadius.circular(16),
-//         border: Border.all(color: AppColors.divider),
-//         boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 12, offset: const Offset(0, 4))],
-//       ),
-//       child: Column(children: children),
-//     );
-//   }
-//
-//   Widget _cardDivider() => const Divider(height: 1, thickness: 1, color: AppColors.divider);
-//
-//   Widget _readOnlyField(String label, RxString valueObs, IconData icon, Color iconColor) {
-//     return Obx(() => Padding(
-//       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-//       child: Column(
-//         crossAxisAlignment: CrossAxisAlignment.start,
-//         children: [
-//           Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.textSecondary, letterSpacing: 0.8)),
-//           const SizedBox(height: 4),
-//           Row(
-//             children: [
-//               Icon(icon, size: 16, color: iconColor),
-//               const SizedBox(width: 8),
-//               Text(
-//                 valueObs.value.isEmpty ? '—' : valueObs.value,
-//                 style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
-//               ),
-//             ],
-//           ),
-//         ],
-//       ),
-//     ));
-//   }
-//
-//   // ====================== DATE PICKER ======================
-//   Future<void> _selectDate(BuildContext context, {required bool isStart}) async {
-//     final now = DateTime.now();
-//     final initial = isStart ? vm.startDate.value ?? now : vm.endDate.value ?? vm.startDate.value ?? now;
-//     final firstDate = isStart ? now : (vm.startDate.value ?? now);
-//
-//     final picked = await showDatePicker(
-//       context: context,
-//       initialDate: initial,
-//       firstDate: firstDate,
-//       lastDate: DateTime(now.year + 2),
-//       builder: (context, child) => Theme(
-//         data: Theme.of(context).copyWith(
-//           colorScheme: ColorScheme.light(
-//             primary: AppColors.primary,
-//             onPrimary: Colors.white,
-//             surface: Colors.white,
-//             onSurface: AppColors.textPrimary,
-//           ),
-//         ),
-//         child: child!,
-//       ),
-//     );
-//
-//     if (picked != null) {
-//       if (isStart) vm.setStartDate(picked);
-//       else vm.setEndDate(picked);
-//     }
-//   }
-//
-//   Widget _buildDateField({
-//     required String label,
-//     required IconData icon,
-//     required Color iconColor,
-//     required Rx<DateTime?> dateObs,
-//     required VoidCallback onTap,
-//   }) {
-//     return Obx(() {
-//       final date = dateObs.value;
-//       return InkWell(
-//         onTap: onTap,
-//         child: Padding(
-//           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-//           child: Column(
-//             crossAxisAlignment: CrossAxisAlignment.start,
-//             children: [
-//               Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.textSecondary, letterSpacing: 0.8)),
-//               const SizedBox(height: 4),
-//               Row(
-//                 children: [
-//                   Icon(icon, size: 16, color: date != null ? iconColor : AppColors.textSecondary),
-//                   const SizedBox(width: 8),
-//                   Text(
-//                     date != null ? DateFormat('EEEE, dd MMM yyyy').format(date) : 'Select date',
-//                     style: TextStyle(
-//                       fontSize: 14.5,
-//                       fontWeight: FontWeight.w600,
-//                       color: date != null ? AppColors.textPrimary : AppColors.textSecondary,
-//                     ),
-//                   ),
-//                   const Spacer(),
-//                   const Icon(Icons.chevron_right_rounded, size: 20, color: Colors.grey),
-//                 ],
-//               ),
-//             ],
-//           ),
-//         ),
-//       );
-//     });
-//   }
-//
-//   // ── NEW: Time Picker ────────────────────────────────────────────────────────
-//
-//   /// Shows a native time picker; result is passed to the ViewModel.
-//   Future<void> _selectTime(BuildContext context, {required bool isStart}) async {
-//     final initial = isStart
-//         ? (vm.halfDayStartTime.value ?? TimeOfDay.now())
-//         : (vm.halfDayEndTime.value   ?? TimeOfDay.now());
-//
-//     final picked = await showTimePicker(
-//       context: context,
-//       initialTime: initial,
-//       builder: (context, child) => Theme(
-//         data: Theme.of(context).copyWith(
-//           colorScheme: ColorScheme.light(
-//             primary: AppColors.primary,
-//             onPrimary: Colors.white,
-//             surface: Colors.white,
-//             onSurface: AppColors.textPrimary,
-//           ),
-//         ),
-//         child: child!,
-//       ),
-//     );
-//
-//     if (picked != null) {
-//       if (isStart) vm.setHalfDayStartTime(picked);
-//       else         vm.setHalfDayEndTime(picked);
-//     }
-//   }
-//
-//   /// Formats TimeOfDay for display: "9:00 AM"
-//   String _formatTimeDisplay(TimeOfDay t) {
-//     final h = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
-//     final m = t.minute.toString().padLeft(2, '0');
-//     final p = t.period == DayPeriod.am ? 'AM' : 'PM';
-//     return '$h:$m $p';
-//   }
-//
-//   /// Time field widget — same look & feel as _buildDateField.
-//   Widget _buildTimeField({
-//     required BuildContext context,
-//     required String label,
-//     required IconData icon,
-//     required Color iconColor,
-//     required Rx<TimeOfDay?> timeObs,
-//     required VoidCallback onTap,
-//   }) {
-//     return Obx(() {
-//       final time = timeObs.value;
-//       return InkWell(
-//         onTap: onTap,
-//         child: Padding(
-//           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-//           child: Column(
-//             crossAxisAlignment: CrossAxisAlignment.start,
-//             children: [
-//               Text(
-//                 label,
-//                 style: const TextStyle(
-//                   fontSize: 10,
-//                   fontWeight: FontWeight.w600,
-//                   color: AppColors.textSecondary,
-//                   letterSpacing: 0.8,
-//                 ),
-//               ),
-//               const SizedBox(height: 4),
-//               Row(
-//                 children: [
-//                   Icon(icon, size: 16, color: time != null ? iconColor : AppColors.textSecondary),
-//                   const SizedBox(width: 8),
-//                   Text(
-//                     time != null ? _formatTimeDisplay(time) : 'Select time',
-//                     style: TextStyle(
-//                       fontSize: 14.5,
-//                       fontWeight: FontWeight.w600,
-//                       color: time != null ? AppColors.textPrimary : AppColors.textSecondary,
-//                     ),
-//                   ),
-//                   const Spacer(),
-//                   const Icon(Icons.chevron_right_rounded, size: 20, color: Colors.grey),
-//                 ],
-//               ),
-//             ],
-//           ),
-//         ),
-//       );
-//     });
-//   }
-//
-//   // ====================== DROPDOWNS ======================
-//   Widget _buildLeaveTypeDropdown() {
-//     return Obx(() => Padding(
-//       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-//       child: DropdownButtonFormField<String>(
-//         value: vm.selectedLeaveType.value.isEmpty ? null : vm.selectedLeaveType.value,
-//         hint: const Text('Select leave type', style: TextStyle(color: AppColors.textSecondary)),
-//         dropdownColor: Colors.white,
-//         icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textSecondary),
-//         decoration: const InputDecoration(border: InputBorder.none),
-//         style: const TextStyle(
-//           fontSize: 14.5,
-//           fontWeight: FontWeight.w600,
-//           color: AppColors.textPrimary,
-//         ),
-//         items: vm.leaveTypes
-//             .map((type) => DropdownMenuItem(
-//           value: type,
-//           child: Text(
-//             type,
-//             style: const TextStyle(color: AppColors.textPrimary),
-//           ),
-//         ))
-//             .toList(),
-//         onChanged: (val) => vm.selectedLeaveType.value = val ?? '',
-//       ),
-//     ));
-//   }
-//
-//   Widget _buildHalfDayDropdown() {
-//     return Obx(() => Padding(
-//       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-//       child: DropdownButtonFormField<String>(
-//         value: vm.halfDayDisplay.value.isEmpty ? null : vm.halfDayDisplay.value,
-//         hint: const Text('Is this a half day?', style: TextStyle(color: AppColors.textSecondary)),
-//         dropdownColor: Colors.white,
-//         icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textSecondary),
-//         decoration: const InputDecoration(border: InputBorder.none),
-//         style: const TextStyle(
-//           fontSize: 14.5,
-//           fontWeight: FontWeight.w600,
-//           color: AppColors.textPrimary,
-//         ),
-//         items: const ['No', 'Yes']
-//             .map((e) => DropdownMenuItem(
-//           value: e,
-//           child: Text(
-//             e,
-//             style: const TextStyle(color: AppColors.textPrimary),
-//           ),
-//         ))
-//             .toList(),
-//         onChanged: (val) => vm.toggleHalfDay(val == 'Yes'),
-//       ),
-//     ));
-//   }
-//
-//   Widget _buildReasonField() {
-//     return Padding(
-//       padding: const EdgeInsets.all(16),
-//       child: TextFormField(
-//         maxLines: 5,
-//         onChanged: (v) => vm.reason.value = v,
-//         style: const TextStyle(fontSize: 14.5, height: 1.5),
-//         decoration: InputDecoration(
-//           hintText: 'Write reason for your leave...',
-//           hintStyle: TextStyle(color: AppColors.textSecondary, fontSize: 14),
-//           border: OutlineInputBorder(
-//             borderRadius: BorderRadius.circular(14),
-//             borderSide: BorderSide(color: AppColors.divider),
-//           ),
-//           focusedBorder: OutlineInputBorder(
-//             borderRadius: BorderRadius.circular(14),
-//             borderSide: BorderSide(color: AppColors.cyan, width: 1.8),
-//           ),
-//         ),
-//       ),
-//     );
-//   }
-//
-//   // ====================== ATTACHMENT ======================
-//   Widget _buildAttachmentPicker() {
-//     return _card([
-//       Padding(
-//         padding: const EdgeInsets.all(16),
-//         child: Row(
-//           children: [
-//             Expanded(child: _attachButton(Icons.camera_alt_rounded, 'Camera', AppColors.cyan, () => vm.pickImage(ImageSource.camera))),
-//             const SizedBox(width: 12),
-//             Expanded(child: _attachButton(Icons.photo_library_rounded, 'Gallery', AppColors.skyBlueDk, () => vm.pickImage(ImageSource.gallery))),
-//           ],
-//         ),
-//       ),
-//     ]);
-//   }
-//
-//   Widget _attachButton(IconData icon, String label, Color color, VoidCallback onTap) {
-//     return GestureDetector(
-//       onTap: onTap,
-//       child: Container(
-//         padding: const EdgeInsets.symmetric(vertical: 18),
-//         decoration: BoxDecoration(
-//           color: color.withOpacity(0.08),
-//           borderRadius: BorderRadius.circular(14),
-//           border: Border.all(color: color.withOpacity(0.25)),
-//         ),
-//         child: Column(
-//           children: [
-//             Container(
-//               width: 48,
-//               height: 48,
-//               decoration: BoxDecoration(color: color.withOpacity(0.15), borderRadius: BorderRadius.circular(12)),
-//               child: Icon(icon, color: color, size: 24),
-//             ),
-//             const SizedBox(height: 10),
-//             Text(label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: color)),
-//           ],
-//         ),
-//       ),
-//     );
-//   }
-//
-//   Widget _buildAttachmentPreview() {
-//     return _card([
-//       ClipRRect(
-//         borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
-//         child: Obx(() => Image.memory(
-//           vm.attachmentBytes.value!,
-//           height: 190,
-//           width: double.infinity,
-//           fit: BoxFit.cover,
-//         )),
-//       ),
-//       Padding(
-//         padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-//         child: Row(
-//           children: [
-//             Container(
-//               padding: const EdgeInsets.all(8),
-//               decoration: BoxDecoration(
-//                 color: AppColors.success.withOpacity(0.15),
-//                 borderRadius: BorderRadius.circular(10),
-//               ),
-//               child: const Icon(Icons.check_rounded, color: AppColors.success, size: 20),
-//             ),
-//             const SizedBox(width: 12),
-//             Expanded(
-//               child: Obx(() => Text(
-//                 vm.attachmentFileName.value,
-//                 style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-//                 overflow: TextOverflow.ellipsis,
-//               )),
-//             ),
-//             GestureDetector(
-//               onTap: vm.removeAttachment,
-//               child: Container(
-//                 padding: const EdgeInsets.all(8),
-//                 decoration: BoxDecoration(
-//                   color: AppColors.error.withOpacity(0.1),
-//                   borderRadius: BorderRadius.circular(10),
-//                 ),
-//                 child: Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 20),
-//               ),
-//             ),
-//           ],
-//         ),
-//       ),
-//     ]);
-//   }
-//
-//   // ====================== SUBMIT BUTTON ======================
-//   Widget _buildSubmitButton() {
-//     return Obx(() {
-//       final enabled = vm.canSubmit;
-//       final isLoading = vm.isLoading.value;
-//
-//       return GestureDetector(
-//         onTap: enabled && !isLoading ? vm.submitLeave : null,
-//         child: AnimatedContainer(
-//           duration: const Duration(milliseconds: 200),
-//           height: 58,
-//           decoration: BoxDecoration(
-//             gradient: enabled
-//                 ? const LinearGradient(colors: [AppColors.primaryDark, AppColors.primary, AppColors.cyan])
-//                 : null,
-//             color: enabled ? null : AppColors.divider,
-//             borderRadius: BorderRadius.circular(16),
-//             boxShadow: enabled
-//                 ? [BoxShadow(color: AppColors.primary.withOpacity(0.4), blurRadius: 18, offset: const Offset(0, 8))]
-//                 : null,
-//           ),
-//           child: Center(
-//             child: isLoading
-//                 ? const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3))
-//                 : Row(
-//               mainAxisAlignment: MainAxisAlignment.center,
-//               children: [
-//                 Icon(Icons.send_rounded, color: enabled ? Colors.white : AppColors.textSecondary, size: 20),
-//                 const SizedBox(width: 10),
-//                 Text(
-//                   'Submit Leave Application',
-//                   style: TextStyle(
-//                     fontSize: 16,
-//                     fontWeight: FontWeight.w700,
-//                     color: enabled ? Colors.white : AppColors.textSecondary,
-//                   ),
-//                 ),
-//               ],
-//             ),
-//           ),
-//         ),
-//       );
-//     });
-//   }
-//
-//   Widget _decorCircle(double size, double opacity) => Container(
-//     width: size,
-//     height: size,
-//     decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withOpacity(opacity)),
-//   );
-// }
+// Mobile API stage 2 (D-87). Replaces the old ORDS leave form
+// (leavetable/post, local leave_application queue, LeaveViewModel):
+//   • leave types + balances come from GET /leave/types (managed by HR),
+//   • half day only for types that allow it (first or second half),
+//   • POST /leave/preview shows the days that count before sending,
+//   • a document is asked when the type needs one (always / above N days),
+//   • POST /leave with one clientRef per draft (safe to send again).
+// The request goes to HR in the company portal; the decision comes back to
+// the Leave history screen and the inbox.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
 
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:get/get.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../AppColors.dart';
-import '../ViewModels/leave_view_model.dart';
+import '../Services/wf_api.dart';
+import '../ui/app_ui.dart';
+import 'SelfService/self_service_ui.dart';
 
-class LeaveScreen extends StatelessWidget {
-  /// True jab yeh screen "Half Day" card se khuli ho, false jab "Leaves" card se khuli ho.
+class LeaveScreen extends StatefulWidget {
+  /// Opened from the "Half Day" card: half-day types only, one date.
   final bool isHalfDayMode;
+  const LeaveScreen({super.key, this.isHalfDayMode = false});
 
-  LeaveScreen({super.key, this.isHalfDayMode = false}) {
-    // Screen open hote hi default value set kar do:
-    // Leaves card  -> Half Day = No
-    // Half Day card -> Half Day = Yes
-    vm.toggleHalfDay(isHalfDayMode);
+  @override
+  State<LeaveScreen> createState() => _LeaveScreenState();
+}
+
+class _LeaveScreenState extends State<LeaveScreen> {
+  final _reason = TextEditingController();
+  final WfDraft _draft = WfDraft();   // v10.5: a new ref when the request changed after a failure
+
+  bool _loading = true;
+  Object? _loadError;
+  List<Map<String, dynamic>> _types = [];
+  /// v7.1: types the employee cannot use now, with the reason (GET /leave/types → unavailable)
+  List<Map<String, dynamic>> _unavailable = [];
+  /// v7.1: the server's explanation for an empty list (GET /leave/types → message)
+  String? _emptyMessage;
+  Map<String, dynamic>? _type;
+
+  DateTime? _from;
+  DateTime? _to;
+  late bool _half = widget.isHalfDayMode;
+  String _halfPart = 'first_half';
+
+  Map<String, dynamic>? _preview;
+  Object? _previewError;
+  bool _previewing = false;
+  int _previewSeq = 0;
+  Timer? _debounce;
+
+  PickedDoc? _doc;
+  String? _docFileId;
+  bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
   }
 
-  final LeaveViewModel vm = Get.put(LeaveViewModel());
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _reason.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final j = await WfSelf.leaveTypes();
+      final all = (j['types'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      final un = (j['unavailable'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      if (!mounted) return;   // v10.5: the screen may be closed by now
+      setState(() {
+        _types = widget.isHalfDayMode ? all.where((t) => t['allowHalfDay'] == true).toList() : all;
+        _unavailable = un;
+        _emptyMessage = (j['message'] is String && (j['message'] as String).trim().isNotEmpty) ? j['message'] as String : null;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;   // v10.5: the screen may be closed by now
+      setState(() {
+        _loadError = e;
+        _loading = false;
+      });
+    }
+  }
+
+  bool get _allowHalf => _type?['allowHalfDay'] == true;
+  String get _dayPart => _half && _allowHalf ? _halfPart : 'full';
+  DateTime? get _end => _half ? _from : _to;
+
+  Map<String, dynamic> get _docRule => Map<String, dynamic>.from((_type?['document'] as Map?) ?? const {'required': 'never'});
+  bool get _docNeeded => _preview?['documentRequired'] == true || _docRule['required'] == 'always';
+
+  void _schedulePreview() {
+    _debounce?.cancel();
+    setState(() {
+      _preview = null;
+      _previewError = null;
+    });
+    if (_type == null || _from == null || _end == null) return;
+    _debounce = Timer(const Duration(milliseconds: 350), _runPreview);
+  }
+
+  Future<void> _runPreview() async {
+    final type = _type, from = _from, to = _end;
+    if (type == null || from == null || to == null) return;
+    // v10.5 (audit MEDIUM): only the answer to the LATEST choice is shown (a slow earlier answer
+    // used to overwrite it)
+    final seq = ++_previewSeq;
+    setState(() => _previewing = true);
+    try {
+      final p = await WfSelf.leavePreview(leaveTypeId: '${type['id']}', from: from, to: to, dayPart: _dayPart);
+      if (mounted && seq == _previewSeq) setState(() { _preview = p; _previewError = null; });
+    } catch (e) {
+      if (mounted && seq == _previewSeq) setState(() => _previewError = e);
+    } finally {
+      if (mounted && seq == _previewSeq) setState(() => _previewing = false);
+    }
+  }
+
+  Future<void> _pickDate({required bool start}) async {
+    final now = DateTime.now();
+    final first = DateTime(now.year - 1, 1, 1);
+    final initial = (start ? _from : (_to ?? _from)) ?? now;
+    final d = await showDatePicker(
+      context: context,
+      initialDate: initial.isBefore(first) ? now : initial,
+      firstDate: start ? first : (_from ?? first),
+      lastDate: DateTime(now.year + 1, 12, 31),
+    );
+    if (d == null) return;
+    setState(() {
+      if (start) {
+        _from = d;
+        if (_to == null || _to!.isBefore(d)) _to = d;
+      } else {
+        _to = d;
+      }
+    });
+    _schedulePreview();
+  }
+
+  Future<void> _submit() async {
+    if (_type == null || _from == null || _end == null) {
+      showError(context, const WfApiError(400, 'MISSING', 'Choose the leave type and the dates.'));
+      return;
+    }
+    if (_reason.text.trim().length < 3) {
+      showError(context, const WfApiError(400, 'MISSING', 'Enter the reason for the leave.'));
+      return;
+    }
+    if (_docNeeded && _doc == null) {
+      showError(context, const WfApiError(400, 'DOCUMENT_REQUIRED', 'This leave needs a supporting document. Attach it first.'));
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      if (_doc != null && _docFileId == null) {
+        _docFileId = await WfSelf.uploadDocument(_doc!.bytes, kind: 'leave_document', fileName: _doc!.name);
+      }
+      final r = await WfSelf.leaveCreate(
+        clientRef: _draft.refFor([_type!['id'], _from, _end, _dayPart, _reason.text.trim(), _docFileId]),
+        leaveTypeId: '${_type!['id']}',
+        from: _from!,
+        to: _end!,
+        dayPart: _dayPart,
+        reason: _reason.text.trim(),
+        documentFileId: _docFileId,
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (c) => AppDialog(
+          icon: Icons.check_circle_rounded,
+          title: 'Leave request sent',
+          message: WfSelf.sentText(r, 'Request ${r['code'] ?? ''} was sent to HR for approval. You will get a notification when it is decided.'),
+          actions: [AppButton(label: 'OK', onPressed: () => Navigator.pop(c))],
+        ),
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    _sectionNo = 0;
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-    ));
-
-    return Scaffold(
-      backgroundColor: AppColors.surface,
-      body: Column(
-        children: [
-          _buildHeader(),
-          Expanded(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 24, 16, 40),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Employee Information
-                  _sectionHeader('Employee Information', Icons.person_outline_rounded, AppColors.cyan),
-                  const SizedBox(height: 10),
-                  _card([
-                    _readOnlyField('EMPLOYEE NAME', vm.empName, Icons.person_rounded, AppColors.skyBlue),
-                    _cardDivider(),
-                    _readOnlyField('EMPLOYEE ID', vm.empId, Icons.badge_rounded, AppColors.skyBlue),
-                  ]),
-
-                  const SizedBox(height: 24),
-
-                  // Leave Type
-                  _sectionHeader('Leave Type', Icons.event_note_outlined, AppColors.skyBlueDk),
-                  const SizedBox(height: 10),
-                  _card([_buildLeaveTypeDropdown()]),
-
-                  const SizedBox(height: 24),
-
-                  // Leave Duration
-                  _sectionHeader('Leave Duration', Icons.access_time_rounded, AppColors.warning),
-                  const SizedBox(height: 10),
-                  _card([
-                    _buildDateField(
-                      label: 'START DATE',
-                      icon: Icons.calendar_today_rounded,
-                      iconColor: AppColors.warning,
-                      dateObs: vm.startDate,
-                      onTap: () => _selectDate(context, isStart: true),
+    return BannerScaffold(
+      banner: selfBanner(context,
+          eyebrow: 'Requests',
+          title: widget.isHalfDayMode ? 'Apply for half day' : 'Apply for leave',
+          subtitle: 'HR approves it in the company portal'),
+      bottomBar: _loading || _loadError != null || _types.isEmpty
+          ? null
+          : AppBottomBar(
+              summary: _preview == null
+                  ? null
+                  : Text(
+                      '${_fmtDays(_preview!['total'])} ${(_preview!['isPaid'] == true) ? 'paid' : 'unpaid'} leave',
+                      style: AppUi.title.copyWith(fontSize: 13.5),
                     ),
-                    _cardDivider(),
-                    _buildDateField(
-                      label: 'END DATE',
-                      icon: Icons.event_rounded,
-                      iconColor: AppColors.warning,
-                      dateObs: vm.endDate,
-                      // Half Day mode mein end date manually select nahi hoti,
-                      // yeh start date se auto fill hoti hai (neeche _selectDate mein).
-                      onTap: isHalfDayMode ? null : () => _selectDate(context, isStart: false),
-                    ),
-                    Obx(() {
-                      final days = vm.totalDays.value;
-                      if (days <= 0) return const SizedBox.shrink();
-                      return Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-                          decoration: BoxDecoration(
-                            color: AppColors.greenTeal.withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppColors.greenTeal.withOpacity(0.3)),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.schedule_rounded, size: 16, color: AppColors.greenTeal),
-                              const SizedBox(width: 8),
-                              Text(
-                                '$days ${days == 1 ? 'day' : 'days'} selected',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.greenTeal,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }),
-                  ]),
-
-                  const SizedBox(height: 24),
-
-                  // ── Half Day ─────────────────────────────────────────────
-                  // Yeh poora section sirf "Half Day" flow mein dikhega.
-                  // "Leaves" flow mein yeh hide rahega (user ko nazar nahi ayega)
-                  // kyunke uska Half Day = No already constructor mein set ho chuka hai.
-                  if (isHalfDayMode) ...[
-                    _sectionHeader('Half Day Option', Icons.timelapse_rounded, AppColors.greenTeal),
-                    const SizedBox(height: 10),
-                    _card([
-                      _buildTimeField(
-                        context: context,
-                        label: 'START TIME',
-                        icon: Icons.access_time_rounded,
-                        iconColor: AppColors.greenTeal,
-                        timeObs: vm.halfDayStartTime,
-                        onTap: () => _selectTime(context, isStart: true),
-                      ),
-                      _cardDivider(),
-                      _buildTimeField(
-                        context: context,
-                        label: 'END TIME',
-                        icon: Icons.timelapse_rounded,
-                        iconColor: AppColors.greenTeal,
-                        timeObs: vm.halfDayEndTime,
-                        onTap: () => _selectTime(context, isStart: false),
-                      ),
-                    ]),
-
-                    const SizedBox(height: 24),
-                  ],
-
-                  // Reason
-                  _sectionHeader('Reason for Leave', Icons.notes_rounded, AppColors.error),
-                  const SizedBox(height: 10),
-                  _card([_buildReasonField()]),
-
-                  const SizedBox(height: 24),
-
-                  // Attachment
-                  _sectionHeader('Attachment (Optional)', Icons.attach_file_rounded, AppColors.skyBlueDk),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Medical certificate or any supporting document',
-                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary.withOpacity(0.85)),
-                  ),
-                  const SizedBox(height: 14),
-                  Obx(() => vm.attachmentBytes.value != null
-                      ? _buildAttachmentPreview()
-                      : _buildAttachmentPicker()),
-
-                  const SizedBox(height: 24),
-                ],
+              child: AppButton(
+                label: 'Send for approval',
+                icon: Icons.send_rounded,
+                loading: _sending,
+                onPressed: _sending || _previewError != null ? null : _submit,
               ),
             ),
-          ),
-          // Sticky bottom action bar (approved preview)
-          AppBottomBar(
-            summary: Obx(() {
-              final type = vm.selectedLeaveType.value;
-              final days = vm.totalDays.value;
-              return Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      type.isEmpty ? 'Select a leave type to continue' : type,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppUi.caption.copyWith(fontSize: 12),
-                    ),
-                  ),
-                  Text(
-                    days > 0 ? '$days ${days == 1 ? 'day' : 'days'}' : '',
-                    style: AppUi.title.copyWith(fontSize: 13),
-                  ),
-                ],
-              );
-            }),
-            child: _buildSubmitButton(),
-          ),
-        ],
-      ),
+      onRefresh: _load,
+      children: _body(),
     );
   }
 
-  // ====================== HEADER ======================
-  Widget _buildHeader() {
-    return Obx(() => AppBanner(
-      eyebrow: 'Requests · Leave',
-      title: 'Leave application',
-      subtitle: vm.selectedLeaveType.value.isEmpty ? 'Submitted for manager approval' : vm.selectedLeaveType.value,
-      leading: BannerBackButton(onTap: () => Get.back()),
-    ));
-  }
-
-  // ====================== SHARED HELPERS ======================
-  // Numbered section header (approved preview). Presentation only.
-  int _sectionNo = 0;
-  Widget _sectionHeader(String title, IconData icon, Color color) {
-    _sectionNo += 1;
-    return Row(
-      children: [
-        Container(
-          width: 22,
-          height: 22,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(color: AppColors.tealSurface, borderRadius: BorderRadius.circular(7)),
-          child: Text('$_sectionNo',
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.tealLight)),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            title,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-          ),
-        ),
-        Icon(icon, size: 16, color: AppColors.textMuted),
-      ],
-    );
-  }
-
-  Widget _card(List<Widget> children) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.divider),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 12, offset: const Offset(0, 4))],
-      ),
-      child: Column(children: children),
-    );
-  }
-
-  Widget _cardDivider() => const Divider(height: 1, thickness: 1, color: AppColors.divider);
-
-  Widget _readOnlyField(String label, RxString valueObs, IconData icon, Color iconColor) {
-    return Obx(() => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.textSecondary, letterSpacing: 0.8)),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Icon(icon, size: 16, color: iconColor),
-              const SizedBox(width: 8),
-              Text(
-                valueObs.value.isEmpty ? '—' : valueObs.value,
-                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
-              ),
-            ],
-          ),
-        ],
-      ),
-    ));
-  }
-
-  // ====================== DATE PICKER ======================
-  Future<void> _selectDate(BuildContext context, {required bool isStart}) async {
-    final now = DateTime.now();
-    final initial = isStart ? vm.startDate.value ?? now : vm.endDate.value ?? vm.startDate.value ?? now;
-    final firstDate = isStart ? now : (vm.startDate.value ?? now);
-
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: firstDate,
-      lastDate: DateTime(now.year + 2),
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: ColorScheme.light(
-            primary: AppColors.primary,
-            onPrimary: Colors.white,
-            surface: Colors.white,
-            onSurface: AppColors.textPrimary,
-          ),
-        ),
-        child: child!,
-      ),
-    );
-
-    if (picked != null) {
-      if (isStart) {
-        vm.setStartDate(picked);
-
-        // Half Day mein leave hamesha ek hi din ki hoti hai, is liye
-        // start date select hote hi end date bhi automatically wohi set ho jati hai.
-        if (isHalfDayMode) {
-          vm.setEndDate(picked);
-        }
-      } else {
-        vm.setEndDate(picked);
-      }
-    }
-  }
-
-  Widget _buildDateField({
-    required String label,
-    required IconData icon,
-    required Color iconColor,
-    required Rx<DateTime?> dateObs,
-    VoidCallback? onTap,
-  }) {
-    return Obx(() {
-      final date = dateObs.value;
-      return InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.textSecondary, letterSpacing: 0.8)),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Icon(icon, size: 16, color: date != null ? iconColor : AppColors.textSecondary),
-                  const SizedBox(width: 8),
-                  Text(
-                    date != null ? DateFormat('EEEE, dd MMM yyyy').format(date) : 'Select date',
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                      color: date != null ? AppColors.textPrimary : AppColors.textSecondary,
-                    ),
-                  ),
-                  const Spacer(),
-                  const Icon(Icons.chevron_right_rounded, size: 20, color: Colors.grey),
-                ],
-              ),
-            ],
-          ),
-        ),
-      );
-    });
-  }
-
-  // ── NEW: Time Picker ────────────────────────────────────────────────────────
-
-  /// Shows a native time picker; result is passed to the ViewModel.
-  Future<void> _selectTime(BuildContext context, {required bool isStart}) async {
-    final initial = isStart
-        ? (vm.halfDayStartTime.value ?? TimeOfDay.now())
-        : (vm.halfDayEndTime.value   ?? TimeOfDay.now());
-
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: initial,
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: ColorScheme.light(
-            primary: AppColors.primary,
-            onPrimary: Colors.white,
-            surface: Colors.white,
-            onSurface: AppColors.textPrimary,
-          ),
-        ),
-        child: child!,
-      ),
-    );
-
-    if (picked != null) {
-      if (isStart) vm.setHalfDayStartTime(picked);
-      else         vm.setHalfDayEndTime(picked);
-    }
-  }
-
-  /// Formats TimeOfDay for display: "9:00 AM"
-  String _formatTimeDisplay(TimeOfDay t) {
-    final h = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
-    final m = t.minute.toString().padLeft(2, '0');
-    final p = t.period == DayPeriod.am ? 'AM' : 'PM';
-    return '$h:$m $p';
-  }
-
-  /// Time field widget — same look & feel as _buildDateField.
-  Widget _buildTimeField({
-    required BuildContext context,
-    required String label,
-    required IconData icon,
-    required Color iconColor,
-    required Rx<TimeOfDay?> timeObs,
-    required VoidCallback onTap,
-  }) {
-    return Obx(() {
-      final time = timeObs.value;
-      return InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Icon(icon, size: 16, color: time != null ? iconColor : AppColors.textSecondary),
-                  const SizedBox(width: 8),
-                  Text(
-                    time != null ? _formatTimeDisplay(time) : 'Select time',
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                      color: time != null ? AppColors.textPrimary : AppColors.textSecondary,
-                    ),
-                  ),
-                  const Spacer(),
-                  const Icon(Icons.chevron_right_rounded, size: 20, color: Colors.grey),
-                ],
-              ),
-            ],
-          ),
-        ),
-      );
-    });
-  }
-
-  // ====================== DROPDOWNS ======================
-  Widget _buildLeaveTypeDropdown() {
-    return Obx(() => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: DropdownButtonFormField<String>(
-        value: vm.selectedLeaveType.value.isEmpty ? null : vm.selectedLeaveType.value,
-        hint: const Text('Select leave type', style: TextStyle(color: AppColors.textSecondary)),
-        dropdownColor: Colors.white,
-        icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textSecondary),
-        decoration: const InputDecoration(border: InputBorder.none),
-        style: const TextStyle(
-          fontSize: 14.5,
-          fontWeight: FontWeight.w600,
-          color: AppColors.textPrimary,
-        ),
-        items: vm.leaveTypes
-            .map((type) => DropdownMenuItem(
-          value: type,
-          child: Text(
-            type,
-            style: const TextStyle(color: AppColors.textPrimary),
-          ),
-        ))
-            .toList(),
-        onChanged: (val) => vm.selectedLeaveType.value = val ?? '',
-      ),
-    ));
-  }
-
-  Widget _buildReasonField() {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: TextFormField(
-        maxLines: 5,
-        onChanged: (v) => vm.reason.value = v,
-        style: const TextStyle(fontSize: 14.5, height: 1.5),
-        decoration: InputDecoration(
-          hintText: 'Write reason for your leave...',
-          hintStyle: TextStyle(color: AppColors.textSecondary, fontSize: 14),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(color: AppColors.divider),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(color: AppColors.cyan, width: 1.8),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ====================== ATTACHMENT ======================
-  Widget _buildAttachmentPicker() {
-    return _card([
-      Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Expanded(child: _attachButton(Icons.camera_alt_rounded, 'Camera', AppColors.cyan, () => vm.pickImage(ImageSource.camera))),
-            const SizedBox(width: 12),
-            Expanded(child: _attachButton(Icons.photo_library_rounded, 'Gallery', AppColors.skyBlueDk, () => vm.pickImage(ImageSource.gallery))),
-          ],
-        ),
-      ),
-    ]);
-  }
-
-  Widget _attachButton(IconData icon, String label, Color color, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 18),
+  /// v7.1: leave types the employee cannot use now, greyed, each with the server's reason.
+  // Compact, muted note (was a full card above Dates).
+  Widget _unavailableCard() => Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         decoration: BoxDecoration(
-          color: color.withOpacity(0.08),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: color.withOpacity(0.25)),
+          color: AppColors.neutralBg,
+          borderRadius: BorderRadius.circular(18),
         ),
-        child: Column(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(color: color.withOpacity(0.15), borderRadius: BorderRadius.circular(12)),
-              child: Icon(icon, color: color, size: 24),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.block_rounded, size: 14, color: AppColors.textSecondary),
+            const SizedBox(width: 6),
+            Text('Not available to you', style: AppUi.caption.copyWith(fontWeight: FontWeight.w700)),
+          ]),
+          const SizedBox(height: 6),
+          for (final u in _unavailable)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, left: 20),
+              child: Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: '${u['name'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  if ('${u['reason'] ?? ''}'.isNotEmpty) TextSpan(text: ' · ${u['reason']}'),
+                ]),
+                style: AppUi.caption.copyWith(fontSize: 12),
+              ),
             ),
-            const SizedBox(height: 10),
-            Text(label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: color)),
+        ]),
+      );
+
+  List<Widget> _body() {
+    if (_loading) return const [AppLoadingList(message: 'Loading leave types…')];
+    if (_loadError != null) {
+      return [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_loadError!), actionLabel: 'Try again', onAction: _load)];
+    }
+    if (_types.isEmpty) {
+      return [
+        AppEmptyState(
+          icon: Icons.event_busy_rounded,
+          title: 'No leave types',
+          message: widget.isHalfDayMode && _emptyMessage == null
+              ? 'None of your leave types can be taken as a half day. Please ask HR.'
+              : _emptyMessage ?? 'No leave types are available to you. Please ask HR.',
+        ),
+        if (_unavailable.isNotEmpty) _unavailableCard(),
+      ];
+    }
+    return [
+      SectionCard(number: 1, title: 'Leave type', children: [
+        DropdownButtonFormField<String>(
+          initialValue: _type?['id']?.toString(),
+          isExpanded: true,
+          decoration: fieldDecoration('Leave type'),
+          items: [
+            for (final t in _types)
+              DropdownMenuItem(
+                value: '${t['id']}',
+                child: Text('${t['name']}${_balanceText(t)}', overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: (v) {
+            setState(() {
+              _type = _types.firstWhere((t) => '${t['id']}' == v);
+              if (!_allowHalf && !widget.isHalfDayMode) _half = false;
+            });
+            _schedulePreview();
+          },
+        ),
+        if (_type != null) _typeInfo(_type!),
+      ]),
+      SectionCard(number: 2, title: 'Dates', children: [
+        if (!widget.isHalfDayMode && _allowHalf)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Half day'),
+            subtitle: const Text('Only part of one day'),
+            value: _half,
+            onChanged: (v) {
+              setState(() => _half = v);
+              _schedulePreview();
+            },
+          ),
+        Row(children: [
+          Expanded(child: _dateBox(_half ? 'Date' : 'From', _from, () => _pickDate(start: true))),
+          if (!_half) ...[
+            const SizedBox(width: 10),
+            Expanded(child: _dateBox('To', _to, () => _pickDate(start: false))),
+          ],
+        ]),
+        if (_half)
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'first_half', label: Text('First half'), icon: Icon(Icons.wb_sunny_outlined)),
+              ButtonSegment(value: 'second_half', label: Text('Second half'), icon: Icon(Icons.nights_stay_outlined)),
+            ],
+            selected: {_halfPart},
+            onSelectionChanged: (s) {
+              setState(() => _halfPart = s.first);
+              _schedulePreview();
+            },
+          ),
+        _previewBox(),
+      ]),
+      SectionCard(number: 3, title: 'Reason', children: [
+        TextField(
+          controller: _reason,
+          maxLines: 3,
+          maxLength: 500,
+          decoration: fieldDecoration('Reason', hint: 'e.g. Family function'),
+        ),
+      ]),
+      if (_docNeeded || _docRule['required'] != 'never')
+        SectionCard(
+          number: 4,
+          title: _docNeeded ? 'Supporting document (required)' : 'Supporting document',
+          children: [
+            if (_docRule['required'] == 'above_days' && !_docNeeded)
+              Text('Needed when the leave is more than ${_fmtDays(_docRule['aboveDays'])}.', style: AppUi.caption),
+            if (_doc == null)
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final d = await pickDocument(context);
+                  if (d != null) {
+                    if (!mounted) return;   // v10.5: the screen may be closed by now
+                    setState(() {
+                      _doc = d;
+                      _docFileId = null;
+                    });
+                  }
+                },
+                icon: const Icon(Icons.attach_file_rounded),
+                label: const Text('Attach document'),
+              )
+            else
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(_doc!.isPdf ? Icons.picture_as_pdf_rounded : Icons.image_rounded, color: AppColors.tealLight),
+                title: Text(_doc!.name, overflow: TextOverflow.ellipsis),
+                subtitle: Text(_doc!.sizeText),
+                trailing: IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => setState(() {
+                    _doc = null;
+                    _docFileId = null;
+                  }),
+                ),
+              ),
           ],
         ),
-      ),
-    );
+      if (_unavailable.isNotEmpty) _unavailableCard(),
+    ];
   }
 
-  Widget _buildAttachmentPreview() {
-    return _card([
-      ClipRRect(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
-        child: Obx(() => Image.memory(
-          vm.attachmentBytes.value!,
-          height: 190,
-          width: double.infinity,
-          fit: BoxFit.cover,
-        )),
-      ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.success.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.check_rounded, color: AppColors.success, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Obx(() => Text(
-                vm.attachmentFileName.value,
-                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-                overflow: TextOverflow.ellipsis,
-              )),
-            ),
-            GestureDetector(
-              onTap: vm.removeAttachment,
-              child: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppColors.error.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 20),
-              ),
-            ),
-          ],
-        ),
-      ),
+  String _balanceText(Map<String, dynamic> t) {
+    final b = t['balance'];
+    if (b is Map && b['available'] != null) return ' · ${_fmtDays(b['available'])} left';
+    return t['isPaid'] == true ? '' : ' · unpaid';
+  }
+
+  Widget _typeInfo(Map<String, dynamic> t) {
+    final b = t['balance'];
+    final chips = <Widget>[
+      StatusChip(label: t['isPaid'] == true ? 'Paid' : 'Unpaid', tone: t['isPaid'] == true ? ChipTone.success : ChipTone.neutral),
+      if (t['allowHalfDay'] == true) const StatusChip(label: 'Half day allowed', tone: ChipTone.info),
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Wrap(spacing: 6, runSpacing: 6, children: chips),
+      if (b is Map) ...[
+        const SizedBox(height: 10),
+        StatStrip(items: [
+          StatItem(_fmtNum(b['entitled']), 'Entitled'),
+          StatItem(_fmtNum(b['taken']), 'Taken'),
+          StatItem(_fmtNum(b['pending']), 'Pending', color: AppColors.warning),
+          StatItem(_fmtNum(b['available']), 'Available', color: AppColors.success),
+        ]),
+      ],
+      if ('${t['description'] ?? ''}'.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text('${t['description']}', style: AppUi.caption),
+      ],
     ]);
   }
 
-  // ====================== SUBMIT BUTTON ======================
-  Widget _buildSubmitButton() {
-    return Obx(() {
-      final enabled = vm.canSubmit;
-      final isLoading = vm.isLoading.value;
-
-      return GestureDetector(
-        onTap: enabled && !isLoading ? vm.submitLeave : null,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          height: 58,
-          decoration: BoxDecoration(
-            gradient: enabled
-                ? const LinearGradient(colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight])
-                : null,
-            color: enabled ? null : AppColors.divider,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: enabled
-                ? [BoxShadow(color: AppColors.primary.withOpacity(0.4), blurRadius: 18, offset: const Offset(0, 8))]
-                : null,
-          ),
-          child: Center(
-            child: isLoading
-                ? const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3))
-                : Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.send_rounded, color: enabled ? Colors.white : AppColors.textSecondary, size: 20),
-                const SizedBox(width: 10),
-                Text(
-                  'Submit Application',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: enabled ? Colors.white : AppColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
+  Widget _dateBox(String label, DateTime? d, VoidCallback onTap) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppUi.rInput),
+        child: InputDecorator(
+          decoration: fieldDecoration(label, suffix: const Icon(Icons.calendar_month_rounded)),
+          child: Text(d == null ? 'Choose' : DateFormat('EEE, d MMM yyyy').format(d)),
         ),
       );
-    });
+
+  Widget _previewBox() {
+    if (_previewing) return const LinearProgressIndicator(minHeight: 2);
+    if (_previewError != null) {
+      return AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: errorText(_previewError!));
+    }
+    final p = _preview;
+    if (p == null) return const SizedBox.shrink();
+    final days = (p['days'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final off = days.where((d) => (d['fraction'] ?? 0) == 0).length;
+    final warnings = (p['warnings'] as List? ?? const []).map((e) => '$e').toList();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      AppInfoBanner(
+        icon: Icons.event_available_rounded,
+        tone: InfoTone.success,
+        message: '${_fmtDays(p['total'])} will be counted'
+            '${off > 0 ? ' ($off weekly off / holiday day(s) not counted)' : ''}.',
+      ),
+      if (warnings.contains('backdated')) ...[
+        const SizedBox(height: 8),
+        const AppInfoBanner(icon: Icons.history_rounded, tone: InfoTone.warning, message: 'This leave is more than a month in the past.'),
+      ],
+    ]);
   }
 
+  static String _fmtNum(dynamic v) {
+    final n = double.tryParse('${v ?? ''}');
+    if (n == null) return '–';
+    return n == n.roundToDouble() ? n.toInt().toString() : n.toString();
+  }
+
+  static String _fmtDays(dynamic v) {
+    final n = double.tryParse('${v ?? ''}') ?? 0;
+    if (n == 0.5) return 'half a day';
+    return '${_fmtNum(n)} day${n == 1 ? '' : 's'}';
+  }
 }

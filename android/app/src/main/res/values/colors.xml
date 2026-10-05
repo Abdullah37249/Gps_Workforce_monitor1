@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Splash: the brand teal the Flutter launch screen starts on, so system splash
+         and app splash read as ONE screen -->
+    <color name="splash_background">#0A5F4D</color>
+</resources>

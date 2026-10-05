@@ -1,45 +1,6 @@
-// ════════════════════════════════════════════════════════════════════════════
-// developer_options_check_service.dart
-//
-// PURPOSE:
-//   1. Clock-In click par check karo ke user ka Android Developer Options ON hai ya OFF.
-//   2. ON hai to → dialog show karo, clock-in BLOCK karo jab tak OFF na ho.
-//   3. Har check par (ON ho ya OFF) — ek nai API mein yeh data POST karo:
-//        emp_id, emp_name, company_code, timestamp, developer_options (on/off)
-//   4. ✅ OFFLINE: Agar internet nahi to SharedPreferences queue mein save karo.
-//      Online hone par syncPendingQueue() call karo.
-//
-// INTEGRATION (timer_card.dart):
-//   Step 1 — top-level imports mein add karo:
-//     import '../../Services/developer_options_check_service.dart';
-//
-//   Step 2 — _handleClockIn() mein, AutoTimeCheck ke BILKUL BAAD yeh lines add karo:
-//
-//     // ── Developer Options Check ──────────────────────────────────────────
-//     final devResult = await DeveloperOptionsCheckService.checkAndPost();
-//     if (devResult.isDeveloperOptionsEnabled) {
-//       if (mounted) {
-//         await DeveloperOptionsCheckService.showBlockingDialog(context);
-//       }
-//       return; // Clock-in rok lo
-//     }
-//
-//   Step 3 — connectivity listener mein online hone par yeh add karo:
-//     DeveloperOptionsCheckService.syncPendingQueue();
-//
-// KOTLIN (MainActivity.kt) — existing LOCATION_CHANNEL handler mein yeh case add karo:
-//
-//   "isDeveloperOptionsEnabled" -> {
-//       val devOptions = android.provider.Settings.Global.getInt(
-//           contentResolver,
-//           android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
-//           0
-//       )
-//       result.success(devOptions != 0)
-//   }
-//
-// ════════════════════════════════════════════════════════════════════════════
+import 'package:flutter/foundation.dart' show kDebugMode;
 
+import 'wf_api.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -48,7 +9,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'wf_outbox.dart';
+import 'wf_server.dart';
 
+import '../ui/app_ui.dart';
+import '../AppColors.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // RESULT MODEL  (unchanged)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -66,13 +31,19 @@ class DevOptionsCheckResult {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class DeveloperOptionsCheckService {
+  /// TEMPORARY (testing on phones that need wireless debugging): in DEBUG builds only,
+  /// developer options do not block the app or clock-in. Release builds are unchanged.
+  /// Remove this flag (set to false) after testing.
+  static const bool allowInDebugForTesting = true;
+  static bool get bypassForTesting => allowInDebugForTesting && kDebugMode;
+
   // ✅ FIX: Correct channel — same jo MainActivity.kt mein LOCATION_CHANNEL hai
   static const _platform =
-  MethodChannel('com.metaxperts.GPS_Workforce_Monitor1/location_monitor');
+  MethodChannel('com.metaxperts.GPS_Workforce_Monitor/location_monitor');   // v10.5: the channel MainActivity registers (was …Monitor1…, never answered)
 
   // ✅ Oracle ORDS endpoint
   static const String _apiUrl =
-      'http://oracle.metaxperts.net/ords/gps_workforce/empdevsetting/post/';
+      '${WfServer.mobile}/events';
 
   // ── Offline queue key ─────────────────────────────────────────────────────
   static const String _kPendingQueueKey = 'dev_options_log_pending_queue';
@@ -195,8 +166,8 @@ class DeveloperOptionsCheckService {
       debugPrint('📡 [DEV OPTIONS] Posting: $body');
 
       // ── Online check ─────────────────────────────────────────────────
-      final connectivity = await Connectivity().checkConnectivity();
-      final isOnline = connectivity != ConnectivityResult.none;
+      final connectivity = await WfNet.check();
+      final isOnline = connectivity.any((r) => r != ConnectivityResult.none);   // v10.5: a list
 
       if (isOnline) {
         final ok = await _sendToApi(body);
@@ -221,9 +192,7 @@ class DeveloperOptionsCheckService {
   // ── HTTP POST helper — bool return karta hai (true = success) ────────────
   static Future<bool> _sendToApi(Map<String, dynamic> body) async {
     try {
-      final response = await http
-          .post(
-        Uri.parse(_apiUrl),
+      final response = await WfApi.eventPost('DEV_OPTIONS', Uri.parse(_apiUrl),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode(body),
       )
@@ -242,6 +211,7 @@ class DeveloperOptionsCheckService {
   // ── Offline queue mein record save karo ──────────────────────────────────
   static Future<void> _saveToQueue(
       SharedPreferences prefs, Map<String, dynamic> body) async {
+    body['at_utc'] ??= WfApi.atUtcNow();   // v10.6 (audit 2): the exact instant, kept with the queued record
     try {
       final raw = prefs.getString(_kPendingQueueKey);
       final List<dynamic> queue =
@@ -263,154 +233,68 @@ class DeveloperOptionsCheckService {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        elevation: 0,
-        backgroundColor: Colors.transparent,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0F1F1B),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: Colors.redAccent.withOpacity(0.45),
-              width: 1.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.redAccent.withOpacity(0.20),
-                blurRadius: 30,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
+        backgroundColor: AppColors.cardBg,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 22),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+          side: BorderSide(color: AppColors.divider),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ── Icon ────────────────────────────────────────────────────
-              Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.redAccent.withOpacity(0.12),
-                  border: Border.all(
-                    color: Colors.redAccent.withOpacity(0.50),
-                    width: 1.5,
-                  ),
-                ),
-                child: const Icon(
-                  Icons.developer_mode_rounded,
-                  color: Colors.redAccent,
-                  size: 36,
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // ── Title ───────────────────────────────────────────────────
-              const Text(
-                'Developer Options Enabled',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.3,
-                ),
-              ),
+              IconTile(icon: Icons.developer_mode_rounded, color: AppColors.error, background: AppColors.errorBg, size: 56),
               const SizedBox(height: 12),
-
-              // ── Message ─────────────────────────────────────────────────
+              Text(
+                'Developer Options Enabled',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: AppColors.textPrimary),
+              ),
+              const SizedBox(height: 8),
               Text(
                 'Developer Options are currently ON.\nPlease turn them OFF to mark attendance.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white.withOpacity(0.70),
-                  fontSize: 13.5,
-                  height: 1.6,
+                style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.errorBg.withOpacity(0.6),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(
+                  'Settings → System → Developer Options → Turn Off',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, height: 1.4, color: AppColors.error),
                 ),
               ),
-              const SizedBox(height: 6),
-              Text(
-                'Settings → System → Developer Options → Turn Off',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.redAccent.withOpacity(0.85),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 28),
-
-              // ── Buttons ─────────────────────────────────────────────────
+              const SizedBox(height: 16),
               Row(
                 children: [
-                  // Close
                   Expanded(
-                    child: GestureDetector(
-                      onTap: () => Navigator.of(ctx).pop(),
-                      child: Container(
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                              color: Colors.white.withOpacity(0.15)),
-                        ),
-                        child: const Center(
-                          child: Text(
-                            'Close',
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
+                    child: AppButton(
+                      label: 'Close',
+                      kind: AppButtonKind.secondary,
+                      height: 48,
+                      onPressed: () => Navigator.of(ctx).pop(),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  // Open Settings
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: GestureDetector(
-                      onTap: () {
+                    child: AppButton(
+                      label: 'Open Settings',
+                      kind: AppButtonKind.danger,
+                      height: 48,
+                      onPressed: () {
                         Navigator.of(ctx).pop();
                         const MethodChannel(
-                          'com.yourapp.attendance/location_monitor',
+                          'com.metaxperts.GPS_Workforce_Monitor/location_monitor',   // v10.5 (audit 15)
                         )
                             .invokeMethod('openDeveloperSettings')
                             .catchError((_) {});
                       },
-                      child: Container(
-                        height: 44,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.redAccent.shade700,
-                              Colors.redAccent.shade200,
-                            ],
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.redAccent.withOpacity(0.35),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: const Center(
-                          child: Text(
-                            'Open Settings',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
                     ),
                   ),
                 ],

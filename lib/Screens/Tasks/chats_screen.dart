@@ -1,0 +1,193 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// chats_screen.dart — the Chats tab (v8, D-90)
+//
+//   One chat per task (employee + whoever gave it + admin; a shared / team
+//   task = everyone on it) and one per project. GET /chats, refreshed every
+//   20 s while open; unread counts feed the badge on the Chats tab.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_tasks.dart';
+import '../../ui/app_ui.dart';
+import '../HomeScreenComponents/app_bottom_navbar.dart';
+import '../SelfService/self_service_ui.dart';
+import 'chat_thread_screen.dart';
+
+class ChatsScreen extends StatefulWidget {
+  final int currentIndex;
+  final ValueChanged<int>? onNavTap;
+  /// Opened from Tasks (back button, no bottom bar) instead of the Chats tab.
+  final bool standalone;
+  const ChatsScreen({super.key, this.currentIndex = 12, this.onNavTap, this.standalone = false});
+
+  @override
+  State<ChatsScreen> createState() => _ChatsScreenState();
+}
+
+class _ChatsScreenState extends State<ChatsScreen> {
+  List<Map<String, dynamic>> _chats = [];
+  bool _loading = true;
+  bool _unreadOnly = false;
+  Object? _error;
+  String _q = '';
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    // v10.5 (audit MEDIUM): only while the list is on screen and the app is in front
+    _poll = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      _load(quiet: true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({bool quiet = false}) async {
+    if (!quiet) setState(() => _loading = true);
+    try {
+      final j = await WfTasks.chats(q: _q.isEmpty ? null : _q, unreadOnly: _unreadOnly);
+      final rows = WfTasks.rows(j, 'chats');
+      if (!mounted) return;
+      setState(() {
+        _chats = rows;
+        _loading = false;
+        _error = null;
+      });
+      if (!_unreadOnly && _q.isEmpty) {
+        WfTasks.unreadChats.value = rows.fold<int>(0, (n, c) => c['muted'] == true ? n : n + (int.tryParse('${c['unread'] ?? 0}') ?? 0));   // v10.5: muted chats are not counted (as the server's badge)
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (!quiet) _error = e;
+        _loading = false;
+      });
+    }
+  }
+
+  String _when(dynamic iso) {
+    final d = DateTime.tryParse('${iso ?? ''}')?.toLocal();
+    if (d == null) return '';
+    final now = DateTime.now();
+    if (d.year == now.year && d.month == now.month && d.day == now.day) return DateFormat('h:mm a').format(d);
+    if (now.difference(d).inDays < 7) return DateFormat('EEE').format(d);
+    return DateFormat('d MMM').format(d);
+  }
+
+  String _preview(Map<String, dynamic> c) {
+    if (c['last_deleted'] == true) return 'This message was deleted';
+    final who = c['last_sender'] != null ? '${c['last_sender']}: ' : '';
+    return switch ('${c['last_kind']}') {
+      'voice' => '$who🎤 Voice note',
+      'image' => '$who📷 Photo',
+      'file' => '$who📎 File',
+      'location' => '$who📍 Location',
+      'system' => '${c['last_text'] ?? ''}',
+      _ => '$who${c['last_text'] ?? ''}',
+    };
+  }
+
+  Future<void> _open(Map<String, dynamic> c) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatThreadScreen(chatId: '${c['id']}', title: '${c['title']}', code: c['code']?.toString())));
+    _load(quiet: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final disabled = _error is WfApiError && (_error as WfApiError).code == 'MODULE_DISABLED';
+    return BannerScaffold(
+      banner: AppBanner(
+        eyebrow: 'Task Manager',
+        title: 'Chats',
+        subtitle: 'Talk to your lead and team about each task',
+        leading: widget.standalone ? const BannerBackButton() : null,
+      ),
+      onRefresh: _load,
+      bottomNavigationBar: widget.standalone || widget.onNavTap == null
+          ? null
+          : AppBottomNavBar(currentIndex: widget.currentIndex, onTap: widget.onNavTap!),
+      children: disabled
+          ? [const AppEmptyState(icon: Icons.lock_outline_rounded, title: 'Not part of your plan', message: 'Task Manager is not enabled for your company.')]
+          : [
+              AppCard(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                child: TextField(
+                  decoration: const InputDecoration(border: InputBorder.none, icon: Icon(Icons.search_rounded), hintText: 'Search chats'),
+                  onSubmitted: (v) {
+                    _q = v.trim();
+                    _load();
+                  },
+                ),
+              ),
+              AppFilterChips(labels: const ['All', 'Unread'], index: _unreadOnly ? 1 : 0, onChanged: (i) {
+                setState(() => _unreadOnly = i == 1);
+                _load();
+              }),
+              if (_error != null)
+                AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+              else if (_loading && _chats.isEmpty)
+                const AppLoadingList(count: 5)
+              else if (_chats.isEmpty)
+                const AppEmptyState(icon: Icons.forum_outlined, title: 'No chats yet', message: 'Every task has its own chat. Open a task and write to your lead.')
+              else
+                AppCard(
+                  padding: EdgeInsets.zero,
+                  child: Column(children: [
+                    for (var i = 0; i < _chats.length; i++) ...[
+                      if (i > 0) const Divider(height: 1, indent: 68),
+                      _tile(_chats[i]),
+                    ],
+                  ]),
+                ),
+            ],
+    );
+  }
+
+  Widget _tile(Map<String, dynamic> c) {
+    final unread = int.tryParse('${c['unread'] ?? 0}') ?? 0;
+    final project = c['kind'] == 'project';
+    return ListTile(
+      onTap: () => _open(c),
+      leading: Container(
+        width: 46, height: 46,
+        decoration: BoxDecoration(
+          color: project ? AppColors.tealDarkLt : null,
+          gradient: project ? null : AppColors.primaryButtonGradient,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Icon(project ? Icons.folder_rounded : (int.tryParse('${c['members'] ?? 0}') ?? 0) > 2 ? Icons.groups_rounded : Icons.task_alt_rounded,
+            color: project ? AppColors.mintText : Colors.white),
+      ),
+      title: Row(children: [
+        Expanded(child: Text('${c['title']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: unread > 0 ? FontWeight.w800 : FontWeight.w600))),
+        const SizedBox(width: 8),
+        Text(_when(c['last_message_at']), style: AppUi.caption.copyWith(color: unread > 0 ? AppColors.tealLight : null)),
+      ]),
+      subtitle: Row(children: [
+        if (c['code'] != null) Text('${c['code']} · ', style: AppUi.caption),
+        Expanded(child: Text(_preview(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppUi.caption)),
+        if (c['muted'] == true) Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.volume_off_rounded, size: 14, color: AppColors.textMuted)),
+        if (unread > 0)
+          Container(
+            margin: const EdgeInsets.only(left: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(gradient: AppColors.primaryButtonGradient, borderRadius: BorderRadius.circular(999)),
+            child: Text(unread > 99 ? '99+' : '$unread', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+          ),
+      ]),
+    );
+  }
+}

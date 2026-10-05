@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../AppColors.dart';
+import '../ui/app_ui.dart' show AppButton, AppButtonKind;
+
 /// Result of one validation step.
 enum CheckStatus { pass, warn, fail }
 
@@ -55,17 +58,17 @@ class PreClockInCheckDialog extends StatefulWidget {
 enum _Row { pending, checking, pass, warn, fail }
 
 class _State extends State<PreClockInCheckDialog> with SingleTickerProviderStateMixin {
-  static const _bg      = Color(0xFFFFFFFF);
-  static const _border  = Color(0xFFD5DDDA);
-  static const _textPri = Color(0xFF0F1F1B);
-  static const _textSec = Color(0xFF1C43A8);
-  static const _primary = Color(0xFF0B6B57);
-  static const _green   = Color(0xFF11652F);
-  static const _greenSoft = Color(0xFFDDF3E6);
-  static const _amber   = Color(0xFFB45309);
-  static const _amberSoft = Color(0xFFFDEBCF);
-  static const _red     = Color(0xFFB42318);
-  static const _redSoft = Color(0xFFFBE0E0);
+  static Color get _bg => AppColors.cardBg;
+  static Color get _border => AppColors.divider;
+  static Color get _textPri => AppColors.textPrimary;
+  static Color get _textSec => AppColors.textSecondary;
+  static Color get _primary => AppColors.tealLight;
+  static Color get _green => AppColors.success;
+  static Color get _greenSoft => AppColors.successBg;
+  static Color get _amber => AppColors.warning;
+  static Color get _amberSoft => AppColors.warningBg;
+  static Color get _red => AppColors.error;
+  static Color get _redSoft => AppColors.errorBg;
 
   late final List<_Row> _rows;
   late final List<CheckOutcome?> _outcomes;
@@ -88,6 +91,16 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
   Future<void> _runAll() async {
     if (_running) return;
     _running = true;
+    try {
+      await _runChecks();
+    } finally {
+      // v10.6 (audit): the flag is cleared on EVERY exit (an early return — cancel, a newer run,
+      // the dialog closing — left it set, so "Re-check" did nothing)
+      _running = false;
+    }
+  }
+
+  Future<void> _runChecks() async {
     _done = false;
     final int gen = ++_generation;
     setState(() {
@@ -141,32 +154,30 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
     return PopScope(
       canPop: false,
       child: Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
         backgroundColor: Colors.transparent,
         elevation: 0,
         child: Container(
           constraints: BoxConstraints(maxHeight: size.height * 0.82, maxWidth: 480),
           decoration: BoxDecoration(
             color: _bg,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(28),
             border: Border.all(color: _border),
-            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 24, offset: const Offset(0, 8))],
+            boxShadow: [BoxShadow(color: AppColors.bannerEnd.withOpacity(0.18), blurRadius: 28, spreadRadius: -6, offset: const Offset(0, 12))],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               _header(passed, total),
-              const Divider(height: 1, color: _border),
               Flexible(
                 child: ListView.separated(
                   shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
                   itemCount: widget.checks.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 6),
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
                   itemBuilder: (_, i) => _tile(i),
                 ),
               ),
-              const Divider(height: 1, color: _border),
               _footer(),
             ],
           ),
@@ -177,40 +188,42 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
 
   Widget _header(int passed, int total) {
     final bool failed = _done && !_allOk;
+    final Color tone = failed ? AppColors.error : AppColors.tealLight;
+    final Color toneBg = failed ? AppColors.errorBg : AppColors.tealSurface;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 16, 16, 10),
+      padding: const EdgeInsets.fromLTRB(20, 22, 20, 6),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                    color: (failed ? _red : _primary).withOpacity(0.10), shape: BoxShape.circle),
-                child: Icon(failed ? Icons.gpp_bad_rounded : Icons.verified_user_rounded,
-                    color: failed ? _red : _primary, size: 20),
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(color: toneBg, borderRadius: BorderRadius.circular(19)),
+                child: Icon(failed ? Icons.gpp_bad_rounded : Icons.verified_user_rounded, color: tone, size: 28),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Checking your device',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _textPri)),
-                    Text(
-                      !_done ? 'Checking your device and session…'
-                          : _allOk ? 'All checks passed'
-                          : '$_failCount check${_failCount == 1 ? '' : 's'} failed — fix and retry',
-                      style: TextStyle(fontSize: 11.5, color: failed ? _red : _textSec),
-                    ),
-                  ],
-                ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(color: toneBg, borderRadius: BorderRadius.circular(999)),
+                child: Text('$passed / $total',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: tone)),
               ),
-              Text('$passed / $total',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _textSec)),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
+          Text('Checking your device',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: AppColors.textPrimary)),
+          const SizedBox(height: 8),
+          Text(
+            !_done ? 'Checking your device and session…'
+                : _allOk ? 'All checks passed'
+                : '$_failCount check${_failCount == 1 ? '' : 's'} failed — fix and retry',
+            style: TextStyle(fontSize: 13.5, height: 1.5, color: failed ? AppColors.error : AppColors.textSecondary),
+          ),
+          const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
             child: TweenAnimationBuilder<double>(
@@ -218,7 +231,7 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
               duration: const Duration(milliseconds: 300),
               builder: (_, v, __) => LinearProgressIndicator(
                 value: v, minHeight: 6,
-                backgroundColor: const Color(0xFFEDF1EF),
+                backgroundColor: AppColors.neutralBg,
                 valueColor: AlwaysStoppedAnimation<Color>(failed ? _red : _primary),
               ),
             ),
@@ -235,54 +248,62 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
     Color fg; Color bg; Widget trailing; String label;
     switch (r) {
       case _Row.pending:
-        fg = _textSec; bg = const Color(0xFFF4F6F5);
-        trailing = const Icon(Icons.radio_button_unchecked_rounded, size: 18, color: Color(0xFFE1E9FB));
+        fg = _textSec; bg = AppColors.surface;
+        trailing = Icon(Icons.radio_button_unchecked_rounded, size: 18, color: AppColors.border);
         label = 'Waiting';
         break;
       case _Row.checking:
-        fg = _primary; bg = const Color(0xFFF4F6F5);
-        trailing = const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: _primary));
+        fg = _primary; bg = AppColors.surface;
+        trailing = SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: _primary));
         label = 'Checking…';
         break;
       case _Row.pass:
         fg = _green; bg = _greenSoft;
-        trailing = const Icon(Icons.check_circle_rounded, size: 20, color: _green);
+        trailing = Icon(Icons.check_circle_rounded, size: 20, color: _green);
         label = 'Passed';
         break;
       case _Row.warn:
         fg = _amber; bg = _amberSoft;
-        trailing = const Icon(Icons.warning_amber_rounded, size: 20, color: _amber);
+        trailing = Icon(Icons.warning_amber_rounded, size: 20, color: _amber);
         label = 'Warning';
         break;
       case _Row.fail:
         fg = _red; bg = _redSoft;
-        trailing = const Icon(Icons.cancel_rounded, size: 20, color: _red);
+        trailing = Icon(Icons.cancel_rounded, size: 20, color: _red);
         label = 'Failed';
         break;
     }
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: r == _Row.checking ? _primary.withOpacity(0.5) : _border),
+        color: r == _Row.pending || r == _Row.checking ? AppColors.cardBg : bg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: r == _Row.checking ? _primary.withOpacity(0.5) : AppColors.divider),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(c.icon, size: 18, color: fg),
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: r == _Row.pending || r == _Row.checking ? AppColors.tealSurface : AppColors.cardBg.withOpacity(0.7),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(c.icon, size: 18, color: r == _Row.pending ? AppColors.tealLight : fg),
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(c.title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _textPri)),
+                    Text(c.title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _textPri)),
                     Text(
                       (o != null && o.detail.isNotEmpty) ? '$label · ${o.detail}' : label,
-                      style: TextStyle(fontSize: 11, color: fg, fontWeight: FontWeight.w600),
+                      style: TextStyle(fontSize: 11.5, color: fg, fontWeight: FontWeight.w600),
                     ),
                   ],
                 ),
@@ -293,9 +314,9 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
           ),
           if (r == _Row.fail && (o?.fix ?? '').isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 6, left: 28),
+              padding: const EdgeInsets.only(top: 6, left: 44),
               child: Text('→ ${o!.fix}',
-                  style: const TextStyle(fontSize: 11.5, color: _red, height: 1.3)),
+                  style: TextStyle(fontSize: 11.5, color: _red, height: 1.3)),
             ),
         ],
       ),
@@ -305,55 +326,58 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
   Widget _footer() {
     if (!_done) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
         child: Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text('Please wait — this takes a few seconds.',
-                  style: TextStyle(fontSize: 11.5, color: _textSec)),
+                  style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary)),
             ),
-            TextButton(
-              onPressed: () { _cancelled = true; Navigator.of(context).pop(false); },
-              child: const Text('Cancel', style: TextStyle(color: _textSec, fontWeight: FontWeight.w700)),
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 110,
+              child: AppButton(
+                label: 'Cancel',
+                kind: AppButtonKind.secondary,
+                height: 48,
+                onPressed: () { _cancelled = true; Navigator.of(context).pop(false); },
+              ),
             ),
           ],
         ),
       );
     }
     if (_allOk) {
-      return const Padding(
-        padding: EdgeInsets.fromLTRB(14, 12, 14, 14),
+      return Padding(
+        padding: EdgeInsets.fromLTRB(20, 12, 20, 20),
         child: Row(
           children: [
-            Icon(Icons.check_circle_rounded, color: _green, size: 18),
+            Icon(Icons.check_circle_rounded, color: _green, size: 20),
             SizedBox(width: 8),
-            Text('Starting clock-in…', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _green)),
+            Text('Starting clock-in…', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: _green)),
           ],
         ),
       );
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
       child: Row(
         children: [
           Expanded(
-            child: TextButton(
+            child: AppButton(
+              label: 'Cancel',
+              kind: AppButtonKind.secondary,
+              height: 48,
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel', style: TextStyle(color: _textSec, fontWeight: FontWeight.w700)),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(
-            flex: 2,
-            child: ElevatedButton.icon(
+            child: AppButton(
+              label: 'Re-check',
+              icon: Icons.refresh_rounded,
+              height: 48,
               onPressed: _runAll,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _primary, foregroundColor: Colors.white, elevation: 0,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('Re-check', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
             ),
           ),
         ],

@@ -1,11 +1,11 @@
 
 
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:http/http.dart' as http;
+import '../Services/wf_api.dart';
 
+import '../AppColors.dart';
 class RouteMapScreen extends StatefulWidget {
   /// Full route map from API response.
   /// Expected keys: ROUTE_ID, ROUTE_NAME, ORIGIN_LAT, ORIGIN_LNG,
@@ -21,8 +21,8 @@ class RouteMapScreen extends StatefulWidget {
 class _RouteMapScreenState extends State<RouteMapScreen>
     with TickerProviderStateMixin {
   // ── Design tokens ──────────────────────────────────────────────────────
-  static const _tealDark = Color(0xFF0B6B57);
-  static const _teal     = Color(0xFF0B6B57);
+  static Color get _tealDark => AppColors.tealLight;
+  static Color get _teal => AppColors.tealLight;
 
   // ── Controllers ────────────────────────────────────────────────────────
   final MapController _mapController = MapController();
@@ -43,9 +43,13 @@ class _RouteMapScreenState extends State<RouteMapScreen>
   bool         _panelExpanded  = true;
 
   // ── Lifecycle ──────────────────────────────────────────────────────────
+  /// v7: the opened map (POST /maps/open once per screen open, §12).
+  WfMapSession? _mapSession;
+
   @override
   void initState() {
     super.initState();
+    WfMaps.open().then((m) { if (mounted) setState(() => _mapSession = m); });
     _parseRouteData();
     _fetchOsrmRoute();
   }
@@ -61,12 +65,13 @@ class _RouteMapScreenState extends State<RouteMapScreen>
       _asDouble(r['DEST_LAT'] ?? r['dest_lat']),
       _asDouble(r['DEST_LNG'] ?? r['dest_lng']),
     );
+    // v10.5 (audit 14): the app's rows use lowercase keys (WfConfig.legacyItems('routes'))
     _routeColor = _parseHexColor(
-        r['ROUTE_COLOR']?.toString() ?? '#0C9E8E');
-    _routeName  = r['ROUTE_NAME']?.toString()  ?? 'Route';
-    _empName    = r['EMP_NAME']?.toString()    ?? '';
-    _travelMode = r['TRAVEL_MODE']?.toString() ?? 'DRIVING';
-    _routeId    = r['ROUTE_ID']?.toString()    ?? '';
+        (r['ROUTE_COLOR'] ?? r['route_color'])?.toString() ?? '#0C9E8E');
+    _routeName  = (r['ROUTE_NAME'] ?? r['route_name'])?.toString()  ?? 'Route';
+    _empName    = (r['EMP_NAME'] ?? r['emp_name'])?.toString()    ?? '';
+    _travelMode = (r['TRAVEL_MODE'] ?? r['travel_mode'])?.toString() ?? 'DRIVING';
+    _routeId    = (r['ROUTE_ID'] ?? r['route_id'])?.toString()    ?? '';
   }
 
   double _asDouble(dynamic v) =>
@@ -92,42 +97,30 @@ class _RouteMapScreenState extends State<RouteMapScreen>
     // Map TRAVEL_MODE → OSRM profile
     final profile = _osrmProfile(_travelMode);
 
-    final uri = Uri.parse(
-      'http://router.project-osrm.org/route/v1/$profile/'
-          '${_origin.longitude},${_origin.latitude};'
-          '${_destination.longitude},${_destination.latitude}'
-          '?geometries=geojson&overview=full&steps=false',
-    );
-
-    debugPrint('🗺️ [RouteMapScreen] OSRM → $uri');
-
+    // v10.5 (audit 14): the route's own line from /config (with all its stops), no metered call
+    final saved = WfGeo.decodePolyline(widget.route['polyline']?.toString());
+    if (saved.length >= 2) {
+      _applyPoints([for (final p in saved) LatLng(p[0], p[1])]);
+      return;
+    }
+    // v7: road route through our server (POST /geo/directions), never public OSRM.
     try {
-      final res = await http
-          .get(uri, headers: {'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 20));
-
-      if (res.statusCode == 200) {
-        final body   = jsonDecode(res.body) as Map<String, dynamic>;
-        final routes = body['routes'] as List?;
-
-        if (routes != null && routes.isNotEmpty) {
-          final coords =
-          routes[0]['geometry']['coordinates'] as List<dynamic>;
-          final pts = coords
-              .map((c) => LatLng(
-            (c[1] as num).toDouble(),
-            (c[0] as num).toDouble(),
-          ))
-              .toList();
-
-          _applyPoints(pts);
-          return;
-        }
+      final route = await WfGeo.directions([
+        [_origin.latitude, _origin.longitude],
+        [_destination.latitude, _destination.longitude],
+      ], mode: WfGeo.modeOf(profile));
+      if (route.path.length >= 2) {
+        _applyPoints([for (final p in route.path) LatLng(p[0], p[1])]);
+        return;
       }
-      debugPrint('⚠️ [RouteMapScreen] OSRM empty/error → straight line');
       _useStraightLine('Road routing unavailable — showing straight line.');
+    } on WfApiError catch (e) {
+      debugPrint('⚠️ [RouteMapScreen] directions refused: ${e.code}');
+      _useStraightLine(e.code.endsWith('_EXHAUSTED')
+          ? 'Your company\'s map actions are used up — showing a straight line.'
+          : 'Road routing unavailable — showing straight line.');
     } catch (e) {
-      debugPrint('❌ [RouteMapScreen] OSRM exception: $e');
+      debugPrint('❌ [RouteMapScreen] directions: $e');
       _useStraightLine('Routing service unreachable — showing straight line.');
     }
   }
@@ -222,12 +215,24 @@ class _RouteMapScreenState extends State<RouteMapScreen>
       ),
       children: [
         // ── OSM Tile Layer ──────────────────────────────────────────────
-        TileLayer(
-          urlTemplate:
-          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-          userAgentPackageName: 'com.metaxperts.gps_workforce',
-          maxZoom: 19,
-        ),
+        // v7: tiles only from our server (with the sign-in token); cached on the phone
+        if (_mapSession != null)
+          TileLayer(
+            urlTemplate: _mapSession!.tileUrl,
+            tileProvider: NetworkTileProvider(headers: _mapSession!.headers, silenceExceptions: true),
+            userAgentPackageName: 'com.metaxperts.gps_workforce',
+            maxZoom: 19,
+          ),
+        if (_mapSession?.note != null)
+          Align(
+            alignment: Alignment.bottomLeft,
+            child: Container(
+              margin: const EdgeInsets.all(8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(color: Colors.white.withOpacity(0.92), borderRadius: BorderRadius.circular(6)),
+              child: Text(_mapSession!.note!, style: const TextStyle(fontSize: 11, color: Colors.black87)),
+            ),
+          ),
 
         // ── Route Polyline (shadow + main) ──────────────────────────────
         if (_polylinePoints.isNotEmpty)
@@ -358,7 +363,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
           padding:
           const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppColors.cardBg,
             borderRadius: BorderRadius.circular(24),
             boxShadow: [
               BoxShadow(
@@ -367,7 +372,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                   offset: const Offset(0, 3)),
             ],
           ),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
@@ -398,7 +403,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
         const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
           color: Colors.orange.shade50,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: Colors.orange.shade300),
           boxShadow: [
             BoxShadow(
@@ -468,10 +473,10 @@ class _RouteMapScreenState extends State<RouteMapScreen>
     return Positioned(
       bottom: 0, left: 0, right: 0,
       child: Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
+        decoration: BoxDecoration(
+          color: AppColors.cardBg,
           borderRadius:
-          BorderRadius.vertical(top: Radius.circular(22)),
+          BorderRadius.vertical(top: Radius.circular(28)),
           boxShadow: [
             BoxShadow(
                 color: Colors.black26,
@@ -494,7 +499,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                     Container(
                       width: 42, height: 4,
                       decoration: BoxDecoration(
-                        color: Colors.grey.shade300,
+                        color: AppColors.border,
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -503,7 +508,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                       turns:    _panelExpanded ? 0.0 : 0.5,
                       duration: const Duration(milliseconds: 220),
                       child: Icon(Icons.keyboard_arrow_up_rounded,
-                          size: 20, color: Colors.grey.shade400),
+                          size: 20, color: AppColors.textMuted),
                     ),
                   ],
                 ),
@@ -549,10 +554,10 @@ class _RouteMapScreenState extends State<RouteMapScreen>
               Expanded(
                 child: Text(
                   _routeName,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF0F1F1B),
+                    color: AppColors.textPrimary,
                   ),
                 ),
               ),
@@ -573,18 +578,18 @@ class _RouteMapScreenState extends State<RouteMapScreen>
               _Chip(
                   icon: _travelIcon,
                   label: _travelMode.toUpperCase(),
-                  color: const Color(0xFF1a56db)),
+                  color: const Color(0xFF0A5F4D)),
               if (_routeId.isNotEmpty)
                 _Chip(
                     icon: Icons.confirmation_number_outlined,
                     label: _routeId,
-                    color: Colors.grey.shade600),
+                    color: AppColors.textSecondary),
             ],
           ),
 
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Divider(height: 1, color: Colors.grey.shade200),
+            child: Divider(height: 1, color: AppColors.divider),
           ),
 
           // ── Origin ────────────────────────────────────────────────
@@ -603,7 +608,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
               children: List.generate(4, (_) => Container(
                 width: 2, height: 5,
                 margin: const EdgeInsets.only(bottom: 3),
-                color: Colors.grey.shade300,
+                color: AppColors.border,
               )),
             ),
           ),
@@ -637,9 +642,8 @@ class _RouteMapScreenState extends State<RouteMapScreen>
               style: ElevatedButton.styleFrom(
                 backgroundColor: _teal,
                 foregroundColor: Colors.white,
-                disabledBackgroundColor: Colors.grey.shade300,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
+                disabledBackgroundColor: AppColors.border,
+                shape: const StadiumBorder(),
                 textStyle: const TextStyle(
                     fontWeight: FontWeight.w700, fontSize: 14),
               ),
@@ -727,7 +731,7 @@ class _ZoomBtn extends StatelessWidget {
       child: Container(
         width: 42, height: 42,
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.cardBg,
           shape: BoxShape.circle,
           boxShadow: [
             BoxShadow(
@@ -736,7 +740,7 @@ class _ZoomBtn extends StatelessWidget {
                 offset: const Offset(0, 2)),
           ],
         ),
-        child: Icon(icon, size: 22, color: const Color(0xFF2B3B36)),
+        child: Icon(icon, size: 22, color: AppColors.tealLight),
       ),
     );
   }
@@ -757,7 +761,7 @@ class _Chip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
         color: color.withOpacity(0.10),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(999),
         border: Border.all(color: color.withOpacity(0.28)),
       ),
       child: Row(
@@ -811,19 +815,19 @@ class _LocationRow extends StatelessWidget {
           children: [
             Text(
               title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF5B6B66),
+                color: AppColors.textSecondary,
                 letterSpacing: 0.5,
               ),
             ),
             Text(
               coords,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w500,
-                color: Color(0xFF0F1F1B),
+                color: AppColors.textPrimary,
               ),
             ),
           ],

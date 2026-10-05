@@ -1,0 +1,502 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// WfFieldOps — Field Operations on our server (v10.0, D-98, MOBILE_API.md §20)
+//
+//   • home()              GET  /field-ops/home       today's counts, rules, company lists
+//   • shops(…)            GET  /field-ops/shops      nearest first, with distance / allowed
+//   • shop(id)            GET  /field-ops/shops/:id  details + my visits there
+//   • duplicates(…)       POST /field-ops/shops/duplicates
+//   • createShop(…)       POST /field-ops/shops      (photos first: POST /files shop_photo / owner_photo)
+//   • myShops()           GET  /field-ops/my-shops
+//   • fixLocation(…)      POST /field-ops/shops/:id/location
+//   • logVisit(…)         POST /field-ops/visits     (photos first: POST /files field_visit_photo)
+//   • visits(from, to)    GET  /field-ops/visits
+//   • summary(from, to)   GET  /field-ops/summary
+//   • plan(date)          GET  /field-ops/plan       today's beat plan in route order (v10.1, D-99)
+//
+// Offline queue: a shop, a visit or a location fix made without internet is kept on the
+// phone (<documents>/field_ops_queue/, one JSON file per request + its camera photos) and
+// sent later in the order it was made — photos first, then the request with the file ids.
+// The same clientRef is used for every try, so a re-send never makes a second record.
+// Queued visits are sent with offline: true (the server never refuses them, it flags them).
+// Sent by the heartbeat (every minute while the app runs), when the hub opens and after
+// every new item. v10.1 (D-94): at a sign-out whatever is still queued is captured into the
+// encrypted send-only store (WfOutbox) like attendance — photos as /files, then the request
+// with `at` = when it was made on the phone — and sent by the background sender; then the
+// queue folder is deleted by the wipe.
+// v10.8 (D-104): the same queue also carries CRM records made offline (leads, contacts, logged
+// activities, visit check-in / check-out with camera photos) through [submitQueued]; a check-out
+// of a visit checked in offline names the check-in by its clientRef (`{ref:<clientRef>}` in the
+// path) and waits until the check-in has been sent and its id is known. At a sign-out CRM items are
+// captured into the send-only store like Field Operations (§19.8; the sender resolves {ref:…});
+// 409 AFTER_SIGN_OUT (made after the sign-out / no recordedAt) = refused and dropped.
+// ═════════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'wf_api.dart';
+import 'wf_vault.dart';
+import 'wf_identity.dart';
+import 'wf_outbox.dart';
+
+/// A camera photo waiting to be uploaded (kind: shop_photo | owner_photo | field_visit_photo).
+class FoPhoto {
+  final Uint8List bytes;
+  final DateTime at;
+  final double? lat, lng;
+  const FoPhoto(this.bytes, this.at, {this.lat, this.lng});
+}
+
+/// What happened to a request: sent now (server answer) or kept on the phone.
+class FoResult {
+  final Map<String, dynamic>? answer;
+  final bool queued;
+  const FoResult.sent(this.answer) : queued = false;
+  const FoResult.queued() : answer = null, queued = true;
+}
+
+class WfFieldOps {
+  WfFieldOps._();
+
+  /// Items waiting on this phone (hub badge; refreshed after every change).
+  static final ValueNotifier<int> queued = ValueNotifier<int>(0);
+  /// Items the server refused for good while sending later (message shown on the hub once).
+  static const String _kRefused = 'wf_fo_refused';
+
+  static String day(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+
+  static Map<String, dynamic> _json(http.Response r) => decode(r);
+
+  /// A server answer as JSON, or a [WfApiError] with the server's message (v10.8: also CRM, [module] names the module on 403).
+  static Map<String, dynamic> decode(http.Response r, {String module = 'Field Operations'}) {
+    dynamic j;
+    try {
+      j = r.body.isEmpty ? {} : jsonDecode(r.body);
+    } catch (_) {
+      j = {};
+    }
+    if (r.statusCode >= 200 && r.statusCode < 300) {
+      return j is Map ? Map<String, dynamic>.from(j) : <String, dynamic>{'items': j};
+    }
+    final code = j is Map && j['code'] is String ? j['code'] as String : 'HTTP_${r.statusCode}';
+    var msg = j is Map && j['message'] != null ? j['message'].toString() : '';
+    if (j is Map && j['message'] is List) msg = (j['message'] as List).join('\n');
+    if (msg.isEmpty) {
+      msg = switch (r.statusCode) {
+        401 => 'Please sign in again.',
+        403 => '$module is not enabled for your company.',
+        404 => 'Not found.',
+        423 => 'Your company account is on hold. Please contact your HR.',
+        _ => 'Something went wrong (${r.statusCode}). Please try again.',
+      };
+    }
+    // v10.4: 400 VALIDATION_FAILED names the field (fields[0].path) — shown under that field
+    String? field;
+    try { field = j is Map && j['fields'] is List && (j['fields'] as List).isNotEmpty ? '${((j['fields'] as List).first as Map)['path']}' : null; } catch (_) {}
+    throw WfApiError(r.statusCode, code, msg, field: field, data: j is Map ? Map<String, dynamic>.from(j) : null);
+  }
+
+  static List<Map<String, dynamic>> _list(http.Response r) {
+    final j = _json(r);
+    final items = j['items'];
+    return items is List ? [for (final e in items) Map<String, dynamic>.from(e as Map)] : const [];
+  }
+
+  static String _q(Map<String, String?> q) {
+    final parts = q.entries.where((e) => e.value != null && e.value!.isNotEmpty)
+        .map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value!)}').toList();
+    return parts.isEmpty ? '' : '?${parts.join('&')}';
+  }
+
+  // ── reads ────────────────────────────────────────────────────────────────
+
+  /// {today, counts{visits_today, shops_today, flagged_today, my_pending, added_today},
+  ///  rules{minPhotos, maxPhotos, toleranceM, outsideAction, shopPhotoRequired, approvalMode, cameraOnly},
+  ///  lists{types, cities, areas, purposes}} — cached for offline use of the forms.
+  static Future<Map<String, dynamic>> home() async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final j = _json(await WfApi.get('/field-ops/home'));
+      await prefs.setString('wf_fo_home', jsonEncode(j));
+      companyToday = DateTime.tryParse('${j['today'] ?? ''}');   // v10.5: the company's date
+      await WfIdentity.apply(j['identity']);   // v10.4: the form's ID / phone formats
+      return j;
+    } on SocketException {
+      final raw = prefs.getString('wf_fo_home');
+      if (raw != null) return Map<String, dynamic>.from(jsonDecode(raw) as Map)..['offline'] = true;
+      rethrow;
+    }
+  }
+
+  /// v10.5 (audit MEDIUM): today's date of the COMPANY (/field-ops/home `today`) — report dates
+  /// default to it and never go past it (the server refuses future dates).
+  static DateTime? companyToday;
+
+  static Future<Map<String, dynamic>?> cachedHome() async {
+    final raw = (await SharedPreferences.getInstance()).getString('wf_fo_home');
+    return raw == null ? null : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  }
+
+  /// Active shops + my own waiting ones; nearest first when lat/lng are given. Cached for offline picking.
+  static Future<List<Map<String, dynamic>>> shops({double? lat, double? lng, String? q, String? areaId, int limit = 200}) async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final rows = _list(await WfApi.get('/field-ops/shops${_q({
+        'lat': lat?.toStringAsFixed(6), 'lng': lng?.toStringAsFixed(6), 'q': q, 'areaId': areaId, 'limit': '$limit'})}'));
+      if ((q ?? '').isEmpty && areaId == null) await prefs.setString('wf_fo_shops', jsonEncode(rows));
+      return rows;
+    } on SocketException {
+      final raw = prefs.getString('wf_fo_shops');
+      if (raw == null) rethrow;
+      var rows = [for (final e in jsonDecode(raw) as List) Map<String, dynamic>.from(e as Map)];
+      final s = (q ?? '').toLowerCase();
+      if (s.isNotEmpty) {
+        rows = rows.where((r) => '${r['name']} ${r['code']} ${r['owner_name'] ?? ''} ${r['phone'] ?? ''}'.toLowerCase().contains(s)).toList();
+      }
+      if (lat != null && lng != null) {
+        for (final r in rows) {
+          r['distance_m'] = distanceM(lat, lng, (r['latitude'] as num).toDouble(), (r['longitude'] as num).toDouble()).round();
+        }
+        rows.sort((a, b) => (a['distance_m'] as int).compareTo(b['distance_m'] as int));
+      }
+      return rows;
+    }
+  }
+
+  static Future<Map<String, dynamic>> shop(String id) async => _json(await WfApi.get('/field-ops/shops/$id'));
+  static Future<(Uint8List, String)> shopPhoto(String id) => WfSelf.download('/field-ops/shops/$id/photo');
+  static Future<List<Map<String, dynamic>>> myShops() async => _list(await WfApi.get('/field-ops/my-shops'));
+
+  static Future<List<Map<String, dynamic>>> duplicates({required String name, String? phone, String? whatsapp, String? ownerCnic,
+      required double lat, required double lng}) async {
+    final j = _json(await WfApi.post('/field-ops/shops/duplicates', {
+      'name': name, 'phone': phone, 'whatsapp': whatsapp, 'ownerCnic': ownerCnic, 'lat': lat, 'lng': lng}));
+    return [for (final e in (j['duplicates'] as List? ?? const [])) Map<String, dynamic>.from(e as Map)];
+  }
+
+  /// {from, to, cards{visits, shops, repeatShops, flagged}, rows[…]}
+  static Future<Map<String, dynamic>> visits(DateTime from, DateTime to) async =>
+      _json(await WfApi.get('/field-ops/visits${_q({'from': day(from), 'to': day(to)})}'));
+
+  /// v10.1 (D-99): {date, off, shops:[{shop_id, code, name, latitude, longitude, radius_m, area_name,
+  ///  beat_code, beat_name, position, visited, visitedAt}], planned, visited, coverage, unplanned}.
+  /// The last answer for today is kept for offline use.
+  static Future<Map<String, dynamic>> plan([DateTime? date]) async {
+    final prefs = await SharedPreferences.getInstance();
+    final d = date == null ? null : day(date);
+    try {
+      final j = _json(await WfApi.get('/field-ops/plan${_q({'date': d})}'));
+      if (d == null || d == day(DateTime.now())) await prefs.setString('wf_fo_plan', jsonEncode(j));
+      return j;
+    } on SocketException {
+      final raw = prefs.getString('wf_fo_plan');
+      if (raw != null) {
+        final j = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        if (j['date'] == (d ?? day(DateTime.now()))) return j..['offline'] = true;
+      }
+      rethrow;
+    }
+  }
+
+  /// A plan row as the shop map the visit form expects.
+  static Map<String, dynamic> planShop(Map p) => {
+        'id': p['shop_id'], 'code': p['code'], 'name': p['name'], 'name_ar': p['name_ar'], 'latitude': p['latitude'], 'longitude': p['longitude'],
+        'radius_m': p['radius_m'], 'area_name': p['area_name'], 'status': 'active',
+      };
+
+  /// {from, to, current{…}, previous{…}, rank{rank, of}|null}
+  static Future<Map<String, dynamic>> summary(DateTime from, DateTime to) async =>
+      _json(await WfApi.get('/field-ops/summary${_q({'from': day(from), 'to': day(to)})}'));
+
+  // ── writes (sent now, or kept on the phone when offline) ─────────────────
+
+  /// New shop: [body] without the photo ids; [shopPhoto] / [ownerPhoto] taken with the camera.
+  /// v10.1: `at` = when the shop was recorded on the phone (needed to send it after a sign-out).
+  static Future<FoResult> createShop(Map<String, dynamic> body, {FoPhoto? shopPhoto, FoPhoto? ownerPhoto}) =>
+      _submit('shop', '/field-ops/shops', {...body, 'at': body['at'] ?? WfApi.utcIso(DateTime.now())}, [
+        if (shopPhoto != null) ('shop_photo', 'shopPhotoFileId', shopPhoto),
+        if (ownerPhoto != null) ('owner_photo', 'ownerPhotoFileId', ownerPhoto),
+      ]);
+
+  /// Visit: [body] = {clientRef, shopId, at, lat, lng, accuracy, mock, purposeId, remarks}; photos from the camera.
+  /// Online refusals (e.g. 409 OUTSIDE_SHOP_RADIUS) are thrown as WfApiError and NOT queued.
+  static Future<FoResult> logVisit(Map<String, dynamic> body, List<FoPhoto> photos) =>
+      _submit('visit', '/field-ops/visits', body, [for (final ph in photos) ('field_visit_photo', 'photoFileIds', ph)]);
+
+  /// "Fix shop location": waits for a manager's approval.
+  /// v10.1: `at` = when it was recorded on the phone.
+  static Future<FoResult> fixLocation(String shopId, Map<String, dynamic> body) =>
+      _submit('location', '/field-ops/shops/$shopId/location', {...body, 'at': body['at'] ?? WfApi.utcIso(DateTime.now())}, const []);
+
+  static Future<FoResult> _submit(String kind, String path, Map<String, dynamic> body, List<(String, String, FoPhoto)> photos) =>
+      submitQueued(kind, path, body, photos);
+
+  /// Sends [body] to [path] now (photos first: `(file kind, body field, photo)`), or keeps it in the
+  /// queue when there is no internet. [label] names the item in "Not accepted: …" messages.
+  /// A path with `{ref:<clientRef>}` (a CRM check-out of a visit checked in offline) is always queued.
+  static Future<FoResult> submitQueued(String kind, String path, Map<String, dynamic> body, List<(String, String, FoPhoto)> photos,
+      {String? label}) async {
+    final clientRef = '${body['clientRef']}';
+    if (await _resolve(path) == null) {
+      await _enqueue(kind, path, body, photos, label: label);
+      unawaited(syncQueue());   // the check-in may be ready to go now
+      return const FoResult.queued();
+    }
+    path = (await _resolve(path))!;
+    try {
+      final out = Map<String, dynamic>.from(body);
+      for (var i = 0; i < photos.length; i++) {
+        final (fileKind, field, ph) = photos[i];
+        // v10.5 (audit 13): each picture has its own ref (a retaken photo never reuses the old one)
+        final id = await WfApi.uploadFile(ph.bytes, kind: fileKind, seed: '$clientRef|$i|${ph.at.microsecondsSinceEpoch}', at: ph.at, lat: ph.lat, lng: ph.lng);
+        if (id == null) throw const WfApiError(409, 'STORAGE_FULL', 'Your company’s storage is full. Please tell your HR.');
+        if (field == 'photoFileIds') {
+          ((out['photoFileIds'] ??= <String>[]) as List).add(id);
+        } else {
+          out[field] = id;
+        }
+      }
+      final r = await WfApi.post(path, out);
+      final answer = decode(r, module: kind.startsWith('crm') ? 'CRM' : 'Field Operations');
+      await _remember(clientRef, answer);
+      return FoResult.sent(answer);
+    } on SocketException {
+      await _enqueue(kind, path, body, photos, label: label);
+      return const FoResult.queued();
+    } on TimeoutException {
+      await _enqueue(kind, path, body, photos, label: label);
+      return const FoResult.queued();
+    }
+  }
+
+  // ── clientRef → server id (v10.8): a later queued request may name an earlier one ──
+
+  static const String _kIds = 'wf_queue_ids';
+  static final RegExp _refInPath = RegExp(r'\{ref:([^}]+)\}');
+
+  /// The id the server gave the record sent with [clientRef] (null = not sent yet).
+  static Future<String?> idOf(String clientRef) async {
+    final raw = (await SharedPreferences.getInstance()).getString(_kIds);
+    if (raw == null) return null;
+    try { return (jsonDecode(raw) as Map)[clientRef]?.toString(); } catch (_) { return null; }
+  }
+
+  /// A refused record: requests that name it are dropped too (their record does not exist).
+  static const String refusedId = '!refused';
+
+  static Future<void> _remember(String clientRef, Map<String, dynamic> answer) async {
+    final id = answer['id']?.toString();
+    if (id == null || clientRef.isEmpty || clientRef == 'null') return;
+    final prefs = await SharedPreferences.getInstance();
+    Map<String, dynamic> m = {};
+    try { m = Map<String, dynamic>.from(jsonDecode(prefs.getString(_kIds) ?? '{}') as Map); } catch (_) {}
+    m[clientRef] = id;
+    while (m.length > 200) { m.remove(m.keys.first); }
+    await prefs.setString(_kIds, jsonEncode(m));
+  }
+
+  /// [path] with every `{ref:…}` replaced by its server id; null while one is not known yet.
+  static Future<String?> _resolve(String path) async {
+    var out = path;
+    for (final m in _refInPath.allMatches(path)) {
+      final id = await idOf(m.group(1)!);
+      if (id == null) return null;
+      out = out.replaceAll(m.group(0)!, id);
+    }
+    return out;
+  }
+
+  /// Pure: the `{ref:…}` placeholder for a record not sent yet (tests).
+  static String refPath(String clientRef) => '{ref:$clientRef}';
+
+  // ── the queue ────────────────────────────────────────────────────────────
+
+  static Future<Directory> _dir() async {
+    final d = Directory(p.join((await getApplicationDocumentsDirectory()).path, 'field_ops_queue'));
+    if (!await d.exists()) await d.create(recursive: true);
+    return d;
+  }
+
+  /// Deleted by the sign-out wipe (after its last sending attempt).
+  static Future<void> deleteQueue() async {
+    try {
+      final d = Directory(p.join((await getApplicationDocumentsDirectory()).path, 'field_ops_queue'));
+      if (await d.exists()) await d.delete(recursive: true);
+    } catch (_) {}
+    queued.value = 0;
+  }
+
+  static Future<void> _enqueue(String kind, String path, Map<String, dynamic> body, List<(String, String, FoPhoto)> photos, {String? label}) async {
+    final d = await _dir();
+    // v10.8: a CRM lead / contact saved offline is kept even when it looks like a duplicate (the office sees both)
+    if (kind == 'crm_lead' || kind == 'crm_contact') body = {...body, 'allowDuplicate': true};
+    final stamp = DateTime.now().microsecondsSinceEpoch.toString().padLeft(20, '0');
+    final ref = '${body['clientRef']}';
+    final ph = <Map<String, dynamic>>[];
+    for (var i = 0; i < photos.length; i++) {
+      final (fileKind, field, photo) = photos[i];
+      final f = File(p.join(d.path, '${stamp}_$i.jpg'));
+      await WfVault.writeFile(f, photo.bytes);   // v10.6 (audit 3): encrypted while waiting
+      ph.add({'kind': fileKind, 'field': field, 'file': p.basename(f.path), 'at': photo.at.toUtc().toIso8601String(),
+        'lat': photo.lat, 'lng': photo.lng, 'fileId': null});
+    }
+    final item = {'kind': kind, 'path': path, 'body': body, 'photos': ph, 'employeeId': WfIds.employeeId, 'createdAt': DateTime.now().toUtc().toIso8601String(),
+      if (label != null) 'label': label};
+    await File(p.join(d.path, '${stamp}_$ref.json')).writeAsString(jsonEncode(item), flush: true);
+    await count();
+  }
+
+  /// Items waiting on this phone (for the hub and WfOutbox.pendingCounts).
+  static Future<int> count() async {
+    try {
+      final d = await _dir();
+      final n = await d.list().where((e) => e is File && e.path.endsWith('.json')).length;
+      queued.value = n;
+      return n;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// What was made offline, newest first (My visits shows them as "Waiting to send").
+  static Future<List<Map<String, dynamic>>> queuedItems() async {
+    final out = <Map<String, dynamic>>[];
+    try {
+      final d = await _dir();
+      final files = await d.list().where((e) => e is File && e.path.endsWith('.json')).cast<File>().toList();
+      files.sort((a, b) => b.path.compareTo(a.path));
+      for (final f in files) {
+        out.add(Map<String, dynamic>.from(jsonDecode(await f.readAsString()) as Map));
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  /// Messages of queued items the server refused for good (shown once on the hub, then cleared).
+  static Future<List<String>> takeRefused() async {
+    final prefs = await SharedPreferences.getInstance();
+    final l = prefs.getStringList(_kRefused) ?? const [];
+    if (l.isNotEmpty) await prefs.remove(_kRefused);
+    return l;
+  }
+
+  static bool _syncing = false;
+
+  /// Sends the queue in order. Stops at the first network problem (the rest waits).
+  static Future<void> syncQueue() async {
+    // v10.1: at a sign-out the outbox capture runs this too — uploads and requests are then
+    // written to the encrypted send-only store (placeholder file ids) and leave this queue.
+    if (_syncing && WfOutbox.capturing) {
+      // a normal send is still running: let it finish so nothing is left out of the store
+      for (var i = 0; i < 120 && _syncing; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    }
+    if (_syncing) return;
+    _syncing = true;
+    try {
+      final d = await _dir();
+      final files = await d.list().where((e) => e is File && e.path.endsWith('.json')).cast<File>().toList();
+      files.sort((a, b) => a.path.compareTo(b.path));
+      for (final f in files) {
+        final item = Map<String, dynamic>.from(jsonDecode(await f.readAsString()) as Map);
+        if (item['employeeId'] != null && WfIds.employeeId != null && item['employeeId'] != WfIds.employeeId) continue;
+        final body = Map<String, dynamic>.from(item['body'] as Map);
+        final photos = [for (final e in (item['photos'] as List? ?? const [])) Map<String, dynamic>.from(e as Map)];
+        final ref = '${body['clientRef']}';
+        // v10.8: a check-out waits for its check-in (sent earlier in this loop, or later); at a sign-out
+        // it goes into the send-only store with its {ref:…} and the sender fills in the check-in's id
+        final path = await _resolve('${item['path']}') ?? (WfOutbox.capturing ? '${item['path']}' : null);
+        if (path == null) continue;
+        if (WfOutbox.capturing && !WfOutbox.isCaptured(path)) continue;   // not a send-only route: stays here
+        if (path.contains(refusedId)) {
+          await _remove(d, f, photos);   // its check-in was refused: nothing to check out of
+          continue;
+        }
+        try {
+          // 1. photos (each upload is saved, so a later try does not upload it again)
+          for (var i = 0; i < photos.length; i++) {
+            if (photos[i]['fileId'] != null) continue;
+            final file = File(p.join(d.path, '${photos[i]['file']}'));
+            final id = await WfApi.uploadFile(await WfVault.readFile(file), kind: '${photos[i]['kind']}',
+                seed: '$ref|$i|${DateTime.tryParse('${photos[i]['at']}')?.microsecondsSinceEpoch ?? 0}',
+                at: DateTime.tryParse('${photos[i]['at']}'), lat: (photos[i]['lat'] as num?)?.toDouble(), lng: (photos[i]['lng'] as num?)?.toDouble());
+            if (id == null) throw const WfApiError(409, 'STORAGE_FULL', 'Your company’s storage is full.');
+            photos[i]['fileId'] = id;
+            item['photos'] = photos;
+            await f.writeAsString(jsonEncode(item), flush: true);
+          }
+          // 2. the request, with the file ids; a visit made offline is sent as offline
+          for (final ph in photos) {
+            if (ph['field'] == 'photoFileIds') {
+              ((body['photoFileIds'] ??= <String>[]) as List).add(ph['fileId']);
+            } else {
+              body['${ph['field']}'] = ph['fileId'];
+            }
+          }
+          if (item['kind'] == 'visit' || item['kind'] == 'crm_visit') body['offline'] = true;
+          final r = await WfApi.post(path, body);
+          // v10.5 (audit 13): later = auth, frozen, update, rate limit, server errors, consent not yet
+          // accepted, module switched off for now; only a validation refusal deletes the item
+          final code = WfApi.errorCode(r);
+          if (r.statusCode == 401 || r.statusCode == 423 || r.statusCode == 426 || r.statusCode == 429 || r.statusCode >= 500 ||
+              code == 'CONSENT_REQUIRED' || code == 'MODULE_DISABLED' || r.statusCode == 403) break;
+          if (r.statusCode >= 400) {
+            String msg = 'Refused';
+            try { msg = ((jsonDecode(r.body) as Map)['message'] ?? msg).toString(); } catch (_) {}
+            final prefs = await SharedPreferences.getInstance();
+            final l = prefs.getStringList(_kRefused) ?? <String>[];
+            l.add('${item['label'] ?? (item['kind'] == 'visit' ? 'Visit' : item['kind'] == 'shop' ? 'Shop "${body['name']}"' : 'Location fix')}: $msg');
+            await prefs.setStringList(_kRefused, l);
+            await _remember(ref, {'id': refusedId});
+          } else {
+            try { await _remember(ref, Map<String, dynamic>.from(jsonDecode(r.body) as Map)); } catch (_) {}
+          }
+          await _remove(d, f, photos);
+        } on SocketException {
+          break;
+        } on TimeoutException {
+          break;
+        } on WfApiError catch (e) {
+          // a photo upload: later unless the server refused the picture itself (validation 4xx)
+          if (e.code == 'STORAGE_FULL' || e.status >= 500 || const {401, 403, 409, 423, 426, 429}.contains(e.status)) break;
+          await _remove(d, f, photos);
+        } catch (e) {
+          debugPrint('⚠️ [FIELD OPS] queue item $ref: $e');
+          break;
+        }
+      }
+    } catch (e) {
+      debugPrint('⚠️ [FIELD OPS] queue: $e');
+    } finally {
+      _syncing = false;
+      await count();
+    }
+  }
+
+  static Future<void> _remove(Directory d, File f, List<Map<String, dynamic>> photos) async {
+    for (final ph in photos) {
+      try { await File(p.join(d.path, '${ph['file']}')).delete(); } catch (_) {}
+    }
+    try { await f.delete(); } catch (_) {}
+  }
+
+  // ── geometry (offline nearest-first only; the server measures the real distance) ──
+
+  static double distanceM(double lat1, double lng1, double lat2, double lng2) {
+    const r = 6371000.0;
+    double rad(double d) => d * math.pi / 180;
+    final dLat = rad(lat2 - lat1), dLng = rad(lng2 - lng1);
+    final a = math.pow(math.sin(dLat / 2), 2) + math.cos(rad(lat1)) * math.cos(rad(lat2)) * math.pow(math.sin(dLng / 2), 2);
+    return 2 * r * math.asin(math.sqrt(a.clamp(0, 1)));
+  }
+}

@@ -1,0 +1,174 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// app_toast.dart — ONE message style for the whole app ("Glass toast").
+//
+// A dark-teal glass card floating above the bottom bar: coloured status tile
+// (success ✓ / error ! / warning ⚠ / info i), bold title, softer message, slides
+// up smoothly, swipe to dismiss.
+//
+//   AppToast.show(message, title: ..., tone: ToastTone.success)
+//   AppToast.getSnackbar(title, message, backgroundColor: ...)   ← drop-in for
+//       Get.snackbar(...): same parameters; the old colour only picks the tone.
+//
+// Presentation only — callers decide when and what to show.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+enum ToastTone { success, error, warning, info }
+
+class AppToast {
+  AppToast._();
+
+  static const Color _glass = Color(0xF20B2A24); // deep teal, slightly see-through
+  static const Color _border = Color(0x338FE3C6);
+
+  static Color _accent(ToastTone t) {
+    switch (t) {
+      case ToastTone.success:
+        return const Color(0xFF3DDC97);
+      case ToastTone.error:
+        return const Color(0xFFFF6B6B);
+      case ToastTone.warning:
+        return const Color(0xFFFFB547);
+      case ToastTone.info:
+        return const Color(0xFF8FE3C6);
+    }
+  }
+
+  static IconData _icon(ToastTone t) {
+    switch (t) {
+      case ToastTone.success:
+        return Icons.check_rounded;
+      case ToastTone.error:
+        return Icons.priority_high_rounded;
+      case ToastTone.warning:
+        return Icons.warning_amber_rounded;
+      case ToastTone.info:
+        return Icons.info_outline_rounded;
+    }
+  }
+
+  /// Tone from the colour a call site used to pass (red → error, amber/orange →
+  /// warning, green/teal → success), falling back to words in the text.
+  static ToastTone toneFrom({Color? color, String text = ''}) {
+    if (color != null && color.a > 0) {
+      final hsv = HSVColor.fromColor(color);
+      if (hsv.saturation > 0.25 && hsv.value > 0.2) {
+        final h = hsv.hue;
+        if (h < 18 || h >= 330) return ToastTone.error;
+        if (h < 50) return ToastTone.warning;
+        if (h >= 80 && h < 200) return ToastTone.success;
+      }
+    }
+    final s = text.toLowerCase();
+    if (RegExp(r'\b(error|failed|fail|denied|invalid|unable|cannot|can.t|could not|not allowed|unreachable|rejected)\b').hasMatch(s)) {
+      return ToastTone.error;
+    }
+    if (RegExp(r'\b(warning|offline|no internet|required|please|expired|late|outside)\b').hasMatch(s)) {
+      return ToastTone.warning;
+    }
+    if (RegExp(r'\b(success|successfully|saved|done|synced|sent|approved|updated|welcome|enabled|completed)\b').hasMatch(s)) {
+      return ToastTone.success;
+    }
+    return ToastTone.info;
+  }
+
+  /// Show a message in the app style.
+  static void show(
+    String message, {
+    String? title,
+    ToastTone? tone,
+    Duration duration = const Duration(seconds: 3),
+    bool showProgress = false,
+  }) {
+    final t = tone ?? toneFrom(text: '${title ?? ''} $message');
+    final accent = _accent(t);
+    final hasTitle = title != null && title.trim().isNotEmpty;
+
+    if (Get.isSnackbarOpen) Get.closeCurrentSnackbar();
+    Get.showSnackbar(GetSnackBar(
+      snackPosition: SnackPosition.BOTTOM,
+      snackStyle: SnackStyle.FLOATING,
+      margin: const EdgeInsets.fromLTRB(14, 0, 14, 96), // floats above the bottom bar
+      padding: const EdgeInsets.fromLTRB(12, 12, 16, 12),
+      borderRadius: 20,
+      backgroundColor: _glass,
+      barBlur: 14,
+      borderColor: _border,
+      borderWidth: 1,
+      boxShadows: [
+        BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 24, spreadRadius: -6, offset: const Offset(0, 12)),
+      ],
+      duration: duration,
+      isDismissible: true,
+      dismissDirection: DismissDirection.horizontal,
+      animationDuration: const Duration(milliseconds: 420),
+      forwardAnimationCurve: Curves.easeOutCubic,
+      reverseAnimationCurve: Curves.easeInCubic,
+      showProgressIndicator: showProgress,
+      progressIndicatorBackgroundColor: Colors.white.withValues(alpha: 0.12),
+      progressIndicatorValueColor: AlwaysStoppedAnimation<Color>(accent),
+      shouldIconPulse: false,
+      icon: Padding(
+        padding: const EdgeInsets.only(left: 12),
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.18),
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: accent.withValues(alpha: 0.45)),
+          ),
+          child: Icon(_icon(t), size: 19, color: accent),
+        ),
+      ),
+      titleText: hasTitle
+          ? Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800, letterSpacing: -0.1)),
+            )
+          : null,
+      messageText: Padding(
+        padding: EdgeInsets.only(left: 8, top: hasTitle ? 2 : 0),
+        child: Text(message,
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: hasTitle ? Colors.white.withValues(alpha: 0.78) : Colors.white,
+              fontSize: 13,
+              height: 1.35,
+              fontWeight: hasTitle ? FontWeight.w500 : FontWeight.w600,
+            )),
+      ),
+    ));
+  }
+
+  /// Drop-in replacement for `Get.snackbar(title, message, ...)`.
+  /// The style parameters are accepted so existing calls compile unchanged;
+  /// [backgroundColor] only picks the tone, the look is always the app style.
+  static void getSnackbar(
+    String title,
+    String message, {
+    SnackPosition? snackPosition,
+    Color? backgroundColor,
+    Color? colorText,
+    Duration? duration,
+    Widget? icon,
+    EdgeInsets? margin,
+    double? borderRadius,
+    bool? showProgressIndicator,
+  }) {
+    show(
+      message,
+      title: title,
+      tone: backgroundColor != null && backgroundColor.a > 0
+          ? toneFrom(color: backgroundColor, text: '$title $message')
+          : null,
+      duration: duration ?? const Duration(seconds: 3),
+      showProgress: showProgressIndicator ?? false,
+    );
+  }
+}

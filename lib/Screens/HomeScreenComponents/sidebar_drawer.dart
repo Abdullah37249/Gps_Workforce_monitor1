@@ -1,20 +1,35 @@
-import 'package:GPS_Workforce_Monitor/Screens/code_screen.dart';
-import '../../Repositories/LoginRepositories/login_repository.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+
 import 'package:flutter/material.dart';
+import '../login_screen.dart';
 import '../../ui/app_ui.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../AppColors.dart';
 import '../../Services/biometric_service.dart';
-import '../../Services/logout_api_service.dart';
+
 import '../../ViewModels/login_view_model.dart';
 import '../../ViewModels/attendance_view_model.dart';
 import '../SalarySlipScreen.dart';
+import '../SelfService/team_screen.dart';
+import '../SelfService/announcements_list_screen.dart';
+import '../../Services/wf_api.dart';
 import '../home_screen.dart';
-import '../login_screen.dart';
+
 import '../side_drawer_screens/attendance_report.dart';
 import '../side_drawer_screens/profile_view_screen.dart';
+import '../Tasks/timesheet_screen.dart';
+import '../../Services/wf_saved_login.dart';
+import '../../Services/wf_wipe.dart';
+import '../Tasks/task_notification_settings_screen.dart';
+import '../Tasks/task_performance_screen.dart';
+import '../SelfService/change_password_screen.dart';
+import '../FieldOps/field_ops_hub_screen.dart';
+import '../Crm/crm_hub_screen.dart';
 
+import '../../ui/app_toast.dart';
+import '../settings_screen.dart';
 class AppDrawer extends StatefulWidget {
   const AppDrawer({super.key});
 
@@ -45,6 +60,13 @@ class _AppDrawerState extends State<AppDrawer>
   void initState() {
     super.initState();
     _loadUserData();
+    // v7: menu entries follow the company's plan (/config features)
+    () async {
+      final p = await WfFeatures.on('payslip'), t = await WfFeatures.on('team'), a = await WfFeatures.on('announcements'), ts = await WfFeatures.on('timesheet'), tk = await WfFeatures.on('tasks');
+      final fo = await WfFeatures.on('fieldOps');   // v10.0 (D-98)
+      final crm = await WfFeatures.on('crm');        // v10.8 (D-104)
+      if (mounted) setState(() { _fPayslip = p; _fTeam = t; _fAnnouncements = a; _fTimesheet = ts; _fTasks = tk; _fFieldOps = fo; _fCrm = crm; });
+    }();
     _ctrl = AnimationController(
       vsync:    this,
       duration: const Duration(milliseconds: 380),
@@ -69,14 +91,14 @@ class _AppDrawerState extends State<AppDrawer>
 
     // Check hardware + persisted preference + modality
     final available = await BiometricService.isAvailable();
-    final enabled   = prefs.getBool(prefBiometricEnabled) ?? false;
+    final enabled   = await WfSavedLogin.biometricOn();   // v9.6: secure storage
     final modality  = await BiometricService.getPrimaryModality();
 
     if (mounted) {
       setState(() {
         _empName = prefs.getString('userName')    ?? 'Employee';
         _empId   = prefs.getString('userId')      ?? '--';
-        _empRole = prefs.getString('designation') ?? 'Staff';
+        _empRole = prefs.getString('designation') ?? '';
 
         _biometricAvailable = available;
         _biometricEnabled   = enabled;
@@ -109,6 +131,8 @@ class _AppDrawerState extends State<AppDrawer>
   }
 
   // ── Nav sections ──────────────────────────────────────────────────────────
+  bool _fPayslip = false, _fTeam = false, _fAnnouncements = false, _fTimesheet = false, _fTasks = false, _fFieldOps = false, _fCrm = false;   // v9: Task notifications
+
   List<_NavSection> get _sections => [
     _NavSection(header: 'MAIN', items: [
       _NavItem(
@@ -126,10 +150,65 @@ class _AppDrawerState extends State<AppDrawer>
         label: 'Attendance',
         onTap: () => Get.to(() => const AttendanceReportScreen()),
       ),
+      // v10.0 (D-98): ONE entry for the whole module; its screens open as cards inside it
+      if (_fFieldOps)
+        _NavItem(
+          icon:  Icons.storefront_rounded,
+          label: 'Field Operations',
+          onTap: () => Get.to(() => const FieldOpsHubScreen()),
+        ),
+      // v10.8 (D-104): ONE entry for CRM; leads, pipeline, activities, visits and contacts open inside it
+      if (_fCrm)
+        _NavItem(
+          icon:  Icons.handshake_rounded,
+          label: 'CRM',
+          onTap: () => Get.to(() => const CrmHubScreen()),
+        ),
+      if (_fPayslip)
+        _NavItem(
+          icon:  Icons.payment,
+          label: 'Salary Slip',
+          onTap: () => Get.to(() => const SalarySlipScreen()),
+        ),
+      if (_fTeam)
+        _NavItem(
+          icon:  Icons.groups_rounded,
+          label: 'My Team',
+          onTap: () => Get.to(() => const TeamScreen()),
+        ),
       _NavItem(
-        icon:  Icons.payment,
-        label: 'Salary Slip',
-        onTap: () => Get.to(() => const SalarySlipScreen()),
+        icon:  Icons.lock_reset_rounded,
+        label: 'Change Password',
+        onTap: () => Get.to(() => const ChangePasswordScreen()),
+      ),
+      if (_fTasks)
+        _NavItem(
+          icon:  Icons.insights_rounded,
+          label: 'My Performance',
+          onTap: () => Get.to(() => const TaskPerformanceScreen()),
+        ),
+      if (_fTasks)
+        _NavItem(
+          icon:  Icons.notifications_active_rounded,
+          label: 'Task Notifications',
+          onTap: () => Get.to(() => const TaskNotificationSettingsScreen()),
+        ),
+      if (_fTimesheet)
+        _NavItem(
+          icon:  Icons.schedule_rounded,
+          label: 'My Timesheet',
+          onTap: () => Get.to(() => const TimesheetScreen()),
+        ),
+      if (_fAnnouncements)
+        _NavItem(
+          icon:  Icons.campaign_rounded,
+          label: 'News & Policies',
+          onTap: () => Get.to(() => const AnnouncementsListScreen()),
+        ),
+      _NavItem(
+        icon:  Icons.settings_rounded,
+        label: 'Settings',
+        onTap: () => Get.to(() => const SettingsScreen()),
       ),
 
       // _NavItem(
@@ -143,43 +222,80 @@ class _AppDrawerState extends State<AppDrawer>
 
   // ─────────────────────────────────────────────────────────────────────────
   @override
+  // Presentation-only grouping of the menu items (same items, same order inside a group).
+  static const _groupOf = <String, String>{
+    'Home': 'ME', 'Profile': 'ME', 'Attendance': 'ME', 'Salary Slip': 'ME',
+    'Field Operations': 'WORK', 'CRM': 'WORK', 'My Team': 'WORK', 'My Timesheet': 'WORK',
+    'My Performance': 'WORK', 'Task Notifications': 'WORK',
+    'News & Policies': 'COMPANY',
+    'Change Password': 'ACCOUNT', 'Settings': 'ACCOUNT',
+  };
+  static const _groupOrder = ['ME', 'WORK', 'COMPANY', 'ACCOUNT'];
+  static const _groupTitle = {'ME': 'Me', 'WORK': 'Work', 'COMPANY': 'Company', 'ACCOUNT': 'Account'};
+
+  List<MapEntry<String, List<_NavItem>>> get _groups {
+    final all = [for (final sec in _sections) ...sec.items];
+    final map = <String, List<_NavItem>>{};
+    for (final it in all) {
+      map.putIfAbsent(_groupOf[it.label] ?? 'WORK', () => []).add(it);
+    }
+    return [for (final g in _groupOrder) if (map[g]?.isNotEmpty ?? false) MapEntry(g, map[g]!)];
+  }
+
+  @override
   Widget build(BuildContext context) {
     return SlideTransition(
       position: _slideAnim,
       child: Drawer(
-        width: 290,
-        backgroundColor: AppColors.surface,
+        width: 300,
+        backgroundColor: const Color(0xFF06332B),
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.only(
             topRight:    Radius.circular(28),
             bottomRight: Radius.circular(28),
           ),
         ),
-        child: Column(
+        clipBehavior: Clip.antiAlias,
+        // "Night panel": the same deep-green map look as the sign-in screens and the
+        // clock card — identical in light and dark mode.
+        child: Stack(
           children: [
-            _buildHeader(),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                physics: const BouncingScrollPhysics(),
-                children: [
-                  for (final section in _sections) ...[
-                    _buildSectionHeader(section.header),
-                    for (final item in section.items)
-                      _buildNavTile(item),
-                    const SizedBox(height: 4),
-                  ],
-
-                  // SECURITY section — only shown when biometric hw is available
-                  if (_biometricAvailable) ...[
-                    _buildSectionHeader('SECURITY'),
-                    _buildBiometricTile(),
-                    const SizedBox(height: 4),
-                  ],
-                ],
+            const Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFF0B6B57), Color(0xFF084A3D), Color(0xFF06332B)],
+                    stops: [0.0, 0.35, 1.0],
+                  ),
+                ),
               ),
             ),
-            _buildFooter(),
+            const Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _PanelGridPainter()))),
+            Column(
+              children: [
+                _buildHeader(),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    physics: const BouncingScrollPhysics(),
+                    children: [
+                      for (final g in _groups) ...[
+                        _buildSectionHeader(_groupTitle[g.key] ?? g.key),
+                        for (final item in g.value) _buildNavTile(item),
+                      ],
+                      // SECURITY section — only shown when biometric hw is available
+                      if (_biometricAvailable) ...[
+                        _buildSectionHeader('Security'),
+                        _buildBiometricTile(),
+                      ],
+                    ],
+                  ),
+                ),
+                _buildFooter(),
+              ],
+            ),
           ],
         ),
       ),
@@ -187,82 +303,171 @@ class _AppDrawerState extends State<AppDrawer>
   }
 
   // ── Header ────────────────────────────────────────────────────────────────
+  // Same look as the home header: brand gradient, ring motif, initials on a mint ring.
+  // Same initials as the Home header: first letters of two words, or the first two letters.
+  static String _initialsOf(String name) {
+    final parts = name.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+    if (parts.isEmpty) return '?';
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    final w = parts[0];
+    return (w.length >= 2 ? w.substring(0, 2) : w).toUpperCase();
+  }
+
   Widget _buildHeader() {
-    return AppBanner(
-      eyebrow: 'Signed in',
-      title: _empName.isNotEmpty ? _empName : 'Employee',
-      subtitle: [if (_empId.isNotEmpty) 'ID: $_empId', if (_empRole.isNotEmpty) _empRole].join(' · '),
-      leading: GestureDetector(
-        onTap: () {
-          Get.back();
-          Get.to(() => const EmployeeProfileScreen());
-        },
-        child: AppAvatar(name: _empName.isNotEmpty ? _empName : 'Employee', size: 44, dark: true),
+    final top = MediaQuery.of(context).padding.top;
+    final name = _empName.isNotEmpty ? _empName : 'Employee';
+    final sub = [if (_empRole.isNotEmpty) _empRole, if (_empId.isNotEmpty) _empId].join(' · ');
+    final hasAvm = Get.isRegistered<AttendanceViewModel>();
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        Get.back();
+        Get.to(() => const EmployeeProfileScreen());
+      },
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(22, top + 26, 18, 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              // Avatar with a soft radar halo
+              Container(
+                width: 64, height: 64,
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0xFF8FE3C6).withOpacity(0.25)),
+                ),
+                child: Container(
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withOpacity(0.10),
+                    border: Border.all(color: const Color(0xFF8FE3C6), width: 1.6),
+                  ),
+                  child: Text(_initialsOf(name),
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: 0.5, color: Colors.white)),
+                ),
+              ),
+              const Spacer(),
+              if (hasAvm)
+                Obx(() {
+                  final on = Get.find<AttendanceViewModel>().isClockedIn.value;
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: on ? const Color(0xFF6EE7B7).withOpacity(0.16) : Colors.white.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: on ? const Color(0xFF6EE7B7).withOpacity(0.45) : Colors.white.withOpacity(0.14)),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Container(
+                        width: 6, height: 6,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: on ? const Color(0xFF6EE7B7) : Colors.white.withOpacity(0.5),
+                          boxShadow: on ? [BoxShadow(color: const Color(0xFF6EE7B7).withOpacity(0.7), blurRadius: 6)] : null,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(on ? 'On duty' : 'Off duty',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.3,
+                              color: on ? const Color(0xFF6EE7B7) : Colors.white.withOpacity(0.75))),
+                    ]),
+                  );
+                }),
+            ]),
+            const SizedBox(height: 14),
+            Text(name,
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.4, color: Colors.white)),
+            if (sub.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Row(children: [
+                Flexible(
+                  child: Text(sub,
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12.5, color: Colors.white.withOpacity(0.65))),
+                ),
+                const SizedBox(width: 4),
+                Icon(Icons.arrow_forward_rounded, size: 14, color: const Color(0xFF8FE3C6).withOpacity(0.9)),
+              ]),
+            ],
+            const SizedBox(height: 16),
+            Container(height: 1, color: Colors.white.withOpacity(0.08)),
+          ],
+        ),
       ),
     );
   }
 
+
+
+  // White grouped card for one menu section.
+  Widget _sectionCard(List<Widget> children) => Column(children: children);
+
+  Widget _rowDivider() => const SizedBox.shrink();
+
+  Widget _groupDivider() => Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 2),
+        child: Container(height: 1, color: AppColors.subtleLine),
+      );
+
   // ── Section label ─────────────────────────────────────────────────────────
   Widget _buildSectionHeader(String title) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 16, 8, 6),
-      child: Text(title,
-          style: const TextStyle(
+      padding: const EdgeInsets.fromLTRB(10, 14, 10, 6),
+      child: Text(title.toUpperCase(),
+          style: TextStyle(
             fontSize:      10.5,
-            fontWeight:    FontWeight.w700,
-            color:         AppColors.textSecondary,
-            letterSpacing: 1.4,
+            fontWeight:    FontWeight.w800,
+            letterSpacing: 1.6,
+            color:         const Color(0xFF8FE3C6).withOpacity(0.75),
           )),
     );
   }
 
   // ── Nav tile ──────────────────────────────────────────────────────────────
+  // One consistent outline icon per menu item (presentation only).
+  static const _outlineIcon = <String, IconData>{
+    'Home': Icons.home_outlined,
+    'Profile': Icons.person_outline_rounded,
+    'Attendance': Icons.event_available_outlined,
+    'Salary Slip': Icons.receipt_long_outlined,
+    'Field Operations': Icons.storefront_outlined,
+    'CRM': Icons.handshake_outlined,
+    'My Team': Icons.groups_outlined,
+    'My Timesheet': Icons.schedule_outlined,
+    'My Performance': Icons.insights_outlined,
+    'Task Notifications': Icons.notifications_none_rounded,
+    'News & Policies': Icons.campaign_outlined,
+    'Change Password': Icons.lock_reset_outlined,
+    'Settings': Icons.settings_outlined,
+  };
+
   Widget _buildNavTile(_NavItem item) {
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 2),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius:   BorderRadius.circular(14),
-          splashColor:    AppColors.iconBgCyan,
-          highlightColor: AppColors.cyanLight,
-          onTap: () {
-            Get.back();
-            item.onTap();
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            child: Row(
-              children: [
-                Container(
-                  width: 38, height: 38,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [AppColors.iconBgCyan, AppColors.iconBgGreenTeal],
-                      begin:  Alignment.topLeft,
-                      end:    Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: AppColors.cyan.withOpacity(0.20),
-                      width: 1,
-                    ),
-                  ),
-                  child: Icon(item.icon, size: 20, color: AppColors.primary),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Text(item.label,
-                      style: const TextStyle(
-                        fontSize:   14,
-                        fontWeight: FontWeight.w500,
-                        color:      AppColors.textPrimary,
-                      )),
-                ),
-                Icon(Icons.chevron_right_rounded,
-                    size: 18, color: AppColors.cyanMid),
-              ],
-            ),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius:   BorderRadius.circular(14),
+        splashColor:    Colors.white.withOpacity(0.10),
+        highlightColor: Colors.white.withOpacity(0.06),
+        onTap: () {
+          Get.back();
+          item.onTap();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          child: Row(
+            children: [
+              Icon(_outlineIcon[item.label] ?? item.icon, size: 21, color: const Color(0xFF8FE3C6)),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text(item.label,
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: Colors.white)),
+              ),
+            ],
           ),
         ),
       ),
@@ -276,48 +481,20 @@ class _AppDrawerState extends State<AppDrawer>
 
   Widget _buildBiometricTile() {
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 2),
-      decoration: BoxDecoration(
-        color: _biometricEnabled
-            ? AppColors.cyan.withOpacity(0.06)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(14),
-        border: _biometricEnabled
-            ? Border.all(color: AppColors.cyan.withOpacity(0.18), width: 1)
-            : null,
-      ),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(999)),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius:   BorderRadius.circular(14),
-          splashColor:    AppColors.iconBgCyan,
-          highlightColor: AppColors.cyanLight,
+          borderRadius:   BorderRadius.circular(16),
+          splashColor:    Colors.white.withOpacity(0.10),
+          highlightColor: Colors.white.withOpacity(0.06),
           onTap: _biometricToggling ? null : _handleBiometricToggle,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
               children: [
-                // Icon box — filled gradient when enabled
-                Container(
-                  width: 38, height: 38,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: _biometricEnabled
-                          ? [AppColors.cyan, AppColors.greenTeal]
-                          : [AppColors.iconBgCyan, AppColors.iconBgGreenTeal],
-                      begin: Alignment.topLeft,
-                      end:   Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    // ── Adaptive icon ────────────────────────────────────────
-                    _biometricIcon,
-                    size:  22,
-                    color: _biometricEnabled ? Colors.white : AppColors.primary,
-                  ),
-                ),
-                const SizedBox(width: 14),
+                Icon(_biometricIcon, size: 21, color: const Color(0xFF8FE3C6)),
+                const SizedBox(width: 16),
 
                 // Label + subtitle
                 Expanded(
@@ -327,10 +504,10 @@ class _AppDrawerState extends State<AppDrawer>
                       Text(
                         // ── Adaptive label ───────────────────────────────────
                         _biometricTileTitle,
-                        style: const TextStyle(
-                          fontSize:   14,
+                        style: TextStyle(
+                          fontSize:   14.5,
                           fontWeight: FontWeight.w500,
-                          color:      AppColors.textPrimary,
+                          color:      Colors.white,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -339,8 +516,8 @@ class _AppDrawerState extends State<AppDrawer>
                         style: TextStyle(
                           fontSize:   11.5,
                           color: _biometricEnabled
-                              ? AppColors.cyan
-                              : AppColors.textSecondary.withOpacity(0.6),
+                              ? const Color(0xFF8FE3C6)
+                              : Colors.white.withOpacity(0.5),
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -350,10 +527,10 @@ class _AppDrawerState extends State<AppDrawer>
 
                 // Switch (or loading indicator)
                 if (_biometricToggling)
-                  const SizedBox(
+                  SizedBox(
                     width: 20, height: 20,
                     child: CircularProgressIndicator(
-                        strokeWidth: 2, color: AppColors.cyan),
+                        strokeWidth: 2, color: Colors.white),
                   )
                 else
                   Transform.scale(
@@ -361,10 +538,10 @@ class _AppDrawerState extends State<AppDrawer>
                     child: Switch(
                       value:              _biometricEnabled,
                       onChanged:          (_) => _handleBiometricToggle(),
-                      activeColor:        AppColors.cyan,
-                      activeTrackColor:   AppColors.cyan.withOpacity(0.25),
-                      inactiveThumbColor: AppColors.textSecondary.withOpacity(0.4),
-                      inactiveTrackColor: AppColors.divider,
+                      activeColor:        Colors.white,
+                      activeTrackColor:   const Color(0xFF3DAF93),
+                      inactiveThumbColor: Colors.white.withOpacity(0.7),
+                      inactiveTrackColor: Colors.white.withOpacity(0.15),
                     ),
                   ),
               ],
@@ -409,6 +586,7 @@ class _AppDrawerState extends State<AppDrawer>
       final chosen = await _showBiometricChoiceSheet();
       if (chosen == null) return; // user dismissed without choosing
 
+      if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() => _biometricToggling = true);
       try {
         final error = await loginVM.enableBiometricLogin(chosenModality: chosen);
@@ -446,33 +624,20 @@ class _AppDrawerState extends State<AppDrawer>
 
     return await showModalBottomSheet<BiometricModality>(
       context: context,
-      backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (_) => Container(
-        decoration: const BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+      builder: (_) => Padding(
+        // Drag handle, colour and top corners come from the app's bottom-sheet theme.
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Drag handle
-            Container(
-              width: 40, height: 4,
-              decoration: BoxDecoration(
-                color:        AppColors.divider,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 20),
-
             // Title
-            const Text(
+            Text(
               'Choose sign-in method',
               style: TextStyle(
                 fontSize:   18,
                 fontWeight: FontWeight.w800,
+                letterSpacing: -0.2,
                 color:      AppColors.textPrimary,
               ),
             ),
@@ -500,16 +665,11 @@ class _AppDrawerState extends State<AppDrawer>
             // Cancel
             SizedBox(
               width: double.infinity,
-              child: TextButton(
+              child: AppButton(
+                label: 'Cancel',
+                kind: AppButtonKind.secondary,
+                height: 52,
                 onPressed: () => Navigator.of(context).pop(null),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.textSecondary,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-                child: const Text(
-                  'Cancel',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                ),
               ),
             ),
           ],
@@ -542,7 +702,7 @@ class _AppDrawerState extends State<AppDrawer>
               Container(
                 width: 48, height: 48,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
+                  gradient: LinearGradient(
                     colors: [AppColors.tealLight, AppColors.tealLight],
                     begin:  Alignment.topLeft,
                     end:    Alignment.bottomRight,
@@ -559,7 +719,7 @@ class _AppDrawerState extends State<AppDrawer>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize:   15,
                           fontWeight: FontWeight.w700,
                           color:      AppColors.textPrimary,
@@ -588,10 +748,12 @@ class _AppDrawerState extends State<AppDrawer>
     bool confirmed = false;
     await Get.defaultDialog(
       title: 'Disable ${_biometricTileTitle}',
-      titleStyle: const TextStyle(
-          fontWeight: FontWeight.w700,
-          color:      AppColors.primary,
-          fontSize:   17),
+      titleStyle: TextStyle(
+          fontWeight: FontWeight.w800,
+          color:      AppColors.textPrimary,
+          fontSize:   18),
+      titlePadding: const EdgeInsets.fromLTRB(20, 22, 20, 6),
+      contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
       middleText: 'Are you sure you want to disable ${_biometricTileTitle.toLowerCase()}?\n'
           'You will need your password to sign in next time.',
       middleTextStyle: TextStyle(
@@ -599,9 +761,9 @@ class _AppDrawerState extends State<AppDrawer>
       textCancel:       'Cancel',
       textConfirm:      'Disable',
       confirmTextColor: Colors.white,
-      cancelTextColor:  AppColors.primary,
+      cancelTextColor:  AppColors.textPrimary,
       buttonColor:      AppColors.error,
-      radius: 16,
+      radius: 28,
       onConfirm: () {
         confirmed = true;
         Get.back();
@@ -616,7 +778,7 @@ class _AppDrawerState extends State<AppDrawer>
     required bool isError,
   }) {
     if (Get.isSnackbarOpen) Get.closeCurrentSnackbar();
-    Get.snackbar(
+    AppToast.getSnackbar(
       title,
       message,
       backgroundColor: isError ? AppColors.error : AppColors.primary,
@@ -637,58 +799,42 @@ class _AppDrawerState extends State<AppDrawer>
 
   // ── Footer ────────────────────────────────────────────────────────────────
   Widget _buildFooter() {
-    return Column(
-      children: [
-        Divider(
-            height: 1, thickness: 1,
-            indent: 20, endIndent: 20,
-            color: AppColors.divider),
-        const SizedBox(height: 8),
-
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          child: Material(
-            color: Colors.transparent,
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 8, 16, 14 + MediaQuery.of(context).padding.bottom),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: Colors.white.withOpacity(0.07),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: Colors.white.withOpacity(0.10)),
+            ),
             child: InkWell(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(16),
               onTap: _confirmLogout,
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 11),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 38, height: 38,
-                      decoration: BoxDecoration(
-                        color:        AppColors.error.withOpacity(0.10),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.logout_rounded,
-                          size: 20, color: AppColors.error),
-                    ),
-                    const SizedBox(width: 14),
-                    const Text('Logout',
-                        style: TextStyle(
-                          fontSize:   14,
-                          fontWeight: FontWeight.w600,
-                          color:      AppColors.error,
-                        )),
-                  ],
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                child: Row(children: [
+                  const Icon(Icons.logout_rounded, size: 20, color: Color(0xFFFF8A80)),
+                  const SizedBox(width: 14),
+                  const Expanded(
+                    child: Text('Logout',
+                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Colors.white)),
+                  ),
+                  // v10.5: the real version and build of this app (was a fixed "v2.5")
+                  FutureBuilder<PackageInfo>(
+                    future: PackageInfo.fromPlatform(),
+                    builder: (_, snap) => Text(
+                        snap.hasData ? 'v${snap.data!.version}' : '',
+                        style: TextStyle(fontSize: 11, color: Colors.white.withOpacity(0.45))),
+                  ),
+                ]),
               ),
             ),
           ),
-        ),
-
-        Padding(
-          padding: const EdgeInsets.only(bottom: 20, top: 8),
-          child: Text('GPS Workforce Monitor  •  v2.5',
-              style: TextStyle(
-                  fontSize:      10.5,
-                  color:         AppColors.textSecondary.withOpacity(0.5),
-                  letterSpacing: 0.4)),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -700,7 +846,7 @@ class _AppDrawerState extends State<AppDrawer>
     // Check if user is currently clocked in
     if (attendanceViewModel.isClockedIn.value) {
       // Show error message if user is clocked in
-      Get.snackbar(
+      AppToast.getSnackbar(
         'Can’t sign out yet',
         'Please clock out before logging out',
         backgroundColor: AppColors.error,
@@ -720,29 +866,22 @@ class _AppDrawerState extends State<AppDrawer>
 
     Get.defaultDialog(
       title: 'Logout',
-      titleStyle: const TextStyle(
-          fontWeight: FontWeight.w700, color: AppColors.primary, fontSize: 18),
+      titleStyle: TextStyle(
+          fontWeight: FontWeight.w800, color: AppColors.textPrimary, fontSize: 18),
+      titlePadding: const EdgeInsets.fromLTRB(20, 22, 20, 6),
+      contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
       middleText: 'You’ll need your password or biometrics to sign in again.',
-      middleTextStyle: TextStyle(color: AppColors.textSecondary),
+      middleTextStyle: TextStyle(color: AppColors.textSecondary, fontSize: 13.5, height: 1.45),
       textCancel:       'Cancel',
       textConfirm:      'Logout',
       confirmTextColor: Colors.white,
-      cancelTextColor:  AppColors.primary,
-      buttonColor:      AppColors.cyan,
-      radius: 16,
+      cancelTextColor:  AppColors.textPrimary,
+      buttonColor:      AppColors.error,
+      radius: 28,
       onConfirm: () async {
-        final prefs = await SharedPreferences.getInstance();
-
-        // ✅ Post logout data to API BEFORE clearing prefs
-        // (data clear hone ke baad available nahi rahega)
-        await LogoutApiService.postLogout(prefs);
-
-        // Session keys only — biometric setup, pending logout queue, pending
-        // attendance data, install_id and device flags all stay (a full
-        // prefs.clear() here used to delete pending clock-outs).
-        await LoginRepository.clearSessionKeys(prefs);
-
-        Get.offAll(() => const CodeScreen());
+        // v9.3 (§19.8): end the session on the server, then delete everything of the
+        // employee on this phone (WfWipe — the same as a forced sign-out).
+        await WfWipe.signOutAndWipe(tellServer: true);
       },
     );
   }
@@ -764,4 +903,29 @@ class _NavItem {
     required this.label,
     required this.onTap,
   });
+}
+
+/// Faint dotted map grid + radar rings behind the side menu.
+class _PanelGridPainter extends CustomPainter {
+  const _PanelGridPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dot = Paint()..color = Colors.white.withOpacity(0.045);
+    for (double y = 10; y < size.height; y += 22) {
+      for (double x = 10; x < size.width; x += 22) {
+        canvas.drawCircle(Offset(x, y), 1.0, dot);
+      }
+    }
+    final ring = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1
+      ..color = Colors.white.withOpacity(0.06);
+    final c = Offset(size.width - 30, 70);
+    for (final r in const [60.0, 105.0, 150.0, 195.0]) {
+      canvas.drawCircle(c, r, ring);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

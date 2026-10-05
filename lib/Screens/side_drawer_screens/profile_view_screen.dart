@@ -1,14 +1,16 @@
-import 'dart:convert';
-import '../../Repositories/LoginRepositories/login_repository.dart';
+import 'package:get/get.dart';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import '../../ui/app_ui.dart';
-import 'package:http/http.dart' as http;
+import '../../Services/wf_api.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../AppColors.dart';
 import '../../Database/util.dart';
-import '../../Services/remote_config_service.dart';
+import '../../Services/wf_wipe.dart';
 
+import '../../ui/app_toast.dart';
 class EmployeeProfileScreen extends StatefulWidget {
   final String? empId;
   const EmployeeProfileScreen({Key? key, this.empId}) : super(key: key);
@@ -30,9 +32,6 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
   late Animation<double> _fadeAnim;
   late Animation<Offset> _slideAnim;
 
-  // ✅ UPDATED: Using Remote Config for base URL
-  static String get _baseUrl =>
-      RemoteConfigService.getApiBaseUrl().trim().replaceAll(RegExp(r'/+$'), '');
 
   static const List<String> _possibleIdKeys = [
     'emp_id', 'user_id', 'userId', 'employee_id', 'employeeId',
@@ -106,6 +105,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
     _companyCode = await _resolveCompanyCode();
 
     if (_resolvedId.isEmpty) {
+      if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
         errorMessage = 'Could not find Employee ID.\nPlease log out and log in again.';
         isLoading = false;
@@ -137,39 +137,29 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
         throw Exception('Company Code is required');
       }
 
-      final uri = Uri.parse('$_baseUrl/empinfo/get').replace(queryParameters: {
-        'emp_id': _resolvedId,
-        'company_code': _companyCode,
-      });
-
-      final response = await http
-          .get(uri, headers: {'Accept': 'application/json'})
-          .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
-
-      if (response.statusCode == 200) {
-        final dynamic raw = json.decode(response.body);
-        Map<String, dynamic>? parsed;
-
-        if (raw is Map<String, dynamic>) {
-          if (raw.containsKey('items') && raw['items'] is List) {
-            final list = raw['items'] as List;
-            parsed = list.isNotEmpty ? Map<String, dynamic>.from(list.first) : null;
-          } else if (raw.containsKey('data') && raw['data'] is List) {
-            final list = raw['data'] as List;
-            parsed = list.isNotEmpty ? Map<String, dynamic>.from(list.first) : null;
-          } else {
-            parsed = raw;
-          }
-        } else if (raw is List && raw.isNotEmpty) {
-          parsed = Map<String, dynamic>.from(raw.first);
-        }
-
-        setState(() { employee = parsed; isLoading = false; });
-        _animController.forward();
-      } else {
-        throw Exception('Server error: HTTP ${response.statusCode}');
+      // v7: GET /mobile/me on OUR server (old empinfo/get removed). Pay amounts
+      // and bank numbers are not sent to the app; the ID number comes masked.
+      final me = await WfSelf.me();
+      final Map<String, dynamic> parsed = {
+        'emp_id': me['code'], 'emp_name': me['name'], 'father_name': me['fatherName'], 'cnic_no': me['idNumber'],
+        'contact_no': me['phone'], 'email': me['email'], 'address': me['address'], 'gender': me['gender'],
+        'dob': me['dateOfBirth'], 'dep_name': me['department'], 'job': me['designation'], 'hiring_date': me['hiringDate'],
+        'active': 'Y' /* the server refuses every call of an inactive employee */, 'branch': me['branch'], 'company': me['company'], 'manager': me['managerName'],
+        'employment_type': me['employmentType'], 'id_type': me['idType'], 'city': me['city'],
+        'manager_code': me['managerCode'], 'probation_end': me['probationEndDate'], 'confirmation': me['confirmationDate'],
+        'emergency_name': me['emergencyName'], 'emergency_relation': me['emergencyRelation'], 'emergency_phone': me['emergencyPhone'],
+        'attendance_source': me['attendanceSource'], 'geofencing': me['geofencing'] == true ? 'On' : 'Off',
+        'teams': (me['teams'] as List? ?? const []).map((t) => '${(t as Map)['name']} (${t['role'] == 'leader' ? 'leader' : 'member'})').join(', '),
+      };
+      // v8.1: the photo comes from GET /me/photo with the sign-in token (null = no photo on file)
+      if (me['photoUrl'] != null) {
+        try { _photo = (await WfSelf.download('/me/photo')).$1; } catch (_) { _photo = null; }
       }
+      if (!mounted) return;   // v10.5: the screen may be closed by now
+      setState(() { employee = parsed; isLoading = false; });
+      _animController.forward();
     } catch (e) {
+      if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
         errorMessage = e.toString().replaceFirst('Exception: ', '');
         isLoading = false;
@@ -183,6 +173,24 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
   //  _buildAvatar, _buildProfile, _card, _pair, _full, _cell,
   //  _color, _btn, _logout, etc.)
   // ============================================================
+
+  // v8.1: only fields /me really returns (the old ORDS rows — salary, marital
+  // status, education, overtime / deduction flags — are not sent and are gone).
+  Uint8List? _photo;
+  String get _branch   => _v(['branch']);
+  String get _company  => _v(['company']);
+  String get _manager  => _v(['manager']);
+  String get _empType  => _v(['employment_type']);
+  String get _idType   => _v(['id_type']);
+  String get _city     => _v(['city']);
+  String get _probation => _v(['probation_end']);
+  String get _confirm  => _v(['confirmation']);
+  String get _emName   => _v(['emergency_name']);
+  String get _emRel    => _v(['emergency_relation']);
+  String get _emPhone  => _v(['emergency_phone']);
+  String get _attSrc   => _v(['attendance_source']);
+  String get _geo      => _v(['geofencing']);
+  String get _teams    => _v(['teams']);
 
   String _v(List<String> keys) {
     if (employee == null) return '—';
@@ -201,29 +209,11 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
   String get _email      => _v(['EMAIL',     'email']);
   String get _address    => _v(['ADDRESS',   'address']);
   String get _gender     => _v(['GENDER',    'gender']);
-  String get _marital    => _v(['MARITAL_STATUS','marital_status']);
   String get _dob        => _v(['DOB',       'dob','date_of_birth']);
-  String get _education  => _v(['EDUCATION', 'education']);
-  String get _image      => _v(['IMAGE',     'image','photo']);
   String get _dept       => _v(['DEP_NAME',  'dep_name',  'department']);
-  String get _subDept    => _v(['SUB_DEP_NAME','sub_dep_name','sub_department']);
   String get _job        => _v(['JOB',       'job','designation','job_title']);
-  String get _jobGrade   => _v(['JOB_GRADE', 'job_grade', 'grade']);
   String get _hiringDate => _v(['HIRING_DATE','hiring_date','join_date']);
-  String get _termDate   => _v(['TERMINATION_DATE','termination_date']);
   String get _active     => _v(['ACTIVE',    'active',    'status']);
-  String get _basicSalary => _v(['BASIC_SALARY','basic_salary','salary']);
-  String get _entryTime  => _v(['ENTRY_TIME','entry_time']);
-  String get _endTime    => _v(['END_TIME',  'end_time']);
-  String get _otDate     => _v(['OVERTIME_EFFECTIVE_DATE','overtime_effective_date','ot_effective_date']);
-  String get _lateDate   => _v(['LATEHOURS_EFFECTIVE_DATE','latehours_effective_date','late_hours_effective_date']);
-  String get _overtime   => _v(['OVER_TIME', 'over_time', 'overtime']);
-  String get _absentDed  => _v(['ABSENT_DEDUCTION','absent_deduction']);
-  String get _lateDed    => _v(['LATE_DEDUCTION','late_deduction']);
-  String get _earlyArr   => _v(['EARLY_ARRIVAL','early_arrival']);
-  String get _wht        => _v(['WHT',       'wht','wht_applied']);
-  String get _eobi       => _v(['EOBI_DEDUCTION','eobi_deduction']);
-  String get _medical    => _v(['MEDICAL_ALLOWNACE','medical_allowance','medical_allownace']);
 
   bool get _isActive {
     final s = _active.toLowerCase();
@@ -255,12 +245,11 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
             leading: BannerBackButton(onTap: () => Navigator.pop(context)),
             action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _initAndFetch),
           ),
-          Transform.translate(
-            offset: const Offset(0, -36),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 16, 14, 0),
+            child: SizedBox(
+              width: double.infinity,
               child: AppCard(
-                lifted: true,
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   children: [
@@ -277,7 +266,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
                         runSpacing: 6,
                         children: [
                           if (_empId.isNotEmpty) StatusChip(label: _empId, icon: Icons.badge_outlined),
-                          if (_email.isNotEmpty) StatusChip(label: _email, icon: Icons.mail_outline_rounded),
+                          if (_email.isNotEmpty) StatusChip(label: _email == '—' ? 'No email' : _email, icon: Icons.mail_outline_rounded),
                         ],
                       ),
                     ],
@@ -292,31 +281,26 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
   }
 
   Widget _buildAvatar() {
-    final imgUrl = _image != '—' ? _image : null;
 
     return Container(
       width: 80, height: 80,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: const LinearGradient(
-          colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight],
+          colors: [Color(0xFF8FE3C6), Color(0xFF3DAF93)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        border: Border.all(color: Colors.white, width: 2.5),
+        border: Border.all(color: AppColors.cardBg, width: 3),
         boxShadow: [
           BoxShadow(
-              color: AppColors.cyan.withOpacity(0.40),
-              blurRadius: 20, spreadRadius: 2),
-          BoxShadow(
-              color: AppColors.greenTeal.withOpacity(0.20),
-              blurRadius: 10, spreadRadius: 0),
+              color: AppColors.bannerEnd.withOpacity(0.30),
+              blurRadius: 20, spreadRadius: -4, offset: const Offset(0, 8)),
         ],
       ),
       child: ClipOval(
-        child: imgUrl != null
-            ? Image.network(imgUrl, fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => _avatarPlaceholder())
+        child: _photo != null
+            ? Image.memory(_photo!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _avatarPlaceholder())
             : _avatarPlaceholder(),
       ),
     );
@@ -325,7 +309,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
   Widget _avatarPlaceholder() => Container(
     decoration: const BoxDecoration(
       gradient: LinearGradient(
-        colors: [AppColors.cyanLight, AppColors.cyanMid, AppColors.iconBgGreenTeal],
+        colors: [Color(0xFF0B6B57), Color(0xFF0A5F4D), Color(0xFF083C32)],
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
       ),
@@ -352,7 +336,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
           child: CircularProgressIndicator(strokeWidth: 2.5,
               valueColor: const AlwaysStoppedAnimation<Color>(AppColors.cyanBright))),
       const SizedBox(height: 18),
-      const Text('Loading profile...',
+      Text('Loading profile...',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
     ]),
   ));
@@ -363,15 +347,15 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
         Container(width: 72, height: 72,
             decoration: BoxDecoration(shape: BoxShape.circle,
                 color: AppColors.error.withOpacity(0.08)),
-            child: const Icon(Icons.error_outline_rounded,
+            child: Icon(Icons.error_outline_rounded,
                 color: AppColors.error, size: 34)),
         const SizedBox(height: 20),
-        const Text('Couldn’t load your profile',
+        Text('Couldn’t load your profile',
             style: TextStyle(color: AppColors.textPrimary, fontSize: 17,
                 fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         Text(errorMessage, textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
         const SizedBox(height: 24),
         _btn('Try Again', Icons.refresh_rounded, AppColors.cyan, _initAndFetch),
         const SizedBox(height: 12),
@@ -385,7 +369,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
       Icon(Icons.person_search_rounded, size: 64, color: AppColors.cyanMid),
       const SizedBox(height: 16),
       Text('No data found for ID: $_resolvedId\nCompany: $_companyCode',
-          style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
           textAlign: TextAlign.center),
       const SizedBox(height: 16),
       _btn('Refresh', Icons.refresh_rounded, AppColors.cyan, _initAndFetch),
@@ -404,54 +388,39 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
                 _activeBadge(),
                 const SizedBox(height: 18),
                 _sectionHeader('Personal Information',
-                    Icons.person_outline_rounded, AppColors.cyan),
+                    Icons.person_outline_rounded, AppColors.tealLight),
                 const SizedBox(height: 8),
                 _card([
-                  _pair('FATHER NAME', _fatherName, 'DATE OF BIRTH',  _dob),
-                  _pair('GENDER',      _gender,     'MARITAL STATUS', _marital),
-                  _pair('CNIC NO',     _cnic,       'EDUCATION',      _education),
-                  _pair('CONTACT NO',  _contact,    'ADDRESS',        _address),
+                  _pair('FATHER NAME', _fatherName, 'DATE OF BIRTH', _dob),
+                  _pair('GENDER',      _gender,     _idType == '—' ? 'ID NUMBER' : _idType.toUpperCase(), _cnic),
+                  _pair('CONTACT NO',  _contact,    'EMAIL',         _email),
+                  _pair('CITY',        _city,       'ADDRESS',       _address),
                 ]),
                 const SizedBox(height: 18),
                 _sectionHeader('Job Information',
-                    Icons.work_outline_rounded, AppColors.skyBlueDk),
+                    Icons.work_outline_rounded, AppColors.tealLight),
                 const SizedBox(height: 8),
                 _card([
-                  _pair('DEPARTMENT',       _dept,     'SUB DEPARTMENT',   _subDept),
-                  _pair('JOB GRADE',        _jobGrade, 'HIRING DATE',      _hiringDate),
-                  _full('TERMINATION DATE', _termDate),
-                  _full('STATUS', _active,
-                      valueColor: _active == '—' ? AppColors.textSecondary : (_isActive ? AppColors.success : AppColors.error)),
+                  _pair('COMPANY',     _company,    'BRANCH',        _branch),
+                  _pair('DEPARTMENT',  _dept,       'DESIGNATION',   _job),
+                  _pair('MANAGER',     _manager,    'EMPLOYMENT TYPE', _empType),
+                  _pair('HIRING DATE', _hiringDate, 'PROBATION ENDS', _probation),
+                  _pair('CONFIRMED ON', _confirm,   'TEAMS',         _teams),
                 ]),
                 const SizedBox(height: 18),
-                _sectionHeader('Salary',
-                    Icons.payments_outlined, AppColors.greenTeal),
-                const SizedBox(height: 8),
-                _card([
-                  _full('BASIC / STARTING SALARY',
-                      _basicSalary != '—' ? 'PKR $_basicSalary' : '—'),
-                ]),
-                const SizedBox(height: 18),
-                _sectionHeader('Attendance Policy',
+                _sectionHeader('Attendance',
                     Icons.access_time_rounded, AppColors.warning),
                 const SizedBox(height: 8),
                 _card([
-                  _pair('ENTRY TIME', _entryTime, 'END TIME', _endTime),
+                  _pair('ATTENDANCE BY', _attSrc,   'GEO-FENCING',   _geo),
                 ]),
                 const SizedBox(height: 18),
-                _sectionHeader('Policy Details',
-                    Icons.policy_outlined, AppColors.error),
+                _sectionHeader('Emergency Contact',
+                    Icons.contact_phone_outlined, AppColors.error),
                 const SizedBox(height: 8),
                 _card([
-                  _pair('OVERTIME',         _overtime,  'OT EFFECTIVE DATE',
-                      _otDate,        leftYesNo: true),
-                  _pair('LATE DEDUCTION',   _lateDed,   'LATE HRS EFF. DATE',
-                      _lateDate,      leftYesNo: true),
-                  _pair('ABSENT DEDUCTION', _absentDed, 'EARLY ARRIVAL',
-                      _earlyArr,      leftYesNo: true, rightYesNo: true),
-                  _pair('WHT',              _wht,       'EOBI DEDUCTION',
-                      _eobi,          leftYesNo: true, rightYesNo: true),
-                  _full('MEDICAL ALLOWANCE', _medical,   yesNo: true),
+                  _pair('NAME', _emName, 'RELATION', _emRel),
+                  _full('PHONE', _emPhone),
                 ]),
               ]),
         ),
@@ -467,9 +436,8 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
     return Center(child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.09),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withOpacity(0.35)),
+        color: color.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 7, height: 7,
@@ -483,43 +451,43 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
   }
 
   Widget _sectionHeader(String title, IconData icon, Color color) {
-    return Row(children: [
-      Container(
-          width: 4, height: 20,
+    // Brand chip for teal sections; semantic tint (warning / error) kept for the others.
+    final brand = color == AppColors.tealLight;
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Row(children: [
+        Container(
+          width: 30, height: 30,
           decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [AppColors.tealLight, AppColors.tealLight], begin: Alignment.topCenter, end: Alignment.bottomCenter), borderRadius: BorderRadius.circular(2))),
-      const SizedBox(width: 8),
-      Container(
-        width: 28, height: 28,
-        decoration: BoxDecoration(
-            color: color.withOpacity(0.10),
-            borderRadius: BorderRadius.circular(8)),
-        child: Icon(icon, size: 15, color: color),
-      ),
-      const SizedBox(width: 8),
-      Text(title,
-          style: const TextStyle(color: AppColors.primary, fontSize: 13,
-              fontWeight: FontWeight.w700, letterSpacing: 0.3)),
-    ]);
+              gradient: brand ? AppColors.primaryButtonGradient : null,
+              color: brand ? null : color.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(10)),
+          child: Icon(icon, size: 16, color: brand ? Colors.white : color),
+        ),
+        const SizedBox(width: 10),
+        Text(title,
+            style: TextStyle(color: AppColors.textPrimary, fontSize: 15,
+                fontWeight: FontWeight.w800, letterSpacing: -0.2)),
+      ]),
+    );
   }
 
   Widget _card(List<Widget> rows) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: AppColors.divider),
-        boxShadow: [BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 10, offset: const Offset(0, 3))],
+        boxShadow: AppColors.cardShadow,
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
           children: rows.asMap().entries.map((e) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               e.value,
               if (e.key < rows.length - 1)
-                const Divider(height: 1, thickness: 1, color: AppColors.divider),
+                Divider(height: 1, thickness: 1, color: AppColors.divider),
             ],
           )).toList()),
     );
@@ -534,7 +502,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
     return IntrinsicHeight(
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(child: _cell(lLabel, lVal, yesNo: leftYesNo)),
-        const VerticalDivider(width: 1, thickness: 1, color: AppColors.divider),
+        VerticalDivider(width: 1, thickness: 1, color: AppColors.divider),
         Expanded(child: _cell(rLabel, rVal, yesNo: rightYesNo)),
       ]),
     );
@@ -543,30 +511,32 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
   Widget _full(String label, String val,
       {bool yesNo = false, Color? valueColor}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label,
-            style: const TextStyle(fontSize: 9, color: AppColors.textSecondary,
-                fontWeight: FontWeight.w600, letterSpacing: 0.6)),
+            style: TextStyle(fontSize: 9.5, color: AppColors.tealLight,
+                fontWeight: FontWeight.w800, letterSpacing: 0.8)),
         const SizedBox(height: 3),
         Text(val,
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
-                color: valueColor ?? _color(val, yesNo: yesNo))),
+            style: TextStyle(fontSize: 13, fontWeight: val == '—' ? FontWeight.w400 : FontWeight.w600,
+                fontStyle: val == '—' ? FontStyle.italic : FontStyle.normal,
+                color: val == '—' ? AppColors.textMuted : (valueColor ?? _color(val, yesNo: yesNo)))),
       ]),
     );
   }
 
   Widget _cell(String label, String val, {bool yesNo = false}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label,
-            style: const TextStyle(fontSize: 9, color: AppColors.textSecondary,
-                fontWeight: FontWeight.w600, letterSpacing: 0.6)),
+            style: TextStyle(fontSize: 9.5, color: AppColors.tealLight,
+                fontWeight: FontWeight.w800, letterSpacing: 0.8)),
         const SizedBox(height: 3),
         Text(val,
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
-                color: _color(val, yesNo: yesNo))),
+            style: TextStyle(fontSize: 13, fontWeight: val == '—' ? FontWeight.w400 : FontWeight.w600,
+                fontStyle: val == '—' ? FontStyle.italic : FontStyle.normal,
+                color: val == '—' ? AppColors.textMuted : _color(val, yesNo: yesNo))),
       ]),
     );
   }
@@ -587,19 +557,9 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 13),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [AppColors.tealLight, AppColors.tealLight, AppColors.tealLight],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.cyan.withOpacity(0.3),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          gradient: AppColors.primaryButtonGradient,
+          borderRadius: BorderRadius.circular(999),
+          boxShadow: AppColors.cyanGlow,
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, color: Colors.white, size: 18),
@@ -611,9 +571,14 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
     );
   }
 
+  // v9.3 (§19.8): the same full sign-out as the side menu
+  /// v10.5 (audit MEDIUM): the same rule as the side menu — no sign-out while clocked in.
   Future<void> _logout() async {
     final prefs = await SharedPreferences.getInstance();
-    await LoginRepository.clearSessionKeys(prefs); // keep attendance/pending data
-    Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+    if (prefs.getBool('isClockedIn') ?? false) {
+      AppToast.getSnackbar('Can’t sign out yet', 'Please clock out before logging out', snackPosition: SnackPosition.TOP);
+      return;
+    }
+    await WfWipe.signOutAndWipe(tellServer: true);
   }
 }

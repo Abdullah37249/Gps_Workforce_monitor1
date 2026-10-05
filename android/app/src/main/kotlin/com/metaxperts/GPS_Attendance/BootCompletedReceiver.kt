@@ -15,7 +15,9 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 val serviceIntent = Intent(context, LocationMonitorService::class.java)
                 context.startForegroundService(serviceIntent)
 
-                val otClockInTime = prefs.getString("overtime_session_clock_in_time", null)
+                // v10.5 (audit MEDIUM): Flutter writes it as flutter.<key> (the bare key never existed)
+                val otClockInTime = prefs.getString("flutter.overtime_session_clock_in_time", null)
+                    ?: prefs.getString("overtime_session_clock_in_time", null)
                 if (!otClockInTime.isNullOrEmpty()) {
                     android.util.Log.d("BootReceiver", "⏰ [OT] Restoring OvertimeMonitorService after boot")
                     val otIntent = Intent(context, OvertimeMonitorService::class.java)

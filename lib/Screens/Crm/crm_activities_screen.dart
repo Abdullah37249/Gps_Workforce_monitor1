@@ -1,0 +1,79 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// crm_activities_screen.dart — Today (v10.8, D-104, MOBILE_API.md §25.4)
+//   my activities: Today / Overdue / Upcoming / Done. A planned one: done (outcome + next step)
+//   or cancel (reason); a planned visit: check in; a visit in progress: check out.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../Services/wf_crm.dart';
+import '../../ui/app_ui.dart';
+import '../SelfService/self_service_ui.dart';
+import 'crm_visit_screen.dart';
+import 'crm_widgets.dart';
+
+class CrmActivitiesScreen extends StatefulWidget {
+  const CrmActivitiesScreen({super.key});
+  @override
+  State<CrmActivitiesScreen> createState() => _CrmActivitiesScreenState();
+}
+
+class _CrmActivitiesScreenState extends State<CrmActivitiesScreen> {
+  static const _tabs = ['today', 'overdue', 'upcoming', 'done'];
+  int _tab = 0;
+  Map<String, dynamic>? _data;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final d = await WfCrm.activities(tab: _tabs[_tab]);
+      if (mounted) setState(() { _data = d; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  int _c(String k) => int.tryParse('${(_data?['counts'] as Map?)?[k] ?? 0}') ?? 0;
+
+  Future<void> _tap(Map a) async {
+    if (a['type'] == 'visit' && a['status'] == 'planned') {
+      // a planned visit is checked in (or out, when it is in progress) on the visit screen
+      await Get.to(() => CrmVisitScreen(activity: a));
+      _load();
+      return;
+    }
+    await crmActivityActions(context, a, onChanged: _load);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _data == null ? const <Map<String, dynamic>>[] : WfCrm.items(_data!);
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'CRM', title: 'My activities', subtitle: 'Calls, meetings, visits and follow-ups'),
+      onRefresh: _load,
+      children: [
+        AppFilterChips(
+          labels: ['Today (${_c('today')})', 'Overdue (${_c('overdue')})', 'Upcoming (${_c('upcoming')})', 'Done'],
+          index: _tab,
+          onChanged: (i) { setState(() { _tab = i; _data = null; }); _load(); },
+        ),
+        const SizedBox(height: 10),
+        if (_error != null)
+          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        else if (_data == null)
+          const AppLoadingList(count: 4)
+        else if (rows.isEmpty)
+          AppEmptyState(icon: Icons.event_available_rounded, title: _tab == 1 ? 'Nothing overdue' : 'Nothing here',
+              message: 'Plan the next step on a lead or deal and it shows here.')
+        else
+          for (final a in rows) Padding(padding: const EdgeInsets.only(bottom: 8), child: CrmActivityTile(a, onTap: () => _tap(a))),
+      ],
+    );
+  }
+}

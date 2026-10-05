@@ -1,3 +1,5 @@
+import '../../Services/wf_api.dart';
+import '../../Services/biometric_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -10,11 +12,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../Models/LoginModels/login_models.dart';
-import '../../Services/biometric_service.dart';
+
 import '../../Services/remote_config_service.dart';
+import '../../Services/wf_company_check.dart';
+import '../../Services/wf_auth.dart';
 import '../../ViewModels/attendance_out_view_model.dart';
 import '../../constants.dart';
-import '../../Screens/code_screen.dart';
+
+import '../../Services/wf_wipe.dart';
+
+
+import '../../Services/wf_modules.dart';
+import '../../Services/background_tracker.dart';
+import '../../Services/wf_server.dart';
 
 class LoginRepository extends GetxService {
 
@@ -36,47 +46,28 @@ class LoginRepository extends GetxService {
   // ─────────────────────────────────────────────────────────────────────────
   // OFFLINE PREFETCH — Customers + Visits + Followups + Settings
   // ─────────────────────────────────────────────────────────────────────────
-  static const String _customersPrefsKey = 'gps_customers_v1';
-  static const String _visitsPrefsKey = 'gps_visits_v1';
-  static const String _followupsPrefsKey = 'gps_followups_v1';
-  static const String _settingsPrefsKey = 'gps_settings_v1';
-  static const String _shopsPrefsKey = 'gps_shops_v1';
 
-  static String _customersGetUrl(String companyCode) =>
-      'http://oracle.metaxperts.net/ords/gps_workforce/customerget/get/$companyCode';
 
-  static String _visitsGetUrl(String empId, String companyCode) =>
-      'http://oracle.metaxperts.net/ords/gps_workforce/cvvisitget/get/$empId/$companyCode';
 
-  static String _followupsGetUrl(String empId, String companyCode) =>
-      'http://oracle.metaxperts.net/ords/gps_workforce/cvfollowupget/get/$empId/$companyCode';
 
-  static String _settingsGetUrl(String companyCode) =>
-      'http://oracle.metaxperts.net/ords/gps_workforce/settings/get/$companyCode';
 
-  static String _shopsGetUrl(String companyCode) =>
-      'http://oracle.metaxperts.net/ords/gps_workforce/gpsaddshop/shops?company_code=$companyCode';
 
-  static String _leaveReportsGetUrl(String adminId, String companyCode) =>
-      'http://oracle.metaxperts.net/ords/gps_workforce/wagerleavesget/get/$adminId/$companyCode';
 
   // ── ✅ GPS Interval — persisted key, read by LocationBulkTracker on every tick ──
   static const String prefGpsIntervalSeconds = 'gps_post_interval_seconds';
   static const int _defaultGpsIntervalSeconds = 60;
 
   static String _gpsIntervalGetUrl(String empId, String companyCode) =>
-      'http://oracle.metaxperts.net/ords/gps_workforce/gpsinterval/get/?emp_id=$empId&company_code=$companyCode';
+      '${WfServer.mobile}/config';
 
   void _prefetchOfflineData(String empId, String empName, String companyCode) {
     // Fire-and-forget — login flow ka wait nahi karta
-    unawaited(_prefetchCustomers(empId, empName, companyCode));
-    unawaited(_prefetchVisits(empId, empName, companyCode));
-    unawaited(_prefetchFollowups(empId, empName, companyCode));
-    unawaited(_prefetchSettings(companyCode));
-    unawaited(_prefetchGpsInterval(empId, companyCode));
-    unawaited(_prefetchShops(companyCode));
-    // ✅ Prefetch leave reports at login time
-    unawaited(fetchAndCacheLeaveReports(empId, companyCode));
+    unawaited(_prefetchGpsInterval(empId, companyCode));   // our server (/config)
+    // v7: the next-phase modules still live on the old server (CRM visit list,
+    // shops, TimeKeeper). Their data is preloaded ONLY for a company that has
+    // the module switched on — nothing is sent to the old server otherwise.
+    // v8.1: CRM, shops and TimeKeeper are hidden until built on our server —
+    // nothing is preloaded for them (the old server is gone).
   }
 
   /// ✅ GPS interval prefetch — login ke waqt aur clock-in button pe call hota hai.
@@ -92,8 +83,8 @@ class LoginRepository extends GetxService {
       final uri = Uri.parse(_gpsIntervalGetUrl(empId, companyCode));
       debugPrint('📥 [PREFETCH] GPS interval GET: $uri');
 
-      final response = await http
-          .get(uri, headers: {'Content-Type': 'application/json'})
+      final response = await WfApi
+          .legacyGet('gps_interval', uri, headers: {'Content-Type': 'application/json'})
           .timeout(const Duration(seconds: 15));
 
       if (response.statusCode == 200) {
@@ -150,295 +141,20 @@ class LoginRepository extends GetxService {
   }
 
   /// ✅ Customers prefetch
-  Future<void> _prefetchCustomers(String empId, String empName, String companyCode) async {
-    try {
-      final uri = Uri.parse(_customersGetUrl(companyCode));
-      debugPrint('📥 [PREFETCH] Customers GET: $uri');
-
-      final response = await http
-          .get(uri, headers: {'Content-Type': 'application/json'})
-          .timeout(const Duration(seconds: 15));
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final items = data['items'] as List? ?? data as List? ?? [];
-
-        final customersJson = items.map((e) {
-          final j = e as Map<String, dynamic>;
-          return {
-            'id': j['customer_id']?.toString() ?? '',
-            'empId': j['emp_id']?.toString() ?? empId,
-            'empName': j['emp_name']?.toString() ?? empName,
-            'companyCode': j['company_code']?.toString() ?? companyCode,
-            'customerNo': j['customer_no']?.toString() ?? '',
-            'name': j['customer_name']?.toString() ?? '',
-            'mobile': j['mobile_number']?.toString() ?? '',
-            'altMobile': j['alt_mobile']?.toString() ?? '',
-            'email': j['email']?.toString() ?? '',
-            'address': j['address']?.toString() ?? '',
-            'city': j['city']?.toString() ?? '',
-            'remarks': j['remarks']?.toString() ?? '',
-            'posted': true,
-          };
-        }).toList();
-
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_customersPrefsKey, jsonEncode(customersJson));
-        debugPrint('✅ [PREFETCH] ${customersJson.length} customers cached for offline use');
-      } else {
-        debugPrint('⚠️ [PREFETCH] Customers GET failed: ${response.statusCode}');
-      }
-    } catch (e) {
-      debugPrint('❌ [PREFETCH] Customers prefetch error: $e');
-    }
-  }
 
   /// ✅ Visits prefetch
-  Future<void> _prefetchVisits(String empId, String empName, String companyCode) async {
-    try {
-      final uri = Uri.parse(_visitsGetUrl(empId, companyCode));
-      debugPrint('📥 [PREFETCH] Visits GET: $uri');
-
-      final response = await http
-          .get(uri, headers: {'Content-Type': 'application/json'})
-          .timeout(const Duration(seconds: 15));
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final items = data['items'] as List? ?? data as List? ?? [];
-
-        final visitsJson = items.map((e) {
-          final j = e as Map<String, dynamic>;
-          return {
-            'id': j['visit_id']?.toString() ?? DateTime.now().millisecondsSinceEpoch.toString(),
-            'visitNo': j['visit_no']?.toString() ?? '',
-            'dbVisitId': j['visit_id']?.toString(),
-            'companyCode': j['company_code']?.toString() ?? companyCode,
-            'date': j['visit_date']?.toString() ?? '',
-            'time': j['visit_time']?.toString() ?? '',
-            'empId': j['emp_id']?.toString() ?? empId,
-            'empName': j['emp_name']?.toString() ?? empName,
-            'visitType': j['visit_type']?.toString() ?? 'Site Visit',
-            'status': j['status']?.toString() ?? 'Planned',
-            'customerId': j['customer_id']?.toString() ?? '',
-            'customer': j['customer_name']?.toString() ?? '',
-            'mobile': j['mobile']?.toString() ?? '',
-            'email': j['email']?.toString() ?? '',
-            'cnic': j['cnic']?.toString() ?? '',
-            'address': j['address']?.toString() ?? '',
-            'project': j['project_name']?.toString() ?? '',
-            'propType': j['property_type']?.toString() ?? '',
-            'location': j['pref_location']?.toString() ?? '',
-            'propSize': j['property_size']?.toString() ?? '',
-            'budgetFrom': (j['budget_from'] as num?)?.toDouble() ?? 0,
-            'budgetTo': (j['budget_to'] as num?)?.toDouble() ?? 0,
-            'timeline': j['timeline']?.toString() ?? '',
-            'gpsStatus': j['gps_status']?.toString() ?? 'Not Captured',
-            'gpsLat': (j['gps_lat'] as num?)?.toDouble(),
-            'gpsLng': (j['gps_lng'] as num?)?.toDouble(),
-            'gpsAcc': (j['gps_accuracy_m'] as num?)?.toDouble(),
-            'response': j['response']?.toString() ?? '',
-            'interest': j['interest_level']?.toString() ?? '',
-            'outcome': j['outcome']?.toString() ?? '',
-            'nextAction': j['next_action']?.toString() ?? '',
-            'fuDate': j['next_fu_date']?.toString() ?? '',
-            'fuTime': j['next_fu_time']?.toString() ?? '',
-            'remarks': j['remarks']?.toString() ?? '',
-            'photoBase64': null,
-            'photoFileName': null,
-            'hasSignature': (j['has_signature'] as int?) == 1,
-            'converted': (j['is_converted'] as int?) == 1,
-            'leadNo': j['lead_id']?.toString(),
-            'posted': true,
-          };
-        }).toList();
-
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_visitsPrefsKey, jsonEncode(visitsJson));
-        debugPrint('✅ [PREFETCH] ${visitsJson.length} visits cached for offline use');
-      } else {
-        debugPrint('⚠️ [PREFETCH] Visits GET failed: ${response.statusCode}');
-      }
-    } catch (e) {
-      debugPrint('❌ [PREFETCH] Visits prefetch error: $e');
-    }
-  }
 
   /// ✅ Followups prefetch
-  Future<void> _prefetchFollowups(String empId, String empName, String companyCode) async {
-    try {
-      final uri = Uri.parse(_followupsGetUrl(empId, companyCode));
-      debugPrint('📥 [PREFETCH] Followups GET: $uri');
-
-      final response = await http
-          .get(uri, headers: {'Content-Type': 'application/json'})
-          .timeout(const Duration(seconds: 15));
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final items = data['items'] as List? ?? data as List? ?? [];
-
-        final followupsJson = items.map((e) {
-          final j = e as Map<String, dynamic>;
-          return {
-            'id': j['followup_id']?.toString() ?? '',
-            'fuNo': j['followup_no']?.toString() ?? '',
-            'companyCode': j['company_code']?.toString() ?? companyCode,
-            'visitNo': j['visit_no']?.toString(),
-            'visitId': j['visit_id']?.toString(),
-            'customer': j['customer_name']?.toString() ?? '',
-            'mobile': j['mobile']?.toString() ?? '',
-            'empId': j['emp_id']?.toString() ?? empId,
-            'empName': j['emp_name']?.toString() ?? empName,
-            'date': j['followup_date']?.toString() ?? '',
-            'time': j['followup_time']?.toString() ?? '',
-            'method': j['method']?.toString() ?? 'Phone Call',
-            'priority': j['priority']?.toString() ?? 'Medium',
-            'reminder': j['reminder']?.toString() ?? '1 Hour Before',
-            'purpose': j['purpose']?.toString() ?? '',
-            'notes': j['notes']?.toString() ?? '',
-            'status': j['status']?.toString() ?? 'Pending',
-            'result': j['result']?.toString(),
-            'resultResponse': j['result_response']?.toString(),
-            'resultRemarks': j['result_remarks']?.toString(),
-            'nextFuNo': j['next_fu_id']?.toString(),
-            'rating': j['rating']?.toString(),
-            'posted': true,
-          };
-        }).toList();
-
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_followupsPrefsKey, jsonEncode(followupsJson));
-        debugPrint('✅ [PREFETCH] ${followupsJson.length} followups cached for offline use');
-      } else {
-        debugPrint('⚠️ [PREFETCH] Followups GET failed: ${response.statusCode}');
-      }
-    } catch (e) {
-      debugPrint('❌ [PREFETCH] Followups prefetch error: $e');
-    }
-  }
 
   /// ✅ Settings prefetch
-  Future<void> _prefetchSettings(String companyCode) async {
-    try {
-      final uri = Uri.parse(_settingsGetUrl(companyCode));
-      debugPrint('📥 [PREFETCH] Settings GET: $uri');
-
-      final response = await http
-          .get(uri, headers: {'Content-Type': 'application/json'})
-          .timeout(const Duration(seconds: 15));
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final items = data['items'] as List? ?? data as List? ?? [];
-
-        final allValues = <Map<String, dynamic>>[];
-        final listKeys = ['projects', 'propTypes', 'visitTypes', 'categories', 'leadRatings', 'leadStatuses', 'memberships', 'packages', 'payTypes'];
-
-        for (final item in items) {
-          final j = item as Map<String, dynamic>;
-          final key = j['LIST_KEY']?.toString() ?? j['list_key']?.toString() ?? '';
-          final value = j['VALUE_TEXT']?.toString() ?? j['value_text']?.toString() ?? '';
-          if (listKeys.contains(key) && value.isNotEmpty) {
-            allValues.add({'list_key': key, 'value_text': value});
-          }
-        }
-
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_settingsPrefsKey, jsonEncode({'items': allValues}));
-        debugPrint('✅ [PREFETCH] ${allValues.length} settings cached for offline use');
-      } else {
-        debugPrint('⚠️ [PREFETCH] Settings GET failed: ${response.statusCode}');
-      }
-    } catch (e) {
-      debugPrint('❌ [PREFETCH] Settings prefetch error: $e');
-    }
-  }
 
   /// ✅ Shops prefetch — cached at login so Shop Visit works offline.
-  Future<void> _prefetchShops(String companyCode) async {
-    try {
-      final uri = Uri.parse(_shopsGetUrl(companyCode));
-      debugPrint('📥 [PREFETCH] Shops GET: $uri');
-
-      final response = await http
-          .get(uri, headers: {'Content-Type': 'application/json'})
-          .timeout(const Duration(seconds: 15));
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final List list = (data is Map && data['data'] is List)
-            ? data['data'] as List
-            : (data is Map && data['items'] is List)
-            ? data['items'] as List
-            : (data is List ? data : const []);
-
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_shopsPrefsKey, jsonEncode(list));
-        debugPrint('✅ [PREFETCH] ${list.length} shops cached for offline use');
-      } else {
-        debugPrint('⚠️ [PREFETCH] Shops GET failed: ${response.statusCode}');
-      }
-    } catch (e) {
-      debugPrint('❌ [PREFETCH] Shops prefetch error: $e');
-    }
-  }
 
   // ─────────────────────────────────────────────────────────────────────────
   // LEAVE REPORTS CACHE
   // ─────────────────────────────────────────────────────────────────────────
 
-  /// ✅ Fetch and cache leave reports at login time
-  Future<bool> fetchAndCacheLeaveReports(String adminId, String companyCode) async {
-    try {
-      final uri = Uri.parse(_leaveReportsGetUrl(adminId, companyCode));
-      debugPrint('📡 [LEAVE REPORTS CACHE] Fetching: $uri');
 
-      final httpClient = HttpClient()
-        ..badCertificateCallback = (cert, host, port) => true;
-      final ioClient = IOClient(httpClient);
-
-      final response = await ioClient
-          .get(uri, headers: {'Content-Type': 'application/json'})
-          .timeout(const Duration(seconds: 15));
-
-      if (response.statusCode != 200) {
-        debugPrint('⚠️ [LEAVE REPORTS CACHE] Non-200: ${response.statusCode}');
-        return false;
-      }
-
-      final decoded = jsonDecode(response.body);
-      final List<dynamic> items = decoded['items'] ?? decoded['data'] ?? [];
-
-      final prefs = await SharedPreferences.getInstance();
-      final cacheKey = '${prefCachedLeaveReports}_${adminId}_$companyCode';
-      await prefs.setString(cacheKey, jsonEncode(items));
-
-      debugPrint('✅ [LEAVE REPORTS CACHE] Cached ${items.length} leave report(s) for admin=$adminId');
-      return true;
-    } catch (e) {
-      debugPrint('⚠️ [LEAVE REPORTS CACHE] Failed: $e');
-      return false;
-    }
-  }
-
-  /// ✅ Get cached leave reports
-  Future<List<Map<String, dynamic>>> getCachedLeaveReports(String adminId, String companyCode) async {
-    final prefs = await SharedPreferences.getInstance();
-    final cacheKey = '${prefCachedLeaveReports}_${adminId}_$companyCode';
-    final cached = prefs.getString(cacheKey);
-
-    if (cached != null && cached.isNotEmpty) {
-      try {
-        final items = jsonDecode(cached) as List<dynamic>;
-        debugPrint('📦 [LEAVE REPORTS CACHE] Loaded ${items.length} records from cache');
-        return items.map((e) => Map<String, dynamic>.from(e)).toList();
-      } catch (e) {
-        debugPrint('⚠️ [LEAVE REPORTS CACHE] Failed to parse cached data: $e');
-      }
-    }
-    return [];
-  }
 
   Future<String> _getDeviceModel() async {
     try {
@@ -458,129 +174,20 @@ class LoginRepository extends GetxService {
   // ─────────────────────────────────────────────────────────────────────────
   // DEVICE TOKEN — Single Device Login
   // ─────────────────────────────────────────────────────────────────────────
-  Future<String> _getDeviceToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    String? token = prefs.getString('local_device_token');
-    if (token == null || token.isEmpty) {
-      try {
-        if (defaultTargetPlatform == TargetPlatform.android) {
-          final androidInfo = await _deviceInfo.androidInfo;
-          token = '${androidInfo.id}_${androidInfo.model}_${androidInfo.brand}';
-        } else if (defaultTargetPlatform == TargetPlatform.iOS) {
-          final iosInfo = await _deviceInfo.iosInfo;
-          token = iosInfo.identifierForVendor ?? 'ios_unknown';
-        } else {
-          token = 'unknown_device';
-        }
-      } catch (e) {
-        debugPrint('⚠️ [DEVICE TOKEN] Could not generate: $e');
-        token = 'unknown_device';
-      }
-      await prefs.setString('local_device_token', token!);
-      debugPrint('🔑 [DEVICE TOKEN] Generated & cached: $token');
-    } else {
-      debugPrint('🔑 [DEVICE TOKEN] Loaded from cache: $token');
-    }
-    return token!;
-  }
 
   // ─────────────────────────────────────────────────────────────────────────
   // NIGHT / DAY SHIFT DETECTION HELPERS
   // ─────────────────────────────────────────────────────────────────────────
-  List<int>? _parseTimeLR(String raw) {
-    try {
-      final String upper = raw.trim().toUpperCase();
-      final bool isPM = upper.contains('PM');
-      final bool isAM = upper.contains('AM');
-      final String cleaned = upper
-          .replaceAll('PM', '')
-          .replaceAll('AM', '')
-          .trim();
-      final List<String> parts = cleaned.split(':');
-      if (parts.length < 2) return null;
-      int? hour = int.tryParse(parts[0].trim());
-      int? minute = int.tryParse(parts[1].trim().split(RegExp(r'\s+'))[0]);
-      if (hour == null || minute == null) return null;
-      if (isPM && hour != 12) hour += 12;
-      if (isAM && hour == 12) hour = 0;
-      return [hour, minute];
-    } catch (e) {
-      debugPrint('⚠️ [PARSE TIME LR] Error: $e  raw="$raw"');
-      return null;
-    }
-  }
 
-  String _detectShiftType(String? entryTime, String? endTime) {
-    debugPrint('');
-    debugPrint('══════════════════════════════════════════════════════');
-    debugPrint('🌙 [SHIFT DETECT] ===== START =====');
-    debugPrint('🌙 [SHIFT DETECT] entry_time raw = "$entryTime"');
-    debugPrint('🌙 [SHIFT DETECT] end_time   raw = "$endTime"');
-
-    if (entryTime == null || entryTime.isEmpty ||
-        endTime == null || endTime.isEmpty) {
-      debugPrint('🌙 [SHIFT DETECT] ⚠️ One or both times missing → defaulting to Day Shift ☀️');
-      debugPrint('══════════════════════════════════════════════════════');
-      debugPrint('');
-      return 'Day Shift';
-    }
-
-    final List<int>? ep = _parseTimeLR(entryTime);
-    final List<int>? endp = _parseTimeLR(endTime);
-
-    if (ep == null || endp == null) {
-      debugPrint('🌙 [SHIFT DETECT] ⚠️ Could not parse times → defaulting to Day Shift ☀️');
-      debugPrint('══════════════════════════════════════════════════════');
-      debugPrint('');
-      return 'Day Shift';
-    }
-
-    final int entryTotalMin = ep[0] * 60 + ep[1];
-    final int endTotalMin = endp[0] * 60 + endp[1];
-    final bool isNight = endTotalMin <= entryTotalMin;
-
-    debugPrint('🌙 [SHIFT DETECT] entry parsed → ${ep[0]}h ${ep[1]}m  (totalMin=$entryTotalMin)');
-    debugPrint('🌙 [SHIFT DETECT] end   parsed → ${endp[0]}h ${endp[1]}m  (totalMin=$endTotalMin)');
-    debugPrint('🌙 [SHIFT DETECT] endMin <= entryMin ? $isNight (crosses midnight = night shift)');
-    debugPrint('🌙 [SHIFT DETECT] ✅ RESULT → ${isNight ? "NIGHT SHIFT 🌙" : "DAY SHIFT ☀️"}');
-    debugPrint('══════════════════════════════════════════════════════');
-    debugPrint('');
-
-    return isNight ? 'Night Shift' : 'Day Shift';
-  }
 
   Future<VersionCheckResult> isCompanyVersionValid(String companyCode) async {
     try {
-      final apiUrl = RemoteConfigService.getCompanyValidationUrl(companyCode);
-      debugPrint('📡 [VERSION CHECK] URL: $apiUrl');
-
-      final response = await http
-          .get(Uri.parse(apiUrl))
-          .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
-
-      if (response.statusCode != 200) {
-        return VersionCheckResult.error('Server error. Please try again.');
+      // POST /company { "companyCode": ... } (Mobile API v1 §4.1) — never GET.
+      final result = await WfCompanyCheck.check(companyCode);
+      if (!result.ok) {
+        return VersionCheckResult.error(result.message);
       }
-
-      final Map<String, dynamic> data = json.decode(response.body);
-      final List<dynamic> items = data['items'] ?? [];
-
-      if (items.isEmpty) {
-        return VersionCheckResult.error('Company "$companyCode" not found.');
-      }
-
-      Map<String, dynamic>? companyData;
-      for (var item in items) {
-        final map = item as Map<String, dynamic>;
-        if (map['company_code'] == companyCode) {
-          companyData = map;
-          break;
-        }
-      }
-
-      if (companyData == null) {
-        return VersionCheckResult.error('Company not found.');
-      }
+      final Map<String, dynamic> companyData = result.company!;
 
       dynamic versionValue = companyData['version'];
       String companyVersion = versionValue?.toString() ?? '';
@@ -595,8 +202,8 @@ class LoginRepository extends GetxService {
           .trim()
           .toLowerCase();
       final hasCrm = rawCrm == 'y' || rawCrm == 'yes' || rawCrm == '1' || rawCrm == 'true';
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('is_crm_enabled', hasCrm);
+      // v8.1: CRM / shop visits come only from /config.features (WfModules.apply).
+      debugPrint('🏷️ [CRM] company field ignored: $hasCrm');
       debugPrint('🏷️ [CRM] raw="$rawCrm"  enabled=$hasCrm');
       // ─────────────────────────────────────────────────────────────────────
 
@@ -610,11 +217,15 @@ class LoginRepository extends GetxService {
           .trim()
           .toLowerCase();
       final hasShopVisit = rawShopVisit == 'y' || rawShopVisit == 'yes' || rawShopVisit == '1' || rawShopVisit == 'true';
-      await prefs.setBool('is_shop_visit_enabled', hasShopVisit);
+      // v8.1: ignored (WfModules.apply)
       debugPrint('🏬 [SHOP VISIT] raw="$rawShopVisit"  enabled=$hasShopVisit');
       // ─────────────────────────────────────────────────────────────────────
 
-      final isValid = (companyVersion == currentAppVersion);
+      // The new server sends no version field; it enforces the build itself
+      // through X-App-Build / 426 (Mobile API v1 §11).
+      // v8.1: no hard-coded app version here; the server enforces the minimum
+      // build with 426 and /config.app (update_check_service.dart).
+      final isValid = companyVersion.isEmpty;
 
       if (isValid) {
         return VersionCheckResult.valid();
@@ -629,32 +240,6 @@ class LoginRepository extends GetxService {
     }
   }
 
-  Future<bool> fetchAndCacheEmployeesForCompany(String companyCode) async {
-    try {
-      final apiUrl = RemoteConfigService.getLoginApiUrl(companyCode);
-      debugPrint('📡 [EMPLOYEE CACHE] Fetching: $apiUrl');
-
-      final response = await http
-          .get(Uri.parse(apiUrl))
-          .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
-
-      if (response.statusCode != 200) {
-        return false;
-      }
-
-      final Map<String, dynamic> data = json.decode(response.body);
-      final List<dynamic> items = data['items'] ?? [];
-
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('cached_employees_$companyCode', jsonEncode(items));
-      await prefs.setString('cached_employees_company', companyCode);
-
-      return true;
-    } catch (e) {
-      debugPrint('❌ [EMPLOYEE CACHE] Error: $e');
-      return false;
-    }
-  }
 
   Future<LoginResult> getUserByCredentials(String userId, String password) async {
     try {
@@ -670,195 +255,87 @@ class LoginRepository extends GetxService {
         return LoginResult.versionMismatch(versionCheck.message);
       }
 
-      List<dynamic> items = [];
+      // ── POST /auth/sign-in (Mobile API v1 §4.2) ─────────────────────────
+      // The server checks the password and returns a token; the phone no
+      // longer downloads employees or compares passwords.
+      final signIn = await WfAuth.signIn(
+        companyCode: savedCompanyCode,
+        employeeCode: userId,
+        password: password,
+      );
 
-      try {
-        final apiUrl = RemoteConfigService.getLoginApiUrl(savedCompanyCode);
-        final response = await http
-            .get(Uri.parse(apiUrl))
-            .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
-
-        if (response.statusCode == 200) {
-          final Map<String, dynamic> data = json.decode(response.body);
-          items = data['items'] ?? [];
-          await prefs.setString('cached_employees_$savedCompanyCode', jsonEncode(items));
-          debugPrint('🌐 [LOGIN] Live data fetched from API');
-        } else {
-          throw Exception('Non-200 status: ${response.statusCode}');
+      if (!signIn.ok) {
+        // v7: this phone is not (or no longer) authorized for the employee
+        if (signIn.code == 'DEVICE_NOT_AUTHORIZED' || signIn.code == 'DEVICE_REJECTED') {
+          return LoginResult.deviceConflict(signIn.message, signIn.code);
         }
-      } catch (_) {
-        final cached = prefs.getString('cached_employees_$savedCompanyCode');
-        if (cached != null && cached.isNotEmpty) {
-          items = jsonDecode(cached) as List<dynamic>;
-          debugPrint('📦 [LOGIN] Offline — using cached employee data');
-        } else {
-          return LoginResult.networkError();
-        }
+        // v10.5 (audit 9, D-96): a wrong code / password is its own result (a remembered password is removed)
+        if (signIn.code == 'INVALID_CREDENTIALS') return LoginResult.wrongPassword();
+        return LoginResult.serverMessage(signIn.message);
       }
 
-      final int? userIdInt = int.tryParse(userId);
+      final emp = signIn.employee!;
 
-      for (var item in items) {
-        final map = item as Map<String, dynamic>;
-        final user = LoginModels.fromJson(map);
+      // GET /config right after sign-in (guide B.3.5): shift, overtime,
+      // geofencing, tracking — written to the old cached_* prefs as well.
+      final cfg = await WfConfig.load(force: true);
+      final Map<String, dynamic> legacy = cfg != null
+          ? WfConfig.legacyItems('employee', cfg).first
+          : <String, dynamic>{};
+      String? nz(dynamic v) => (v == null || v.toString().isEmpty) ? null : v.toString();
 
-        final bool idMatches = userIdInt != null
-            ? user.emp_id == userIdInt
-            : user.emp_id.toString() == userId;
+      // v10.5 (audit 9): the old numeric id field is filled from the server's code (EMP-0007 → 7),
+      // so code reading the int `emp_id` never sees 0; the real identity is wf_employee_id / _code.
+      final codeDigits = int.tryParse((emp['code']?.toString() ?? userId).replaceAll(RegExp(r'[^0-9]'), ''));
+      final user = LoginModels(
+        emp_id: codeDigits,
+        emp_name: emp['name']?.toString(),
+        job: emp['designation']?.toString(),
+        company_code: savedCompanyCode,
+        image_url: emp['photoUrl']?.toString(),
+        geo_fencing: nz(legacy['geo_fencing']) ?? 'yes',
+        end_time: nz(legacy['END_TIME']),
+        entry_time: nz(legacy['ENTRY_TIME']),
+        over_time: nz(legacy['OVER_TIME']) ?? 'no',
+        shift: nz(legacy['SHIFT']),
+        allow_check_in_before_shift: nz(legacy['ALLOW_CHECK_IN_BEFORE_SHIFT']) ?? 'no',
+        timekeeper: 'no',
+      );
+      await prefs.remove(WfApi.kAuthExpired);
+      await prefs.remove(WfApi.kPendingSignOut);
 
-        if (!idMatches) continue;
-
-        final String storedPassword = map['portal_password']?.toString() ?? '';
-        if (storedPassword != password) {
-          return LoginResult.wrongPassword();
-        }
-
-        // ── Single Device Login: Device Token Check ───────────────────────
-        final String localToken = await _getDeviceToken();
-        final String? serverToken = user.device_token;
-        debugPrint('🔑 [DEVICE CHECK] Local  token: $localToken');
-        debugPrint('🔑 [DEVICE CHECK] Server token: $serverToken');
-
-        if (serverToken != null &&
-            serverToken.isNotEmpty &&
-            serverToken != localToken) {
-          debugPrint('❌ [DEVICE CHECK] Token mismatch — login rejected');
-          return LoginResult.deviceConflict();
-        }
-        debugPrint('✅ [DEVICE CHECK] Token OK — proceeding with login');
-        // ─────────────────────────────────────────────────────────────────
-
-        if (user.end_time != null && user.end_time!.isNotEmpty) {
-          await prefs.setString(prefCachedEndTime, user.end_time!);
-        }
-        await prefs.setString(
-          prefCachedOvertime,
-          (user.over_time != null && user.over_time!.isNotEmpty)
-              ? user.over_time!
-              : 'no',
-        );
-        if (user.shift != null && user.shift!.isNotEmpty) {
-          await prefs.setString(prefCachedShift, user.shift!);
-        }
-        if (user.image_url != null && user.image_url!.isNotEmpty) {
-          await prefs.setString(prefCachedImageUrl, user.image_url!);
-        }
-        if (user.dep_id != null && user.dep_id!.isNotEmpty) {
-          await prefs.setString(prefCachedDepId, user.dep_id!);
-        }
-        await prefs.setString(
-          prefCachedAllowCheckInBeforeShift,
-          user.allow_check_in_before_shift ?? 'no',
-        );
-        debugPrint('📦 [LOGIN] allow_check_in_before_shift: ${user.allow_check_in_before_shift}');
-        if (user.entry_time != null && user.entry_time!.isNotEmpty) {
-          await prefs.setString(prefCachedEntryTime, user.entry_time!);
-        }
-        debugPrint('📦 [LOGIN] entry_time: ${user.entry_time}');
-
-        // ── Night / Day Shift Detection ───────────────────────────────────
-        final String shiftType = _detectShiftType(user.entry_time, user.end_time);
-        await prefs.setString(prefCachedShiftType, shiftType);
-        debugPrint('🌙 [LOGIN] Shift type cached: $shiftType');
-        // ─────────────────────────────────────────────────────────────────
-
-        postSignInDetails(
-          empId: userId,
-          empName: user.emp_name ?? '',
-          companyCode: savedCompanyCode,
-          deviceToken: localToken,
-        );
-
-        // ── Refresh location cache at every successful login ──────────────
-        fetchAndCacheLocations(userId, savedCompanyCode);
-        _fetchAndCacheShiftSchedule(userId, savedCompanyCode);
-
-        // ── ✅ Prefetch Customers + Visits + Followups + Settings + Leave Reports ──────────
-        _prefetchOfflineData(userId, user.emp_name ?? '', savedCompanyCode);
-
-        return LoginResult.success(user);
+      await prefs.setString('wf_employee_id', emp['id']?.toString() ?? '');
+      await prefs.setString('wf_employee_code', emp['code']?.toString() ?? userId);
+      await prefs.setString('wf_employee_department', emp['department']?.toString() ?? '');
+      await prefs.setBool('wf_must_change_password', signIn.mustChangePassword);
+      await prefs.setBool('wf_consent_required', signIn.consentRequired);
+      if (user.image_url != null && user.image_url!.isNotEmpty) {
+        await prefs.setString(prefCachedImageUrl, user.image_url!);
       }
+      debugPrint('✅ [LOGIN] Signed in on new server: ${user.emp_name}');
 
-      return LoginResult.notInCompany(savedCompanyCode);
-    } catch (e) {
-      return LoginResult.networkError();
+      // ── Refresh location cache at every successful login ──────────────
+      fetchAndCacheLocations(userId, savedCompanyCode);
+      _fetchAndCacheShiftSchedule(userId, savedCompanyCode);
+
+      // ── ✅ Prefetch Customers + Visits + Followups + Settings + Leave Reports ──────────
+      _prefetchOfflineData(userId, user.emp_name ?? '', savedCompanyCode);
+
+      return LoginResult.success(user);
+    } catch (e, st) {
+      // Not a network problem: show the real reason instead of "could not connect".
+      debugPrint('❌ [LOGIN] Unexpected error: $e\n$st');
+      if (e is SocketException || e is TimeoutException) return LoginResult.networkError();
+      return LoginResult.serverMessage('Sign-in error on this phone: $e');
     }
   }
 
-  Future<void> postSignInDetails({
-    required String empId,
-    required String empName,
-    required String companyCode,
-    String deviceToken = '',
-  }) async {
-    final signInEndpoint = RemoteConfigService.getSignInUrl();
-
-    final deviceModel = await _getDeviceModel();
-
-    String androidVersion = 'unknown';
-    String deviceId = 'unknown';
-    String simInfo = 'unknown';
-
-    try {
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        final androidInfo = await _deviceInfo.androidInfo;
-        androidVersion = androidInfo.version.release;
-        deviceId = androidInfo.id;
-
-        try {
-          final status = await Permission.phone.request();
-          if (status.isGranted) {
-            const simChannel = MethodChannel('sim_info_channel');
-            final String? result = await simChannel.invokeMethod<String>('getSimInfo');
-            simInfo = result ?? 'No SIM';
-          } else {
-            simInfo = 'permission_denied';
-            debugPrint('⚠️ [SIM INFO] Phone permission denied');
-          }
-        } catch (e) {
-          debugPrint('⚠️ Could not get SIM info: $e');
-          simInfo = 'unavailable';
-        }
-      }
-    } catch (e) {
-      debugPrint('⚠️ Could not get Android version/Device ID: $e');
-    }
-
-    final body = jsonEncode({
-      'emp_id': empId,
-      'emp_name': empName,
-      'company_code': companyCode,
-      'app_version': 2.5,
-      'timestamp': DateTime.now().toIso8601String(),
-      'device_info': deviceModel,
-      'android_version': androidVersion,
-      'device_id': deviceId,
-      'sim_info': simInfo,
-      'device_token': deviceToken,
-    });
-
-    try {
-      final response = await http
-          .post(
-        Uri.parse(signInEndpoint),
-        headers: {'Content-Type': 'application/json'},
-        body: body,
-      )
-          .timeout(const Duration(seconds: 15));
-      debugPrint('📤 [SIGN-IN LOG] Status: ${response.statusCode}');
-      debugPrint('📱 [SIGN-IN LOG] Device model: $deviceModel');
-      debugPrint('📶 [SIGN-IN LOG] SIM info: $simInfo');
-    } catch (e) {
-      debugPrint('⚠️ [SIGN-IN LOG] Failed: $e');
-    }
-  }
 
   Future<void> fetchAndCacheLocations(String empId, String companyCode) async {
     try {
       final locationUrl = RemoteConfigService.getGeofenceUrl(empId, companyCode);
 
-      final response = await http.get(
-        Uri.parse(locationUrl),
+      final response = await WfApi.legacyGet('geofence', Uri.parse(locationUrl),
         headers: {'Content-Type': 'application/json'},
       ).timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
 
@@ -880,43 +357,6 @@ class LoginRepository extends GetxService {
   String wagerCacheKey(String empId, String companyCode) =>
       '${prefCachedWagers}_${empId}_$companyCode';
 
-  Future<bool> fetchAndCacheWagers(String empId, String companyCode) async {
-    try {
-      final uri = Uri.parse(
-        'http://oracle.metaxperts.net/ords/gps_workforce/wagerdetail/get',
-      ).replace(queryParameters: {
-        'emp_id': empId,
-        'company_code': companyCode,
-      });
-
-      debugPrint('📡 [WAGER CACHE] Fetching: $uri');
-
-      final httpClient = HttpClient()
-        ..badCertificateCallback = (cert, host, port) => true;
-      final ioClient = IOClient(httpClient);
-
-      final response = await ioClient
-          .get(uri, headers: {'Content-Type': 'application/json'})
-          .timeout(const Duration(seconds: 15));
-
-      if (response.statusCode != 200) {
-        debugPrint('⚠️ [WAGER CACHE] Non-200: ${response.statusCode}');
-        return false;
-      }
-
-      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-      final List<dynamic> items = decoded['items'] ?? decoded['data'] ?? [];
-
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(wagerCacheKey(empId, companyCode), jsonEncode(items));
-
-      debugPrint('✅ [WAGER CACHE] Cached ${items.length} wager record(s) for emp=$empId');
-      return true;
-    } catch (e) {
-      debugPrint('⚠️ [WAGER CACHE] Failed (offline?): $e');
-      return false;
-    }
-  }
 
   // ─────────────────────────────────────────────────────────────────────────
   // DAY-WISE SHIFT SCHEDULE
@@ -936,7 +376,7 @@ class LoginRepository extends GetxService {
       String empId, String companyCode) async {
     try {
       final uri = Uri.parse(
-        'http://oracle.metaxperts.net/ords/gps_workforce/shiftdetails/get/',
+        '${WfServer.mobile}/config',
       ).replace(queryParameters: {
         'emp_id': empId,
         'company_code': companyCode,
@@ -944,8 +384,8 @@ class LoginRepository extends GetxService {
 
       debugPrint('📡 [SHIFT SCHEDULE] Fetching: $uri');
 
-      final response = await http
-          .get(uri)
+      final response = await WfApi
+          .legacyGet('shift', uri)
           .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
 
       if (response.statusCode != 200) {
@@ -1011,10 +451,6 @@ class LoginRepository extends GetxService {
     }
   }
 
-  Future<String?> getCachedDepId() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(prefCachedDepId);
-  }
 
   // ─────────────────────────────────────────────────────────────────────────
   // FULL EMPLOYEE DATA LIVE REFRESH
@@ -1027,8 +463,8 @@ class LoginRepository extends GetxService {
       final apiUrl = RemoteConfigService.getLoginApiUrl(companyCode);
       debugPrint('📡 [EMP REFRESH] Fetching: $apiUrl');
 
-      final response = await http
-          .get(Uri.parse(apiUrl))
+      final response = await WfApi
+          .legacyGet('employee', Uri.parse(apiUrl))
           .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
 
       if (response.statusCode != 200) {
@@ -1051,9 +487,10 @@ class LoginRepository extends GetxService {
         final map = item as Map<String, dynamic>;
         final user = LoginModels.fromJson(map);
 
-        final bool idMatches = userIdInt != null
+        final bool idMatches = (userIdInt != null
             ? user.emp_id == userIdInt
-            : user.emp_id.toString() == userId;
+            : user.emp_id.toString() == userId) ||
+            (map['emp_code']?.toString() == userId);
 
         if (!idMatches) continue;
 
@@ -1104,8 +541,8 @@ class LoginRepository extends GetxService {
       final apiUrl = RemoteConfigService.getLoginApiUrl(companyCode);
       debugPrint('📡 [OVERTIME REFRESH] Fetching: $apiUrl');
 
-      final response = await http
-          .get(Uri.parse(apiUrl))
+      final response = await WfApi
+          .legacyGet('employee', Uri.parse(apiUrl))
           .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
 
       if (response.statusCode != 200) {
@@ -1121,9 +558,10 @@ class LoginRepository extends GetxService {
         final map = item as Map<String, dynamic>;
         final user = LoginModels.fromJson(map);
 
-        final bool idMatches = userIdInt != null
+        final bool idMatches = (userIdInt != null
             ? user.emp_id == userIdInt
-            : user.emp_id.toString() == userId;
+            : user.emp_id.toString() == userId) ||
+            (map['emp_code']?.toString() == userId);
 
         if (!idMatches) continue;
 
@@ -1147,13 +585,27 @@ class LoginRepository extends GetxService {
   }
 
   Future<void> checkServerLogout(String empId, String companyCode) async {
+    // v7: the server signed this phone out (another authorized phone signed in,
+    // or the administrator revoked this phone) — sign out here WITHOUT a clock-out.
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(WfApi.kDeviceSignedOut);
+      if (raw != null) {
+        await prefs.remove(WfApi.kDeviceSignedOut);
+        final m = jsonDecode(raw) as Map;
+        await performDeviceSignOut(m['message']?.toString() ?? 'You were signed out on this phone.');
+        return;
+      }
+    } catch (e) {
+      debugPrint('⚠️ [DEVICE SIGN-OUT] $e');
+    }
     try {
       final uri = Uri.parse(
         RemoteConfigService.getLogoutCheckUrl(empId, companyCode),
       );
 
-      final response = await http
-          .get(uri)
+      final response = await WfApi
+          .legacyLogoutCheck(uri)
           .timeout(const Duration(seconds: 10));
 
       if (response.statusCode != 200) {
@@ -1255,8 +707,8 @@ class LoginRepository extends GetxService {
       debugPrint('📡 [LOGOUT UPDATE] PUT calling: $uri');
       debugPrint('📡 [LOGOUT UPDATE] Body: $body');
 
-      final response = await http
-          .put(
+      final response = await WfApi
+          .legacyLogoutAck(
         uri,
         headers: {'Content-Type': 'application/json'},
         body: body,
@@ -1292,7 +744,7 @@ class LoginRepository extends GetxService {
       final DateTime clockOutTime = DateTime.now();
       const String reason = 'auto clockout admin logout';
 
-      await prefs.setBool('isClockedIn', false);
+      await markClockedOut(prefs);   // v9.5: all flags + native service
       await prefs.setString('fastClockOutTime', clockOutTime.toIso8601String());
       await prefs.setDouble('fastClockOutDistance', 0.0);
       await prefs.setString('fastClockOutReason', reason);
@@ -1317,39 +769,33 @@ class LoginRepository extends GetxService {
     }
   }
 
-  /// Removes ONLY the login-session keys. Everything else — pending
-  /// clock-out data, attendance ids, install_id, app_installed_flag, offline
-  /// queues, company code, biometric setup, device flags — survives a
-  /// logout. (A full prefs.clear() here used to delete the pending shift-end
-  /// auto clock-out and make the server think the app data was wiped.)
-  static Future<void> clearSessionKeys(SharedPreferences prefs) async {
-    for (final k in const [
-      prefUserId, prefUserName, prefUserDesignation, 'emp_id', 'geoFencing',
-      prefIsTimekeeper, 'is_crm_enabled', 'is_shop_visit_enabled',
-    ]) {
-      await prefs.remove(k);
-    }
-    await prefs.setBool(prefIsAuthenticated, false);
-  }
 
   static const String prefHandledLogoutTs = 'handled_logout_request_ts';
 
-  Future<void> _performForcedLogout() async {
-    final prefs = await SharedPreferences.getInstance();
-    await clearSessionKeys(prefs);
-    Get.offAll(() => const CodeScreen());
-  }
+  /// §9.3 SIGN_OUT: clock out (admin_signout) — done before this — upload, then end the token on
+  /// the server with what is still on the phone (v10.5, audit 10: before, /auth/sign-out was never sent).
+  Future<void> _performForcedLogout() => WfWipe.signOutAndWipe(
+      message: 'Your administrator signed you out on this phone.', tellServer: true, askUnsent: false);
+
+  /// v7: the server ended this phone's session (401 SIGNED_IN_ELSEWHERE /
+  /// DEVICE_REVOKED). Tracking stops and the phone signs out locally; NO
+  /// clock-out is sent — the attendance session belongs to the employee and
+  /// continues on the other phone (or is closed by HR).
+  static Future<void> performDeviceSignOut(String message) =>
+      // v9.3 (§19.8): stop everything and delete everything of the employee, then the message
+      WfWipe.signOutAndWipe(message: message);
 }
 
-enum LoginStatus { success, notInCompany, wrongPassword, noCompany, networkError, versionMismatch, deviceConflict }
+enum LoginStatus { success, notInCompany, wrongPassword, noCompany, networkError, versionMismatch, deviceConflict, serverMessage }
 
 class LoginResult {
   final LoginStatus status;
   final LoginModels? user;
   final String? companyCode;
   final String? errorMessage;
+  final String? code;   // server error code (v7: DEVICE_NOT_AUTHORIZED / DEVICE_REJECTED)
 
-  LoginResult._({required this.status, this.user, this.companyCode, this.errorMessage});
+  LoginResult._({required this.status, this.user, this.companyCode, this.errorMessage, this.code});
 
   factory LoginResult.success(LoginModels user) =>
       LoginResult._(status: LoginStatus.success, user: user);
@@ -1369,8 +815,13 @@ class LoginResult {
   factory LoginResult.versionMismatch([String? message]) =>
       LoginResult._(status: LoginStatus.versionMismatch, errorMessage: message);
 
-  factory LoginResult.deviceConflict() =>
-      LoginResult._(status: LoginStatus.deviceConflict);
+  /// v7: DEVICE_NOT_AUTHORIZED / DEVICE_REJECTED with the server's message.
+  factory LoginResult.deviceConflict([String? message, String? code]) =>
+      LoginResult._(status: LoginStatus.deviceConflict, errorMessage: message, code: code);
+
+  /// Error text from the new server (Mobile API v1 §4.2).
+  factory LoginResult.serverMessage(String message) =>
+      LoginResult._(status: LoginStatus.serverMessage, errorMessage: message);
 
   bool get isSuccess => status == LoginStatus.success;
 }

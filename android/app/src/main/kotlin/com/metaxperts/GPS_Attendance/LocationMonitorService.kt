@@ -31,14 +31,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import android.Manifest
 
-import org.eclipse.paho.client.mqttv3.IMqttActionListener
-import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken
-import org.eclipse.paho.client.mqttv3.IMqttToken
-import org.eclipse.paho.client.mqttv3.MqttAsyncClient
-import org.eclipse.paho.client.mqttv3.MqttCallback
-import org.eclipse.paho.client.mqttv3.MqttConnectOptions
-import org.eclipse.paho.client.mqttv3.MqttMessage
-import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -67,8 +59,11 @@ class LocationMonitorService : Service() {
     private val CHECK_INTERVAL    = 2000L
     private val GPS_PUBLISH_MS    = 5000L
 
+    /** This build talks only to the new server (Mobile API v1): no native uploads to the old servers. */
+    private val WF_NEW_SERVER = true
+
     private val HTTP_POST_MS  = 3 * 60 * 1000L
-    private val HTTP_POST_URL = "http://oracle.metaxperts.net/ords/gps_workforce/emplocation/post/"
+    private val HTTP_POST_URL = ""   // v7: old server removed — nothing is sent there (WF_NEW_SERVER / NEW_SERVER_ONLY)
 
     // ✅ FIX #1: Increased capture interval from 1s → 10s to reduce polyline noise
     // ✅ NEW: BULK_CAPTURE_MS ab constant nahi — DYNAMIC, server-driven interval
@@ -79,7 +74,7 @@ class LocationMonitorService : Service() {
     private val PREF_GPS_INTERVAL_SECONDS_KEY = "gps_post_interval_seconds"
     private val BULK_POST_MS    = 30_000L   // was 10_000L — less network spam
     //    private val BULK_POST_URL   = "http://103.149.33.102:8001/location/bulk"
-    private val BULK_POST_URL   = "http://103.120.70.171:8001/location/bulk"
+    private val BULK_POST_URL   = ""   // v7: old server removed — nothing is sent there (WF_NEW_SERVER / NEW_SERVER_ONLY)
 
     // ✅ FIX #3: Accuracy filter — skip poor GPS readings
     private val MIN_ACCURACY_METERS  = 50f    // skip if GPS accuracy worse than 50m
@@ -90,11 +85,8 @@ class LocationMonitorService : Service() {
     // ✅ FIX #5: Offline persistence file name
     private val OFFLINE_BUFFER_FILE = "bulk_location_offline.json"
 
-    //    private val MQTT_HOST = "103.149.33.102"
-    private val MQTT_HOST = "103.120.70.171"
-    private val MQTT_PORT = 1883
-
-    private val mqttTopic get() = "gps/$companyCode/$deviceId"
+    // v10.3 (D-101): the old native MQTT client (Paho, tcp://…:1883) is removed. The live feed is
+    // Dart's WfLive (HTTPS or our own broker, chosen by the server in /config.network).
 
     private val PREFS_NAME             = "FlutterSharedPreferences"
 
@@ -137,6 +129,7 @@ class LocationMonitorService : Service() {
     private var lastLat      = 0.0
     private var lastLon      = 0.0
     private var lastAccuracy = 0f
+    private var lastIsMock   = false
     private var lastSpeed    = 0f
     private var lastHeartbeatTime: Long = 0
     private var locationManager: LocationManager? = null
@@ -149,9 +142,6 @@ class LocationMonitorService : Service() {
     // ✅ Break end notification — track which break end time we already notified for
     private var lastBreakEndNotifiedTime = ""
 
-    private var mqttClient: MqttAsyncClient? = null
-    private var isMqttConnected = false
-    private var isConnecting    = false
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -170,13 +160,13 @@ class LocationMonitorService : Service() {
     // 30s loop and onTaskRemoved can never overlap into a double-drain.
     private val isSqliteDraining = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    private val FAKE_GPS_API         = "http://oracle.metaxperts.net/ords/gps_workforce/fakegps/post/"
+    private val FAKE_GPS_API         = ""   // v7: old server removed — nothing is sent there (WF_NEW_SERVER / NEW_SERVER_ONLY)
     private var lastFakeGpsReportTime: Long = 0
     private val FAKE_GPS_COOLDOWN_MS = 30_000L
 
     // ── Dead Zone Detection ─────────────────────────────────────────────────
     // ✅ Confirmed live endpoint — inserts into APP_EMP_DEADZONE_TRACKING
-    private val DEAD_ZONE_API                = "http://oracle.metaxperts.net/ords/gps_workforce/deadzone/post/"
+    private val DEAD_ZONE_API                = ""   // v7: old server removed — nothing is sent there (WF_NEW_SERVER / NEW_SERVER_ONLY)
     private val DEAD_ZONE_THRESHOLD_MS       = 60_000L        // no usable fix for 60s → dead zone
     private val DEAD_ZONE_REPORT_COOLDOWN_MS = 5 * 60_000L    // re-report every 5min while it persists
     private val DEAD_ZONE_OFFLINE_FILE       = "dead_zone_offline.json"
@@ -420,17 +410,8 @@ class LocationMonitorService : Service() {
         super.onCreate()
         handler = Handler(Looper.getMainLooper())
 
-        try {
-            val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
-            wakeLock = pm.newWakeLock(
-                android.os.PowerManager.PARTIAL_WAKE_LOCK,
-                "GPS_Workforce_Monitor:MqttBgLock"
-            )
-            wakeLock?.acquire()
-            android.util.Log.d("LocationMonitor", "✅ PARTIAL_WAKE_LOCK acquired")
-        } catch (e: Exception) {
-            android.util.Log.e("LocationMonitor", "WakeLock acquire failed: ${e.message}")
-        }
+        // v10.5 (audit 12): no permanent PARTIAL_WAKE_LOCK — the foreground service keeps the
+        // process alive and the exact alarm wakes it for the automatic clock-out
 
         registerShutdownReceiver()
         registerReceivers()
@@ -467,7 +448,7 @@ class LocationMonitorService : Service() {
         }
 
         android.util.Log.d("LocationMonitor",
-            "identity → deviceId=$deviceId  company=$companyCode  emp=$empName  topic=$mqttTopic")
+            "identity → deviceId=$deviceId  company=$companyCode  emp=$empName")
         android.util.Log.d("LocationMonitor",
             "⚙️ [CONFIG] BULK_CAPTURE=${getDynamicCaptureIntervalMs()}ms(dynamic)  BULK_POST=${BULK_POST_MS}ms  " +
                     "MIN_ACCURACY=${MIN_ACCURACY_METERS}m  DISTANCE_FILTER=DISABLED(stationary safe)")
@@ -494,24 +475,16 @@ class LocationMonitorService : Service() {
             val clk = prefs.getBoolean(KEY_IS_CLOCKED_IN, false)
             val frz = prefs.getBoolean(KEY_IS_TIMER_FROZEN, false)
 
-            // ✅ FIX: Overtime user — agar re-clock-in ke baad alarm fire hua to ignore karo.
-            // shift_end_clockout_done_date aaj ki date hai matlab shift-end clockout ho chuka tha,
-            // phir user ne dobara clock-in kiya — yeh overtime session hai, alarm fire nahi hona chahiye.
-            val overtime = prefString(prefs, "flutter.cached_overtime").lowercase()
-            val isOvertimeUser = overtime == "yes" || overtime == "y" || overtime == "true" || overtime == "1"
-            if (isOvertimeUser) {
-                val savedDate = prefString(prefs, "flutter.shift_end_clockout_done_date")
-                val todayDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                if (savedDate == todayDate) {
-                    android.util.Log.d("LocationMonitor",
-                        "⏰ [SHIFT END ALARM] Overtime re-clock-in detected — alarm ignored (shift_end_clockout_done_date=today)")
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
+            // v10.5 (audit 11): an alarm left from an earlier session / deadline is ignored
+            val deadlineNow = autoClockOutAt(prefs)
+            if (deadlineNow <= 0L || System.currentTimeMillis() < deadlineNow - 60_000L) {
+                android.util.Log.d("LocationMonitor", "⏰ [SHIFT END ALARM] no deadline due — ignored")
+                stopSelf()
+                return START_NOT_STICKY
             }
 
             if (clk && !frz) {
-                handler.postDelayed({ handleCriticalEvent("System Clockout - Shift End") }, 300)
+                handler.postDelayed({ handleCriticalEvent(autoClockOutReason(prefs)) }, 300)
             } else {
                 android.util.Log.d("LocationMonitor", "⏰ [SHIFT END ALARM] Already clocked out — ignoring")
                 stopSelf()
@@ -553,7 +526,6 @@ class LocationMonitorService : Service() {
                 return START_STICKY
             }
             startLocationUpdates()
-            connectMqtt()
             // ✅ BACKGROUND ALARM FIX: Schedule exact AlarmManager alarm at shift end time
             scheduleShiftEndAlarm()
 //            IntervalSelfieAlarmReceiver.scheduleAll(applicationContext)
@@ -564,14 +536,6 @@ class LocationMonitorService : Service() {
     }
 
     private fun startMonitoring() {
-        // ✅ FIX: startMonitoring() is called from onStartCommand(), which Android
-        // re-invokes on every startService() call (clock-in, geofence-restart alarm,
-        // boot receiver, etc). Previously none of these runnables were cancelled
-        // before being reassigned/rescheduled below, so every re-entry into
-        // onStartCommand() left the OLD loop still alive alongside the NEW one —
-        // stacking duplicate checkRunnable / gpsRunnable / httpPostRunnable /
-        // bulkCaptureRunnable / bulkPostRunnable loops that all fire independently.
-        // Cancel every existing instance first so onStartCommand() is idempotent.
         checkRunnable.let { handler.removeCallbacks(it) }
         gpsRunnable.let { handler.removeCallbacks(it) }
         httpPostRunnable?.let { handler.removeCallbacks(it) }
@@ -588,10 +552,7 @@ class LocationMonitorService : Service() {
         gpsRunnable = object : Runnable {
             override fun run() {
                 if (isDestroyed) return
-                if (isClockedIn && isMqttConnected && (lastLat != 0.0 || lastLon != 0.0)) {
-                    publishLocationViaMqtt()
-                }
-                handler.postDelayed(this, GPS_PUBLISH_MS)
+                // v10.3: nothing to publish here any more (the native MQTT client was removed)
             }
         }
         handler.postDelayed(gpsRunnable, GPS_PUBLISH_MS)
@@ -635,9 +596,8 @@ class LocationMonitorService : Service() {
                 val p = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val clocked = p.getBoolean(KEY_IS_CLOCKED_IN, false)
                 val frozen  = p.getBoolean(KEY_IS_TIMER_FROZEN, false)
-                if (clocked && !frozen) {
-                    captureBulkLocationSnapshot()
-                }
+                // v10.5 (audit 12): ONE tracker — points are recorded only by the app's
+                // LocationBulkTracker (also in the shift foreground service). No native capture.
                 if (!isDestroyed) handler.postDelayed(this, getDynamicCaptureIntervalMs())
             }
         }
@@ -664,8 +624,6 @@ class LocationMonitorService : Service() {
         }
         handler.postDelayed(bulkPostRunnable!!, BULK_POST_MS)
 
-        startMqttWatchdog()
-        startHeartbeatWatchdog()
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -698,130 +656,6 @@ class LocationMonitorService : Service() {
     //    Fix #12: Flutter foreground check — no duplicate records
     //    Fix: Comprehensive debug logs for every decision
     // ══════════════════════════════════════════════════════════════════════════
-    private fun captureBulkLocationSnapshot() {
-        // ✅ FIX #12: Flutter app foreground mein hai — wo SQLite-first se handle kar raha hai
-        // Kotlin ka bulk capture skip karo taake server pe duplicate records na jayein
-        if (isFlutterAppForeground()) {
-            android.util.Log.d("LocationMonitor",
-                "⏭️ [BULK] Flutter active (foreground) — Kotlin capture skipped (Flutter handles it)")
-            return
-        }
-
-        try {
-            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-            var lat = if (lastLat != 0.0) lastLat else 0.0
-            var lng = if (lastLon != 0.0) lastLon else 0.0
-            var accuracy = lastAccuracy
-
-            // Fallback to last known location if live location not yet received
-            if (lat == 0.0 && lng == 0.0) {
-                try {
-                    val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-                        listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER).forEach { provider ->
-                            if (lat != 0.0 || lng != 0.0) return@forEach
-                            val loc = lm.getLastKnownLocation(provider)
-                            if (loc != null) {
-                                lat      = loc.latitude
-                                lng      = loc.longitude
-                                accuracy = loc.accuracy
-                                android.util.Log.d("LocationMonitor",
-                                    "📡 [BULK] Using lastKnownLocation from $provider: lat=$lat lng=$lng acc=${accuracy}m")
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-
-            // ✅ FIX: Skip if invalid coordinates
-            // lat == 0.0 check kafi nahi — ColorOS/OnePlus Double.MIN_VALUE (5e-324) return karta hai
-            // jo == 0.0 se match nahi karta lekin practically zero hai — global range + near-zero check
-            if (lat !in -90.0..90.0 || lng !in -180.0..180.0 ||
-                (lat > -0.001 && lat < 0.001 && lng > -0.001 && lng < 0.001)) {
-                android.util.Log.w("LocationMonitor",
-                    "⚠️ [BULK] SKIP — invalid coordinate (possible GPS suspend/Double.MIN_VALUE): lat=$lat lng=$lng")
-                return
-            }
-
-            // ✅ FIX #2: Accuracy filter — skip poor GPS readings
-            // accuracy == 0f bhi invalid hai (Android ne accuracy set nahi ki) — skip karo
-            if (accuracy == 0f || accuracy > MIN_ACCURACY_METERS) {
-                android.util.Log.w("LocationMonitor",
-                    "⚠️ [BULK] SKIP — poor GPS accuracy: ${accuracy}m (threshold: ${MIN_ACCURACY_METERS}m)")
-                return
-            }
-
-            // ✅ FIX #11: Distance filter removed — stationary users ka data bhi capture ho
-            // prevBulkLat/Lng still tracked for logging purposes only
-            if (prevBulkLat != 0.0 && prevBulkLng != 0.0) {
-                val distanceResults = FloatArray(1)
-                Location.distanceBetween(prevBulkLat, prevBulkLng, lat, lng, distanceResults)
-                val movedMeters = distanceResults[0]
-                android.util.Log.d("LocationMonitor",
-                    "📏 [BULK] Distance from last point: ${movedMeters.toInt()}m — recording (distance filter disabled)")
-            }
-
-            // Update previous position
-            prevBulkLat = lat
-            prevBulkLng = lng
-
-            val userId = firstNonEmptyPref(prefs, listOf("flutter.user_id", "user_id", "flutter.emp_id", "emp_id"))
-                .ifEmpty { deviceId }
-
-            val bookerName = firstNonEmptyPref(prefs, listOf("flutter.booker_name", "booker_name", "flutter.emp_name", "emp_name"))
-                .ifEmpty { empName }
-
-            val designation = firstNonEmptyPref(prefs, listOf(
-                "flutter.cached_designation",
-                "flutter.userDesignation",
-                "userDesignation",
-                "designation",
-                "flutter.designation",
-                "job",
-                "role"
-            )).ifEmpty { "GPS" }
-
-            val company = firstNonEmptyPref(prefs, listOf("flutter.company_code", "company_code"))
-                .ifEmpty { companyCode }
-
-            // ✅ FIX: Validate required fields before recording
-            if (userId.isEmpty()) {
-                android.util.Log.w("LocationMonitor", "⚠️ [BULK] SKIP — user_id is empty")
-                return
-            }
-
-            val now  = Date()
-            val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(now)
-            val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(now)
-            val locationTrackingId = "KT-${userId}-${now.time}"  // KT prefix = Kotlin source
-
-            val snap = JSONObject().apply {
-                put("locationtracking_id", locationTrackingId)
-                put("locationtracking_date", dateStr)
-                put("locationtracking_time", timeStr)
-                put("user_id", userId)
-                put("lat_in", lat)
-                put("lng_in", lng)
-                put("booker_name", bookerName)
-                put("designation", designation)
-                put("posted", false)
-                put("company_code", company)
-            }
-
-            synchronized(bulkLocationBuffer) {
-                bulkLocationBuffer.add(snap)
-                android.util.Log.d("LocationMonitor",
-                    "✅ [BULK] Buffered #${bulkLocationBuffer.size} | " +
-                            "user=$userId lat=$lat lng=$lng acc=${accuracy}m " +
-                            "date=$dateStr time=$timeStr")
-            }
-
-        } catch (e: Exception) {
-            android.util.Log.e("LocationMonitor", "❌ [BULK] captureBulkLocationSnapshot error: ${e.message}")
-        }
-    }
-
     // ══════════════════════════════════════════════════════════════════════════
     // ✅ BULK POST — FIXED VERSION
     //    Fix #4: Load offline saved records from disk and merge before posting
@@ -829,6 +663,15 @@ class LocationMonitorService : Service() {
     //    Fix: Comprehensive request/response logging
     // ══════════════════════════════════════════════════════════════════════════
     private fun postBulkLocationToApi() {
+        // New server: nothing is posted from native code. Records saved by an older
+        // version of this service move into the SQLite queue once.
+        try {
+            val leftover = synchronized(bulkLocationBuffer) { bulkLocationBuffer.toList().also { bulkLocationBuffer.clear() } } + loadAndClearOfflineBuffer()
+            if (leftover.isNotEmpty()) WfNative.insertLegacyRecords(applicationContext, leftover)
+        } catch (e: Exception) {
+            android.util.Log.e("LocationMonitor", "❌ [BULK] move to SQLite failed: ${e.message}")
+        }
+        if (WF_NEW_SERVER) return
         try {
             // Take current in-memory snapshot
             val inMemorySnapshot = synchronized(bulkLocationBuffer) {
@@ -925,6 +768,10 @@ class LocationMonitorService : Service() {
     // to absorb the rare transition-moment overlap.
     // ══════════════════════════════════════════════════════════════════════════
     private fun drainFlutterSqliteBulk(triggerReason: String) {
+        // New server: the Dart tracker (with the sign-in token) uploads the SQLite queue.
+        // Draining it here sent the points to the old server and marked them posted,
+        // so they never reached the new one.
+        if (WF_NEW_SERVER) return
         // Foreground → Flutter owns the drain. Skip here.
         if (isFlutterAppForeground()) return
         if (!isNetworkAvailable()) return
@@ -1075,60 +922,8 @@ class LocationMonitorService : Service() {
     }
 
     // ══════════════════════════════════════════════════════════════════════════
-    // MQTT + WATCHDOGS (unchanged)
+    // (v10.3: the MQTT + heartbeat watchdogs were removed with the native MQTT client)
     // ══════════════════════════════════════════════════════════════════════════
-
-    private fun startMqttWatchdog() {
-        // ✅ FIX: same re-entry bug — cancel any previous loop before starting a new one.
-        watchdogRunnable?.let { handler.removeCallbacks(it) }
-        var consecutiveFailures = 0
-        watchdogRunnable = object : Runnable {
-            override fun run() {
-                if (isDestroyed) return
-                val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                val clocked = prefs.getBoolean(KEY_IS_CLOCKED_IN, false)
-                val frozen = prefs.getBoolean(KEY_IS_TIMER_FROZEN, false)
-                if (clocked && !frozen) {
-                    if (!isMqttConnected && !isConnecting && isNetworkAvailable()) {
-                        consecutiveFailures++
-                        android.util.Log.d("LocationMonitor",
-                            "🔁 [WATCHDOG] MQTT not connected — Attempt #$consecutiveFailures")
-                        connectMqtt()
-                    } else if (isMqttConnected) {
-                        consecutiveFailures = 0
-                    }
-                } else {
-                    consecutiveFailures = 0
-                }
-                if (!isDestroyed) handler.postDelayed(this, 15_000L)
-            }
-        }
-        handler.postDelayed(watchdogRunnable!!, 15_000L)
-    }
-
-    private fun startHeartbeatWatchdog() {
-        // ✅ FIX: same re-entry bug — cancel any previous loop before starting a new one.
-        heartbeatRunnable?.let { handler.removeCallbacks(it) }
-        heartbeatRunnable = object : Runnable {
-            override fun run() {
-                if (isDestroyed) return
-                val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                val clocked = prefs.getBoolean(KEY_IS_CLOCKED_IN, false)
-                val frozen = prefs.getBoolean(KEY_IS_TIMER_FROZEN, false)
-                if (clocked && !frozen) {
-                    val now = System.currentTimeMillis()
-                    if (now - lastHeartbeatTime > 12_000L) {
-                        lastHeartbeatTime = now
-                        if (isMqttConnected && (lastLat != 0.0 || lastLon != 0.0)) {
-                            publishLocationViaMqtt()
-                        }
-                    }
-                }
-                if (!isDestroyed) handler.postDelayed(this, 5_000L)
-            }
-        }
-        handler.postDelayed(heartbeatRunnable!!, 5_000L)
-    }
 
     // ══════════════════════════════════════════════════════════════════════════
     // CRITICAL EVENT / CLOCKOUT DETECTION (unchanged)
@@ -1169,69 +964,18 @@ class LocationMonitorService : Service() {
         val hour   = calendar.get(java.util.Calendar.HOUR_OF_DAY)
         val minute = calendar.get(java.util.Calendar.MINUTE)
 
-        if (hour == 23 && minute == 58) {
-            // 🌙 NIGHT SHIFT FIX: Night shift workers ke liye midnight clockout skip karo.
-            // flutter.cached_shift_type login pe save hoti hai (login_repository.dart → _detectShiftType).
-            val shiftType   = prefString(prefs, "flutter.cached_shift_type")
-            val isNightShift = shiftType.equals("Night Shift", ignoreCase = true)
-            if (isNightShift) {
-                android.util.Log.d("LocationMonitor",
-                    "🌙 [MIDNIGHT] Night shift user — midnight clockout skipped (shift_type=$shiftType)")
-            } else {
-                val currentTime = System.currentTimeMillis()
-                if (currentTime - lastEventTime > 60000) {
-                    lastEventTime   = currentTime
-                    lastEventReason = "System Clockout - Midnight Time"
-                    handleCriticalEvent("System Clockout - Midnight Time")
-                    return
-                }
+        // v10.5 (audit 11): the ONE automatic clock-out — the deadline the app computed from
+        // /config (autoClockOut + shifts[], WfShiftClock). No 23:58 rule, no cached_end_time wall
+        // clock: night shifts end at their real end, overtime sessions have no shift-end deadline.
+        val deadline = autoClockOutAt(prefs)
+        if (deadline > 0L && System.currentTimeMillis() >= deadline) {
+            val currentTime = System.currentTimeMillis()
+            if (currentTime - lastEventTime > 60000 && lastEventReason != "auto_deadline") {
+                lastEventTime   = currentTime
+                lastEventReason = "auto_deadline"
+                handleCriticalEvent(autoClockOutReason(prefs))
+                return
             }
-        }
-
-        val cachedEndTime = prefString(prefs, "flutter.cached_end_time")
-        if (cachedEndTime.isNotEmpty()) {
-            try {
-                val parsed = parseTimeTo24h(cachedEndTime)
-                if (parsed != null) {
-                    val endTotalMin = parsed.first * 60 + parsed.second
-                    val nowTotalMin = hour * 60 + minute
-
-                    // 🌙 NIGHT SHIFT FIX: Night shift pe evening side (hour >= 12) mein
-                    // shift-end check kabhi fire mat karo. End time (e.g. 02:00) sirf
-                    // midnight ke baad (hour < 12) check honi chahiye.
-                    val shiftTypeKt  = prefString(prefs, "flutter.cached_shift_type")
-                    val isNightShiftKt = shiftTypeKt.equals("Night Shift", ignoreCase = true)
-                    if (isNightShiftKt && hour >= 12) {
-                        android.util.Log.d("LocationMonitor",
-                            "🌙 [SHIFT END] Night shift — evening side (hour=$hour) — shift-end check skipped")
-                        // Continue to other checks, do not fire shift-end clockout
-                    } else {
-                        val diffMin     = nowTotalMin - endTotalMin
-                        if (diffMin in 0..480) {
-                            // ✅ FIX: Overtime user — agar aaj ka shift-end clockout already ho chuka hai
-                            // (re-clock-in ke baad wala case) to dobara auto-clockout mat karo.
-                            val overtime = prefString(prefs, "flutter.cached_overtime").lowercase()
-                            val isOvertimeUser = overtime == "yes" || overtime == "y" || overtime == "true" || overtime == "1"
-                            if (isOvertimeUser) {
-                                val savedDate = prefString(prefs, "flutter.shift_end_clockout_done_date")
-                                val todayDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                                if (savedDate == todayDate) {
-                                    android.util.Log.d("LocationMonitor",
-                                        "⏰ [SHIFT END] Overtime user — clockout already done today — skipping (re-clock-in protected)")
-                                    return
-                                }
-                            }
-                            val currentTime = System.currentTimeMillis()
-                            if (currentTime - lastEventTime > 60000 && lastEventReason != "System Clockout - Shift End") {
-                                lastEventTime   = currentTime
-                                lastEventReason = "System Clockout - Shift End"
-                                handleCriticalEvent("System Clockout - Shift End")
-                                return
-                            }
-                        }
-                    }
-                }
-            } catch (_: Exception) {}
         }
 
         val currentLocationEnabled   = isLocationEnabled()
@@ -1282,9 +1026,11 @@ class LocationMonitorService : Service() {
             isDeadZone = false
         }
 
+        // v10.3 (§22.4): the ONE notification text comes from Dart (WfStatus):
+        // "On duty" / "Travelling · <reason>" + "Tracking every 30 s · N waiting"
         val status = if (currentLocationEnabled && currentPermissionGranted) {
-            val base = "Monitoring | MQTT: ${if (isMqttConnected) "●" else "○"} | Buf:${bulkLocationBuffer.size}"
-            if (isDeadZone) "$base | ⚠️ DeadZone" else base
+            val base = prefs.getString("flutter.wf_status_text", null) ?: "Tracking on"
+            if (isDeadZone) "$base · ⚠️ No GPS signal" else base
         } else {
             "Issue detected - Processing..."
         }
@@ -1301,11 +1047,12 @@ class LocationMonitorService : Service() {
         IntervalSelfieAlarmReceiver.cancelAll(applicationContext)
 
         val editor    = prefs.edit()
-        val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).format(Date())
+        val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
 
         editor.putBoolean(KEY_HAS_CRITICAL_EVENT, true)
         editor.putBoolean(KEY_IS_TIMER_FROZEN, true)
         editor.putString(KEY_EVENT_TIMESTAMP, timestamp)
+        editor.putString("flutter.event_at_utc", WfNative.utcNow())   // v10.6 (audit 2): the exact instant, UTC ISO
         editor.putString(KEY_EVENT_REASON, reason)
         editor.putBoolean(KEY_IS_CLOCKED_IN, false)
         editor.putBoolean("flutter.pending_gpx_close", true)
@@ -1324,15 +1071,6 @@ class LocationMonitorService : Service() {
         editor.putString("flutter.fastClockOutReason", reason)
         editor.putBoolean("flutter.hasFastClockOutData", true)
         editor.putBoolean("flutter.clockOutPending", true)
-
-        // ✅ FIX: Shift-end clockout hone pe aaj ki date save karo — overtime users ke liye
-        // re-clock-in ke baad dobara auto-clockout nahi hoga.
-        if (reason == "System Clockout - Shift End") {
-            val todayDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-            editor.putString("flutter.shift_end_clockout_done_date", todayDate)
-            android.util.Log.d("LocationMonitor",
-                "⏰ [SHIFT END] shift_end_clockout_done_date saved: $todayDate")
-        }
 
         val clockInTime = prefs.getString("flutter.clockInTime", "") ?: ""
 
@@ -1380,7 +1118,7 @@ class LocationMonitorService : Service() {
             var travelElapsed = "00:00:00"
             try {
                 if (travelStartStr.isNotEmpty()) {
-                    val sdf   = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault())
+                    val sdf   = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
                     val start = sdf.parse(travelStartStr)
                     if (start != null) {
                         val elapsedSec = ((Date().time - start.time) / 1000).toInt()
@@ -1443,7 +1181,6 @@ class LocationMonitorService : Service() {
             }
         }
 
-        disconnectMqtt()
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
         stopSelf()
     }
@@ -1575,7 +1312,7 @@ class LocationMonitorService : Service() {
                 .notify(SELFIE_NOTIF_BASE, notification)
 
             android.util.Log.d("LocationMonitor",
-                "📸 [SELFIE NOTIF] Immediate selfie reminder shown at ${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())}")
+                "📸 [SELFIE NOTIF] Immediate selfie reminder shown at ${SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())}")
             // ── POST notification log to API (offline-safe) ───────────────
             NotificationApiLogger.log(this, "Attendance Selfie")
         } catch (e: Exception) {
@@ -1624,11 +1361,11 @@ class LocationMonitorService : Service() {
                     lastLon      = locLng
                     lastAccuracy = loc.accuracy
                     lastSpeed    = loc.speed
+                    @Suppress("DEPRECATION")
+                    lastIsMock   = loc.isFromMockProvider
                     lastHeartbeatTime = System.currentTimeMillis()
                     // ✅ Dead zone tracking — only usable (within accuracy threshold) fixes reset the clock
                     if (loc.accuracy in 0f..MIN_ACCURACY_METERS) lastGoodFixTime = lastHeartbeatTime
-                    android.util.Log.d("LocationMonitor",
-                        "📍 [GPS] lat=$lastLat lng=$lastLon acc=${lastAccuracy}m spd=${lastSpeed}")
                     if (loc.isFromMockProvider) checkAndReportFakeGps(loc)
                 }
                 @Deprecated("Deprecated")
@@ -1707,89 +1444,8 @@ class LocationMonitorService : Service() {
         gnssStatusCallback = null
     }
 
-    // ══════════════════════════════════════════════════════════════════════════
-    // MQTT (unchanged)
-    // ══════════════════════════════════════════════════════════════════════════
-
-    private fun connectMqtt() {
-        if (isMqttConnected || isConnecting || !isNetworkAvailable()) return
-        isConnecting = true
-
-        handler.postDelayed({
-            if (isConnecting && !isMqttConnected && !isDestroyed) {
-                isConnecting = false
-                safeCloseClient()
-            }
-        }, 15_000L)
-
-        try {
-            val clientId = "android_bg_${System.currentTimeMillis()}"
-            android.util.Log.d("LocationMonitor",
-                "Connecting tcp://$MQTT_HOST:$MQTT_PORT id=$clientId topic=$mqttTopic")
-
-            safeCloseClient()
-
-            mqttClient = MqttAsyncClient(
-                "tcp://$MQTT_HOST:$MQTT_PORT", clientId, MemoryPersistence()
-            )
-
-            mqttClient?.setCallback(object : MqttCallback {
-                override fun connectionLost(cause: Throwable?) {
-                    isMqttConnected = false
-                    isConnecting    = false
-                    android.util.Log.d("LocationMonitor", "Connection lost: ${cause?.message}")
-                }
-                override fun messageArrived(topic: String?, message: MqttMessage?) {}
-                override fun deliveryComplete(token: IMqttDeliveryToken?) {}
-            })
-
-            val opts = MqttConnectOptions().apply {
-                isCleanSession       = true
-                keepAliveInterval    = 30
-                connectionTimeout    = 15
-                isAutomaticReconnect = false
-            }
-
-            mqttClient?.connect(opts, null, object : IMqttActionListener {
-                override fun onSuccess(asyncActionToken: IMqttToken?) {
-                    if (isDestroyed) {            // ✅ FIX: service already stopped
-                        isConnecting = false
-                        safeCloseClient()
-                        return
-                    }
-                    isMqttConnected   = true
-                    isConnecting      = false
-                    lastHeartbeatTime = System.currentTimeMillis()
-                    android.util.Log.d("LocationMonitor", "✅ MQTT Connected! topic=$mqttTopic")
-                    updateNotification("Online | GPS → $mqttTopic", false)
-                }
-                override fun onFailure(asyncActionToken: IMqttToken?, exception: Throwable?) {
-                    isMqttConnected = false
-                    isConnecting    = false
-                    android.util.Log.d("LocationMonitor", "Connect failed: ${exception?.message}")
-                }
-            })
-        } catch (e: Exception) {
-            isMqttConnected = false
-            isConnecting    = false
-        }
-    }
-
-    private fun publishLocationViaMqtt() {
-        if (!isMqttConnected || (lastLat == 0.0 && lastLon == 0.0)) return
-        try {
-            val payload = buildPayload()
-            val msg     = MqttMessage(payload.toByteArray(Charsets.UTF_8))
-            msg.qos     = 1
-            mqttClient?.publish(mqttTopic, msg)
-            lastHeartbeatTime = System.currentTimeMillis()
-        } catch (e: Exception) {
-            isMqttConnected = false
-        }
-    }
-
     private fun buildPayload(): String {
-        val ts = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.getDefault()).format(Date())
+        val ts = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(Date())
         return JSONObject().apply {
             put("device_id",    deviceId)
             put("company_code", companyCode)
@@ -1807,6 +1463,7 @@ class LocationMonitorService : Service() {
     }
 
     private fun postLocationToApi() {
+        if (WF_NEW_SERVER) return   // old emplocation/post (3-minute tracker) removed (Mobile API §8.1)
         try {
             val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val empIdKeys = listOf(
@@ -1869,7 +1526,7 @@ class LocationMonitorService : Service() {
                         }
                     } catch (_: Exception) {}
 
-                    val trackDate = SimpleDateFormat("dd-MM-yyyy HH:mm:ss", Locale.getDefault()).format(Date())
+                    val trackDate = SimpleDateFormat("dd-MM-yyyy HH:mm:ss", Locale.US).format(Date())
                     val json = JSONObject().apply {
                         put("lat", snapLat); put("lng", snapLon); put("emp_id", snapEmp)
                         put("emp_name", snapName); put("company_code", snapCo)
@@ -1897,12 +1554,18 @@ class LocationMonitorService : Service() {
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val empId = prefString(prefs, "emp_id")
-        val detectedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).format(Date())
+        val detectedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
         val json = JSONObject().apply {
             put("emp_id", empId); put("emp_name", empName); put("company_code", companyCode)
             put("latitude", loc.latitude); put("longitude", loc.longitude); put("detected_at", detectedAt)
         }.toString()
 
+        if (WF_NEW_SERVER) {
+            WfNative.enqueueEvent(applicationContext, "FAKE_GPS", JSONObject().apply {
+                put("fakeLat", loc.latitude); put("fakeLng", loc.longitude); put("source", "native")
+            }, loc.latitude, loc.longitude)
+            return
+        }
         Thread {
             try {
                 val conn = (URL(FAKE_GPS_API).openConnection() as HttpURLConnection).apply {
@@ -1929,7 +1592,7 @@ class LocationMonitorService : Service() {
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val empId = prefString(prefs, "emp_id")
-        val detectedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).format(Date())
+        val detectedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
         val record = JSONObject().apply {
             put("emp_id", empId); put("emp_name", empName); put("company_code", companyCode)
             put("last_lat", lastLat); put("last_lon", lastLon)
@@ -1940,6 +1603,13 @@ class LocationMonitorService : Service() {
 
         android.util.Log.w("LocationMonitor",
             "⚠️ [DEAD ZONE] No usable GPS fix for ${durationMs / 1000}s — reporting to server")
+
+        if (WF_NEW_SERVER) {
+            WfNative.enqueueEvent(applicationContext, "DEAD_ZONE", JSONObject().apply {
+                put("seconds", durationMs / 1000); put("lastLat", lastLat); put("lastLng", lastLon)
+            }, lastLat, lastLon)
+            return
+        }
 
         if (!isNetworkAvailable()) {
             saveDeadZoneOffline(record)
@@ -1991,6 +1661,28 @@ class LocationMonitorService : Service() {
      * On success the file is cleared; on failure records are re-saved for the next attempt.
      */
     private fun flushDeadZoneOffline() {
+        if (WF_NEW_SERVER) {
+            // events saved by an older version → the outbox, once
+            try {
+                val file = File(filesDir, DEAD_ZONE_OFFLINE_FILE)
+                if (file.exists()) {
+                    val content = file.readText().trim()
+                    if (content.isNotEmpty()) {
+                        val array = JSONArray(content)
+                        for (i in 0 until array.length()) {
+                            val r = array.getJSONObject(i)
+                            WfNative.enqueueEvent(applicationContext, "DEAD_ZONE", JSONObject().apply {
+                                put("seconds", r.optLong("duration_seconds")); put("lastLat", r.optDouble("last_lat")); put("lastLng", r.optDouble("last_lon"))
+                            }, r.optDouble("last_lat"), r.optDouble("last_lon"))
+                        }
+                    }
+                    file.delete()
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("LocationMonitor", "❌ [DEAD ZONE] move to outbox failed: ${e.message}")
+            }
+            return
+        }
         Thread {
             try {
                 val file = File(filesDir, DEAD_ZONE_OFFLINE_FILE)
@@ -2034,17 +1726,6 @@ class LocationMonitorService : Service() {
         }.start()
     }
 
-    private fun disconnectMqtt() {
-        try { if (mqttClient?.isConnected == true) mqttClient?.disconnect() } catch (_: Exception) {}
-        isMqttConnected = false
-        safeCloseClient()
-    }
-
-    private fun safeCloseClient() {
-        try { mqttClient?.close() } catch (_: Exception) {}
-        mqttClient = null
-    }
-
     private fun isNetworkAvailable(): Boolean {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val nw = cm.activeNetwork ?: return false
@@ -2060,11 +1741,8 @@ class LocationMonitorService : Service() {
                 .build()
             networkCallback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    android.util.Log.d("LocationMonitor", "✅ Network available — reconnecting MQTT + flushing offline buffer")
+                    android.util.Log.d("LocationMonitor", "✅ Network available — flushing offline buffer")
                     handler.post {
-                        if (!isMqttConnected && !isConnecting && !isDestroyed) {
-                            connectMqtt()
-                        }
                         // ✅ FIX: Trigger bulk post when internet comes back
                         if (!isDestroyed) {
                             postBulkLocationToApi()
@@ -2073,8 +1751,6 @@ class LocationMonitorService : Service() {
                     }
                 }
                 override fun onLost(network: Network) {
-                    isMqttConnected = false
-                    isConnecting = false
                     android.util.Log.d("LocationMonitor", "📴 Network lost — future bulk points will be saved to disk")
                 }
             }
@@ -2192,7 +1868,7 @@ class LocationMonitorService : Service() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val serviceChannel = NotificationChannel(CHANNEL_ID, "Location Monitor Service", NotificationManager.IMPORTANCE_LOW)
-                .apply { description = "Monitors location + MQTT GPS publishing" }
+                .apply { description = "Shown while you are on duty: tracking and points waiting to be sent" }
             val urgentChannel = NotificationChannel(URGENT_CHANNEL_ID, "URGENT Auto Clockout", NotificationManager.IMPORTANCE_HIGH)
                 .apply { description = "Critical auto clockout notifications"; enableVibration(true); enableLights(true); lightColor = android.graphics.Color.RED }
 
@@ -2237,10 +1913,14 @@ class LocationMonitorService : Service() {
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         val pendingIntent = PendingIntent.getActivity(this, 0, launchIntent, PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Attendance Active").setContentText(text)
+            .setContentTitle(statusTitle()).setContentText(text)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentIntent(pendingIntent).setOngoing(true).setSilent(true).build()
     }
+
+    /** v10.3 (§22.4): "On duty" / "Travelling · <reason>" written by Dart (WfStatus). */
+    private fun statusTitle(): String =
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("flutter.wf_status_title", null) ?: "On duty"
 
     private fun updateNotification(text: String, isAlert: Boolean) {
         // ✅ FIX: never re-post the ongoing notification after the service has
@@ -2252,7 +1932,7 @@ class LocationMonitorService : Service() {
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         val pendingIntent = PendingIntent.getActivity(this, 0, launchIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(if (isAlert) "⚠️ ATTENTION REQUIRED" else "Attendance Active")
+            .setContentTitle(if (isAlert) "⚠️ ATTENTION REQUIRED" else statusTitle())
             .setContentText(text).setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentIntent(pendingIntent).setOngoing(true).setSilent(!isAlert)
             .apply { if (isAlert) { setColor(android.graphics.Color.RED); setLights(android.graphics.Color.RED, 1000, 500) } }
@@ -2375,53 +2055,14 @@ class LocationMonitorService : Service() {
         drainFlutterSqliteBulk("onTaskRemoved")
 
         if (clocked && !frozen) {
-            // ✅ BACKGROUND ALARM FIX: Check shift end time
-            // ✅ FIX: Overtime re-clock-in check — agar aaj shift-end clockout ho chuka aur dobara clock-in hua
-            // to background kill pe bhi alarm schedule mat karo.
-            val overtime = prefString(prefs, "flutter.cached_overtime").lowercase()
-            val isOvertimeUser = overtime == "yes" || overtime == "y" || overtime == "true" || overtime == "1"
-            val overtimeDoneToday = if (isOvertimeUser) {
-                val savedDate = prefString(prefs, "flutter.shift_end_clockout_done_date")
-                val todayDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                savedDate == todayDate
-            } else false
-
-            val endTimeStr = prefString(prefs, "flutter.cached_end_time")
-
-            if (endTimeStr.isNotEmpty()) {
-                val parsed = parseTimeTo24h(endTimeStr)
-                if (parsed != null) {
-                    val cal    = java.util.Calendar.getInstance()
-                    val nowMin = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
-                    val endMin = parsed.first * 60 + parsed.second
-                    val diff   = nowMin - endMin
-
-                    if (diff in 0..480) {
-                        // ✅ FIX: Overtime re-clock-in — shift-end already hua aaj, dobara clockout mat karo
-                        if (overtimeDoneToday) {
-                            android.util.Log.d("LocationMonitor",
-                                "⏰ [SHIFT END] onTaskRemoved: overtime re-clock-in — skipping clockout (shift_end_clockout_done_date=today)")
-                        } else {
-                            // Shift end already passed while app was running — clockout NOW before service dies
-                            android.util.Log.d("LocationMonitor",
-                                "⏰ [SHIFT END] onTaskRemoved: shift end passed ${diff}min ago — clockout now")
-                            handleCriticalEvent("System Clockout - Shift End")
-                            return   // handleCriticalEvent calls stopSelf()
-                        }
-                    } else if (diff < 0) {
-                        // ✅ FIX: Overtime re-clock-in — alarm schedule mat karo, cancel karo
-                        if (overtimeDoneToday) {
-                            cancelShiftEndAlarm()
-                            android.util.Log.d("LocationMonitor",
-                                "⏰ [SHIFT END] onTaskRemoved: overtime re-clock-in — alarm CANCELLED (not scheduled)")
-                        } else {
-                            // Shift end is in the future — schedule exact AlarmManager wakeup
-                            scheduleShiftEndAlarm()
-                            android.util.Log.d("LocationMonitor",
-                                "⏰ [SHIFT END] onTaskRemoved: shift end in ${-diff}min — alarm scheduled")
-                        }
-                    }
+            // v10.5 (audit 11): the app's deadline (flutter.wf_auto_clockout_at)
+            val deadline = autoClockOutAt(prefs)
+            if (deadline > 0L) {
+                if (System.currentTimeMillis() >= deadline) {
+                    handleCriticalEvent(autoClockOutReason(prefs))
+                    return   // handleCriticalEvent calls stopSelf()
                 }
+                scheduleShiftEndAlarm()
             }
 
             val restartIntent = Intent(applicationContext, LocationMonitorService::class.java).apply {
@@ -2445,47 +2086,9 @@ class LocationMonitorService : Service() {
     }
 
     // ══════════════════════════════════════════════════════════════════════════
-    // DAY-WISE SHIFT SCHEDULE — Kotlin helper  ✅
-    // Reads today's end_time from flutter.cached_shift_schedule JSON.
-    // Returns:
-    //   non-empty string → today's end_time (use this for alarm)
-    //   empty string ""  → today is non-working day (cancel alarm, skip)
-    //   null             → no day-wise schedule (fall back to flutter.cached_end_time)
-    // ══════════════════════════════════════════════════════════════════════════
-    private fun getTodayShiftEndFromSchedule(
-        prefs: android.content.SharedPreferences
-    ): String? {
-        return try {
-            val scheduleJson = prefString(prefs, "flutter.cached_shift_schedule")
-            if (scheduleJson.isEmpty()) return null
-
-            val schedule = org.json.JSONObject(scheduleJson)
-            val dayName  = java.text.SimpleDateFormat("EEEE", java.util.Locale.ENGLISH)
-                .format(java.util.Date()) // e.g. "Monday"
-
-            if (!schedule.has(dayName)) return null
-
-            val dayData = schedule.getJSONObject(dayName)
-            val working = dayData.optString("working", "Yes")
-
-            if (working.equals("No", ignoreCase = true)) {
-                android.util.Log.d("LocationMonitor",
-                    "📅 [SHIFT SCHEDULE] Non-working day ($dayName) — alarm skipped")
-                return "" // signal: non-working day, cancel alarm
-            }
-
-            dayData.optString("end_time", "").trim()
-        } catch (e: Exception) {
-            android.util.Log.w("LocationMonitor",
-                "⚠️ [SHIFT SCHEDULE] Parse error: ${e.message}")
-            null // parse failed → fall back to cached_end_time
-        }
-    }
-
-    // ══════════════════════════════════════════════════════════════════════════
     // ✅ BACKGROUND ALARM FIX — SHIFT END EXACT ALARM
-    // scheduleShiftEndAlarm(): reads cached_end_time → schedules AlarmManager.RTC_WAKEUP
-    //   at the exact wall-clock shift-end time.  This wakeup fires even if the
+    // scheduleShiftEndAlarm(): v10.5 — the app's deadline (flutter.wf_auto_clockout_at) →
+    //   AlarmManager.RTC_WAKEUP at that instant.  This wakeup fires even if the
     //   process is fully dead (bypasses all OEM process killers).
     // cancelShiftEndAlarm(): cancels the PendingIntent when clockout happens normally.
     // ══════════════════════════════════════════════════════════════════════════
@@ -2493,84 +2096,14 @@ class LocationMonitorService : Service() {
     private fun scheduleShiftEndAlarm() {
         try {
             val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-            // ✅ Day-wise schedule: try today's end_time first, fallback to cached_end_time
-            val scheduleResult = getTodayShiftEndFromSchedule(prefs)
-            val endTimeStr: String = when {
-                scheduleResult == null -> {
-                    // No day-wise schedule yet — use flat cached value
-                    val cached = prefString(prefs, "flutter.cached_end_time")
-                    if (cached.isEmpty()) {
-                        android.util.Log.d("LocationMonitor", "⏰ [SHIFT ALARM] No cached_end_time — skipping")
-                        return
-                    }
-                    cached
-                }
-                scheduleResult.isEmpty() -> {
-                    // Non-working day — cancel any existing alarm and skip
-                    cancelShiftEndAlarm()
-                    return
-                }
-                else -> scheduleResult
-            }
-            if (endTimeStr.isEmpty()) {
-                android.util.Log.d("LocationMonitor", "⏰ [SHIFT ALARM] No end_time for today — skipping")
-                return
-            }
-            // ✅ FIX: Overtime user — aaj clockout already ho chuka hai → alarm schedule mat karo
-            val overtime = prefString(prefs, "flutter.cached_overtime").lowercase()
-            val isOvertimeUser = overtime == "yes" || overtime == "y" || overtime == "true" || overtime == "1"
-            if (isOvertimeUser) {
-                val savedDate = prefString(prefs, "flutter.shift_end_clockout_done_date")
-                val todayDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                if (savedDate == todayDate) {
-                    // ✅ FIX: Sirf return nahi — already-set alarm bhi cancel karo.
-                    // Warna purana AlarmManager alarm fire ho ke notification + vibration
-                    // trigger kar deta hai overtime re-clock-in ke baad.
-                    cancelShiftEndAlarm()
-                    android.util.Log.d("LocationMonitor",
-                        "⏰ [SHIFT ALARM] Overtime user — clockout already done today — alarm CANCELLED (re-clock-in protected)")
-                    return
-                }
-            }
-
-            val parsed = parseTimeTo24h(endTimeStr) ?: run {
-                android.util.Log.w("LocationMonitor", "⏰ [SHIFT ALARM] Cannot parse end_time: \"$endTimeStr\"")
-                return
-            }
-
-            // Build wall-clock trigger time for today
-            val cal = java.util.Calendar.getInstance().apply {
-                set(java.util.Calendar.HOUR_OF_DAY, parsed.first)
-                set(java.util.Calendar.MINUTE,      parsed.second)
-                set(java.util.Calendar.SECOND,      0)
-                set(java.util.Calendar.MILLISECOND, 0)
-            }
-
-            // 🌙 NIGHT SHIFT FIX: Night shift ke liye alarm next day set karo.
-            // e.g. end=02:00, abhi shaam 20:00 hai → "aaj ka 02:00" pehle guzar chuka →
-            // triggerMs <= nowMs check fail hota aur alarm skip ho jata.
-            // Fix: evening side (nowHour >= 12) aur end hour < 12 ho to +1 din add karo.
-            val shiftTypeAlarm  = prefString(prefs, "flutter.cached_shift_type")
-            val isNightShiftAlm = shiftTypeAlarm.equals("Night Shift", ignoreCase = true)
-            if (isNightShiftAlm) {
-                val nowHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-                if (nowHour >= 12 && parsed.first < 12) {
-                    cal.add(java.util.Calendar.DATE, 1)
-                    android.util.Log.d("LocationMonitor",
-                        "🌙 [SHIFT ALARM] Night shift — alarm scheduled for TOMORROW ${parsed.first}:${parsed.second}")
-                }
-            }
-            val triggerMs = cal.timeInMillis
+            // v10.5 (audit 11): the alarm is set for the app's deadline (shift end / most open hours)
+            val triggerMs = autoClockOutAt(prefs)
             val nowMs     = System.currentTimeMillis()
-
-            // If the shift end time has already passed today, do not schedule.
-            // onTaskRemoved and checkLocationAndPermission cover that path.
-            if (triggerMs <= nowMs) {
-                android.util.Log.d("LocationMonitor",
-                    "⏰ [SHIFT ALARM] Shift end already passed — no new alarm scheduled")
+            if (triggerMs <= 0L) {
+                cancelShiftEndAlarm()
                 return
             }
+            if (triggerMs <= nowMs) return   // already due: the periodic check / onTaskRemoved fire it
 
             val shiftIntent = Intent(applicationContext, LocationMonitorService::class.java).apply {
                 putExtra(EXTRA_SHIFT_END_TRIGGER, true)
@@ -2594,14 +2127,25 @@ class LocationMonitorService : Service() {
                 else ->
                     alarmManager.set(AlarmManager.RTC_WAKEUP, triggerMs, pi)
             }
-
-            val diffMin = ((triggerMs - nowMs) / 60_000).toInt()
-            android.util.Log.d("LocationMonitor",
-                "⏰ [SHIFT ALARM] ✅ Exact alarm set for $endTimeStr (in ${diffMin}min) — " +
-                        "survives process kill on all OEM ROMs")
+            android.util.Log.d("LocationMonitor", "⏰ [SHIFT ALARM] alarm set (in ${(triggerMs - nowMs) / 60_000} min)")
         } catch (e: Exception) {
             android.util.Log.e("LocationMonitor", "❌ [SHIFT ALARM] scheduleShiftEndAlarm error: ${e.message}")
         }
+    }
+
+    /** v10.5 (audit 11): the app's automatic clock-out deadline, epoch ms (0 = none). */
+    private fun autoClockOutAt(prefs: android.content.SharedPreferences): Long {
+        return try {
+            (prefs.all["flutter.wf_auto_clockout_at"] as? Number)?.toLong() ?: 0L
+        } catch (e: Exception) {
+            0L
+        }
+    }
+
+    /** The reason text the app maps to shift_end / stale_session (WfApi.mapReason). */
+    private fun autoClockOutReason(prefs: android.content.SharedPreferences): String {
+        val r = prefString(prefs, "flutter.wf_auto_clockout_reason")
+        return if (r.isEmpty()) "System Clockout - Shift End" else r
     }
 
     private fun cancelShiftEndAlarm() {
@@ -2652,7 +2196,9 @@ class LocationMonitorService : Service() {
             } else emptyList()
         }
 
-        if (remaining.isNotEmpty()) {
+        if (WF_NEW_SERVER) {
+            if (remaining.isNotEmpty()) WfNative.insertLegacyRecords(applicationContext, remaining)
+        } else if (remaining.isNotEmpty()) {
             if (!clockedForDestroy) {
                 saveOfflineBuffer(remaining)
                 android.util.Log.d("LocationMonitor",
@@ -2708,28 +2254,9 @@ class LocationMonitorService : Service() {
             val frozen  = prefs.getBoolean(KEY_IS_TIMER_FROZEN, false)
             val permNow = checkLocationPermission()
 
-            // ✅ FIX: Always schedule shift-end alarm on destroy so OEM force-kills
-            // (which skip onTaskRemoved) still leave a wakeup for the exact shift end time.
-            // ✅ FIX: Overtime re-clock-in — agar aaj ka shift-end ho chuka hai to alarm cancel karo.
-            if (clocked && !frozen) {
-                val otStr = prefString(prefs, "flutter.cached_overtime").lowercase()
-                val isOtUser = otStr == "yes" || otStr == "y" || otStr == "true" || otStr == "1"
-                val overtimeDoneToday = if (isOtUser) {
-                    val savedDate = prefString(prefs, "flutter.shift_end_clockout_done_date")
-                    val todayDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                    savedDate == todayDate
-                } else false
-
-                if (overtimeDoneToday) {
-                    cancelShiftEndAlarm()
-                    android.util.Log.d("LocationMonitor",
-                        "⏰ [SHIFT ALARM] onDestroy: overtime re-clock-in — alarm CANCELLED")
-                } else {
-                    scheduleShiftEndAlarm()
-                    android.util.Log.d("LocationMonitor",
-                        "⏰ [SHIFT ALARM] onDestroy: alarm (re)scheduled to survive process kill")
-                }
-            }
+            // Always (re)set the deadline alarm on destroy so OEM force-kills (which skip
+            // onTaskRemoved) still leave a wakeup (v10.5: the app's deadline, no overtime guess)
+            if (clocked && !frozen) scheduleShiftEndAlarm()
 
             if (clocked && !frozen && !permNow) {
                 handleCriticalEvent("System Clockout - Permission Revoked")
@@ -2741,7 +2268,6 @@ class LocationMonitorService : Service() {
         }
 
         stopLocationUpdates()
-        disconnectMqtt()
         unregisterNetworkCallback()
         unregisterAppOpsListener()
 

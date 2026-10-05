@@ -1,28 +1,45 @@
 // Services/update_check_service.dart
 
+import 'wf_auth_state.dart';
+import 'wf_api.dart';
 import 'dart:convert';
 import 'dart:io';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:new_version_plus/new_version_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'wf_server.dart';
 
 class UpdateCheckService {
 
   static const String _packageName = 'com.metaxperts.GPS_Workforce_Monitor';
 
   // ✅ Home screen yeh use karta hai
-  static String get playStoreUrl =>
-      'https://play.google.com/store/apps/details?id=$_packageName';
+  /// v7: the store address from /config (app.storeUrl); the market:// link opens the
+  /// Play Store app without the app contacting any other server.
+  static String playStoreUrlOr([String? fromConfig]) => fromConfig ?? 'market://details?id=$_packageName';
+  static String get playStoreUrl => playStoreUrlOr();
 
   // ✅ Home screen yeh call karta hai
+  /// v10.5: a newer build exists (reminder only, can be closed — never blocks clock-out).
+  static Future<bool> isUpdateAvailable() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      return await WfAppVersion.updateAvailable(int.tryParse(info.buildNumber) ?? 0);
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<bool> isUpdateRequired() async {
     if (!Platform.isAndroid) return false;
+    if (await WfAuthState.updateRequiredByServer()) return true;   // v10.5: the server said 426
 
     try {
-      final newVersion = NewVersionPlus(androidId: _packageName);
-      final status = await newVersion.getVersionStatus();
-      return status != null && status.canUpdate;
+      // v7: /config app.latestBuild vs this build (no Play Store look-up)
+      final info = await PackageInfo.fromPlatform();
+      return await WfAppVersion.updateRequired(int.tryParse(info.buildNumber) ?? 0);
     } catch (e) {
       debugPrint("Version check failed: $e");
       return false;
@@ -44,8 +61,7 @@ class UpdateCheckService {
         'update_action' : 'YES',
       });
 
-      final response = await http.post(
-        Uri.parse('http://oracle.metaxperts.net/ords/gps_workforce/updateresult/post/'),
+      final response = await WfApi.eventPost('APP_UPDATE', Uri.parse('${WfServer.mobile}/events'),
         headers: {'Content-Type': 'application/json'},
         body: body,
       ).timeout(const Duration(seconds: 10));

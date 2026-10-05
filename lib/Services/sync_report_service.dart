@@ -1,14 +1,14 @@
+import 'wf_api.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // ⚠️  Adjust this import path to match your project structure
 import '../Database/db_helper.dart';
-import 'remote_config_service.dart';
+import 'wf_server.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // SyncReportService
@@ -28,8 +28,7 @@ import 'remote_config_service.dart';
 class SyncReportService {
 
   // ── ⚠️  Apna Oracle base URL yahan set karo ─────────────────────────────────
-  static const String _baseUrl = 'https://oracle.metaxperts.net/ords/gps_workforce/';
-  static const String _endpoint = 'gpssync/post/';
+  // v7: the report goes to our server as a SYNC_REPORT event (no gpssync/post).
 
   // ── Sir Afaq: Yeh endpoint banana hoga ─────────────────────────────────────
   //
@@ -175,10 +174,8 @@ class SyncReportService {
       // ── POST ──────────────────────────────────────────────────────────
       // Same base URL as every other API (was a hard-coded https:// host,
       // which fails silently when TLS isn't configured on the server).
-      final base = RemoteConfigService.getApiBaseUrl().replaceAll(RegExp(r'/+$'), '');
-      final url  = Uri.parse('$base/$_endpoint');
-      final response = await http.post(
-        url,
+      final url  = Uri.parse('${WfServer.mobile}/events');
+      final response = await WfApi.eventPost('SYNC_REPORT', url,
         headers: {
           'Content-Type': 'application/json',
           'Accept':        'application/json',

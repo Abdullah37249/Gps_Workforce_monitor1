@@ -167,6 +167,7 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
 
       final cameras = await availableCameras();
       if (cameras.isEmpty) {
+        if (!mounted) return;   // v10.5: the screen may be closed by now
         setState(() => _errorMessage = 'No camera found on this device.');
         return;
       }
@@ -439,7 +440,7 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
   Color get _stateColor {
     switch (_faceState) {
       case _FaceState.aligned:
-        return AppColors.greenDot;
+        return const Color(0xFF8FE3C6);
       case _FaceState.noFace:
       case _FaceState.multipleFaces:
         return Colors.white70;
@@ -463,7 +464,7 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
               painter: _OvalOverlayPainter(
                 borderColor: _stateColor,
                 progress: _holdProgress,
-                progressColor: AppColors.greenDot,
+                progressColor: const Color(0xFF3DAF93),
               ),
             ),
             SafeArea(
@@ -558,8 +559,8 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
       duration: const Duration(milliseconds: 200),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.45),
-        borderRadius: BorderRadius.circular(30),
+        color: const Color(0xFF083C32).withOpacity(0.72),
+        borderRadius: BorderRadius.circular(999),
         border: Border.all(color: _stateColor.withOpacity(0.6), width: 1.2),
       ),
       child: Row(
@@ -643,7 +644,7 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
             children: [
               OutlinedButton(
                 onPressed: () => Navigator.of(context).pop(null),
-                style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
+                style: OutlinedButton.styleFrom(foregroundColor: Colors.white, minimumSize: const Size(0, 46), side: const BorderSide(color: Colors.white54)),
                 child: const Text('Cancel'),
               ),
               const SizedBox(width: 12),
@@ -653,12 +654,14 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
                     await openAppSettings();
                     return;
                   }
+                  if (!mounted) return;   // v10.5: the screen may be closed by now
                   setState(() => _errorMessage = null);
                   _initCamera();
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.tealLight,
                   foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 46),
                 ),
                 child: Text(_permanentlyDenied ? 'Open Settings' : 'Try Again'),
               ),

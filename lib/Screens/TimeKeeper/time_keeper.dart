@@ -179,7 +179,7 @@
 //     } else if (widget.action.route == '/timekeeperAttendance') {
 //       Get.to(() => const WagersAttendanceScreen());
 //     } else if (widget.action.route == '/timekeeperLeave') {
-//       Get.to(() => const WagersLeaveScreen());  // 👈 Added
+//       Get.snackbar('Wager leave', 'Wager leave moves to the new server in the next phase.', snackPosition: SnackPosition.BOTTOM); // hidden until stage 3 (owner, 2026-09-30)  // 👈 Added
 //     } else if (widget.action.route == '/timekeeperReports') {
 //       Get.to(() => const WagersDetailScreen());
 //     } else if (widget.action.route == '/timekeeperTerminate') {
@@ -315,6 +315,7 @@ import 'wagers_detail_screen.dart';
 import 'wagers_attendance_screen.dart';
 import '../HomeScreenComponents/app_bottom_navbar.dart';
 
+import '../../ui/app_toast.dart';
 // ═══════════════════════════════════════════════════════════════════════════════
 // timekeeper_screen.dart
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -520,13 +521,13 @@ class _ActionCardState extends State<_ActionCard>
     } else if (widget.action.route == '/timekeeperAttendance') {
       Get.to(() => const WagersAttendanceScreen());
     } else if (widget.action.route == '/timekeeperLeave') {
-      Get.to(() => const WagersLeaveScreen());
+      AppToast.getSnackbar('Wager leave', 'Wager leave moves to the new server in the next phase.', snackPosition: SnackPosition.BOTTOM); // hidden until stage 3 (owner, 2026-09-30)
     } else if (widget.action.route == '/timekeeperReports') {
       Get.to(() => const WagersDetailScreen());
     } else if (widget.action.route == '/timekeeperTerminate') {
       Get.to(() => const WagersTerminateScreen());
     } else if (widget.action.route == '/timekeeperLeaveReport') {
-      Get.to(() => const WagersLeaveReportScreen()); // 👈 Added
+      AppToast.getSnackbar('Wager leave', 'Wager leave moves to the new server in the next phase.', snackPosition: SnackPosition.BOTTOM); // hidden until stage 3 (owner, 2026-09-30)
     }
   }
 
@@ -666,13 +667,13 @@ class _ActionBoxState extends State<_ActionBox>
     } else if (route == '/timekeeperAttendance') {
       Get.to(() => const WagersAttendanceScreen());
     } else if (route == '/timekeeperLeave') {
-      Get.to(() => const WagersLeaveScreen());
+      AppToast.getSnackbar('Wager leave', 'Wager leave moves to the new server in the next phase.', snackPosition: SnackPosition.BOTTOM); // hidden until stage 3 (owner, 2026-09-30)
     } else if (route == '/timekeeperReports') {
       Get.to(() => const WagersDetailScreen());
     } else if (route == '/timekeeperTerminate') {
       Get.to(() => const WagersTerminateScreen());
     } else if (route == '/timekeeperLeaveReport') {
-      Get.to(() => const WagersLeaveReportScreen()); // 👈 Added
+      AppToast.getSnackbar('Wager leave', 'Wager leave moves to the new server in the next phase.', snackPosition: SnackPosition.BOTTOM); // hidden until stage 3 (owner, 2026-09-30)
     }
   }
 

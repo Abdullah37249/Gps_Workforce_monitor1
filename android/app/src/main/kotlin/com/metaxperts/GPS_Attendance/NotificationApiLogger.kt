@@ -29,12 +29,12 @@ import java.util.Locale
 object NotificationApiLogger {
 
     private const val TAG          = "NotifApiLogger"
-    private const val POST_URL     = "http://oracle.metaxperts.net/ords/gps_workforce/notification/post/"
+    private const val POST_URL     = ""   // v7: old server removed — nothing is sent there (WF_NEW_SERVER / NEW_SERVER_ONLY)
     private const val OFFLINE_FILE = "notification_log_offline.json"
     private const val PREFS_NAME   = "FlutterSharedPreferences"
 
     // Oracle TIMESTAMP format — space not T (ORA-01843 fix)
-    private val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+    private val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
 
     fun log(context: Context, notificationTitle: String) {
         val notificationTime = sdf.format(Date())
@@ -71,6 +71,11 @@ object NotificationApiLogger {
         Log.d(TAG, "")
 
         val appCtx = context.applicationContext
+        // New server: NOTIFICATION_SHOWN event (Mobile API §9.2) via the Dart client's outbox.
+        // Nothing is posted to the old notification/post endpoint any more.
+        WfNative.enqueueEvent(appCtx, "NOTIFICATION_SHOWN", JSONObject().apply { put("title", notificationTitle) })
+        try { File(appCtx.filesDir, OFFLINE_FILE).delete() } catch (_: Exception) {}
+        if (WfNative.NEW_SERVER_ONLY) return
         Thread {
             Log.d(TAG, "[THREAD] Background thread started")
             flushOfflineQueue(appCtx)

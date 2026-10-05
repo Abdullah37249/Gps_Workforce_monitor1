@@ -1,0 +1,176 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// WfBreaks — breaks are EVENTS, never a clock-out (v10.5, MOBILE_API.md §7.3, audit item 1 / 13)
+//
+//   start(type, name)  → BREAK_START, the 'isOnBreak' flag on (heartbeat onBreak: true,
+//                        the tracker and the live feed pause), attendance stays open
+//   end(selfie?)       → BREAK_END (+ selfie through /files, kind selfie_break), flag off
+//   expireIfDue()      → a break whose planned end has passed (app killed, phone off) is ended
+//                        at its planned end
+// Every event has a stable clientRef (a stored uuid per break) and goes through a queue
+// (pref `wf_break_queue`, counted as "not sent yet"): sent at once when online, by the heartbeat,
+// the outbox (also captured in the send-only pass after a sign-out) and at app start. Re-sends are
+// safe: the same clientRef is never stored twice by the server.
+// ═════════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'wf_api.dart';
+import 'wf_vault.dart';
+
+class WfBreaks {
+  WfBreaks._();
+
+  static const String kOnBreak = 'isOnBreak';           // read by the heartbeat, tracker and live feed
+  static const String _kCurrent = 'wf_break_current';    // {seed, type, name, startedAt, plannedEnd}
+  static const String kQueue = 'wf_break_queue';         // [{type, at, lat, lng, seed, data, selfie?}]
+
+  static Future<Map<String, dynamic>?> current() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final raw = prefs.getString(_kCurrent);
+    return raw == null ? null : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  }
+
+  static Future<bool> onBreak() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    return prefs.getBool(kOnBreak) ?? false;
+  }
+
+  /// A quick position (never 0,0; null when there is none — the event is sent without one).
+  static Future<Position?> _fix() async {
+    try {
+      return await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 8)));
+    } catch (_) {
+      try {
+        final p = await Geolocator.getLastKnownPosition();
+        if (p != null && DateTime.now().difference(p.timestamp).inMinutes <= 5) return p;
+      } catch (_) {}
+      return null;
+    }
+  }
+
+  /// [type] lunch | short; [plannedEnd] when the break should end (lunch: the scheduled end).
+  static Future<void> start({required String type, required String name, DateTime? plannedEnd, Position? at}) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(kOnBreak) ?? false) return;
+    final now = DateTime.now();
+    final pos = at ?? await _fix();
+    final seed = WfApi.newRef();
+    await prefs.setString(_kCurrent, jsonEncode({'seed': seed, 'type': type, 'name': name, 'startedAt': now.toUtc().toIso8601String(),
+      'plannedEnd': plannedEnd?.toUtc().toIso8601String()}));
+    await prefs.setBool(kOnBreak, true);
+    await _enqueue({'type': 'BREAK_START', 'at': now.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
+      'seed': 'break|$seed|start', 'data': {'breakType': type, 'name': name}});
+    unawaited(syncQueue());
+  }
+
+  /// Ends the running break (no-op when none). [selfie] JPEG for short breaks that need one.
+  static Future<void> end({Uint8List? selfie, DateTime? when, Position? at}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final cur = await current();
+    await prefs.setBool(kOnBreak, false);
+    await prefs.remove(_kCurrent);
+    if (cur == null) return;
+    final t = when ?? DateTime.now();
+    final pos = at ?? (when == null ? await _fix() : null);   // an expired break has no "current" position
+    String? selfiePath;
+    if (selfie != null && selfie.isNotEmpty) {
+      final dir = await _dir();
+      final f = File(p.join(dir.path, '${cur['seed']}.jpg'));
+      await WfVault.writeFile(f, selfie);   // v10.6 (audit 3): encrypted while waiting
+      selfiePath = f.path;
+    }
+    await _enqueue({'type': 'BREAK_END', 'at': t.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
+      'seed': 'break|${cur['seed']}|end', 'data': {'breakType': cur['type']}, 'selfie': selfiePath});
+    unawaited(syncQueue());
+  }
+
+  /// App start / resume: a break past its planned end is ended at that time.
+  static Future<bool> expireIfDue() async {
+    final cur = await current();
+    final planned = DateTime.tryParse('${cur?['plannedEnd'] ?? ''}');
+    if (cur == null || planned == null || DateTime.now().isBefore(planned)) return false;
+    await end(when: planned.toLocal());
+    return true;
+  }
+
+  /// Clock-out while on a break: the break ends first (same moment).
+  static Future<void> endForClockOut() async {
+    if (await current() != null) await end();
+  }
+
+  static Future<Directory> _dir() async {
+    final d = Directory(p.join((await getApplicationDocumentsDirectory()).path, 'break_queue'));
+    if (!await d.exists()) await d.create(recursive: true);
+    return d;
+  }
+
+  static Future<void> _enqueue(Map<String, dynamic> e) async {
+    final prefs = await SharedPreferences.getInstance();
+    final l = prefs.getStringList(kQueue) ?? <String>[];
+    l.add(jsonEncode(e));
+    await prefs.setStringList(kQueue, l);
+  }
+
+  static bool _syncing = false;
+
+  /// Sends the queued break events in order (selfie first). Stops at the first network problem.
+  static Future<void> syncQueue() async {
+    if (_syncing) return;
+    _syncing = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      while (true) {
+        final l = prefs.getStringList(kQueue) ?? <String>[];
+        if (l.isEmpty) break;
+        final e = Map<String, dynamic>.from(jsonDecode(l.first) as Map);
+        final data = Map<String, dynamic>.from(e['data'] as Map? ?? {});
+        final at = DateTime.tryParse('${e['at']}') ?? DateTime.now();
+        if (e['selfie'] != null && data['selfieFileId'] == null) {
+          final f = File('${e['selfie']}');
+          if (await f.exists()) {
+            try {
+              data['selfieFileId'] = await WfApi.uploadFile(await WfVault.readFile(f), kind: 'selfie_break', seed: '${e['seed']}', at: at,
+                  lat: (e['lat'] as num?)?.toDouble(), lng: (e['lng'] as num?)?.toDouble());
+            } on WfApiError catch (err) {
+              if (err.status >= 500 || err.status == 423 || err.status == 429) break;
+              data['selfieFileId'] = null;   // refused for good: the break is sent without it
+            }
+          }
+          e['data'] = data;
+          l[0] = jsonEncode(e);
+          await prefs.setStringList(kQueue, l);
+        }
+        final r = await WfApi.sendEvents([{'type': e['type'], 'at': at, 'lat': e['lat'], 'lng': e['lng'], 'seed': e['seed'], 'data': data}]);
+        if (r.statusCode == 401 || r.statusCode == 423 || r.statusCode == 426 || r.statusCode == 429 || r.statusCode >= 500) break;   // later
+        if (r.statusCode >= 400) debugPrint('⚠️ [BREAK] ${e['type']} refused ${r.statusCode}');
+        if (e['selfie'] != null) { try { await File('${e['selfie']}').delete(); } catch (_) {} }
+        final now = prefs.getStringList(kQueue) ?? <String>[];
+        if (now.isNotEmpty) await prefs.setStringList(kQueue, now.sublist(1));
+      }
+    } on SocketException {
+      // offline: stays queued
+    } catch (e) {
+      debugPrint('⚠️ [BREAK] queue: $e');
+    } finally {
+      _syncing = false;
+    }
+  }
+
+  /// Sign-out wipe: the queued selfies go with the rest of the employee's files.
+  static Future<void> deleteFiles() async {
+    try {
+      final d = Directory(p.join((await getApplicationDocumentsDirectory()).path, 'break_queue'));
+      if (await d.exists()) await d.delete(recursive: true);
+    } catch (_) {}
+  }
+}

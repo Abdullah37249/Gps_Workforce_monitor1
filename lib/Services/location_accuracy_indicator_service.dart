@@ -35,11 +35,11 @@ class _LocationAccuracyIndicatorState extends State<LocationAccuracyIndicator>
   static const Color _labelClr    = Color(0xFF3DAF93);  // same as TimerCard
   static const Color _barInactive = Color(0xFF0B6B57);  // divider tone
 
-  static const Color _clrExcellent = Color(0xFF1F9D78); // green
-  static const Color _clrGood      = Color(0xFF3DAF93); // light green
+  static const Color _clrExcellent = Color(0xFF6EE7B7); // green
+  static const Color _clrGood      = Color(0xFF5EE0B5); // light green
   static const Color _clrFair      = Color(0xFFFCD34D); // amber
-  static const Color _clrPoor      = Color(0xFFB42318); // red
-  static const Color _clrUnknown   = Color(0xFF3DAF93); // muted teal
+  static const Color _clrPoor      = Color(0xFFFF8A7A); // red
+  static const Color _clrUnknown   = Color(0xFFB8D8CF); // muted teal
 
   // ══════════════════════════════════════════════════════════════════════════
   // LIFECYCLE
@@ -189,14 +189,10 @@ class _LocationAccuracyIndicatorState extends State<LocationAccuracyIndicator>
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: _bg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: clr.withOpacity(0.22),
-          width: 1,
-        ),
+        color: Colors.white.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -205,7 +201,7 @@ class _LocationAccuracyIndicatorState extends State<LocationAccuracyIndicator>
           // ── Signal Bars ────────────────────────────────────────────────
           _SignalBars(activeBars: bars, activeColor: clr),
 
-          const SizedBox(width: 10),
+          const SizedBox(width: 14),
 
           // ── Label + Value ──────────────────────────────────────────────
           Expanded(
@@ -214,50 +210,23 @@ class _LocationAccuracyIndicatorState extends State<LocationAccuracyIndicator>
               mainAxisSize: MainAxisSize.min,
               children: [
 
-                // "GPS ACCURACY" label row + optional spinner
-                Row(
-                  children: [
-                    const Text(
-                      'GPS ACCURACY',
-                      style: TextStyle(
-                        fontSize    : 8,
-                        fontWeight  : FontWeight.w700,
-                        color       : _labelClr,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    if (_isAcquiring) ...[
-                      const SizedBox(width: 6),
-                      SizedBox(
-                        width: 8, height: 8,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 1.5,
-                          color: clr,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-
-                const SizedBox(height: 3),
-
                 // Value row
                 if (_hasError)
                   const Text(
                     'GPS unavailable',
                     style: TextStyle(
-                      fontSize   : 11,
-                      fontWeight : FontWeight.w600,
-                      color      : Color(0xFFB42318),
+                      fontSize   : 15,
+                      fontWeight : FontWeight.w700,
+                      color      : Color(0xFFFFB4A8),
                     ),
                   )
                 else if (_isAcquiring)
                   const Text(
                     'Acquiring signal…',
                     style: TextStyle(
-                      fontSize   : 11,
-                      fontWeight : FontWeight.w500,
-                      color      : _labelClr,
+                      fontSize   : 15,
+                      fontWeight : FontWeight.w700,
+                      color      : Colors.white,
                     ),
                   )
                 else
@@ -269,36 +238,54 @@ class _LocationAccuracyIndicatorState extends State<LocationAccuracyIndicator>
                       Text(
                         '±${_accuracyMeters!.toStringAsFixed(1)} m',
                         style: const TextStyle(
-                          fontSize     : 14,
+                          fontSize     : 17,
                           fontWeight   : FontWeight.w700,
                           color        : Colors.white,
                           letterSpacing: 0.2,
                         ),
                       ),
 
-                      const SizedBox(width: 7),
+                      const SizedBox(width: 10),
 
-                      // Quality badge
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: clr.withOpacity(0.14),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          lbl,
-                          style: TextStyle(
-                            fontSize     : 8,
-                            fontWeight   : FontWeight.w700,
-                            color        : clr,
-                            letterSpacing: 0.5,
-                          ),
+                      // Quality word
+                      Text(
+                        lbl,
+                        style: TextStyle(
+                          fontSize     : 13,
+                          fontWeight   : FontWeight.w800,
+                          color        : clr,
+                          letterSpacing: 0.6,
                         ),
                       ),
                     ],
                   ),
+
+                const SizedBox(height: 2),
+
+                // Caption (+ spinner while acquiring)
+                Row(
+                  children: [
+                    Text(
+                      _hasError
+                          ? 'Turn on location to clock in'
+                          : _isAcquiring
+                              ? 'Finding your location'
+                              : lbl.isEmpty ? 'Checking GPS accuracy' : 'GPS accuracy is ${lbl.toLowerCase()}',
+                      style: TextStyle(
+                        fontSize  : 13,
+                        fontWeight: FontWeight.w500,
+                        color     : Colors.white.withOpacity(0.8),
+                      ),
+                    ),
+                    if (_isAcquiring) ...[
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 10, height: 10,
+                        child: CircularProgressIndicator(strokeWidth: 1.5, color: clr),
+                      ),
+                    ],
+                  ],
+                ),
               ],
             ),
           ),
@@ -350,7 +337,7 @@ class _SignalBars extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Heights: 6, 10, 14, 18 px — shortest on left, tallest on right
-    const heights = [6.0, 10.0, 14.0, 18.0];
+    const heights = [8.0, 13.0, 18.0, 23.0];
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -361,13 +348,13 @@ class _SignalBars extends StatelessWidget {
           padding: EdgeInsets.only(right: i < 3 ? 2.5 : 0),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 300),
-            width : 4,
+            width : 5,
             height: heights[i],
             decoration: BoxDecoration(
               color: isActive
                   ? activeColor
-                  : const Color(0xFF0B6B57), // _barInactive
-              borderRadius: BorderRadius.circular(1.5),
+                  : Colors.white.withOpacity(0.22), // inactive bar on the card
+              borderRadius: BorderRadius.circular(2),
             ),
           ),
         );

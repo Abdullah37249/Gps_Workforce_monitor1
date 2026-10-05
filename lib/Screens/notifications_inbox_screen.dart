@@ -1,0 +1,267 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// notifications_inbox_screen.dart — the employee's inbox (D-87)
+//
+//   GET /notifications (newest first, "Load more" with before=),
+//   POST /notifications/read and /read-all (read state is kept on the server,
+//   so it is the same on every phone and in the badge from /heartbeat).
+//   Tapping a notice marks it read and opens its leave / loan / expense.
+//   Also: NotificationBell — the bell with the unread badge for banners.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+
+import '../AppColors.dart';
+import '../Services/wf_api.dart';
+import '../ui/app_ui.dart';
+import 'SelfService/self_service_ui.dart';
+import 'expense_history_screen.dart';
+import 'leave_report_get_screen.dart';
+import 'loan_history_screen.dart';
+import 'complaint_screen.dart';
+import 'SelfService/announcement_screen.dart';
+import 'Tasks/task_detail_screen.dart';
+import 'Tasks/chat_thread_screen.dart';
+import 'Tasks/timesheet_screen.dart';
+import 'FieldOps/fo_shop_detail_screen.dart';
+
+class NotificationsInboxScreen extends StatefulWidget {
+  const NotificationsInboxScreen({super.key});
+
+  @override
+  State<NotificationsInboxScreen> createState() => _NotificationsInboxScreenState();
+}
+
+class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
+  final List<Map<String, dynamic>> _items = [];
+  bool _loading = true;
+  bool _more = false;
+  bool _unreadOnly = false;
+  Object? _error;
+
+  static const _page = 50;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load({bool next = false}) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final before = next && _items.isNotEmpty ? '${_items.last['at']}' : null;
+      final beforeId = next && _items.isNotEmpty ? '${_items.last['id']}' : null;
+      final j = await WfSelf.notifications(unreadOnly: _unreadOnly, before: before, beforeId: beforeId, limit: _page);
+      final got = (j['items'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      if (!mounted) return;
+      setState(() {
+        if (!next) _items.clear();
+        _items.addAll(got);
+        _more = got.length == _page;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _readAll() async {
+    try {
+      await WfSelf.markAllRead();
+      if (!mounted) return;
+      setState(() {
+        for (final n in _items) {
+          n['readAt'] ??= DateTime.now().toUtc().toIso8601String();
+        }
+      });
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _tap(Map<String, dynamic> n) async {
+    if (n['readAt'] == null) {
+      // v10.5 (audit MEDIUM): read only once the server confirmed it (offline it stays unread)
+      WfSelf.markRead(['${n['id']}']).then((_) {
+        if (mounted) setState(() => n['readAt'] = DateTime.now().toUtc().toIso8601String());
+      }).catchError((_) {});
+    }
+    final id = n['refId']?.toString();
+    if (id == null) return;
+    final Widget? screen = switch ('${n['refType']}') {
+      'leave_request' => LeaveHistoryScreen(openId: id),
+      'loan' => LoanHistoryScreen(openId: id),
+      'expense_claim' => ExpenseHistoryScreen(openId: id),
+      'case' => ComplaintDetailScreen(id: id),            // v7
+      'announcement' => AnnouncementScreen(id: id),       // v7
+      // v9 (D-91): comment / mention notices open the Comments tab
+      // v9.2: a notice about my part of a group task opens the group (openGroup)
+      'task' => TaskDetailScreen(id: id, initialTab: const {'task_comment', 'task_mention'}.contains('${n['event']}') ? 1 : 0, openGroup: true),
+      'task_timesheet' => const TimesheetScreen(),        // v8
+      'task_chat' => ChatThreadScreen(chatId: id, title: '${n['title'] ?? 'Chat'}'),   // v8
+      'fo_shop' => FoShopDetailScreen(shopId: id),         // v10.5: shop approved / rejected / merged
+      _ => null,
+    };
+    if (screen != null && mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+  }
+
+  IconData _icon(Map<String, dynamic> n) => switch ('${n['kind']}') {
+        'leave' => Icons.beach_access_rounded,
+        'loan' => Icons.account_balance_rounded,
+        'expense' => Icons.receipt_long_rounded,
+        'attendance' => Icons.fingerprint_rounded,
+        _ => switch ('${n['refType']}') {
+            'case' => Icons.support_agent_rounded,
+            'announcement' => Icons.campaign_rounded,
+            // v10.5: the other notices the server sends
+            'fo_shop' => Icons.storefront_rounded,
+            'geofence_live' || 'geofence_trip' => Icons.wrong_location_rounded,
+            'task' || 'task_digest' || 'task_timesheet' => Icons.task_alt_rounded,
+            'task_chat' => Icons.chat_rounded,
+            _ => Icons.notifications_rounded,
+          },
+      };
+
+  Color _color(Map<String, dynamic> n) => switch ('${n['event']}') {
+        'approved' || 'paid' || 'closed' || 'deducted' => AppColors.success,
+        'rejected' => AppColors.error,
+        'cancelled' => AppColors.warning,
+        _ => AppColors.tealLight,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    return BannerScaffold(
+      banner: AppBanner(
+        eyebrow: 'Inbox',
+        title: 'Notifications',
+        subtitle: 'Decisions on your requests',
+        leading: const BannerBackButton(),
+        action: ValueListenableBuilder<int>(
+          valueListenable: WfInbox.unread,
+          builder: (_, n, __) => n == 0
+              ? const SizedBox.shrink()
+              : BannerPill(label: 'Mark all read', icon: Icons.done_all_rounded, onTap: _readAll),
+        ),
+      ),
+      onRefresh: _load,
+      children: [
+        const SizedBox(height: AppUi.overlap),
+        AppFilterChips(
+          labels: const ['All', 'Unread'],
+          index: _unreadOnly ? 1 : 0,
+          onChanged: (i) {
+            setState(() => _unreadOnly = i == 1);
+            _load();
+          },
+        ),
+        if (_error != null && _items.isEmpty)
+          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        else if (_loading && _items.isEmpty)
+          const AppLoadingList()
+        else if (_items.isEmpty)
+          AppCard(
+            child: AppEmptyState(
+              icon: Icons.notifications_none_rounded,
+              title: _unreadOnly ? 'Nothing unread' : 'No notifications yet',
+              message: 'You will be told here when HR decides your leave, loan or expense requests.',
+            ),
+          )
+        else ...[
+          for (final n in _items) _tile(n),
+          if (_more)
+            TextButton(onPressed: _loading ? null : () => _load(next: true), child: Text(_loading ? 'Loading…' : 'Load more')),
+        ],
+      ],
+    );
+  }
+
+  Widget _tile(Map<String, dynamic> n) {
+    final unread = n['readAt'] == null;
+    final c = _color(n);
+    return AppCard(
+      onTap: () => _tap(n),
+      color: unread ? AppColors.tealDarkLt.withOpacity(0.55) : null,
+      borderColor: unread ? AppColors.tealLight.withValues(alpha: 0.25) : null,
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            // Brand gradient for general items; semantic tint for decisions.
+            gradient: c == AppColors.tealLight ? AppColors.primaryButtonGradient : null,
+            color: c == AppColors.tealLight ? null : c.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Icon(_icon(n), color: c == AppColors.tealLight ? Colors.white : c, size: 21),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text('${n['title']}', style: AppUi.title.copyWith(fontSize: 14, fontWeight: unread ? FontWeight.w800 : FontWeight.w600))),
+              if (unread) Container(width: 8, height: 8, decoration: BoxDecoration(color: AppColors.tealLight, shape: BoxShape.circle)),
+            ]),
+            const SizedBox(height: 3),
+            Text('${n['body']}', style: AppUi.body.copyWith(fontSize: 13)),
+            const SizedBox(height: 4),
+            Text(niceDate(n['at'], withTime: true), style: AppUi.caption),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Bell with the unread count; opens the inbox. Hidden when the company
+/// switched notifications off (/config features.notifications = false).
+class NotificationBell extends StatefulWidget {
+  const NotificationBell({super.key});
+  @override
+  State<NotificationBell> createState() => _NotificationBellState();
+}
+
+class _NotificationBellState extends State<NotificationBell> {
+  bool _on = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WfFeatures.on('notifications').then((v) {
+      if (mounted) setState(() => _on = v);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_on) return const SizedBox.shrink();
+    return ValueListenableBuilder<int>(
+      valueListenable: WfInbox.unread,
+      builder: (_, n, __) => Stack(clipBehavior: Clip.none, children: [
+        BannerIconButton(
+          icon: n > 0 ? Icons.notifications_active_rounded : Icons.notifications_none_rounded,
+          tooltip: 'Notifications',
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsInboxScreen())),
+        ),
+        if (n > 0)
+          PositionedDirectional(
+            top: -4,
+            end: -4,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              constraints: const BoxConstraints(minWidth: 18),
+              decoration: BoxDecoration(color: AppColors.error, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cardBg, width: 1.5)),
+              child: Text(n > 99 ? '99+' : '$n', textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+            ),
+          ),
+      ]),
+    );
+  }
+}

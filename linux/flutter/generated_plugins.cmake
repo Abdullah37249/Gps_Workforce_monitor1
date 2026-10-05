@@ -3,8 +3,12 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  audioplayers_linux
   file_selector_linux
-  printing
+  flutter_secure_storage_linux
+  flutter_timezone
+  open_file_linux
+  record_linux
   url_launcher_linux
 )
 

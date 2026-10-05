@@ -7,7 +7,6 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
-import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -17,24 +16,27 @@ import 'package:http/http.dart' as http;
 import '../Database/db_helper.dart';
 import '../Models/attendanceOut_model.dart';
 import '../Repositories/attendance_out_repository.dart';
+import '../Repositories/attendance_repository.dart';
 import 'attendance_view_model.dart';
 import 'location_view_model.dart';
 import '../Services/battery_consumption_service.dart'; // ✅ NEW
 import '../Services/attendance_sync_service.dart';
 import '../Services/session_beacon_service.dart';
+import '../Services/wf_api.dart';
+import '../Services/wf_outbox.dart';
 
+import '../ui/app_toast.dart';
 class AttendanceOutViewModel extends GetxController {
   // ── Dependencies ──────────────────────────────────────────────────────────
   final AttendanceOutRepository _repo         = AttendanceOutRepository();
   final LocationViewModel       _locVM        = Get.put(LocationViewModel());
   final AttendanceViewModel     _inVM         = Get.find<AttendanceViewModel>();
-  final Connectivity            _connectivity = Connectivity();
+  // v9.4: connectivity via WfNet.check() (capture-aware)
 
   // ── Observables ───────────────────────────────────────────────────────────
   var allAttendanceOut = <AttendanceOutModel>[].obs;
 
   // ── Timers ────────────────────────────────────────────────────────────────
-  Timer? _autoClockOutTimer;
   Timer? _periodicSyncTimer;
 
   // ── SharedPreferences keys ────────────────────────────────────────────────
@@ -68,18 +70,15 @@ class AttendanceOutViewModel extends GetxController {
       await restoreFromBackupIfNeeded();
       await restoreFastDataOnStartup();
       await _syncUnposted();
-      // One-time: re-verify rows the old code marked posted on an HTTP 200
-      // that actually carried an ORA- error (see repository).
-      await _repo.recoverPossiblyLostRecords();
+      // v10.5: the old-server recovery (re-sent 7 days of clock-outs) is gone — /attendance/verify checks
       await fetchAllAttendanceOut();
     }();
-    _startAutoClockOutTimer();
+    // v10.5 (audit 11): no 23:58 timer here — TimerCard + WfShiftClock own the automatic clock-out
     _startPeriodicSyncTimer();
   }
 
   @override
   void onClose() {
-    _autoClockOutTimer?.cancel();
     _periodicSyncTimer?.cancel();
     super.onClose();
   }
@@ -90,45 +89,9 @@ class AttendanceOutViewModel extends GetxController {
 
   /// Convert latitude and longitude to human-readable address
   Future<String> _getAddressFromLatLng(double lat, double lng) async {
-    try {
-      List<Placemark> placemarks = await placemarkFromCoordinates(lat, lng);
-
-      if (placemarks.isNotEmpty) {
-        final Placemark place = placemarks.first;
-
-        final List<String> addressParts = [];
-
-        if (place.subLocality != null && place.subLocality!.isNotEmpty) {
-          addressParts.add(place.subLocality!);
-        }
-        if (place.locality != null && place.locality!.isNotEmpty) {
-          addressParts.add(place.locality!);
-        }
-        if (place.subAdministrativeArea != null && place.subAdministrativeArea!.isNotEmpty) {
-          addressParts.add(place.subAdministrativeArea!);
-        }
-        if (place.administrativeArea != null && place.administrativeArea!.isNotEmpty) {
-          addressParts.add(place.administrativeArea!);
-        }
-        if (place.country != null && place.country!.isNotEmpty) {
-          addressParts.add(place.country!);
-        }
-
-        if (addressParts.isEmpty) {
-          if (place.name != null && place.name!.isNotEmpty) {
-            return place.name!;
-          }
-          return '$lat, $lng';
-        }
-
-        return addressParts.join(', ');
-      }
-
-      return '$lat, $lng';
-    } catch (e) {
-      debugPrint('❌ [OutVM Geocoding] Error: $e');
-      return '$lat, $lng';
-    }
+    // v7: through our server (POST /geo/reverse), never the phone's geocoder;
+    // map actions used up / offline → the coordinates.
+    return (await WfGeo.reverse(lat, lng)).address;
   }
 
   /// Get location name from SharedPreferences (for geofencing users)
@@ -153,8 +116,14 @@ class AttendanceOutViewModel extends GetxController {
   /// Compresses until base64 ≤ AttendanceOutRepository.maxImageBase64Chars.
   /// The ORDS handler binds the image as an implicit VARCHAR2 (32,767 B max);
   /// an uncompressed 95-quality selfie (0.3–2 MB) blew straight past it.
+  /// v10.5 (audit 4): the same JPEG compressor as the clock-in (≈640 px, q60, far below 2 MB) —
+  /// the old ladder down to 128 px existed only for the Oracle 32 KB limit.
   Future<String?> _compressAndEncodeImage(Uint8List? photoBytes) async {
     if (photoBytes == null || photoBytes.isEmpty) return null;
+    try {
+      final out = await AttendanceRepository.compressForUpload(photoBytes);
+      if (out.isNotEmpty && out.length <= 2 * 1024 * 1024) return base64Encode(out);
+    } catch (_) {}
     const int limit = AttendanceOutRepository.maxImageBase64Chars;
 
     try {
@@ -327,15 +296,6 @@ class AttendanceOutViewModel extends GetxController {
       attendance_mode: await _modeNow(prefs),
     );
 
-    // Punch beacon: server learns the clock-out instantly, independent of
-    // the full row (which carries the image and may lag or be lost).
-    unawaited(SessionBeaconService.instance.beacon(
-      attendanceId: attendanceOutId,
-      punch: 'OUT',
-      punchTime: outTime,
-      attendanceMode: prefs.getString('attendance_out_mode') ?? 'online',
-      lat: currentLat, lng: currentLng,
-    ));
 
     debugPrint('📊 [OutVM] Clock-out data:');
     debugPrint('   - ID: $attendanceOutId');
@@ -455,14 +415,6 @@ class AttendanceOutViewModel extends GetxController {
     try {
       await _repo.add(model);
 
-      // Punch beacon (instant, tiny) — server learns the clock-out even if
-      // this device is wiped before the full row syncs.
-      unawaited(SessionBeaconService.instance.beacon(
-        attendanceId: attendanceOutId,
-        punch: 'OUT',
-        punchTime: clockOutTime,
-        attendanceMode: prefs.getString('attendance_out_mode') ?? 'online',
-      ));
     } catch (e) {
       AttendanceOutRepository.release(attendanceOutId);
       rethrow;
@@ -630,18 +582,6 @@ class AttendanceOutViewModel extends GetxController {
   // PUBLIC – LEGACY ALIAS
   // ─────────────────────────────────────────────────────────────────────────
 
-  Future<void> saveFormAttendanceOut({DateTime? clockOutTime}) async {
-    final prefs = await SharedPreferences.getInstance();
-    // ✅ FIX #3: getString('emp_id') int-typed key par throw karta tha —
-    // yeh poori method har call par crash ho jati thi. Type-safe read:
-    final empId = _safeEmpIdFromPrefs(prefs);
-    await clockOut(
-      empId: empId,
-      clockOutTime: clockOutTime,
-      isAuto: clockOutTime != null,
-      reason: clockOutTime != null ? 'legacy_auto' : 'manual',
-    );
-  }
 
   // ─────────────────────────────────────────────────────────────────────────
   // PUBLIC – FETCH / ADD / DELETE
@@ -656,10 +596,6 @@ class AttendanceOutViewModel extends GetxController {
     await fetchAllAttendanceOut();
   }
 
-  Future<void> deleteAttendanceOut(String id) async {
-    await _repo.delete(id);
-    await fetchAllAttendanceOut();
-  }
 
   Future<void> syncNow() async {
     if (!await _isOnline()) return;
@@ -671,16 +607,7 @@ class AttendanceOutViewModel extends GetxController {
 
   Future<void> syncUnposted() async => syncNow();
 
-  /// Clock-outs the server permanently rejected (posted = 2). Show these in
-  /// the Sync Status card so the employee/admin knows to re-enter or fix.
-  Future<List<Map<String, dynamic>>> getFailedClockOuts() => _repo.getFailed();
 
-  /// Re-queue a rejected row after its payload was repaired (e.g. new app
-  /// version now clips address bytes).
-  Future<void> retryFailed(String id) async {
-    await _repo.requeue(id);
-    await syncNow();
-  }
 
   // ─────────────────────────────────────────────────────────────────────────
   // PUBLIC – RESTORE METHODS
@@ -891,94 +818,10 @@ class AttendanceOutViewModel extends GetxController {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // PUBLIC – AUTO CLOCK-OUT HELPERS
-  // ─────────────────────────────────────────────────────────────────────────
-
-  Future<bool> shouldAutoClockOut() async {
-    final now = DateTime.now();
-    if (now.hour != 23 || now.minute != 58) return false;
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyIsClockedIn) ?? false;
-  }
-
-  DateTime getAutoClockOutTime() {
-    final now = DateTime.now();
-    return DateTime(now.year, now.month, now.day, 23, 58, 0);
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────
   // PUBLIC – DEBUG
   // ─────────────────────────────────────────────────────────────────────────
 
-  Future<void> debugDatabase() async {
-    final records = await _repo.getAll();
-    if (records.isEmpty) {
-      debugPrint('📭 [OutVM] No records in DB');
-      return;
-    }
-    for (final r in records) {
-      debugPrint(
-          '📊 ID=${r.attendance_out_id} | dist=${r.total_distance} km | time=${r.total_time} | posted=${r.posted} | company=${r.company_code} | location_name=${r.location_name} | reason=${r.reason} | battery_used=${r.battery_used}%');
-    }
-  }
 
-  Future<int> todayClockOutsCount() async {
-    final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
-    final records = await _repo.getAll();
-    return records
-        .where((r) => r.attendance_out_date?.toString().contains(today) ?? false)
-        .length;
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // PRIVATE – AUTO CLOCK-OUT TIMER
-  // ─────────────────────────────────────────────────────────────────────────
-
-  void _startAutoClockOutTimer() {
-    debugPrint('⏰ [OutVM] Starting auto clock-out timer for 11:58 PM');
-    _autoClockOutTimer = Timer.periodic(const Duration(minutes: 1), (_) => _checkAutoClockOut());
-    _checkAutoClockOut();
-  }
-
-  Future<void> _checkAutoClockOut() async {
-    try {
-      final now = DateTime.now();
-      // Window (23:58–23:59) instead of an exact minute: a delayed/Doze'd
-      // timer tick used to skip 23:58 entirely. Once-per-day flag.
-      if (now.hour != 23 || now.minute < 58) return;
-
-      final prefs = await SharedPreferences.getInstance();
-      final String todayKey = DateFormat('yyyy-MM-dd').format(now);
-      if (prefs.getString('auto_out_done_date') == todayKey) return;
-      if (!(prefs.getBool(_keyIsClockedIn) ?? false)) {
-        debugPrint('⏰ [OutVM] Already clocked out at 11:58 PM');
-        return;
-      }
-      await prefs.setString('auto_out_done_date', todayKey);
-
-      debugPrint('🕰 [OutVM] 11:58 PM — auto clock-out triggered');
-
-      final String empId = _getStringFromPrefs(prefs, 'emp_id');
-
-      await clockOut(
-        empId: empId,
-        clockOutTime: DateTime(now.year, now.month, now.day, 23, 58, 0),
-        isAuto: true,
-        reason: '11:58_pm_auto',
-      );
-
-      Get.snackbar(
-        'Auto Clock-Out',
-        'Automatically clocked out at 11:58 PM',
-        snackPosition: SnackPosition.TOP,
-        backgroundColor: Colors.purple.shade700,
-        colorText: Colors.white,
-        duration: const Duration(seconds: 10),
-      );
-    } catch (e) {
-      debugPrint('❌ [OutVM] Auto clock-out error: $e');
-    }
-  }
 
   // ─────────────────────────────────────────────────────────────────────────
   // PRIVATE – PERIODIC SYNC (every 5 minutes)
@@ -1068,7 +911,7 @@ class AttendanceOutViewModel extends GetxController {
 
   Future<bool> _isOnline() async {
     try {
-      final results = await _connectivity.checkConnectivity();
+      final results = await WfNet.check();
       return results.isNotEmpty && results.any((r) => r != ConnectivityResult.none);
     } catch (_) {
       return true; // fail-open: let the POST try; failure keeps posted=0

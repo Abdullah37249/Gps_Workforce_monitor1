@@ -1,3 +1,4 @@
+import 'wf_api.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -5,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'wf_server.dart';
 import '../../constants.dart'; // contains prefCompanyCode — adjust path if needed
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -73,7 +75,7 @@ class GpsFraudDetectionService {
 
   // ── Oracle fixed URL ───────────────────────────────────────────────────
   static const String _satelliteApiUrl =
-      'http://oracle.metaxperts.net/ords/gps_workforce/emp_fraud_log/post/';
+      '${WfServer.mobile}/events';
 
   // ════════════════════════════════════════════════════════════════════════
   // PUBLIC entry point
@@ -277,9 +279,7 @@ class GpsFraudDetectionService {
 
       debugPrint('🛰️  [GPS FRAUD POST] Payload: $payload');
 
-      final response = await http
-          .post(
-        Uri.parse(_satelliteApiUrl),
+      final response = await WfApi.eventPost('GPS_FRAUD', Uri.parse(_satelliteApiUrl),
         headers: {
           'Content-Type': 'application/json',
           'Accept'      : 'application/json',

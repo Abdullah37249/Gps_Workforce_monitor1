@@ -88,7 +88,6 @@ import '../../ui/app_ui.dart';
 //         ?? '';
 //
 //     final uri = Uri.parse(
-//       'http://oracle.metaxperts.net/ords/gps_workforce/wagerdetail/get',
 //     ).replace(queryParameters: {
 //       'emp_id':       empId,
 //       'company_code': companyCode,
@@ -333,7 +332,6 @@ import '../../ui/app_ui.dart';
 //     };
 //
 //     debugPrint('╔══ TERMINATE API CALL ═══════════════════════════');
-//     debugPrint('║ URL: http://oracle.metaxperts.net/ords/gps_workforce/wagertermination/post/');
 //     debugPrint('║ Request Body: ${jsonEncode(requestBody)}');
 //     debugPrint('╚═══════════════════════════════════════════════════');
 //
@@ -345,7 +343,6 @@ import '../../ui/app_ui.dart';
 //
 //       // Make POST request
 //       final response = await ioClient.post(
-//         Uri.parse('http://oracle.metaxperts.net/ords/gps_workforce/wagertermination/post/'),
 //         headers: {
 //           'Content-Type': 'application/json',
 //           'Accept': 'application/json',
@@ -1170,6 +1167,8 @@ import 'dart:io';
 
 import '../../ViewModels/login_view_model.dart';
 
+import '../../Services/wf_modules.dart';
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // wagers_terminate_screen.dart
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1247,7 +1246,7 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
         ?? '';
 
     final uri = Uri.parse(
-      'http://oracle.metaxperts.net/ords/gps_workforce/wagerdetail/get',
+      '${WfModules.noServer}/wagerdetail/get',
     ).replace(queryParameters: {
       'emp_id':       empId,
       'company_code': companyCode,
@@ -1504,7 +1503,7 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
     };
 
     debugPrint('╔══ TERMINATE API CALL ═══════════════════════════');
-    debugPrint('║ URL: http://oracle.metaxperts.net/ords/gps_workforce/wagertermination/post/');
+    debugPrint('║ URL: ${WfModules.noServer}/wagertermination/post/');
     debugPrint('║ Request Body: ${jsonEncode(requestBody)}');
     debugPrint('╚═══════════════════════════════════════════════════');
 
@@ -1516,7 +1515,7 @@ class _WagersTerminateScreenState extends State<WagersTerminateScreen> {
 
       // Make POST request
       final response = await ioClient.post(
-        Uri.parse('http://oracle.metaxperts.net/ords/gps_workforce/wagertermination/post/'),
+        Uri.parse('${WfModules.noServer}/wagertermination/post/'),
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',

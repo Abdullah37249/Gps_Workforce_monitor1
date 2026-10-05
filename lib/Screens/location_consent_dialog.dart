@@ -1,29 +1,43 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../constants.dart';
 import '../AppColors.dart';
+import '../constants.dart';
+import '../Services/wf_api.dart';
+import '../Services/wf_auth.dart';
+import '../Services/wf_wipe.dart';
+import '../Services/battery_sync.dart';
 
-/// Handles the one-time "Location Consent" flow shown the first time a user
-/// logs in.
+import '../ui/app_toast.dart';
+import '../ui/app_ui.dart';
+/// The ONE consent of the app (owner ruling D-86, Mobile API §10), asked right
+/// after sign-in, before the employee enters the app.
 ///
 /// Flow:
-/// 1. [show] is called right after a successful login (before navigating to
-///    the home screen). If consent was already given in a previous session,
-///    it calls [onConsentGranted] immediately and does nothing else.
-/// 2. Otherwise it shows the initial consent dialog with two buttons:
-///      - "I Agree"        -> consent is persisted, [onConsentGranted] runs.
-///      - "I Do Not Agree" -> a second (final warning) dialog is shown.
-/// 3. The final warning dialog has two buttons:
-///      - "I Agree"   -> same as agreeing above.
-///      - "Exit App"  -> the user is sent back to the Company Code screen,
-///                       since force-killing the app process isn't reliable
-///                       (and isn't allowed at all on iOS).
+/// 1. [show] is called right after a successful sign-in. When the server said
+///    `consentRequired: false` (the current notice was already accepted), it
+///    calls [onConsentGranted] at once.
+/// 2. Otherwise it loads the notice from the server (`GET /consent`: version,
+///    English and Arabic text — it covers location AND selfies) and shows it.
+///    The dialog cannot be dismissed.
+///      - "I Agree"  -> `POST /consent {accepted: true}`. Only when the server
+///                      confirms does the app continue ([onConsentGranted]).
+///                      On failure the employee can try again.
+///      - "Decline"  -> a final warning:
+///           - "I Agree"   -> same as above.
+///           - "Exit App"  -> `POST /consent {accepted: false}` (the server
+///                            records the refusal and ends the sign-in), the
+///                            token is removed and the app returns to the
+///                            Company Code screen.
 ///
-/// Both dialogs are non-dismissible (no tap-outside-to-close, no back-button
-/// dismiss) so the user can't bypass the consent decision.
+/// The server refuses every other call (clock-in, clock-out, points, events,
+/// selfies, heartbeat) with 409 CONSENT_REQUIRED until the notice is accepted,
+/// so nothing can be recorded without consent.
 const String prefLocationConsentGiven = 'location_consent_given';
+
 class LocationConsentDialog {
   LocationConsentDialog._();
 
@@ -32,148 +46,232 @@ class LocationConsentDialog {
     required VoidCallback onConsentGranted,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    final alreadyConsented = prefs.getBool(prefLocationConsentGiven) ?? false;
+    // v10.5 (audit 8): the employee counts as signed in on this phone only once the notice is
+    // accepted (before, sign-in set it first, so a killed app opened Home without consent)
+    final VoidCallback inner = onConsentGranted;
+    onConsentGranted = () {
+      prefs.setBool(prefIsAuthenticated, true);
+      // v10.5 (audit LOW): /config is read again now — before consent it answered 409, so Home
+      // started with default shift / geofence values
+      WfConfig.load(force: true);
+      // v10.5: battery events for the employee who just signed in
+      BatteryLifecycleWatcher.startFor(
+          empId: prefs.getString('wf_employee_code') ?? '${prefs.get('emp_id') ?? ''}',
+          empName: prefs.getString(prefUserName) ?? '',
+          companyCode: prefs.getString(prefCompanyCode) ?? '');
+      inner();
+    };
+    // Set by sign-in from the server's answer (consentRequired).
+    final required = prefs.getBool('wf_consent_required') ?? true;
+    if (!required) {
+      await prefs.setBool(prefLocationConsentGiven, true);
+      onConsentGranted();
+      return;
+    }
 
-    if (alreadyConsented) {
+    final notice = await WfApi.consentNotice();
+    if (notice == null) {
+      AppToast.getSnackbar('No connection', 'Could not load the consent notice. Check the internet and sign in again.',
+          snackPosition: SnackPosition.BOTTOM);
+      return; // stay on the sign-in screen
+    }
+    if (notice['accepted'] == true) {
+      await _markAccepted(prefs);
       onConsentGranted();
       return;
     }
 
     if (!context.mounted) return;
-    _showInitialDialog(context, onConsentGranted: onConsentGranted);
+    _showNotice(context, notice, onConsentGranted: onConsentGranted);
   }
 
-  // ── Step 1: Initial consent dialog ────────────────────────────────────────
-  static void _showInitialDialog(
-    BuildContext context, {
+  static String _text(Map<String, dynamic> notice) {
+    final ar = Get.locale?.languageCode == 'ar';
+    final t = (ar ? notice['textAr'] : notice['text']) ?? notice['text'] ?? '';
+    return t.toString();
+  }
+
+  // ── Step 1: the notice ────────────────────────────────────────────────────
+  static void _showNotice(
+    BuildContext context,
+    Map<String, dynamic> notice, {
     required VoidCallback onConsentGranted,
   }) {
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) {
-        return PopScope(
-          canPop: false,
-          child: AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: Row(
-              children: [
-                Icon(Icons.location_on_rounded, color: AppColors.cyan),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text('Location access consent', style: TextStyle(fontSize: 18)),
-                ),
+        bool busy = false;
+        return StatefulBuilder(builder: (ctx, setState) {
+          return PopScope(
+            canPop: false,
+            child: AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28), side: BorderSide(color: AppColors.divider)),
+              title: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  IconTile(icon: Icons.location_on_rounded, size: 56),
+                  SizedBox(height: 12),
+                  Text('Location and selfie consent'),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Text(_text(notice), style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary)),
+              ),
+              actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              actions: [
+                Row(children: [
+                  Expanded(child: TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder(), backgroundColor: AppColors.cardBg, side: BorderSide(color: AppColors.border), foregroundColor: AppColors.textPrimary, textStyle: const TextStyle(fontWeight: FontWeight.w700)),
+                  onPressed: busy
+                      ? null
+                      : () {
+                          Navigator.of(dialogContext).pop();
+                          _showFinalWarning(context, notice, onConsentGranted: onConsentGranted);
+                        },
+                  child: const Text('Decline'),
+                )),
+                  const SizedBox(width: 10),
+                  Expanded(child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.tealLight,
+                    foregroundColor: Colors.white,
+                    shape: const StadiumBorder(),
+                    minimumSize: const Size.fromHeight(48),
+                    elevation: 0,
+                    textStyle: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          setState(() => busy = true);
+                          final ok = await _accept(notice);
+                          if (!ok) {
+                            if (!dialogContext.mounted) return;   // v10.5: the dialog may be closed by now
+                            setState(() => busy = false);
+                            return;
+                          }
+                          if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+                          onConsentGranted();
+                        },
+                  child: busy
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Text('I Agree'),
+                )),
+                ]),
               ],
             ),
-            content: const Text(
-              "This app uses your device's GPS location to enable workforce "
-              "monitoring during work hours. Your location data will be "
-              "shared with your employer/organization for tracking "
-              "work-related activity.\n\n"
-              'By tapping "I Agree", you consent to allow this app to access '
-              'and share your device location for GPS workforce monitoring '
-              'purposes.',
-              style: TextStyle(fontSize: 14, height: 1.4),
-            ),
-            actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            actionsAlignment: MainAxisAlignment.spaceBetween,
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.of(dialogContext).pop();
-                  _showFinalWarningDialog(context, onConsentGranted: onConsentGranted);
-                },
-                child: Text(
-                  'Decline',
-                  style: TextStyle(color: AppColors.textSecondary),
-                ),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.cyan,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                onPressed: () async {
-                  await _persistConsent();
-                  Navigator.of(dialogContext).pop();
-                  onConsentGranted();
-                },
-                child: const Text('I Agree'),
-              ),
-            ],
-          ),
-        );
+          );
+        });
       },
     );
   }
 
-  // ── Step 2: Final warning dialog (shown after "I Do Not Agree") ───────────
-  static void _showFinalWarningDialog(
-    BuildContext context, {
+  // ── Step 2: final warning (after "Decline") ───────────────────────────────
+  static void _showFinalWarning(
+    BuildContext context,
+    Map<String, dynamic> notice, {
     required VoidCallback onConsentGranted,
   }) {
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) {
-        return PopScope(
-          canPop: false,
-          child: AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: const Row(
-              children: [
-                Icon(Icons.warning_amber_rounded, color: Colors.orange),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text('Consent required', style: TextStyle(fontSize: 18)),
-                ),
+        bool busy = false;
+        return StatefulBuilder(builder: (ctx, setState) {
+          return PopScope(
+            canPop: false,
+            child: AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28), side: BorderSide(color: AppColors.divider)),
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  IconTile(icon: Icons.warning_amber_rounded, color: AppColors.warning, background: AppColors.warningBg, size: 56),
+                  SizedBox(height: 12),
+                  Text('Consent required'),
+                ],
+              ),
+              content: Text(
+                'This app cannot be used without your consent. If you exit, you are '
+                'signed out; ask HR how your attendance will be recorded.\n\n'
+                'Do you want to agree now, or exit?',
+                style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary),
+              ),
+              actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              actions: [
+                Row(children: [
+                  Expanded(child: TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder(), backgroundColor: AppColors.error, foregroundColor: Colors.white, textStyle: const TextStyle(fontWeight: FontWeight.w700)),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          setState(() => busy = true);
+                          await _refuse(notice);
+                          if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+                          // v10.5 (audit 8, D-86): refusing signs out — everything of the employee
+                          // leaves the phone (also when refused later, during a shift)
+                          await WfWipe.signOutAndWipe(message: 'You declined the notice, so you were signed out.');
+                        },
+                  child: const Text('Exit App'),
+                )),
+                  const SizedBox(width: 10),
+                  Expanded(child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.tealLight,
+                    foregroundColor: Colors.white,
+                    shape: const StadiumBorder(),
+                    minimumSize: const Size.fromHeight(48),
+                    elevation: 0,
+                    textStyle: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          setState(() => busy = true);
+                          final ok = await _accept(notice);
+                          if (!ok) {
+                            if (!dialogContext.mounted) return;   // v10.5: the dialog may be closed by now
+                            setState(() => busy = false);
+                            return;
+                          }
+                          if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+                          onConsentGranted();
+                        },
+                  child: const Text('I Agree'),
+                )),
+                ]),
               ],
             ),
-            content: const Text(
-              'This app requires location access for GPS workforce '
-              'monitoring, and cannot be used without your consent.\n\n'
-              'Do you want to agree now, or exit the app?',
-              style: TextStyle(fontSize: 14, height: 1.4),
-            ),
-            actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            actionsAlignment: MainAxisAlignment.spaceBetween,
-            actions: [
-              TextButton(
-                onPressed: () => _exitApp(dialogContext),
-                child: const Text('Exit App', style: TextStyle(color: Colors.red)),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.cyan,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                onPressed: () async {
-                  await _persistConsent();
-                  Navigator.of(dialogContext).pop();
-                  onConsentGranted();
-                },
-                child: const Text('I Agree'),
-              ),
-            ],
-          ),
-        );
+          );
+        });
       },
     );
   }
 
-  static Future<void> _persistConsent() async {
+  /// POST /consent {accepted: true}; true only when the server recorded it.
+  static Future<bool> _accept(Map<String, dynamic> notice) async {
+    final ok = await WfApi.answerConsent(notice['version'].toString(), true);
+    if (ok) {
+      await _markAccepted(await SharedPreferences.getInstance());
+    } else {
+      AppToast.getSnackbar('Not saved', 'Your answer could not reach the server. Check the internet and tap "I Agree" again.',
+          snackPosition: SnackPosition.BOTTOM);
+    }
+    return ok;
+  }
+
+  /// POST /consent {accepted: false}: the server records it and ends the sign-in.
+  /// The token is removed here too, so the app is signed out even when offline.
+  static Future<void> _refuse(Map<String, dynamic> notice) async {
+    await WfApi.answerConsent(notice['version'].toString(), false);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(prefLocationConsentGiven, true);
+    await prefs.setBool(prefLocationConsentGiven, false);
+    await prefs.setBool('wf_consent_required', true);
+    await WfAuth.clearToken();
   }
 
-  /// "Exit App" -> send the user back to the Company Code screen.
-  /// (Programmatically force-quitting the app is unreliable on Android and
-  /// not permitted at all on iOS, so returning to the entry screen is the
-  /// safe, cross-platform equivalent.)
-  static void _exitApp(BuildContext dialogContext) {
-    Navigator.of(dialogContext).pop();
-    Get.offAllNamed(routeCodeScreen);
+  static Future<void> _markAccepted(SharedPreferences prefs) async {
+    await prefs.setBool(prefLocationConsentGiven, true);
+    await prefs.setBool('wf_consent_required', false);
   }
 }

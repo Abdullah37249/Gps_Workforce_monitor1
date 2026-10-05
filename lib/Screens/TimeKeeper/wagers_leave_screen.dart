@@ -9,6 +9,8 @@ import 'package:intl/intl.dart';
 
 import '../../ViewModels/login_view_model.dart';
 
+import '../../Services/wf_modules.dart';
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // wagers_leave_screen.dart
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -108,7 +110,7 @@ class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
         '';
 
     final uri = Uri.parse(
-      'http://oracle.metaxperts.net/ords/gps_workforce/wagerdetail/get',
+      '${WfModules.noServer}/wagerdetail/get',
     ).replace(queryParameters: {
       'emp_id': empId,
       'company_code': companyCode,
@@ -288,7 +290,7 @@ class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
     };
 
     debugPrint('╔══ LEAVE SUBMIT ════════════════════════════════');
-    debugPrint('║ URL: http://oracle.metaxperts.net/ords/gps_workforce/wagerleave/post/');
+    debugPrint('║ URL: ${WfModules.noServer}/wagerleave/post/');
     debugPrint('║ Body: ${jsonEncode(requestBody)}');
     debugPrint('╚═══════════════════════════════════════════════════');
 
@@ -298,7 +300,7 @@ class _WagersLeaveScreenState extends State<WagersLeaveScreen> {
       final ioClient = IOClient(httpClient);
 
       final response = await ioClient.post(
-        Uri.parse('http://oracle.metaxperts.net/ords/gps_workforce/wagerleave/post/'),
+        Uri.parse('${WfModules.noServer}/wagerleave/post/'),
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',

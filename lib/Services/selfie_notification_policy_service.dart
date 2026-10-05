@@ -1,5 +1,7 @@
 
 
+import 'wf_api.dart';
+import 'wf_vault.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';                                    // ✅ OFFLINE: File I/O
@@ -18,7 +20,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tzData;
 import 'package:timezone/timezone.dart' as tz;
 import '../../Services/remote_config_service.dart';
+import 'wf_outbox.dart';
 
+import '../ui/app_toast.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // MODEL
 // ─────────────────────────────────────────────────────────────────────────────
@@ -68,6 +72,14 @@ class SelfieNotificationPolicyService extends GetxService {
   static const String _KEY_SENT_NOTIFS     = 'flutter.selfie_notifs_sent';
   static const String _KEY_GRACE_ACTIVE    = 'flutter.selfie_grace_active';
   static const String _KEY_SELFIE_DONE     = 'flutter.selfie_done'; // ✅ selfie le li gayi
+  static const String _KEY_SELFIE_DONE_FOR = 'wf_post_shift_done_for'; // v10.5: which clock-out it was for
+  /// v10.5 (audit 16): the time of the automatic clock-out at shift end (set by TimerCard) — the
+  /// post-shift selfie is asked only after one (never without a clock-in that day).
+  static const String kPostShiftFrom = 'wf_post_shift_from';
+
+  bool _doneForThisShiftEnd(SharedPreferences prefs) =>
+      (prefs.getBool(_KEY_SELFIE_DONE) ?? false) &&
+      prefs.getString(_KEY_SELFIE_DONE_FOR) == (prefs.getString(kPostShiftFrom) ?? '');
 
   // ── Policy category live-update keys (stored in SharedPrefs) ─────────────
   static const String _KEY_POLICY_GRACE_MIN  = 'flutter.selfie_policy_grace_min';
@@ -110,7 +122,7 @@ class SelfieNotificationPolicyService extends GetxService {
 
     // ── ✅ OFFLINE: Initial connectivity check ─────────────────────────────
     try {
-      final results = await _connectivity.checkConnectivity();
+      final results = await WfNet.check();
       _isOnline = results.any((r) => r != ConnectivityResult.none);
       debugPrint('🌐 [$_TAG] Initial connectivity: ${_isOnline ? "ONLINE" : "OFFLINE"}');
     } catch (_) {}
@@ -184,8 +196,7 @@ class SelfieNotificationPolicyService extends GetxService {
       final Uri uri = Uri.parse(RemoteConfigService.getSelfiePolicyUrl(empId, companyCode));
       debugPrint('🌐 [$_TAG] [POLICY REFRESH] GET $uri');
 
-      final response = await http
-          .get(uri, headers: {'Accept': 'application/json'})
+      final response = await WfApi.legacyGet('selfie_policy', uri, headers: {'Accept': 'application/json'})
           .timeout(const Duration(seconds: 15));
 
       debugPrint('📥 [$_TAG] [POLICY REFRESH] Status=${response.statusCode}  Body=${response.body}');
@@ -308,8 +319,7 @@ class SelfieNotificationPolicyService extends GetxService {
       debugPrint('🌐 [$_TAG] GET  $uri');
       debugPrint('🌐 [$_TAG] ─────────────────────────────────────────────');
 
-      final response = await http
-          .get(uri, headers: {'Accept': 'application/json'})
+      final response = await WfApi.legacyGet('selfie_policy', uri, headers: {'Accept': 'application/json'})
           .timeout(const Duration(seconds: 15));
 
       debugPrint('📥 [$_TAG] ── API RESPONSE ─────────────────────────────');
@@ -436,7 +446,7 @@ class SelfieNotificationPolicyService extends GetxService {
     final prefs = await SharedPreferences.getInstance();
 
     // ✅ Selfie already le li — grace window dobara activate mat karo
-    final bool selfieDone = prefs.getBool(_KEY_SELFIE_DONE) ?? false;
+    final bool selfieDone = _doneForThisShiftEnd(prefs);
     debugPrint('🪟 [$_TAG] selfie_done flag = $selfieDone');
     if (selfieDone) {
       debugPrint('ℹ️ [$_TAG] [GRACE WINDOW] Selfie already taken — skipping. '
@@ -446,10 +456,14 @@ class SelfieNotificationPolicyService extends GetxService {
     }
 
     // Get shift end time
-    final String? endTimeStr = prefs.getString('cached_end_time');
-    debugPrint('⏰ [$_TAG] [GRACE WINDOW] cached_end_time = "$endTimeStr"');
 
-    final DateTime? shiftEnd = _parseTimeToToday(endTimeStr);
+    // v10.5 (audit 16): the window starts at the automatic clock-out at shift end (TimerCard);
+    // without one there is nothing to ask (before: cached_end_time of any day, also with no clock-in)
+    final DateTime? shiftEnd = DateTime.tryParse(prefs.getString(kPostShiftFrom) ?? '');
+    if (shiftEnd == null || DateTime.now().difference(shiftEnd).inHours >= 12) {
+      debugPrint('ℹ️ [$_TAG] [GRACE WINDOW] no automatic shift-end clock-out — nothing to ask');
+      return;
+    }
     final DateTime  now      = DateTime.now();
 
     debugPrint('⏰ [$_TAG] [GRACE WINDOW] shiftEnd (parsed) = $shiftEnd');
@@ -469,7 +483,7 @@ class SelfieNotificationPolicyService extends GetxService {
     }
 
     // ✅ SHIFT END GUARD
-    if (shiftEnd != null && now.isBefore(shiftEnd)) {
+    if (now.isBefore(shiftEnd)) {
       final Duration untilShiftEnd = shiftEnd.difference(now);
       debugPrint('⏳ [$_TAG] [GRACE WINDOW] Shift NOT ended yet.');
       debugPrint('⏳ [$_TAG]   Shift ends in: ${untilShiftEnd.inMinutes}min ${untilShiftEnd.inSeconds % 60}s');
@@ -493,7 +507,7 @@ class SelfieNotificationPolicyService extends GetxService {
     }
 
     // Shift already ended
-    final DateTime graceBase = shiftEnd ?? now;
+    final DateTime graceBase = shiftEnd;
     final DateTime graceEnd  = graceBase.add(Duration(minutes: policy.shiftGraceMinutes));
 
     debugPrint('⏰ [$_TAG] [GRACE WINDOW] Shift already ended.');
@@ -608,20 +622,17 @@ class SelfieNotificationPolicyService extends GetxService {
       } else {
         debugPrint('📲 [$_TAG] Notif $seqNum/$count: in ${delay.inSeconds}s at $fireAt');
 
-        final int timerNotifId  = _notifIdCounter++;
-        final int zonedNotifId  = _notifIdCounter++;
-
-        Timer(delay, () {
-          _showNotification(timerNotifId, title, body, seqNum, count, prefs);
-        });
-
+        // v10.5 (audit 16): ONE notification per reminder — the exact alarm; the in-app Timer
+        // only when the alarm could not be scheduled (before: both, so every reminder came twice)
+        final int notifId = _notifIdCounter++;
         _scheduleZoned(
-          id     : zonedNotifId,
+          id     : notifId,
           at     : fireAt,
           title  : title,
           body   : body,
           seqNum : seqNum,
           total  : count,
+          onFailed: () => Timer(delay, () => _showNotification(notifId, title, body, seqNum, count, prefs)),
         );
       }
     }
@@ -676,7 +687,8 @@ class SelfieNotificationPolicyService extends GetxService {
         required String title,
         required String body,
         required int seqNum,
-        required int total}) {
+        required int total,
+        void Function()? onFailed}) {
     try {
       final tz.TZDateTime tzAt = tz.TZDateTime.from(at, tz.local);
       _notifPlugin.zonedSchedule(
@@ -709,9 +721,11 @@ class SelfieNotificationPolicyService extends GetxService {
             '📲 [$_TAG] zonedSchedule OK: id=$id at=$at notif=$seqNum/$total');
       }).catchError((e) {
         debugPrint('⚠️ [$_TAG] zonedSchedule failed: $e (timer fallback covers it)');
+        onFailed?.call();
       });
     } catch (e) {
       debugPrint('⚠️ [$_TAG] _scheduleZoned setup error: $e');
+      onFailed?.call();
     }
   }
 
@@ -723,7 +737,7 @@ class SelfieNotificationPolicyService extends GetxService {
     try {
       final prefs = await SharedPreferences.getInstance();
 
-      if (prefs.getBool(_KEY_SELFIE_DONE) ?? false) {
+      if (_doneForThisShiftEnd(prefs)) {
         debugPrint('ℹ️ [$_TAG] Selfie already taken — button stays hidden');
         return;
       }
@@ -784,7 +798,7 @@ class SelfieNotificationPolicyService extends GetxService {
 
   Future<bool> _checkCurrentConnectivity() async {
     try {
-      final results = await _connectivity.checkConnectivity();
+      final results = await WfNet.check();
       return results.any((r) => r != ConnectivityResult.none);
     } catch (_) {
       return false;
@@ -812,7 +826,7 @@ class SelfieNotificationPolicyService extends GetxService {
 
       // ── Write image bytes to file ─────────────────────────────────────────
       final File imageFile = File(filePath);
-      await imageFile.writeAsBytes(imageBytes, flush: true);
+      await WfVault.writeFile(imageFile, imageBytes);   // v10.6 (audit 3): encrypted while waiting
       debugPrint('💾 [$_TAG] [LOCAL SAVE] Image written: $filePath (${imageBytes.length} bytes)');
 
       // ── Read SharedPreferences for metadata ───────────────────────────────
@@ -887,6 +901,7 @@ class SelfieNotificationPolicyService extends GetxService {
         'image_mime_type'  : 'image/jpeg',
         'local_file'       : filePath,
         'saved_at'         : DateTime.now().toIso8601String(),
+        'at_utc'           : WfApi.atUtcNow(),   // v10.6 (audit 2): the exact instant
       };
 
       // ── Store pending info in SharedPreferences ───────────────────────────
@@ -914,6 +929,9 @@ class SelfieNotificationPolicyService extends GetxService {
   // Internet aane par locally saved selfie server pe post karta hai.
   // Grace window expire ho chuki ho tab bhi sync hota hai.
   // ══════════════════════════════════════════════════════════════════════════
+
+  /// v9.4: the sign-out sync and the unsent-records capture run this too.
+  Future<void> syncPendingSelfieNow() => _syncPendingSelfie();
 
   Future<void> _syncPendingSelfie() async {
     try {
@@ -951,7 +969,7 @@ class SelfieNotificationPolicyService extends GetxService {
         return;
       }
 
-      final Uint8List imageBytes = await imageFile.readAsBytes();
+      final Uint8List imageBytes = await WfVault.readFile(imageFile);
       debugPrint('🔄 [$_TAG] [OFFLINE SYNC] Image loaded: ${imageBytes.length} bytes');
 
       // ── Parse metadata ────────────────────────────────────────────────────
@@ -971,7 +989,7 @@ class SelfieNotificationPolicyService extends GetxService {
 
         // Show snackbar (safe — app may or may not be in foreground)
         try {
-          Get.snackbar(
+          AppToast.getSnackbar(
             '✅ Selfie Synced',
             'Offline selfie has been uploaded successfully',
             snackPosition  : SnackPosition.TOP,
@@ -1044,6 +1062,7 @@ class SelfieNotificationPolicyService extends GetxService {
         ..fields['latitude']           = latStr
         ..fields['longitude']          = lngStr
         ..fields['captured_at']        = capturedAt
+        ..fields['at_utc']             = meta['at_utc']?.toString() ?? ''   // v10.6 (audit 2)
         ..fields['created_at']         = capturedAt
         ..fields['attendance_out_id']  = attendanceOutId
         ..fields['image_mime_type']    = 'image/jpeg'
@@ -1055,8 +1074,7 @@ class SelfieNotificationPolicyService extends GetxService {
           ),
         );
 
-      final streamedResponse = await request.send().timeout(const Duration(seconds: 60));
-      final response = await http.Response.fromStream(streamedResponse);
+      final response = await WfApi.postShiftSelfie(imageBytes, request.fields);
 
       debugPrint('📥 [$_TAG] [OFFLINE POST] Status: ${response.statusCode}');
       debugPrint('📥 [$_TAG] [OFFLINE POST] Body: ${response.body}');
@@ -1112,7 +1130,7 @@ class SelfieNotificationPolicyService extends GetxService {
       if (online) {
         // ── ONLINE: Try to upload immediately ─────────────────────────────
         if (context.mounted) {
-          Get.snackbar(
+          AppToast.getSnackbar(
             '📤 Uploading Selfie',
             'Please wait, uploading to server...',
             snackPosition  : SnackPosition.TOP,
@@ -1145,6 +1163,8 @@ class SelfieNotificationPolicyService extends GetxService {
       _countdownTimer?.cancel();
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_KEY_SELFIE_DONE, true);
+      // v10.5 (audit 16): done for THIS automatic clock-out only (before: for the rest of the sign-in)
+      await prefs.setString(_KEY_SELFIE_DONE_FOR, prefs.getString(kPostShiftFrom) ?? '');
       await _clearSavedState(prefs);
       debugPrint('✅ [$_TAG] Selfie done — button hidden, grace state cleared, done flag saved');
 
@@ -1152,7 +1172,7 @@ class SelfieNotificationPolicyService extends GetxService {
       if (context.mounted) {
         if (posted) {
           // Uploaded immediately
-          Get.snackbar(
+          AppToast.getSnackbar(
             '✅ Selfie Posted',
             'Attendance selfie uploaded successfully',
             snackPosition  : SnackPosition.TOP,
@@ -1163,7 +1183,7 @@ class SelfieNotificationPolicyService extends GetxService {
           );
         } else if (savedLocally) {
           // Saved locally (offline or online-but-failed)
-          Get.snackbar(
+          AppToast.getSnackbar(
             '💾 Selfie Saved Offline',
             online
                 ? 'Upload failed. Selfie saved locally — will auto-sync when connection is stable.'
@@ -1176,7 +1196,7 @@ class SelfieNotificationPolicyService extends GetxService {
           );
         } else {
           // Both upload and local save failed
-          Get.snackbar(
+          AppToast.getSnackbar(
             '⚠️ Selfie Failed',
             'Could not save selfie. Please try again.',
             snackPosition  : SnackPosition.TOP,
@@ -1190,7 +1210,7 @@ class SelfieNotificationPolicyService extends GetxService {
     } catch (e) {
       debugPrint('❌ [$_TAG] openCamera error: $e');
       if (context.mounted) {
-        Get.snackbar(
+        AppToast.getSnackbar(
           'Camera Error',
           'Could not open camera: $e',
           backgroundColor: Colors.red.shade700,
@@ -1217,13 +1237,7 @@ class SelfieNotificationPolicyService extends GetxService {
       debugPrint('');
       debugPrint('📦 [$_TAG] [STEP-1] Reading SharedPreferences...');
       final prefs = await SharedPreferences.getInstance();
-      final Set<String> allKeys = prefs.getKeys();
-      debugPrint('📦 [$_TAG] [STEP-1] Total keys in SharedPreferences: ${allKeys.length}');
-      debugPrint('📦 [$_TAG] [STEP-1] ── ALL KEYS DUMP ──────────────────────');
-      for (final k in allKeys.toList()..sort()) {
-        debugPrint('📦 [$_TAG]    $k = ${prefs.get(k)}');
-      }
-      debugPrint('📦 [$_TAG] [STEP-1] ── END KEYS DUMP ─────────────────────');
+      // v10.5 (audit 10): no preferences dump (it printed the employee's data to the log)
 
       // ── STEP 2: Extract emp_id ─────────────────────────────────────────────
       debugPrint('');
@@ -1389,6 +1403,7 @@ class SelfieNotificationPolicyService extends GetxService {
         ..fields['latitude']           = latitude.toStringAsFixed(7)
         ..fields['longitude']          = longitude.toStringAsFixed(7)
         ..fields['captured_at']        = capturedAt
+        ..fields['at_utc']             = WfApi.atUtcNow()   // v10.6 (audit 2)
         ..fields['created_at']         = capturedAt
         ..fields['attendance_out_id']  = attendanceOutId
         ..fields['image_mime_type']    = 'image/jpeg'
@@ -1403,8 +1418,7 @@ class SelfieNotificationPolicyService extends GetxService {
       debugPrint('🌐 [$_TAG] [STEP-8] Request built. Sending... (timeout 30s)');
       final stopwatch = Stopwatch()..start();
 
-      final streamedResponse = await request.send().timeout(const Duration(seconds: 60));
-      final response = await http.Response.fromStream(streamedResponse);
+      final response = await WfApi.postShiftSelfie(imageBytes, request.fields);
 
       stopwatch.stop();
 
@@ -1618,7 +1632,7 @@ class SelfieGraceButton extends StatelessWidget {
         return const SizedBox.shrink();
       }
 
-      const Color activeColor   = Color(0xFF00C6AD);
+      const Color activeColor   = Color(0xFF0A5F4D);
       const Color disabledColor = Color(0xFF4A5568);
 
       final Color btnColor   = enabled ? activeColor : disabledColor;
@@ -1629,9 +1643,9 @@ class SelfieGraceButton extends StatelessWidget {
         margin : const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
         child  : Material(
           color       : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(22),
           child       : InkWell(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(22),
             onTap: enabled
                 ? () => service.openCamera(context)
                 : null,
@@ -1639,13 +1653,13 @@ class SelfieGraceButton extends StatelessWidget {
               decoration: BoxDecoration(
                 gradient: enabled
                     ? const LinearGradient(
-                  colors: [Color(0xFF00B4D8), Color(0xFF00C6AD)],
-                  begin  : Alignment.centerLeft,
-                  end    : Alignment.centerRight,
+                  colors: [Color(0xFF0B6B57), Color(0xFF0A5F4D), Color(0xFF083C32)],
+                  begin  : Alignment.topLeft,
+                  end    : Alignment.bottomRight,
                 )
                     : null,
                 color           : enabled ? null : disabledColor.withOpacity(0.1),
-                borderRadius    : BorderRadius.circular(14),
+                borderRadius    : BorderRadius.circular(22),
                 border          : Border.all(
                   color: btnColor.withOpacity(enabled ? 0.0 : 0.3),
                   width: 1,

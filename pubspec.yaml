@@ -20,8 +20,9 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 #version: 1.0.0+1
 #version: 1.0.0+2
 #version: 27.1.2+6
+#version: 29.1.0+8
+version: 8.5.9+77
 
-version: 8.0.0+52
 environment:
   sdk: ^3.5.4
 
@@ -44,11 +45,6 @@ dependencies:
   #    git:
   #      url: https://github.com/Abdullah37249/route_map
 
-  workmanager:
-    git:
-      url: https://github.com/fluttercommunity/flutter_workmanager.git
-      path: workmanager
-      ref: main
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
@@ -57,23 +53,17 @@ dependencies:
   path_provider: ^2.0.11
   get: ^4.6.6
   image_picker: ^1.1.2
-  provider: ^6.1.2
   permission_handler: ^11.3.1
-  responsive_framework: ^1.5.1
-  flutter_searchable_dropdown: ^2.0.0
-  rxdart: ^0.28.0
-  dropdown_search: ^5.0.3
-  dropdown_button2: ^2.3.9
-  location: ^7.0.1
   geolocator: ^13.0.2
-  firebase_auth: ^5.3.4
-  cloud_firestore: ^5.1.0
   firebase_core: ^3.15.2
-  firebase_storage: ^12.3.7
-  firebase_app_check: ^0.3.2
 
-  firebase_analytics: ^11.3.6
-  intl_phone_field: ^3.2.0
+  phone_numbers_parser: ^9.0.27   # v10.4 (§23.1): phone formats of other countries (pure Dart)
+  # v10.5: used by the app but missing from this pubspec (the build needs them declared)
+  flutter_secure_storage: ^9.2.4   # token, saved password, outbox keys (Android Keystore)
+  flutter_timezone: ^4.1.1         # the phone's IANA zone (getLocalTimezone → String)
+  camera: ^0.11.1                  # face capture screen
+  google_mlkit_face_detection: ^0.13.1
+  firebase_crashlytics: ^4.3.10
   #  shared_preferences: ^2.3.5
   #  shared_preferences: ^2.5.2
   shared_preferences: ^2.2.2
@@ -81,67 +71,33 @@ dependencies:
   intl: ^0.20.2
   connectivity_plus: ^6.1.2
   #  connectivity: ^3.0.6
-  cloud_functions: ^5.0.3
-  flutter_hooks: ^0.20.5
   firebase_messaging: ^15.2.1
-  geocoding: ^4.0.0
-  gpx: ^2.3.0
   #  workmanager: ^0.5.2
   flutter_local_notifications: ^18.0.1
-  flutter_background_service: ^5.1.0
   device_info_plus: ^11.2.1
-  isolate: ^2.1.1
-  share_plus: ^11.0.0
-  pdf: ^3.12.0
-  http_parser: ^4.1.2
-  printing: ^5.14.3
   #  background_locator_2: ^2.0.6
   android_intent_plus: ^5.3.0
   #  in_app_update: ^4.2.3
-  google_maps_flutter: ^2.14.0
   loading_animation_widget: ^1.3.0
-  flutter_client_sse: ^2.0.3
-  flutter_svg: ^2.0.17
-  flutter_launcher_icons: ^0.14.3
   #  flutter_asset_generator: ^1.2.0
-  flutter_native_splash: ^2.4.4
-  auto_route: ^10.0.1
-  nanoid: ^1.0.0
   flutter_foreground_task: ^9.1.0
-  change_package_name: ^1.1.0
-  change_app_package_name: ^1.5.0
-  auto_updater: ^1.0.0
-  in_app_update: ^4.2.5
   package_info_plus: ^9.0.1
-  fluttertoast: ^9.0.0
   http: ^1.5.0
-  google_maps_cluster_manager: ^3.1.0
   latlong2: ^0.9.1
   flutter_map: ^8.3.0
   file_picker: ^10.3.7
   mqtt_client: ^10.11.9
-  lucide_icons: ^0.257.0
-  new_version_plus: ^0.1.2
-  synchronized: ^3.4.0
   battery_plus: ^7.0.0
-  shorebird_code_push: ^2.0.5
-  firebase_remote_config: ^5.5.0
   local_auth: ^3.0.1
   timezone: ^0.10.1
-  dio: ^5.9.2
 #  speech_to_text: ^6.6.0
-  flutter_tts: ^3.8.0
-  speech_to_text: ^7.4.0
-  emoji_picker_flutter: ^4.4.0
   audioplayers: ^6.7.1
   record: ^6.2.1
+  url_launcher: ^6.3.2   # v8: already used (home, update check); now a direct dependency
+  crypto: ^3.0.6   # v9.4: encrypted unsent-records store (already in the app through other packages)
+  cryptography: ^2.7.0            # v10.6: AES-GCM for selfies / photos waiting to upload (pure Dart)
+  path: ^1.9.1     # v9.3/9.4: file paths (already in the app through other packages)
   open_file: ^3.5.11
-  firebase_crashlytics: ^4.3.10
-  system_info2: ^4.1.0
-  webview_flutter: ^4.13.1
-  webview_flutter_android: ^4.12.0
-  camera: ^0.10.6
-  google_mlkit_face_detection: ^0.11.0
 
 
 
@@ -150,8 +106,9 @@ dependencies:
 
 
 dev_dependencies:
+  flutter_native_splash: ^2.4.4
+  flutter_launcher_icons: ^0.14.3
   build_runner: ^2.4.15
-  auto_route_generator: ^10.0.1
   flutter_gen_runner:
   flutter_test:
     sdk: flutter

@@ -1,0 +1,117 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// change_password_screen.dart — change the app password (v8.1)
+//
+//   POST /auth/password {current, next} (204). Opened from the side menu, and
+//   automatically after sign-in when the server says mustChangePassword (a
+//   password given by HR with "Share app access"). Rules (length, not the
+//   employee code …) are checked by the server; its message is shown.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../Services/wf_api.dart';
+import '../../AppColors.dart';
+import '../../Services/wf_wipe.dart';
+import '../../ui/app_ui.dart';
+import 'self_service_ui.dart';
+
+class ChangePasswordScreen extends StatefulWidget {
+  /// true = required by the company: no back button until it is changed.
+  final bool required;
+  const ChangePasswordScreen({super.key, this.required = false});
+
+  @override
+  State<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
+}
+
+class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
+  final _current = TextEditingController();
+  final _next = TextEditingController();
+  final _again = TextEditingController();
+  bool _busy = false;
+  bool _show = false;
+
+  Future<void> _save() async {
+    if (_current.text.isEmpty || _next.text.isEmpty) {
+      return showError(context, const WfApiError(400, 'V', 'Enter the current and the new password.'));
+    }
+    if (_next.text != _again.text) {
+      return showError(context, const WfApiError(400, 'V', 'The new passwords do not match.'));
+    }
+    setState(() => _busy = true);
+    try {
+      await WfSelf.changePassword(current: _current.text, next: _next.text);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('wf_must_change_password', false);
+      if (!mounted) return;
+      showDone(context, 'Password changed');
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _field(TextEditingController c, String label) => TextField(
+        controller: c,
+        obscureText: !_show,
+        decoration: InputDecoration(
+          labelText: label,
+          suffixIcon: IconButton(icon: Icon(_show ? Icons.visibility_off_rounded : Icons.visibility_rounded), onPressed: () => setState(() => _show = !_show)),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !widget.required,
+      child: BannerScaffold(
+        banner: AppBanner(
+          eyebrow: 'Security',
+          title: 'Change password',
+          subtitle: widget.required ? 'Your company asks you to choose your own password' : null,
+          leading: widget.required ? null : const BannerBackButton(),
+        ),
+        bottomBar: AppBottomBar(child: AppButton(label: 'Change password', icon: Icons.lock_reset_rounded, loading: _busy, onPressed: _busy ? null : _save)),
+        children: [
+          if (widget.required)
+            const AppInfoBanner(icon: Icons.info_outline_rounded, message: 'You signed in with a password from your HR. Choose your own password to continue.'),
+          SectionCard(title: 'Passwords', children: [
+            _field(_current, 'Current password'),
+            _field(_next, 'New password'),
+            _field(_again, 'New password again'),
+          ]),
+          AppCard(
+            color: AppColors.tealSurface.withOpacity(0.5),
+            borderColor: Colors.transparent,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (final t in const [
+                'Choose a password you don\'t use anywhere else.',
+                'Mix letters and numbers to make it harder to guess.',
+                'Your company\'s password rules are checked when you save.',
+              ])
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Padding(padding: EdgeInsets.only(top: 2), child: Icon(Icons.check_circle_outline_rounded, size: 15, color: AppColors.tealLight)),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(t, style: AppUi.caption)),
+                  ]),
+                ),
+            ]),
+          ),
+          // v10.5 (audit MEDIUM): a way out of the required change — sign out (no clock-out is sent)
+          if (widget.required)
+            Center(
+              child: TextButton.icon(
+                onPressed: _busy ? null : () => WfWipe.signOutAndWipe(tellServer: true),
+                icon: const Icon(Icons.logout_rounded),
+                label: const Text('Sign out instead'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

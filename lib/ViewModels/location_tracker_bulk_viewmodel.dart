@@ -1,720 +1,184 @@
-// ///23-06-2026
-// import 'dart:async';
-// import 'dart:convert';
-// import 'dart:io';
-// import 'package:flutter/foundation.dart';
-// import 'package:geolocator/geolocator.dart';
-// import 'package:http/http.dart' as http;
-// import 'package:intl/intl.dart';
-// import 'package:shared_preferences/shared_preferences.dart';
-// import '../../Database/db_helper.dart';
-//
-// /// Standalone bulk location tracker.
-// ///
-// /// ALL FIXES applied in this version:
-// ///   1. Timer interval: 10s (unchanged)
-// ///   2. Accuracy filter: skip GPS readings worse than 50m (unchanged)
-// ///   3. Distance filter REMOVED — stationary users ka data bhi capture ho
-// ///   4. SQLite-first architecture — RAM buffer hataya, har record pehle SQLite
-// ///      mein save hota hai, phir server ko sync hota hai (100% data safety)
-// ///   5. stopAndFlush() — tick complete hone ka wait karta hai (race condition fix)
-// ///   6. _syncFromDb() — single unified sync method for all cases
-// ///   7. _syncInProgress deadlock fix — stop-and-flush reason pe wait karta hai
-// ///      taake clockout pe last records kabhi miss na hon
-// ///   8. _locationSerialCounter — sirf memory se read hota hai, prefs se nahi
-// ///      (duplicate ID bug fix on app resume)
-// ///   9. _hasInternetConnection() — google.com DNS hataya, direct socket check
-// ///      (Pakistan mein DNS timeout se false-offline fix)
-// ///  10. Batched sync — 500 records ke baad bhi loop karta rahe jab tak sab sync
-// ///      (infinite loop / stuck records fix for heavy offline sessions)
-// class LocationBulkTracker {
-//   LocationBulkTracker._();
-//   static final LocationBulkTracker instance = LocationBulkTracker._();
-//
-//   static const String   _endpoint          = 'http://103.120.70.171:8001/location/bulk';
-//   static const Duration _captureInterval   = Duration(seconds: 10);
-//   static const double   _maxAccuracyMeters = 50.0;
-//   static const int      _syncBatchSize     = 500;
-//
-//   final DBHelper _dbHelper = DBHelper();
-//
-//   Timer? _timer;
-//   bool   _isRunning      = false;
-//   bool   _tickInProgress = false;
-//   bool   _wasClockedIn   = false;
-//   bool   _syncInProgress = false;
-//
-//   // ✅ FIX #8: Counter lives only in memory — no prefs read mid-session
-//   // On start(), loaded once from prefs. Never re-read from prefs inside tick.
-//   int    _locationSerialCounter    = 1;
-//   String _lastGeneratedLocationDay = '';
-//
-//   // ─────────────────────────────────────────────────────────────────────────
-//   // PUBLIC API
-//   // ─────────────────────────────────────────────────────────────────────────
-//
-//   Future<void> start() async {
-//     if (_isRunning) {
-//       debugPrint('ℹ️ [BULK] Tracker already running');
-//       return;
-//     }
-//
-//     // Load counter once on start — not again inside ticks
-//     final prefs = await SharedPreferences.getInstance();
-//     _locationSerialCounter    = prefs.getInt('bulk_location_serial_counter') ?? 1;
-//     _lastGeneratedLocationDay = prefs.getString('bulk_last_generated_day') ?? '';
-//
-//     _isRunning = true;
-//
-//     debugPrint('✅ [BULK] Tracker started | '
-//         'interval=${_captureInterval.inSeconds}s | '
-//         'maxAccuracy=${_maxAccuracyMeters}m | '
-//         'distanceFilter=DISABLED | '
-//         'serialCounter=$_locationSerialCounter');
-//
-//     // ✅ NEW: Immediately drain any leftover pending rows from a previous
-//     // session (killed/offline). Previously the first upload only happened after
-//     // 5 NEW points accumulated, so old rows could sit unsynced for a long time.
-//     unawaited(_syncFromDb(reason: 'tracker-start'));
-//
-//     _timer = Timer.periodic(_captureInterval, (_) {
-//       unawaited(_tick());
-//     });
-//   }
-//
-//   /// Stop tracker and flush all pending SQLite records to server.
-//   Future<void> stopAndFlush() async {
-//     debugPrint('🛑 [BULK] Stop requested');
-//     _timer?.cancel();
-//     _timer     = null;
-//     _isRunning = false;
-//
-//     // ✅ FIX #5: Wait for any currently running tick to finish
-//     int waitMs = 0;
-//     while (_tickInProgress) {
-//       await Future.delayed(const Duration(milliseconds: 100));
-//       waitMs += 100;
-//       if (waitMs > 5000) {
-//         debugPrint('⚠️ [BULK] Tick wait timeout (5s) — proceeding with flush anyway');
-//         break;
-//       }
-//     }
-//
-//     // Save counter to prefs on stop
-//     final prefs = await SharedPreferences.getInstance();
-//     await prefs.setInt('bulk_location_serial_counter', _locationSerialCounter);
-//
-//     // ✅ FIX #7: stopAndFlush waits even if _syncInProgress=true
-//     // Normal syncs are skipped when busy, but clockout MUST complete
-//     if (_syncInProgress) {
-//       debugPrint('⏳ [BULK] Waiting for in-progress sync to finish before final flush...');
-//       int syncWaitMs = 0;
-//       while (_syncInProgress) {
-//         await Future.delayed(const Duration(milliseconds: 100));
-//         syncWaitMs += 100;
-//         if (syncWaitMs > 10000) {
-//           debugPrint('⚠️ [BULK] Sync wait timeout (10s) — forcing final flush');
-//           _syncInProgress = false; // force reset so _syncFromDb can run
-//           break;
-//         }
-//       }
-//     }
-//
-//     // Final sync — push everything pending in SQLite to server
-//     await _syncFromDb(reason: 'stop-and-flush');
-//   }
-//
-//   /// Sync pending offline records. Called when internet comes back.
-//   Future<int> syncPendingRecords() async {
-//     debugPrint('🔄 [BULK] syncPendingRecords called');
-//     return await _syncFromDb(reason: 'manual-sync-trigger');
-//   }
-//
-//   // ─────────────────────────────────────────────────────────────────────────
-//   // PRIVATE — TICK
-//   // ─────────────────────────────────────────────────────────────────────────
-//
-//   Future<void> _tick() async {
-//     if (_tickInProgress) return;
-//     _tickInProgress = true;
-//
-//     try {
-//       final SharedPreferences prefs = await SharedPreferences.getInstance();
-//       final bool isClockedIn        = _readClockInState(prefs);
-//
-//       debugPrint('⏱️ [BULK] tick at ${DateTime.now().toIso8601String()} | isClockedIn=$isClockedIn');
-//
-//       if (!isClockedIn) {
-//         if (_wasClockedIn) {
-//           debugPrint('⏹️ [BULK] Clock-out detected in tick — triggering final sync');
-//           unawaited(_syncFromDb(reason: 'clockout-detected-in-tick'));
-//         }
-//         _wasClockedIn = false;
-//         return;
-//       }
-//
-//       _wasClockedIn = true;
-//
-//       // ── GPS position ───────────────────────────────────────────────────
-//       Position position;
-//       try {
-//         position = await _getCurrentPosition();
-//       } catch (e) {
-//         debugPrint('❌ [BULK] GPS error: $e — skipping tick');
-//         return;
-//       }
-//
-//       // Validate lat/lng — treat near-zero/sentinel values as invalid (matches Kotlin)
-//       if ((position.latitude == 0.0 && position.longitude == 0.0) ||
-//           (position.latitude > -0.001 && position.latitude < 0.001 &&
-//               position.longitude > -0.001 && position.longitude < 0.001)) {
-//         debugPrint('⚠️ [BULK] SKIP — invalid/near-zero coordinates: '
-//             'lat=${position.latitude} lng=${position.longitude}');
-//         return;
-//       }
-//
-//       // Accuracy filter
-//       if (position.accuracy == 0.0 || position.accuracy > _maxAccuracyMeters) {
-//         debugPrint('⚠️ [BULK] SKIP — poor GPS accuracy: '
-//             '${position.accuracy.toStringAsFixed(1)}m '
-//             '(threshold: ${_maxAccuracyMeters}m)');
-//         return;
-//       }
-//
-//       // ── Build & save record ────────────────────────────────────────────
-//       final Map<String, dynamic>? record = await _buildRecord(prefs, position);
-//       if (record == null) return;
-//
-//       // ✅ FIX #4: SQLite-first — save immediately, no RAM buffer
-//       await _dbHelper.insertLocationTrackingBulk([record]);
-//
-//       final int pendingCount = await _dbHelper.getUnpostedLocationTrackingCount();
-//
-//       debugPrint('💾 [BULK] Saved to SQLite | '
-//           'user_id=${record['user_id']} '
-//           'lat=${record['lat_in']} '
-//           'lng=${record['lng_in']} '
-//           'acc=${position.accuracy.toStringAsFixed(1)}m '
-//           'date=${record['locationtracking_date']} '
-//           'time=${record['locationtracking_time']} '
-//           'pending_in_db=$pendingCount');
-//
-//       // Sync every 5 records
-//       if (pendingCount >= 5) {
-//         await _syncFromDb(reason: 'batch-limit-5');
-//       }
-//     } catch (e) {
-//       debugPrint('❌ [BULK] Tick error: $e');
-//     } finally {
-//       _tickInProgress = false;
-//     }
-//   }
-//
-//   // ─────────────────────────────────────────────────────────────────────────
-//   // PRIVATE — SYNC
-//   // ─────────────────────────────────────────────────────────────────────────
-//
-//   /// Unified sync: SQLite unposted → POST to server in batches → mark posted.
-//   /// ✅ FIX #10: Batched loop — handles 500+ records correctly, no infinite loop.
-//   Future<int> _syncFromDb({required String reason}) async {
-//     if (_syncInProgress) {
-//       debugPrint('ℹ️ [BULK] Sync already in progress — skipping ($reason)');
-//       return 0;
-//     }
-//     _syncInProgress = true;
-//
-//     int totalSynced = 0;
-//
-//     try {
-//       final bool hasConnection = await _hasInternetConnection();
-//       if (!hasConnection) {
-//         final int pending = await _dbHelper.getUnpostedLocationTrackingCount();
-//         debugPrint('📴 [BULK] Offline — $pending records safe in SQLite ($reason)');
-//         return 0;
-//       }
-//
-//       // ✅ FIX #10: Loop in batches until all records synced
-//       while (true) {
-//         final List<Map<String, dynamic>> unposted =
-//         await _dbHelper.getUnpostedLocationTracking(limit: _syncBatchSize);
-//
-//         if (unposted.isEmpty) {
-//           debugPrint('ℹ️ [BULK] No more pending records ($reason) | '
-//               'totalSynced=$totalSynced');
-//           break;
-//         }
-//
-//         debugPrint('📡 [BULK] Syncing batch of ${unposted.length} records | '
-//             'reason=$reason | totalSynced=$totalSynced');
-//
-//         // Normalize types
-//         final List<Map<String, dynamic>> normalized = unposted.map((r) {
-//           double lat = 0.0;
-//           double lng = 0.0;
-//
-//           if (r['lat_in'] is double)      lat = r['lat_in'] as double;
-//           else if (r['lat_in'] is num)    lat = (r['lat_in'] as num).toDouble();
-//           else if (r['lat_in'] is String) lat = double.tryParse(r['lat_in'] as String) ?? 0.0;
-//
-//           if (r['lng_in'] is double)      lng = r['lng_in'] as double;
-//           else if (r['lng_in'] is num)    lng = (r['lng_in'] as num).toDouble();
-//           else if (r['lng_in'] is String) lng = double.tryParse(r['lng_in'] as String) ?? 0.0;
-//
-//           return {
-//             'db_id':                 r['id'],
-//             'locationtracking_id':   r['locationtracking_id']?.toString() ?? '',
-//             'locationtracking_date': r['locationtracking_date']?.toString() ?? '',
-//             'locationtracking_time': r['locationtracking_time']?.toString() ?? '',
-//             'user_id':               r['user_id']?.toString() ?? '',
-//             'company_code':          r['company_code']?.toString() ?? '',
-//             'lat_in':                lat,
-//             'lng_in':                lng,
-//             'booker_name':           r['booker_name']?.toString() ?? '',
-//             'designation':           r['designation']?.toString() ?? 'GPS',
-//             'posted':                true,
-//           };
-//         }).where((r) =>
-//         (r['lat_in'] as double) != 0.0 || (r['lng_in'] as double) != 0.0
-//         ).toList();
-//
-//         if (normalized.isEmpty) {
-//           // All records in this batch had zero coords — mark them posted so
-//           // they don't block future syncs, then continue to next batch
-//           final List<int> zeroIds = unposted
-//               .where((r) => r['id'] != null)
-//               .map((r) => r['id'] as int)
-//               .toList();
-//           if (zeroIds.isNotEmpty) {
-//             await _dbHelper.markLocationTrackingAsPosted(zeroIds);
-//             debugPrint('⚠️ [BULK] Skipped ${zeroIds.length} zero-coord records '
-//                 '(marked posted to unblock queue)');
-//           }
-//           continue;
-//         }
-//
-//         // Build API payload
-//         final requestBody = {
-//           'records': normalized.map((r) => {
-//             'locationtracking_id':   r['locationtracking_id'],
-//             'locationtracking_date': r['locationtracking_date'],
-//             'locationtracking_time': r['locationtracking_time'],
-//             'user_id':               r['user_id'],
-//             'company_code':          r['company_code'],
-//             'lat_in':                r['lat_in'],
-//             'lng_in':                r['lng_in'],
-//             'booker_name':           r['booker_name'],
-//             'designation':           r['designation'],
-//             'posted':                r['posted'],
-//           }).toList(),
-//         };
-//
-//         debugPrint('📡 [BULK] REQUEST → POST $_endpoint | '
-//             'batch=${normalized.length} | '
-//             'first: user=${normalized.first['user_id']} '
-//             'lat=${normalized.first['lat_in']} '
-//             'lng=${normalized.first['lng_in']}');
-//
-//         final http.Response response = await http.post(
-//           Uri.parse(_endpoint),
-//           headers: <String, String>{
-//             HttpHeaders.contentTypeHeader: 'application/json',
-//             HttpHeaders.acceptHeader:      'application/json',
-//           },
-//           body: jsonEncode(requestBody),
-//         ).timeout(const Duration(seconds: 30));
-//
-//         debugPrint('📥 [BULK] RESPONSE status=${response.statusCode} | '
-//             'body=${response.body.length > 200 ? response.body.substring(0, 200) : response.body}');
-//
-//         if (response.statusCode >= 200 && response.statusCode < 300) {
-//           final List<int> ids = normalized
-//               .where((r) => r['db_id'] != null)
-//               .map((r) => r['db_id'] as int)
-//               .toList();
-//
-//           if (ids.isNotEmpty) {
-//             await _dbHelper.markLocationTrackingAsPosted(ids);
-//           }
-//
-//           totalSynced += normalized.length;
-//           debugPrint('✅ [BULK] Batch synced ${normalized.length} records | '
-//               'totalSynced=$totalSynced ($reason)');
-//
-//           // If batch was smaller than limit — no more records left
-//           if (unposted.length < _syncBatchSize) break;
-//
-//         } else {
-//           // Server error — stop looping, data stays safe in SQLite
-//           debugPrint('⚠️ [BULK] Server returned ${response.statusCode} — '
-//               'stopping batch loop, data safe in SQLite ($reason)');
-//           break;
-//         }
-//       }
-//
-//       return totalSynced;
-//
-//     } catch (e) {
-//       debugPrint('❌ [BULK] Sync error: $e — data safe in SQLite ($reason)');
-//       return totalSynced;
-//     } finally {
-//       _syncInProgress = false;
-//     }
-//   }
-//
-//   // ─────────────────────────────────────────────────────────────────────────
-//   // PRIVATE — HELPERS
-//   // ─────────────────────────────────────────────────────────────────────────
-//
-//   // bool _readClockInState(SharedPreferences prefs) {
-//   //   return prefs.getBool('isClockedIn') ??
-//   //       prefs.getBool('clockedIn') ??
-//   //       prefs.getBool('prefIsClockedIn') ??
-//   //       false;
-//   // }
-//   ///replace
-//   bool _readClockInState(SharedPreferences prefs) {
-//     return prefs.getBool('flutter.isClockedIn') ??
-//         prefs.getBool('flutter.clockedIn') ??
-//         prefs.getBool('isClockedIn') ??
-//         prefs.getBool('clockedIn') ??
-//         prefs.getBool('prefIsClockedIn') ??
-//         false;
-//   }
-//
-//   // Future<Position> _getCurrentPosition() async {
-//   //   final LocationPermission permission = await Geolocator.checkPermission();
-//   //   if (permission == LocationPermission.denied) {
-//   //     await Geolocator.requestPermission();
-//   //   }
-//   //
-//   //   return Geolocator.getCurrentPosition(
-//   //     desiredAccuracy: LocationAccuracy.high,
-//   //   ).timeout(const Duration(seconds: 8));
-//   // }
-//   ///replace
-//   Future<Position> _getCurrentPosition() async {
-//     final LocationPermission permission = await Geolocator.checkPermission();
-//     if (permission == LocationPermission.denied) {
-//       await Geolocator.requestPermission();
-//     }
-//
-//     // Increased timeout to 12s to reduce missed ticks on slow devices
-//     return Geolocator.getCurrentPosition(
-//       desiredAccuracy: LocationAccuracy.high,
-//     ).timeout(const Duration(seconds: 12));
-//   }
-//
-//   Future<Map<String, dynamic>?> _buildRecord(
-//       SharedPreferences prefs,
-//       Position position,
-//       ) async {
-//     final String? userId = _readRequiredString(prefs, <String>[
-//       'flutter.emp_id',
-//       'flutter.user_id',
-//       'emp_id',
-//       'user_id',
-//     ]);
-//
-//     final String? bookerName = _readRequiredString(prefs, <String>[
-//       'flutter.emp_name',
-//       'flutter.booker_name',
-//       'emp_name',
-//       'booker_name',
-//       'name',
-//       'user_name',
-//       'userName',
-//       'employee_name',
-//     ]);
-//
-//     String designation = _readFirstNonEmpty(prefs, [
-//       'flutter.cached_designation',
-//       'cached_designation',
-//       'flutter.userDesignation',
-//       'userDesignation',
-//       'designation',
-//       'cached_job',
-//       'job',
-//       'role',
-//       'emp_job',
-//       'position',
-//       'jobTitle',
-//     ]);
-//     if (designation.isEmpty) designation = 'GPS';
-//
-//     final String? companyCode = _readRequiredString(prefs, <String>[
-//       'flutter.company_code',
-//       'flutter.companyCode',
-//       'company_code',
-//       'companyCode',
-//       'cached_company_code',
-//     ]);
-//
-//     if (userId == null     || userId.isEmpty ||
-//         bookerName == null || bookerName.isEmpty ||
-//         companyCode == null || companyCode.isEmpty) {
-//       debugPrint('⚠️ [BULK] SKIP — missing mandatory field(s). '
-//           'user_id=$userId booker_name=$bookerName company_code=$companyCode '
-//           'prefs_keys=${prefs.getKeys().toList()}');
-//       return null;
-//     }
-//
-//     final DateTime now   = DateTime.now();
-//     final String date    = DateFormat('yyyy-MM-dd').format(now);
-//     final String time    = DateFormat('HH:mm:ss').format(now);
-//
-//     // ✅ FIX #8: Counter incremented in memory only — no stale prefs read
-//     final String trackId = _createLocationTrackingId(userId, now);
-//
-//     return <String, dynamic>{
-//       'locationtracking_id':   trackId,
-//       'locationtracking_date': date,
-//       'locationtracking_time': time,
-//       'user_id':               userId,
-//       'lat_in':                position.latitude,
-//       'lng_in':                position.longitude,
-//       'booker_name':           bookerName,
-//       'designation':           designation,
-//       'company_code':          companyCode,
-//       'posted':                0,
-//     };
-//   }
-//
-//   /// ✅ FIX #8: Synchronous — no async prefs read, counter is purely in-memory.
-//   /// Prefs write happens only on stopAndFlush() to persist across sessions.
-//   String _createLocationTrackingId(String userId, DateTime now) {
-//     final String month = DateFormat('MMM').format(now);
-//     final String day   = DateFormat('dd').format(now);
-//     final String today = DateFormat('yyyy-MM-dd').format(now);
-//
-//     if (_lastGeneratedLocationDay != today) {
-//       _locationSerialCounter    = 1;
-//       _lastGeneratedLocationDay = today;
-//       debugPrint('🔄 [BULK] New day — serial counter reset to 1');
-//     }
-//
-//     final String id = 'LT-$userId-$day-$month-'
-//         '${_locationSerialCounter.toString().padLeft(3, '0')}';
-//
-//     _locationSerialCounter++;
-//     return id;
-//   }
-//
-//   String _readFirstNonEmpty(SharedPreferences prefs, List<String> keys) {
-//     for (final String key in keys) {
-//       final Object? value = prefs.get(key);
-//       if (value != null) {
-//         final String str = value.toString().trim();
-//         if (str.isNotEmpty) return str;
-//       }
-//     }
-//     return '';
-//   }
-//
-//   String? _readRequiredString(SharedPreferences prefs, List<String> keys) {
-//     final String value = _readFirstNonEmpty(prefs, keys);
-//     return value.isEmpty ? null : value;
-//   }
-//
-//   /// ✅ FIX #9: Direct socket connection to 1.1.1.1:80 — no DNS lookup needed.
-//   /// google.com DNS in Pakistan can timeout causing false-offline detection.
-//   Future<bool> _hasInternetConnection() async {
-//     try {
-//       final Socket socket = await Socket.connect(
-//         '1.1.1.1', // Cloudflare DNS — direct IP, no DNS resolution needed
-//         80,
-//         timeout: const Duration(seconds: 3),
-//       );
-//       socket.destroy();
-//       return true;
-//     } catch (_) {
-//       return false;
-//     }
-//   }
-// }
 
 ///gps interval
 ///23-06-2026
-import 'dart:async';
+import '../Services/wf_api.dart';
 import 'dart:convert';
+import 'dart:async';
+
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:battery_plus/battery_plus.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../Database/db_helper.dart';
+import '../Services/wf_outbox.dart';
+import '../Services/wf_network.dart';
+import '../Services/wf_pacing.dart';
+import '../Services/wf_live.dart';
+import '../Services/wf_status.dart';
+import '../Services/wf_server.dart';
 
-/// Standalone bulk location tracker.
+/// Standalone bulk location tracker — v10.2 (D-100, MOBILE_API.md §21).
 ///
-/// ALL FIXES applied in this version:
-///   1. Timer interval: DYNAMIC — read from SharedPreferences (server-driven,
-///      key: gps_post_interval_seconds), falls back to 60s default. Not a
-///      fixed Timer.periodic anymore — a self-rescheduling loop, so every
-///      single cycle re-reads the latest value from prefs. Works the same
-///      whether the app is foreground, background, or was killed and its
-///      process restarted from Recents — because the value always comes
-///      fresh from disk (SharedPreferences / native SharedPrefs on Android),
-///      never from an in-memory constant.
-///   2. Accuracy filter: skip GPS readings worse than 50m (unchanged)
-///   3. Distance filter REMOVED — stationary users ka data bhi capture ho
-///   4. SQLite-first architecture — RAM buffer hataya, har record pehle SQLite
-///      mein save hota hai, phir server ko sync hota hai (100% data safety)
-///   5. stopAndFlush() — tick complete hone ka wait karta hai (race condition fix)
-///   6. _syncFromDb() — single unified sync method for all cases
-///   7. _syncInProgress deadlock fix — stop-and-flush reason pe wait karta hai
-///      taake clockout pe last records kabhi miss na hon
-///   8. _locationSerialCounter — sirf memory se read hota hai, prefs se nahi
-///      (duplicate ID bug fix on app resume)
-///   9. _hasInternetConnection() — google.com DNS hataya, direct socket check
-///      (Pakistan mein DNS timeout se false-offline fix)
-///  10. Batched sync — 500 records ke baad bhi loop karta rahe jab tak sab sync
-///      (infinite loop / stuck records fix for heavy offline sessions)
+///   • Frequency from /config.tracking (WfConfig.applyToLegacyPrefs): a point every
+///     `intervalSeconds` (default 30, never below 10) while moving or turning
+///     (`minDistanceM`, `turnDegrees`); standing still, one heartbeat point every
+///     `heartbeatSeconds` (default 60).
+///   • EVERY point is written to SQLite first (DBHelper.insertPoint) with its own `seq`:
+///     base + the table's AUTOINCREMENT id — atomic, per install, never reused; the base
+///     survives the sign-out wipe (pref `wf_point_seq_last`, a keepKey), so numbers continue
+///     after a new sign-in on the same phone. `at` = the GPS fix's own time, never changed.
+///   • Sent right after saving when online, oldest `seq` first, batches ≤ 500; a batch is
+///     deleted from the phone ONLY after a 200. Any other answer / no internet: kept, retried
+///     with back-off (network.backoff, jitter; v10.3), immediately when connectivity returns, at app start and
+///     from the shift foreground service. No point is ever dropped for being old.
+///   • Two isolates can tick (the app, and the shift foreground service when the app was
+///     closed): a lease in SharedPreferences lets only one of them record at a time.
 class LocationBulkTracker {
   LocationBulkTracker._();
   static final LocationBulkTracker instance = LocationBulkTracker._();
 
-  static const String   _endpoint          = 'http://103.120.70.171:8001/location/bulk';
-  static const double   _maxAccuracyMeters = 50.0;
-  static const int      _syncBatchSize     = 500;
-
-  // ✅ Same pref key LoginRepository writes to on login / clock-in refresh.
-  // Native (Kotlin) side should read this same key so foreground-service
-  // ticking (LocationMonitorService) and this Dart tracker always agree.
-  static const String _prefIntervalKey        = 'gps_post_interval_seconds';
-  static const int    _defaultIntervalSeconds = 60;
-  static const int    _minIntervalSeconds     = 5; // matches server CHK_GPS_CFG_INTERVAL
+  // Server-driven (GET /config → tracking.*, written to prefs by WfConfig.applyToLegacyPrefs).
+  static const String _prefMaxAccuracyKey = 'wf_max_accuracy_m';
+  static const String _prefIntervalKey    = 'gps_post_interval_seconds';
+  static const String _prefMinDistanceKey = 'wf_tracking_min_distance_m';
+  static const String _prefTurnKey        = 'wf_tracking_turn_degrees';
+  static const String _prefHeartbeatKey   = 'wf_tracking_heartbeat_seconds';
+  static const String _prefLastPoint      = 'wf_tracking_last_point';   // {lat, lng, bearing, at} of the last saved point
+  static const String _prefLease          = 'wf_tracking_lease';        // {owner, until}
+  // v10.5 (audit 12): the ONE tracker also serves the rest of the app
+  static const String prefLastFix         = 'wf_last_fix';              // {lat, lng, acc, mock, atMs} of the last good fix
+  static const String _prefDistance       = 'wf_session_distance';      // {clockIn, m, lat, lng} metres of this session
+  static const double _defaultMaxAccuracyMeters = 100.0;
+  static const int    _defaultIntervalSeconds   = 30;
+  static const int    _minIntervalSeconds       = 10;   // D-100: never below 10 s
+  static const int    _defaultHeartbeatSeconds  = 60;
+  static const double _defaultMinDistanceM      = 10;
+  static const double _defaultTurnDegrees       = 30;
 
   final DBHelper _dbHelper = DBHelper();
 
+  /// 'app' for the main isolate, 'service' inside the shift foreground service.
+  String _owner = 'app';
   bool   _isRunning      = false;
   bool   _tickInProgress = false;
   bool   _wasClockedIn   = false;
   bool   _syncInProgress = false;
-  int    _loopGeneration = 0; // ✅ bump on stop() so any in-flight scheduled loop dies quietly
-
-  // ✅ FIX #8: Counter lives only in memory — no prefs read mid-session
-  // On start(), loaded once from prefs. Never re-read from prefs inside tick.
-  int    _locationSerialCounter    = 1;
-  String _lastGeneratedLocationDay = '';
+  int    _loopGeneration = 0;
+  int    _failures       = 0;
+  DateTime? _lastUpload;
+  Timer? _retry;
+  StreamSubscription<List<ConnectivityResult>>? _net;
 
   // ─────────────────────────────────────────────────────────────────────────
   // PUBLIC API
   // ─────────────────────────────────────────────────────────────────────────
 
-  /// Reads the current interval fresh from disk every time it's called.
-  /// This is what makes the interval "dynamic" — no cached Duration field.
   Future<int> _currentIntervalSeconds() async {
     final prefs = await SharedPreferences.getInstance();
-    // reload() ensures we see a value written by another isolate/process
-    // (e.g. the native LocationMonitorService or a background handler)
-    // even within the same app session.
     await prefs.reload();
     final raw = prefs.getInt(_prefIntervalKey);
-    if (raw == null || raw < _minIntervalSeconds) {
-      return _defaultIntervalSeconds;
-    }
-    return raw;
+    if (raw == null) return _defaultIntervalSeconds;
+    return raw < _minIntervalSeconds ? _minIntervalSeconds : raw;
+  }
+
+  /// Sends waiting points when connectivity returns (any isolate; idempotent).
+  void ensureSender() {
+    _net ??= Connectivity().onConnectivityChanged.listen((r) {
+      if (r.any((x) => x != ConnectivityResult.none)) {
+        _failures = 0;
+        _retry?.cancel();
+        unawaited(_syncFromDb(reason: 'connectivity-back'));   // at once when back online (§22.1)
+      }
+    });
   }
 
   Future<void> start() async {
+    ensureSender();
     if (_isRunning) {
       debugPrint('ℹ️ [BULK] Tracker already running');
       return;
     }
-
-    // Load counter once on start — not again inside ticks
-    final prefs = await SharedPreferences.getInstance();
-    _locationSerialCounter    = prefs.getInt('bulk_location_serial_counter') ?? 1;
-    _lastGeneratedLocationDay = prefs.getString('bulk_last_generated_day') ?? '';
-
+    _owner = 'app';
     _isRunning = true;
+    WfLive.instance.start(owner: 'app');   // v10.3: live feed while clocked in (§22.2)
     final int myGeneration = ++_loopGeneration;
-
-    final int startInterval = await _currentIntervalSeconds();
-    debugPrint('✅ [BULK] Tracker started | '
-        'interval=${startInterval}s (dynamic, re-read every cycle) | '
-        'maxAccuracy=${_maxAccuracyMeters}m | '
-        'distanceFilter=DISABLED | '
-        'serialCounter=$_locationSerialCounter');
-
-    // ✅ NEW: Immediately drain any leftover pending rows from a previous
-    // session (killed/offline). Previously the first upload only happened after
-    // 5 NEW points accumulated, so old rows could sit unsynced for a long time.
+    debugPrint('✅ [BULK] Tracker started | interval=${await _currentIntervalSeconds()}s');
+    // Points left from an earlier session (offline, killed, reboot) go first.
     unawaited(_syncFromDb(reason: 'tracker-start'));
-
-    // ✅ Self-rescheduling loop instead of Timer.periodic(fixedDuration, ...).
-    // After every tick, re-reads the interval from SharedPreferences and
-    // schedules the NEXT tick with whatever value is current at that moment.
-    // This means:
-    //   - Value changed at login → next loop picks it up immediately.
-    //   - Value changed via Clock-In refresh → next loop picks it up immediately.
-    //   - App backgrounded/foregrounded/relaunched from Recents → loop restarts
-    //     via start() (see MainActivity/LocationMonitorService lifecycle hooks)
-    //     and reads the same persisted value — no drift, no stale hardcoded 10s.
     _runLoop(myGeneration);
   }
 
   void _runLoop(int generation) {
     Future<void> cycle() async {
-      if (generation != _loopGeneration || !_isRunning) return; // superseded/stopped
-
+      if (generation != _loopGeneration || !_isRunning) return;
       await _tick();
-
-      if (generation != _loopGeneration || !_isRunning) return; // stopped during tick
-
-      final int nextIntervalSeconds = await _currentIntervalSeconds();
-      Future.delayed(Duration(seconds: nextIntervalSeconds), () {
-        unawaited(cycle());
-      });
+      if (generation != _loopGeneration || !_isRunning) return;
+      final int next = await _currentIntervalSeconds();
+      Future.delayed(Duration(seconds: next), () => unawaited(cycle()));
     }
-
     unawaited(cycle());
   }
 
-  /// Stop tracker and flush all pending SQLite records to server.
-  Future<void> stopAndFlush() async {
-    debugPrint('🛑 [BULK] Stop requested');
-    _loopGeneration++; // invalidates any pending Future.delayed callback
-    _isRunning = false;
+  /// Called every ~10 s by the shift foreground service (MyTaskHandler). Records a point only
+  /// when the app's own loop is not running (closed / killed) and the interval has passed.
+  Future<void> backgroundTick() async {
+    _owner = 'service';
+    ensureSender();
+    await WfNetwork.load();
+    WfLive.instance.start(owner: 'service');   // sends only while this isolate holds the lease
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final lease = _readLease(prefs);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (lease != null && lease.$1 == 'app' && lease.$2 > now) return;   // the app is tracking
+    final last = _readLast(prefs);
+    final interval = await _currentIntervalSeconds();
+    if (last != null && now - last.atMs < (interval - 2) * 1000) {
+      unawaited(_syncFromDb(reason: 'service'));
+      return;
+    }
+    await _tick();
+  }
 
-    // ✅ FIX #5: Wait for any currently running tick to finish
-    int waitMs = 0;
-    while (_tickInProgress) {
+  /// v9.3: stop for a sign-out wipe — nothing is sent (the token is gone) or saved.
+  Future<void> stopWithoutSending() async {
+    _loopGeneration++;
+    _isRunning = false;
+    _retry?.cancel();
+    var waitMs = 0;
+    while (_tickInProgress && waitMs < 3000) {
       await Future.delayed(const Duration(milliseconds: 100));
       waitMs += 100;
-      if (waitMs > 5000) {
-        debugPrint('⚠️ [BULK] Tick wait timeout (5s) — proceeding with flush anyway');
-        break;
-      }
     }
+  }
 
-    // Save counter to prefs on stop
+  /// Clock-out: stop recording and send everything waiting (kept on the phone if that fails).
+  Future<void> stopAndFlush() async {
+    debugPrint('🛑 [BULK] Stop requested');
+    _loopGeneration++;
+    _isRunning = false;
+    int waitMs = 0;
+    while (_tickInProgress && waitMs < 5000) {
+      await Future.delayed(const Duration(milliseconds: 100));
+      waitMs += 100;
+    }
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('bulk_location_serial_counter', _locationSerialCounter);
-
-    // ✅ FIX #7: stopAndFlush waits even if _syncInProgress=true
-    // Normal syncs are skipped when busy, but clockout MUST complete
-    if (_syncInProgress) {
-      debugPrint('⏳ [BULK] Waiting for in-progress sync to finish before final flush...');
-      int syncWaitMs = 0;
-      while (_syncInProgress) {
-        await Future.delayed(const Duration(milliseconds: 100));
-        syncWaitMs += 100;
-        if (syncWaitMs > 10000) {
-          debugPrint('⚠️ [BULK] Sync wait timeout (10s) — forcing final flush');
-          _syncInProgress = false; // force reset so _syncFromDb can run
-          break;
-        }
-      }
+    await prefs.remove(_prefLease);
+    int syncWaitMs = 0;
+    while (_syncInProgress && syncWaitMs < 10000) {
+      await Future.delayed(const Duration(milliseconds: 100));
+      syncWaitMs += 100;
     }
-
-    // Final sync — push everything pending in SQLite to server
     await _syncFromDb(reason: 'stop-and-flush');
   }
 
-  /// Sync pending offline records. Called when internet comes back.
+  /// Sync waiting points. Called by the heartbeat, the outbox and when internet comes back.
   Future<int> syncPendingRecords() async {
-    debugPrint('🔄 [BULK] syncPendingRecords called');
+    ensureSender();
     return await _syncFromDb(reason: 'manual-sync-trigger');
   }
 
@@ -725,78 +189,153 @@ class LocationBulkTracker {
   Future<void> _tick() async {
     if (_tickInProgress) return;
     _tickInProgress = true;
-
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
-      final bool isClockedIn        = _readClockInState(prefs);
-      final int  activeInterval     = await _currentIntervalSeconds();
-
-      debugPrint('⏱️ [BULK] tick at ${DateTime.now().toIso8601String()} | '
-          'isClockedIn=$isClockedIn | interval=${activeInterval}s');
-
+      await prefs.reload();
+      final bool isClockedIn = _readClockInState(prefs);
       if (!isClockedIn) {
-        if (_wasClockedIn) {
-          debugPrint('⏹️ [BULK] Clock-out detected in tick — triggering final sync');
-          unawaited(_syncFromDb(reason: 'clockout-detected-in-tick'));
-        }
+        if (_wasClockedIn) unawaited(_syncFromDb(reason: 'clockout-detected-in-tick'));
         _wasClockedIn = false;
         return;
       }
-
       _wasClockedIn = true;
+      // v10.5 (§7.3): no points during a break (attendance stays open; the heartbeat says onBreak)
+      if (prefs.getBool('isOnBreak') ?? false) return;
+      final int interval = await _currentIntervalSeconds();
+      // this isolate records; the other one leaves it alone until the lease runs out
+      await prefs.setString(_prefLease, jsonEncode({'owner': _owner, 'until': DateTime.now().millisecondsSinceEpoch + interval * 2500}));
 
-      // ── GPS position ───────────────────────────────────────────────────
       Position position;
       try {
         position = await _getCurrentPosition();
       } catch (e) {
-        debugPrint('❌ [BULK] GPS error: $e — skipping tick');
+        debugPrint('❌ [BULK] GPS error: $e — no point this time');
         return;
       }
-
-      // Validate lat/lng
-      if ((position.latitude == 0.0 && position.longitude == 0.0) ||
-          (position.latitude > -0.001 && position.latitude < 0.001 &&
-              position.longitude > -0.001 && position.longitude < 0.001)) {
-        debugPrint('⚠️ [BULK] SKIP — invalid/near-zero coordinates: '
-            'lat=${position.latitude} lng=${position.longitude}');
+      if (position.latitude.abs() < 0.001 && position.longitude.abs() < 0.001) return;   // no fix
+      final double maxAccuracy = prefs.getDouble(_prefMaxAccuracyKey) ?? _defaultMaxAccuracyMeters;
+      if (position.accuracy == 0.0 || position.accuracy > maxAccuracy) {
+        debugPrint('⚠️ [BULK] weak GPS ${position.accuracy.toStringAsFixed(1)} m (limit $maxAccuracy m) — no point');
         return;
       }
+      // v10.5 (audit 12): the last good fix for the screens and the live feed (no second GPS stream)
+      await prefs.setString(prefLastFix, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
+        'acc': position.accuracy, 'mock': position.isMocked, 'atMs': position.timestamp.millisecondsSinceEpoch}));
+      if (!position.isMocked) await _addDistance(prefs, position);
 
-      // Accuracy filter
-      if (position.accuracy == 0.0 || position.accuracy > _maxAccuracyMeters) {
-        debugPrint('⚠️ [BULK] SKIP — poor GPS accuracy: '
-            '${position.accuracy.toStringAsFixed(1)}m '
-            '(threshold: ${_maxAccuracyMeters}m)');
-        return;
+      // moving / turning → a point every interval; standing still → a heartbeat every heartbeatSeconds
+      final last = _readLast(prefs);
+      final at = position.timestamp.toUtc();
+      final minDist = prefs.getDouble(_prefMinDistanceKey) ?? _defaultMinDistanceM;
+      final turnDeg = prefs.getDouble(_prefTurnKey) ?? _defaultTurnDegrees;
+      // v10.3 (§22.1): network.stationarySeconds wins over tracking.heartbeatSeconds
+      final heartbeat = WfNetwork.stationarySeconds ?? prefs.getInt(_prefHeartbeatKey) ?? _defaultHeartbeatSeconds;
+      String kind = position.isMocked ? 'mock' : 'move';
+      if (last != null && !position.isMocked) {
+        final moved = Geolocator.distanceBetween(last.lat, last.lng, position.latitude, position.longitude);
+        final turned = position.heading >= 0 && last.bearing != null && position.speed >= 1 && _angle(position.heading, last.bearing!) >= turnDeg;
+        final moving = moved >= minDist || position.speed >= 1.0;
+        if (!moving && !turned) {
+          if (DateTime.now().millisecondsSinceEpoch - last.atMs < (heartbeat - 2) * 1000) return;   // still: wait for the heartbeat
+          kind = 'heartbeat';
+        }
       }
 
-      // ── Build & save record ────────────────────────────────────────────
       final Map<String, dynamic>? record = await _buildRecord(prefs, position);
       if (record == null) return;
+      record['at_utc'] = at.toIso8601String();
+      record['kind'] = kind;
 
-      // ✅ FIX #4: SQLite-first — save immediately, no RAM buffer
-      await _dbHelper.insertLocationTrackingBulk([record]);
+      // §21.2: saved on the phone BEFORE any sending
+      final int seq = await _dbHelper.insertPoint(record);
+      await prefs.setString(_prefLastPoint, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
+        'bearing': position.heading >= 0 ? position.heading : null, 'atMs': DateTime.now().millisecondsSinceEpoch}));
+      debugPrint('💾 [BULK] point seq=$seq $kind acc=${position.accuracy.toStringAsFixed(1)}m at=${record['at_utc']}');
 
-      final int pendingCount = await _dbHelper.getUnpostedLocationTrackingCount();
-
-      debugPrint('💾 [BULK] Saved to SQLite | '
-          'user_id=${record['user_id']} '
-          'lat=${record['lat_in']} '
-          'lng=${record['lng_in']} '
-          'acc=${position.accuracy.toStringAsFixed(1)}m '
-          'date=${record['locationtracking_date']} '
-          'time=${record['locationtracking_time']} '
-          'pending_in_db=$pendingCount');
-
-      // ✅ FIX: Sync every 1 record — real-time posting
-      if (pendingCount >= 1) {
-        await _syncFromDb(reason: 'real-time-post');
+      // …then sent with the next history upload (every network.historyUploadSeconds, v10.3 §22.1;
+      // at once when the phone comes back online). A failed send keeps it and retries with back-off.
+      if (historyUploadDue(now: DateTime.now(), lastUpload: _lastUpload, uploadSeconds: WfNetwork.historyUploadSeconds, holdUntil: WfNetwork.holdUntil)) {
+        unawaited(_syncFromDb(reason: 'upload-interval'));
       }
     } catch (e) {
       debugPrint('❌ [BULK] Tick error: $e');
     } finally {
       _tickInProgress = false;
+      unawaited(WfStatus.refresh());   // v10.3: "On duty · tracking every 30 s · N waiting"
+    }
+  }
+
+  /// Session distance from this tracker's own fixes (replaces the GPX file of LocationViewModel):
+  /// steps under 10 m (jitter) are skipped, jumps faster than 70 m/s are ignored.
+  Future<void> _addDistance(SharedPreferences prefs, Position p) async {
+    final ci = prefs.getString('clockInTime') ?? '';
+    Map j = {};
+    try { j = jsonDecode(prefs.getString(_prefDistance) ?? '{}') as Map; } catch (_) {}
+    if (j['clockIn'] != ci) j = {'clockIn': ci, 'm': 0.0};
+    final lat = (j['lat'] as num?)?.toDouble(), lng = (j['lng'] as num?)?.toDouble();
+    final atMs = (j['atMs'] as num?)?.toInt();
+    if (lat == null || lng == null || atMs == null) {
+      j.addAll({'lat': p.latitude, 'lng': p.longitude, 'atMs': p.timestamp.millisecondsSinceEpoch});
+    } else {
+      final d = Geolocator.distanceBetween(lat, lng, p.latitude, p.longitude);
+      final secs = (p.timestamp.millisecondsSinceEpoch - atMs) / 1000;
+      if (d < 10) return;
+      if (secs > 0 && d / secs <= 70) j['m'] = ((j['m'] as num?) ?? 0) + d;
+      j.addAll({'lat': p.latitude, 'lng': p.longitude, 'atMs': p.timestamp.millisecondsSinceEpoch});
+    }
+    await prefs.setString(_prefDistance, jsonEncode(j));
+  }
+
+  /// Kilometres travelled in the open session (0 when none).
+  static Future<double> sessionDistanceKm() async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final j = jsonDecode(prefs.getString(_prefDistance) ?? '{}') as Map;
+      if (j['clockIn'] != (prefs.getString('clockInTime') ?? '')) return 0;
+      return ((j['m'] as num?) ?? 0) / 1000;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// The tracker's last good fix when it is at most [maxAge] old (null otherwise).
+  static Future<({double lat, double lng, double acc, bool mock, DateTime at})?> lastFix({Duration maxAge = const Duration(minutes: 2)}) async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final j = jsonDecode(prefs.getString(prefLastFix) ?? '') as Map;
+      final at = DateTime.fromMillisecondsSinceEpoch((j['atMs'] as num).toInt());
+      if (DateTime.now().difference(at) > maxAge) return null;
+      return (lat: (j['lat'] as num).toDouble(), lng: (j['lng'] as num).toDouble(), acc: (j['acc'] as num).toDouble(),
+          mock: j['mock'] == true, at: at);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static double _angle(double a, double b) {
+    final d = (a - b).abs() % 360;
+    return d > 180 ? 360 - d : d;
+  }
+
+  ({double lat, double lng, double? bearing, int atMs})? _readLast(SharedPreferences prefs) {
+    try {
+      final raw = prefs.getString(_prefLastPoint);
+      if (raw == null) return null;
+      final j = jsonDecode(raw) as Map;
+      return (lat: (j['lat'] as num).toDouble(), lng: (j['lng'] as num).toDouble(), bearing: (j['bearing'] as num?)?.toDouble(), atMs: (j['atMs'] as num).toInt());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  (String, int)? _readLease(SharedPreferences prefs) {
+    try {
+      final raw = prefs.getString(_prefLease);
+      if (raw == null) return null;
+      final j = jsonDecode(raw) as Map;
+      return ('${j['owner']}', (j['until'] as num).toInt());
+    } catch (_) {
+      return null;
     }
   }
 
@@ -804,183 +343,119 @@ class LocationBulkTracker {
   // PRIVATE — SYNC
   // ─────────────────────────────────────────────────────────────────────────
 
-  /// Unified sync: SQLite unposted → POST to server in batches → mark posted.
-  /// ✅ FIX #10: Batched loop — handles 500+ records correctly, no infinite loop.
+  /// Waiting points → POST /locations in `seq` order, ≤ network.historyBatchMax per batch (gzip when
+  /// the server asks); a batch is deleted only after a 200 (every point stored, new or already there).
+  /// Network error / 5xx: kept, back-off with jitter. 429 SLOW_DOWN: kept, wait retryAfterSeconds.
+  /// Every 200 carries `next` pacing, followed at once (v10.3, §22.3).
   Future<int> _syncFromDb({required String reason}) async {
-    if (_syncInProgress) {
-      debugPrint('ℹ️ [BULK] Sync already in progress — skipping ($reason)');
-      return 0;
-    }
+    if (WfOutbox.capturing) await WfOutbox.waitWhile(() => _syncInProgress);   // v10.5: sign-out waits
+    if (_syncInProgress) return 0;
     _syncInProgress = true;
-
     int totalSynced = 0;
-
+    Duration? wait;
+    var failed = false;
     try {
-      final bool hasConnection = await _hasInternetConnection();
-      if (!hasConnection) {
-        final int pending = await _dbHelper.getUnpostedLocationTrackingCount();
-        debugPrint('📴 [BULK] Offline — $pending records safe in SQLite ($reason)');
+      final hold = WfNetwork.holdUntil;
+      if (!WfOutbox.capturing && hold != null && DateTime.now().isBefore(hold)) {
+        wait = hold.difference(DateTime.now());   // the server said wait: no upload before then
         return 0;
       }
-
-      // ✅ FIX #10: Loop in batches until all records synced
+      if (!await _hasInternetConnection()) {
+        failed = true;
+        return 0;
+      }
+      _lastUpload = DateTime.now();
       while (true) {
-        final List<Map<String, dynamic>> unposted =
-        await _dbHelper.getUnpostedLocationTracking(limit: _syncBatchSize);
-
-        if (unposted.isEmpty) {
-          debugPrint('ℹ️ [BULK] No more pending records ($reason) | '
-              'totalSynced=$totalSynced');
+        final List<Map<String, dynamic>> rows = await _dbHelper.getUnsentPoints(limit: WfNetwork.historyBatchMax);
+        if (rows.isEmpty) break;
+        final http.Response response = await WfApi.postLocations(rows).timeout(const Duration(seconds: 45));
+        if (response.statusCode == 200) {
+          await _dbHelper.deletePoints([for (final r in rows) r['id'] as int]);
+          totalSynced += rows.length;
+          _failures = 0;
+          try { WfNetwork.applyNext((jsonDecode(response.body) as Map)['next']); } catch (_) {}
+          if (rows.length < WfNetwork.historyBatchMax) break;
+          final h = WfNetwork.holdUntil;
+          if (h != null && DateTime.now().isBefore(h)) { wait = h.difference(DateTime.now()); break; }
+        } else if (response.statusCode == 429) {
+          num? after;
+          try { after = (jsonDecode(response.body) as Map)['retryAfterSeconds'] as num?; } catch (_) {}
+          wait = WfNetwork.slowDown(after);
+          debugPrint('🐢 [BULK] server busy (429) — ${rows.length} points kept, next try in ${wait.inSeconds}s');
           break;
-        }
-
-        debugPrint('📡 [BULK] Syncing batch of ${unposted.length} records | '
-            'reason=$reason | totalSynced=$totalSynced');
-
-        // Normalize types
-        final List<Map<String, dynamic>> normalized = unposted.map((r) {
-          double lat = 0.0;
-          double lng = 0.0;
-
-          if (r['lat_in'] is double)      lat = r['lat_in'] as double;
-          else if (r['lat_in'] is num)    lat = (r['lat_in'] as num).toDouble();
-          else if (r['lat_in'] is String) lat = double.tryParse(r['lat_in'] as String) ?? 0.0;
-
-          if (r['lng_in'] is double)      lng = r['lng_in'] as double;
-          else if (r['lng_in'] is num)    lng = (r['lng_in'] as num).toDouble();
-          else if (r['lng_in'] is String) lng = double.tryParse(r['lng_in'] as String) ?? 0.0;
-
-          return {
-            'db_id':                 r['id'],
-            'locationtracking_id':   r['locationtracking_id']?.toString() ?? '',
-            'locationtracking_date': r['locationtracking_date']?.toString() ?? '',
-            'locationtracking_time': r['locationtracking_time']?.toString() ?? '',
-            'user_id':               r['user_id']?.toString() ?? '',
-            'company_code':          r['company_code']?.toString() ?? '',
-            'lat_in':                lat,
-            'lng_in':                lng,
-            'booker_name':           r['booker_name']?.toString() ?? '',
-            'designation':           r['designation']?.toString() ?? 'GPS',
-            'posted':                true,
-          };
-        }).where((r) =>
-        (r['lat_in'] as double) != 0.0 || (r['lng_in'] as double) != 0.0
-        ).toList();
-
-        if (normalized.isEmpty) {
-          // All records in this batch had zero coords — mark them posted so
-          // they don't block future syncs, then continue to next batch
-          final List<int> zeroIds = unposted
-              .where((r) => r['id'] != null)
-              .map((r) => r['id'] as int)
-              .toList();
-          if (zeroIds.isNotEmpty) {
-            await _dbHelper.markLocationTrackingAsPosted(zeroIds);
-            debugPrint('⚠️ [BULK] Skipped ${zeroIds.length} zero-coord records '
-                '(marked posted to unblock queue)');
+        } else if (response.statusCode == 400 && rows.length > 1) {
+          // v10.5 (audit 13): one bad point must not block the queue for ever — send this batch one
+          // by one; a point refused on its own (400) is set aside (quarantined), the rest goes
+          var sent = 0, bad = 0;
+          for (final r in rows) {
+            final one = await WfApi.postLocations([r]).timeout(const Duration(seconds: 30));
+            if (one.statusCode == 200) {
+              await _dbHelper.deletePoints([r['id'] as int]);
+              sent++;
+            } else if (one.statusCode == 400) {
+              await _dbHelper.quarantinePoint(r['id'] as int, one.body);
+              bad++;
+            } else {
+              failed = true;
+              break;
+            }
           }
-          continue;
-        }
-
-        // Build API payload
-        final requestBody = {
-          'records': normalized.map((r) => {
-            'locationtracking_id':   r['locationtracking_id'],
-            'locationtracking_date': r['locationtracking_date'],
-            'locationtracking_time': r['locationtracking_time'],
-            'user_id':               r['user_id'],
-            'company_code':          r['company_code'],
-            'lat_in':                r['lat_in'],
-            'lng_in':                r['lng_in'],
-            'booker_name':           r['booker_name'],
-            'designation':           r['designation'],
-            'posted':                r['posted'],
-          }).toList(),
-        };
-
-        debugPrint('📡 [BULK] REQUEST → POST $_endpoint | '
-            'batch=${normalized.length} | '
-            'first: user=${normalized.first['user_id']} '
-            'lat=${normalized.first['lat_in']} '
-            'lng=${normalized.first['lng_in']}');
-
-        final http.Response response = await http.post(
-          Uri.parse(_endpoint),
-          headers: <String, String>{
-            HttpHeaders.contentTypeHeader: 'application/json',
-            HttpHeaders.acceptHeader:      'application/json',
-          },
-          body: jsonEncode(requestBody),
-        ).timeout(const Duration(seconds: 30));
-
-        debugPrint('📥 [BULK] RESPONSE status=${response.statusCode} | '
-            'body=${response.body.length > 200 ? response.body.substring(0, 200) : response.body}');
-
-        if (response.statusCode >= 200 && response.statusCode < 300) {
-          final List<int> ids = normalized
-              .where((r) => r['db_id'] != null)
-              .map((r) => r['db_id'] as int)
-              .toList();
-
-          if (ids.isNotEmpty) {
-            await _dbHelper.markLocationTrackingAsPosted(ids);
-          }
-
-          totalSynced += normalized.length;
-          debugPrint('✅ [BULK] Batch synced ${normalized.length} records | '
-              'totalSynced=$totalSynced ($reason)');
-
-          // If batch was smaller than limit — no more records left
-          if (unposted.length < _syncBatchSize) break;
-
+          totalSynced += sent;
+          debugPrint('⚠️ [BULK] 400 batch split: $sent sent, $bad set aside');
+          if (failed) break;
+        } else if (response.statusCode == 400) {
+          await _dbHelper.quarantinePoint(rows.first['id'] as int, response.body);
+          debugPrint('⚠️ [BULK] point refused (400) — set aside');
+        } else if (response.statusCode == 403) {
+          // 403 (module / access off): stop recording until the next /config says otherwise
+          debugPrint('⛔ [BULK] /locations 403 — tracking stopped, ${rows.length} points kept');
+          try { await stopWithoutSending(); } catch (_) {}
+          break;
         } else {
-          // Server error — stop looping, data stays safe in SQLite
-          debugPrint('⚠️ [BULK] Server returned ${response.statusCode} — '
-              'stopping batch loop, data safe in SQLite ($reason)');
+          debugPrint('⚠️ [BULK] /locations ${response.statusCode} — ${rows.length} points kept ($reason)');
+          failed = true;
           break;
         }
       }
-
+      if (totalSynced > 0) debugPrint('✅ [BULK] sent $totalSynced points ($reason)');
       return totalSynced;
-
     } catch (e) {
-      debugPrint('❌ [BULK] Sync error: $e — data safe in SQLite ($reason)');
+      debugPrint('❌ [BULK] send error: $e — points kept on the phone ($reason)');
+      failed = true;
       return totalSynced;
     } finally {
       _syncInProgress = false;
+      if (totalSynced > 0) unawaited(WfStatus.refresh());
+      if (!WfOutbox.capturing) {
+        if (wait != null) {
+          _scheduleRetry(wait);
+        } else if (failed) {
+          _scheduleRetry(WfNetwork.backoff(_failures++));
+        }
+      }
     }
   }
 
-  // ─────────────────────────────────────────────────────────────────────────
-  // PRIVATE — HELPERS
-  // ─────────────────────────────────────────────────────────────────────────
-
-  // bool _readClockInState(SharedPreferences prefs) {
-  //   return prefs.getBool('isClockedIn') ??
-  //       prefs.getBool('clockedIn') ??
-  //       prefs.getBool('prefIsClockedIn') ??
-  //       false;
-  // }
-  ///replace
-  bool _readClockInState(SharedPreferences prefs) {
-    return prefs.getBool('flutter.isClockedIn') ??
-        prefs.getBool('flutter.clockedIn') ??
-        prefs.getBool('isClockedIn') ??
-        prefs.getBool('clockedIn') ??
-        prefs.getBool('prefIsClockedIn') ??
-        false;
+  /// One pending retry at a time (back-off with jitter, or the server's retryAfterSeconds).
+  void _scheduleRetry(Duration after) {
+    if (_retry?.isActive ?? false) return;
+    _retry = Timer(after, () async {
+      if (await _dbHelper.getUnsentPointCount() > 0) unawaited(_syncFromDb(reason: 'retry'));
+    });
   }
 
-  // Future<Position> _getCurrentPosition() async {
-  //   final LocationPermission permission = await Geolocator.checkPermission();
-  //   if (permission == LocationPermission.denied) {
-  //     await Geolocator.requestPermission();
-  //   }
-  //
-  //   return Geolocator.getCurrentPosition(
-  //     desiredAccuracy: LocationAccuracy.high,
-  //   ).timeout(const Duration(seconds: 8));
-  // }
+  ///replace
+  /// v9.5: clocked in only if EVERY clock flag that exists says so. The old `??` chain took the
+  /// first flag that existed (`flutter.isClockedIn`), so a stale `true` left by an automatic
+  /// clock-out kept the loop recording points after clock-out.
+  bool _readClockInState(SharedPreferences prefs) {
+    final flags = [
+      for (final k in const ['flutter.isClockedIn', 'flutter.clockedIn', 'isClockedIn', 'clockedIn', 'prefIsClockedIn'])
+        if (prefs.get(k) is bool) prefs.getBool(k)!,
+    ];
+    return flags.isNotEmpty && flags.every((v) => v);
+  }
+
   ///replace
   Future<Position> _getCurrentPosition() async {
     final LocationPermission permission = await Geolocator.checkPermission();
@@ -1043,8 +518,7 @@ class LocationBulkTracker {
         bookerName == null || bookerName.isEmpty ||
         companyCode == null || companyCode.isEmpty) {
       debugPrint('⚠️ [BULK] SKIP — missing mandatory field(s). '
-          'user_id=$userId booker_name=$bookerName company_code=$companyCode '
-          'prefs_keys=${prefs.getKeys().toList()}');
+          'user_id=$userId booker_name=$bookerName company_code=$companyCode');
       return null;
     }
 
@@ -1052,7 +526,6 @@ class LocationBulkTracker {
     final String date    = DateFormat('yyyy-MM-dd').format(now);
     final String time    = DateFormat('HH:mm:ss').format(now);
 
-    // ✅ FIX #8: Counter incremented in memory only — no stale prefs read
     final String trackId = _createLocationTrackingId(userId, now);
 
     return <String, dynamic>{
@@ -1066,27 +539,27 @@ class LocationBulkTracker {
       'designation':           designation,
       'company_code':          companyCode,
       'posted':                0,
+      'accuracy':              position.accuracy,
+      'speed':                 position.speed >= 0 ? position.speed : null,
+      'bearing':               position.heading >= 0 ? position.heading : null,
+      'altitude':              position.altitude,
+      'is_mock':               position.isMocked ? 1 : 0,
+      'battery':               await _batteryLevel(),
     };
   }
 
-  /// ✅ FIX #8: Synchronous — no async prefs read, counter is purely in-memory.
-  /// Prefs write happens only on stopAndFlush() to persist across sessions.
-  String _createLocationTrackingId(String userId, DateTime now) {
-    final String month = DateFormat('MMM').format(now);
-    final String day   = DateFormat('dd').format(now);
-    final String today = DateFormat('yyyy-MM-dd').format(now);
+  /// A local id only (the server uses `seq`): unique per phone and isolate, so SQLite never
+  /// refuses a point (locationtracking_id is UNIQUE).
+  String _createLocationTrackingId(String userId, DateTime now) =>
+      'LT-$userId-${now.microsecondsSinceEpoch}-$_owner';
 
-    if (_lastGeneratedLocationDay != today) {
-      _locationSerialCounter    = 1;
-      _lastGeneratedLocationDay = today;
-      debugPrint('🔄 [BULK] New day — serial counter reset to 1');
+  final Battery _battery = Battery();
+  Future<int?> _batteryLevel() async {
+    try {
+      return await _battery.batteryLevel;
+    } catch (_) {
+      return null;
     }
-
-    final String id = 'LT-$userId-$day-$month-'
-        '${_locationSerialCounter.toString().padLeft(3, '0')}';
-
-    _locationSerialCounter++;
-    return id;
   }
 
   String _readFirstNonEmpty(SharedPreferences prefs, List<String> keys) {
@@ -1108,10 +581,11 @@ class LocationBulkTracker {
   /// ✅ FIX #9: Direct socket connection to 1.1.1.1:80 — no DNS lookup needed.
   /// google.com DNS in Pakistan can timeout causing false-offline detection.
   Future<bool> _hasInternetConnection() async {
+    if (WfOutbox.capturing) return true;   // v9.4: sign-out capture
     try {
       final Socket socket = await Socket.connect(
-        '1.1.1.1', // Cloudflare DNS — direct IP, no DNS resolution needed
-        80,
+        WfServer.host, // v7: our server (no third-party probe)
+        443,
         timeout: const Duration(seconds: 3),
       );
       socket.destroy();

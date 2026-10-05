@@ -1,0 +1,298 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// WfTasks — Task Manager on our server (v8, D-90, MOBILE_API.md §19)
+//
+//   /mobile/tasks/*      the employee's tasks (list, detail, create, status,
+//                        checklist, files, remind, timer)
+//   /mobile/chats/*      WhatsApp-style chats per task / project
+//   /mobile/timesheet/*  the daily timesheet
+//
+// Replaces the old task server (/taskmanager…): nothing
+// about tasks goes anywhere but our server (WfServer).
+// Shown only when /config.features.tasks (chats, timesheet) is true; a
+// 403 MODULE_DISABLED hides the screens again at once.
+// ═════════════════════════════════════════════════════════════════════════════
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:get/get.dart';
+import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
+
+import 'wf_api.dart';
+import 'wf_auth.dart';
+
+class WfTasks {
+  WfTasks._();
+
+  /// Company has the Task Manager (from /config.features.tasks).
+  static final RxBool enabled = false.obs;
+
+  /// Unread chat messages → the Chats tab badge.
+  static final RxInt unreadChats = 0.obs;
+
+  /// When a task / chat screen opens: module on/off from /config.features.tasks.
+  /// v8.1: no network call — the unread count comes from /heartbeat (fromHeartbeat)
+  /// and from the chat list while it is open (20 s poll).
+  static Future<void> refreshState({bool force = false}) async {
+    final on = await WfFeatures.on('tasks');
+    enabled.value = on;
+    if (!on) unreadChats.value = 0;
+  }
+
+  /// v8.1: POST /heartbeat returns unreadChats (null when the company has no Task Manager).
+  static void fromHeartbeat(dynamic v) {
+    if (v == null) {
+      enabled.value = false;
+      unreadChats.value = 0;
+      return;
+    }
+    enabled.value = true;
+    unreadChats.value = v is int ? v : int.tryParse('$v') ?? 0;
+  }
+
+  // ── low level ─────────────────────────────────────────────────────────────
+
+  static Map<String, dynamic> _json(http.Response r) {
+    dynamic j;
+    try {
+      j = r.body.isEmpty ? {} : jsonDecode(r.body);
+    } catch (_) {
+      j = {};
+    }
+    if (r.statusCode >= 200 && r.statusCode < 300) {
+      return j is Map ? Map<String, dynamic>.from(j) : <String, dynamic>{'items': j};
+    }
+    final code = j is Map && j['code'] is String ? j['code'] as String : 'HTTP_${r.statusCode}';
+    var msg = j is Map && j['message'] != null ? j['message'].toString() : '';
+    if (j is Map && j['message'] is List) msg = (j['message'] as List).join('\n');
+    if (code == 'MODULE_DISABLED') {
+      enabled.value = false;
+      msg = msg.isEmpty ? 'Task Manager is not enabled for your company.' : msg;
+    }
+    if (msg.isEmpty) {
+      msg = switch (r.statusCode) {
+        401 => 'Please sign in again.',
+        403 => 'You cannot do this.',
+        404 => 'Not found.',
+        423 => 'Your company account is on hold. Please contact your HR.',
+        _ => 'Something went wrong (${r.statusCode}). Please try again.',
+      };
+    }
+    throw WfApiError(r.statusCode, code, msg);
+  }
+
+  static Future<Map<String, dynamic>> _get(String path) async => _json(await WfApi.get(path));
+  static Future<Map<String, dynamic>> _post(String path, [Object? body]) async => _json(await WfApi.post(path, body ?? {}));
+  static Future<Map<String, dynamic>> _put(String path, [Object? body]) async => _json(await WfApi.put(path, body ?? {}));
+
+  static String _q(Map<String, String?> q) {
+    final parts = q.entries.where((e) => e.value != null && e.value!.isNotEmpty)
+        .map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value!)}').toList();
+    return parts.isEmpty ? '' : '?${parts.join('&')}';
+  }
+
+  static List<Map<String, dynamic>> rows(Map<String, dynamic> j, [String key = 'items']) =>
+      (j[key] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+
+  /// Company-local "YYYY-MM-DDTHH:mm" (what the server expects for dueAt).
+  static String localDue(DateTime d) => DateFormat("yyyy-MM-dd'T'HH:mm").format(d);
+  static String day(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+
+  static Future<Map<String, dynamic>> _multipart(String path, Uint8List bytes, String fileName, Map<String, String> fields) async {
+    if (bytes.length > 15 * 1024 * 1024) throw const WfApiError(413, 'FILE_TOO_LARGE', 'The file must be 15 MB or smaller.');
+    final h = await WfAuth.headers();
+    h.remove('Content-Type');
+    final req = http.MultipartRequest('POST', Uri.parse('${WfApi.base}$path'))
+      ..headers.addAll(h)
+      ..fields.addAll(fields);
+    req.files.add(http.MultipartFile.fromBytes('file', bytes, filename: fileName));
+    http.Response r;
+    try {
+      r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 120)));
+    } on TimeoutException {
+      throw const SocketException('timeout');
+    } on http.ClientException catch (e) {
+      throw SocketException(e.message);
+    }
+    return _json(r);
+  }
+
+  static Future<(Uint8List, String)> download(String path) async {
+    final r = await WfApi.get(path);
+    if (r.statusCode != 200) _json(r);
+    return (r.bodyBytes, r.headers['content-type'] ?? 'application/octet-stream');
+  }
+
+  // ── tasks ────────────────────────────────────────────────────────────────
+  /// {tiles:{open, overdue, due_today, stuck, done_week, onTimeRate}, followUp, unreadMessages, …}
+  static Future<Map<String, dynamic>> summary() => _get('/tasks/summary');
+
+  /// {employeeId, canAssignOthers, people:[{id, code, full_name}], teams, projects:[{id, code, name}], stages, categories, unreadMessages}
+  static Future<Map<String, dynamic>> options() => _get('/tasks/options');
+
+  /// status: open|todo|in_progress|on_hold|done|cancelled; due: overdue|today|week|stuck
+  static Future<List<Map<String, dynamic>>> list({String? status, String? due, bool mine = false, String? q,
+          String? projectId, String? parentId, bool topLevel = false, bool watching = false, bool blocked = false}) async =>
+      rows(await _get('/tasks${_q({
+        'status': status, 'due': due, 'mine': mine ? 'true' : null, 'q': q, 'projectId': projectId, 'parentId': parentId,
+        'topLevel': topLevel ? 'true' : null, 'watching': watching ? 'true' : null, 'blocked': blocked ? 'true' : null,
+      })}'));
+
+  static Future<Map<String, dynamic>> get(String id) => _get('/tasks/$id');
+
+  /// Returns {created:[{id, code}], duplicate}. Keep [clientRef] for re-sends of the same draft.
+  static Future<Map<String, dynamic>> create({
+    required String clientRef, required String title, required String description, required String priority,
+    required DateTime due, required List<String> assigneeIds, bool shared = false, String? projectId, List<String> checklist = const [],
+    DateTime? start, String? parentId, String? milestoneId, Map<String, dynamic>? custom,
+  }) =>
+      _post('/tasks', {
+        'clientRef': clientRef, 'title': title, 'description': description, 'priority': priority, 'dueAt': localDue(due),
+        'assigneeIds': assigneeIds, 'shared': assigneeIds.length > 1 && shared, 'projectId': projectId, 'checklist': checklist,
+        'startAt': start == null ? null : localDue(start), 'parentId': parentId, 'milestoneId': milestoneId,
+        if (custom != null && custom.isNotEmpty) 'custom': custom,
+      });
+
+  // ── v9 (D-91): project-management features, MOBILE_API.md §19.4–19.5 ──────
+  static Future<Map<String, dynamic>> watch(String id, bool on) => _post('/tasks/$id/watch', {'on': on});
+
+  /// [{id, author_label, body, mentions, files[{id,name,type,size}], created_at, edited_at, deleted_at, mine, canEdit, canDelete, edits}]
+  static Future<List<Map<String, dynamic>>> comments(String id) async => rows(await _get('/tasks/$id/comments'));
+
+  /// Multipart when there are files (≤ 10, 15 MB each); mentions = [{type:'employee', id}].
+  static Future<Map<String, dynamic>> addComment(String id, {required String clientRef, required String body,
+      List<Map<String, String>> mentions = const [], List<(Uint8List, String)> files = const []}) async {
+    if (files.isEmpty) {
+      return _post('/tasks/$id/comments', {'body': body, 'mentions': mentions, 'clientRef': clientRef});
+    }
+    if (files.length > 10) throw const WfApiError(400, 'TOO_MANY_FILES', 'Attach at most 10 files.');
+    for (final f in files) {
+      if (f.$1.length > 15 * 1024 * 1024) throw WfApiError(413, 'FILE_TOO_LARGE', '${f.$2} is larger than 15 MB.');
+    }
+    final h = await WfAuth.headers();
+    h.remove('Content-Type');
+    final req = http.MultipartRequest('POST', Uri.parse('${WfApi.base}/tasks/$id/comments'))
+      ..headers.addAll(h)
+      ..fields['body'] = body
+      ..fields['mentions'] = jsonEncode(mentions)
+      ..fields['clientRef'] = clientRef;
+    for (final f in files) {
+      req.files.add(http.MultipartFile.fromBytes('files', f.$1, filename: f.$2));
+    }
+    http.Response r;
+    try {
+      r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 180)));
+    } on TimeoutException {
+      throw const SocketException('timeout');
+    } on http.ClientException catch (e) {
+      throw SocketException(e.message);
+    }
+    return _json(r);
+  }
+
+  static Future<Map<String, dynamic>> editComment(String id, String commentId, String body) => _put('/tasks/$id/comments/$commentId', {'body': body});
+  static Future<Map<String, dynamic>> deleteComment(String id, String commentId) => _post('/tasks/$id/comments/$commentId/delete');
+  static Future<(Uint8List, String)> commentFile(String id, String commentId, String fileId) => download('/tasks/$id/comments/$commentId/files/$fileId');
+
+  /// Newest first: [{kind: change|comment|file|time, at, who, action, detail}]
+  static Future<List<Map<String, dynamic>>> activity(String id) async => rows(await _get('/tasks/$id/activity'));
+
+  /// My reminders on the task: [{id, remind_at, remind_local, note, sent_at, cancelled_at, created_at}]
+  static Future<List<Map<String, dynamic>>> reminders(String id) async => rows(await _get('/tasks/$id/reminders'));
+  static Future<Map<String, dynamic>> addReminder(String id, DateTime at, {String? note}) =>
+      _post('/tasks/$id/reminders', {'remindAt': localDue(at), 'note': note});
+  static Future<Map<String, dynamic>> cancelReminder(String id, String reminderId) => _post('/tasks/$id/reminders/$reminderId/cancel');
+
+  /// Active task custom fields [{id, name, name_ar, field_type, options[], required, project_id}]
+  static Future<List<Map<String, dynamic>>> fields({String? projectId}) async => rows(await _get('/tasks/fields/list${_q({'projectId': projectId})}'));
+
+  /// Active task templates [{id, code, name, description, body}]
+  static Future<List<Map<String, dynamic>>> templates() async => rows(await _get('/tasks/templates/list'));
+  static Future<Map<String, dynamic>> useTemplate(String templateId, {required DateTime due, DateTime? start,
+      required List<String> assigneeIds, bool shared = false, String? projectId, String? clientRef}) =>
+      _post('/tasks/templates/$templateId/use', {
+        // v10.6 (§24): a re-send with the same clientRef returns the first tasks (duplicate: true)
+        if (clientRef != null) 'clientRef': clientRef,
+        'dueAt': localDue(due), 'startAt': start == null ? null : localDue(start), 'assigneeIds': assigneeIds,
+        'shared': assigneeIds.length > 1 && shared, 'projectId': projectId,
+      });
+
+  /// v9.3 (D-93, §19.7): {period, previous, weights, minTasks, isLead, me, team, kpis, findings, attention, trend}
+  static Future<Map<String, dynamic>> performance({String period = 'month'}) => _get('/tasks/performance/me${_q({'period': period})}');
+
+  /// {tasks[], projects[], comments[], files[], people[]} — at least 2 characters.
+  static Future<Map<String, dynamic>> search(String q) => _get('/tasks/search/all${_q({'q': q})}');
+
+  /// [{event, enabled}]
+  static Future<List<Map<String, dynamic>>> notificationSettings() async => rows(await _get('/tasks/notifications/settings'));
+  static Future<List<Map<String, dynamic>>> saveNotificationSettings(List<Map<String, dynamic>> prefs) async =>
+      rows(await _put('/tasks/notifications/settings', {'prefs': prefs}));
+
+  /// start · hold · resume · done · cancel · reopen
+  static Future<Map<String, dynamic>> move(String id, String action, {String? note, String? proofFileId, double? lat, double? lng}) =>
+      _post('/tasks/$id/status/$action', {'note': note, 'proofFileId': proofFileId, 'lat': lat, 'lng': lng});
+
+  static Future<Map<String, dynamic>> checklistAdd(String id, String text) => _post('/tasks/$id/checklist', {'add': text});
+  static Future<Map<String, dynamic>> checklistToggle(String id, String itemId) => _post('/tasks/$id/checklist', {'toggle': itemId});
+  static Future<Map<String, dynamic>> attach(String id, Uint8List bytes, String fileName) => _multipart('/tasks/$id/files', bytes, fileName, const {});
+  static Future<(Uint8List, String)> file(String id, String fileId) => download('/tasks/$id/files/$fileId');
+  static Future<Map<String, dynamic>> remind(String id, {String kind = 'update', String? text}) => _post('/tasks/$id/remind', {'kind': kind, 'text': text});
+  static Future<Map<String, dynamic>> timer(String id, bool start) => _post('/tasks/$id/timer', {'action': start ? 'start' : 'pause'});
+
+  // ── chats ────────────────────────────────────────────────────────────────
+  /// {chats:[{id, kind, code, title, last_message_at, last_sender, last_kind, last_text, last_deleted, unread, muted, members, task_id, project_id}]}
+  static Future<Map<String, dynamic>> chats({String? q, bool unreadOnly = false}) =>
+      _get('/chats${_q({'q': q, 'unread': unreadOnly ? 'true' : null})}');
+
+  /// {chat, member, muted, members, messages:[oldest … newest]}. [before] = created_at of the oldest message shown.
+  static Future<Map<String, dynamic>> messages(String chatId, {String? before, int limit = 50}) =>
+      _get('/chats/$chatId/messages${_q({'before': before, 'limit': '$limit'})}');
+
+  static Future<Map<String, dynamic>> send(String chatId, {required String clientRef, String? text, String? replyTo, double? lat, double? lng}) =>
+      _post('/chats/$chatId/messages', {
+        'kind': lat != null ? 'location' : 'text', 'body': text, 'replyTo': replyTo, 'lat': lat, 'lng': lng, 'clientRef': clientRef,
+      });
+
+  static Future<Map<String, dynamic>> sendFile(String chatId, Uint8List bytes, String fileName,
+      {required String clientRef, bool voice = false, int? durationS, String? caption, String? replyTo}) =>
+      _multipart('/chats/$chatId/files', bytes, fileName, {
+        'clientRef': clientRef,
+        if (voice) 'voice': 'true',
+        if (durationS != null) 'durationS': '$durationS',
+        if (caption != null && caption.isNotEmpty) 'body': caption,
+        if (replyTo != null) 'replyTo': replyTo,
+      });
+
+  static Future<(Uint8List, String)> messageFile(String chatId, String messageId) => download('/chats/$chatId/messages/$messageId/file');
+  static Future<List<Map<String, dynamic>>> readers(String chatId, String messageId) async =>
+      rows(await _get('/chats/$chatId/messages/$messageId/readers'));
+  static Future<Map<String, dynamic>> deleteMessage(String chatId, String messageId) => _post('/chats/$chatId/messages/$messageId/delete');
+  static Future<Map<String, dynamic>> mute(String chatId, bool muted) => _post('/chats/$chatId/mute', {'muted': muted});
+
+  /// The URL of a chat file with the sign-in token (audioplayers streams it).
+  static Future<(String, Map<String, String>)> fileUrl(String chatId, String messageId) async =>
+      ('${WfApi.base}/chats/$chatId/messages/$messageId/file', await WfAuth.headers());
+
+  // ── timesheet ────────────────────────────────────────────────────────────
+  /// {employee, days:[{work_date, status, minutes, clocked_minutes, returned_by_label, return_note}], entries:[…], running}
+  static Future<Map<String, dynamic>> timesheet(DateTime from, DateTime to) => _get('/timesheet${_q({'from': day(from), 'to': day(to)})}');
+
+  static Future<Map<String, dynamic>> addWork({required DateTime date, required String kind, String? taskId, required int minutes, String? note}) =>
+      _post('/timesheet/entries', {'date': day(date), 'kind': kind, 'taskId': taskId, 'minutes': minutes, 'note': note});
+
+  static Future<Map<String, dynamic>> removeWork(String entryId) => _put('/timesheet/entries/$entryId', {'remove': true});
+  static Future<Map<String, dynamic>> submitDay(DateTime date, {String? note}) => _post('/timesheet/submit', {'date': day(date), 'note': note});
+}
+
+/// Labels shared by the task screens.
+const kTaskStatus = {'todo': 'To do', 'in_progress': 'In progress', 'on_hold': 'On hold', 'done': 'Done', 'cancelled': 'Cancelled'};
+const kTaskPriority = {'low': 'Low', 'medium': 'Medium', 'high': 'High', 'urgent': 'Urgent'};
+const kWorkKinds = {'task': 'Task', 'meeting': 'Meeting', 'travel': 'Travel', 'training': 'Training', 'admin': 'Admin work', 'other': 'Other'};
+
+String hm(dynamic minutes) {
+  final m = int.tryParse('${minutes ?? 0}') ?? 0;
+  return '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')}';
+}
