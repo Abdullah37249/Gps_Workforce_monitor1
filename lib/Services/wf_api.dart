@@ -26,6 +26,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:battery_plus/battery_plus.dart';
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:geolocator/geolocator.dart';
@@ -494,12 +495,26 @@ class WfApi {
         ];
 
       case 'DEVICE_INFO':
+        // v10.10 (audit C1): the phone's own model and Android version (both were always null, so
+        // the server could not judge phone health or the Android version)
+        String? model, osVersion;
+        try {
+          if (Platform.isAndroid) {
+            final a = await DeviceInfoPlugin().androidInfo;
+            model = '${a.manufacturer} ${a.model}'.trim();
+            osVersion = 'Android ${a.version.release} (SDK ${a.version.sdkInt})';
+          } else if (Platform.isIOS) {
+            final i = await DeviceInfoPlugin().iosInfo;
+            model = i.utsname.machine;
+            osVersion = 'iOS ${i.systemVersion}';
+          }
+        } catch (_) {}
         return [
           ev('DEVICE_INFO', {
             'appVersion': b['app_version'],
             'appBuild': int.tryParse((b['build_number'] ?? '').toString()),
-            'model': null,
-            'osVersion': null,
+            'model': model,
+            'osVersion': osVersion,
             'storageFreeGb': _d(b['free_storage_gb']),
             'ramFreeGb': _d(b['free_ram_gb']),
           }, when: at(['sync_datetime']))
