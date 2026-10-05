@@ -115,9 +115,16 @@ class LocationBulkTracker {
   void _runLoop(int generation) {
     Future<void> cycle() async {
       if (generation != _loopGeneration || !_isRunning) return;
-      await _tick();
-      if (generation != _loopGeneration || !_isRunning) return;
-      final int next = await _currentIntervalSeconds();
+      var next = 60;
+      try {
+        await _tick();
+        if (generation != _loopGeneration || !_isRunning) return;
+        next = await _currentIntervalSeconds();
+      } catch (e) {
+        // v10.10 (audit L3): an error here ended the self-rescheduling loop — tracking stopped
+        // silently until the app restarted. Now the next cycle is always scheduled.
+        debugPrint('⚠️ [BULK] cycle error: $e — next try in ${next}s');
+      }
       Future.delayed(Duration(seconds: next), () => unawaited(cycle()));
     }
     unawaited(cycle());

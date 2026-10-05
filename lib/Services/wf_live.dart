@@ -256,10 +256,13 @@ class WfLive {
   void _publish(Map<String, dynamic> live, Map<String, dynamic> body) async {
     try {
       final m = live['mqtt'] is Map ? live['mqtt'] as Map : const {};
+      // v10.10 (audit L4): no topic from the server → nothing to publish (was sent to "null")
+      final topic = '${m['topic'] ?? ''}'.trim();
+      if (topic.isEmpty || topic == 'null') return;
       final payload = jsonEncode({...body, 'install': await SessionBeaconService.installId()});
       final buf = (MqttClientPayloadBuilder()..addUTF8String(payload)).payload!;
       final qos = switch ((m['qos'] as num?)?.toInt() ?? 0) { 1 => MqttQos.atLeastOnce, 2 => MqttQos.exactlyOnce, _ => MqttQos.atMostOnce };
-      _client?.publishMessage('${m['topic']}', qos, buf, retain: false);
+      _client?.publishMessage(topic, qos, buf, retain: false);
     } catch (e) {
       debugPrint('⚠️ [LIVE] publish: $e — dropped');
     }

@@ -224,7 +224,7 @@ class _CodeScreenState extends State<CodeScreen>
           const AuthHero(
             stepIndex: 0,
             title: 'Find your workspace',
-            subtitle: 'Enter the code from your administrator',
+            subtitle: 'Enter your company code from HR (not the tenant ID)',   // v10.10: testers typed T-00001
           ),
           Expanded(
             child: Padding(

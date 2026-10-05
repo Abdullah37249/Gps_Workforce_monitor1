@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Models/short_break_model.dart';
 import '../Repositories/short_break_repository.dart';
+import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
 
 import '../ui/app_toast.dart';
@@ -397,20 +398,13 @@ class ShortBreakViewModel extends GetxController {
             'dist=${dist.toStringAsFixed(1)} m from break-start point '
             '(startLat=$_startLat, startLng=$_startLng)');
         if (dist > 20) {
-          // ← location too far — block end, keep timers running
-          statusMessage.value = '';
-          AppToast.getSnackbar(
-            'Wrong Location',
-            'You must return to the location where you started your break. '
-                'Please go back and try again.',
-            snackPosition: SnackPosition.BOTTOM,
-            duration: const Duration(seconds: 5),
-            backgroundColor: const Color(0xFFB42318).withOpacity(0.93),
-            colorText: Colors.white,
-            icon: const Icon(Icons.location_off_rounded, color: Colors.white),
-          );
-          debugPrint('❌ [SB-VM] endBreak BLOCKED — user is ${dist.toStringAsFixed(0)} m away from start');
-          return; // timers are still running; break is NOT ended
+          // v10.10 (audit S3, spec §12): ending a break away from where it started is FLAGGED for
+          // the manager, never blocked — blocking kept the employee "on break" with tracking paused
+          debugPrint('⚠️ [SB-VM] endBreak ${dist.toStringAsFixed(0)} m from the start point — flagged, not blocked');
+          unawaited(WfApi.sendEvents([{
+            'type': 'BREAK_END_AWAY', 'at': DateTime.now(), 'lat': _startLat, 'lng': _startLng,
+            'seed': 'break-away|$_startTimestamp', 'data': {'distanceM': dist.round()},
+          }]).then((_) {}, onError: (_) {}));
         }
       }
       statusMessage.value = '';

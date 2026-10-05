@@ -91,7 +91,7 @@ class WfCompanyCheck {
     switch (r.statusCode) {
       case 404:
         return WfCompanyResult(404, errCode,
-            'Company code "$code" was not found. Check the code with your HR.');
+            'Company code "$code" was not found. Use the short company code from HR — not the tenant ID (like T-00001).');
       case 401:
         return WfCompanyResult(401, errCode, 'Please sign in again.');
       case 426:
