@@ -50,6 +50,9 @@ import '../../Services/time_sync_service.dart';  // ✅ Server Time Sync
 import '../../Services/gps_fraud_detection_service.dart';
 import '../../ui/app_toast.dart';
 import '../../Services/wf_fresh_fix.dart';
+import 'clock_out_progress.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart' show FlutterForegroundTask;
+import '../../Repositories/attendance_out_repository.dart';
 import '../../ui/app_ui.dart' show AppDialog, AppButton, AppButtonKind, ChipTone;
 import '../sync_status_card_screen.dart'; // ✅ GPS Fraud Detection
 
@@ -3131,13 +3134,15 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
     // ✅ Show loading dialog immediately so user sees feedback right away
     // (moved before stopAndFlush which can be slow on iOS)
-    _showLoading(Colors.red);   // v10.6: closed only by _closeLoading (never "whatever is on top")
-
-    // ✅ Stop auto location POST tracker on clock-out
+    // v10.10 (audit W5): each step is shown live (was a bare spinner)
+    final progress = ClockOutProgress.show(context);
+    progress.start(ClockOutStep.stopTracking);
 
     // ✅ Stop bulk GPS tracker and flush remaining buffered records
     // ✅ FIX: await kiya — pehle sab SQLite records server ko sync hon, phir aage
     await LocationBulkTracker.instance.stopAndFlush();
+    progress.done(ClockOutStep.stopTracking);
+    progress.start(ClockOutStep.save);
 
     // ── STEP A: make the clock-out DURABLE before any teardown ────────────
     // Previously every service/timer was torn down and isClockedIn=false set
@@ -3147,6 +3152,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     final String empId = _safePrefsString(prefs, 'emp_id');
     final String? clockInTimeStr = prefs.getString('clockInTime');
+    final String outId = prefs.getString('currentAttendanceId') ?? prefs.getString('clockInAttendanceId') ??
+        prefs.getString('attendanceId') ?? '';
 
     double finalDistance;
     try {
@@ -3181,16 +3188,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
     if (!rowSaved) {
       // Nothing durable written — keep the shift open and say so.
-      _closeLoading();
-      AppToast.getSnackbar(
-        'Clock-out failed',
-        'Could not save clock-out. You are still clocked in — please try again.',
-        snackPosition: SnackPosition.TOP,
-        backgroundColor: Colors.red,
-        colorText: Colors.white,
-      );
+      progress.fail(ClockOutStep.save);
+      await progress.finish('Could not save the clock-out. You are still clocked in — please try again.',
+          ok: false, hold: const Duration(seconds: 3));
       return;
     }
+    progress.done(ClockOutStep.save);
 
     setState(() {
       _localElapsedTime = '00:00:00';
@@ -3246,33 +3249,27 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // app launch cannot accidentally restore this session's clock-in time.
       await attendanceViewModel.clearClockInState();
 
-      // ── Close loading dialog ───────────────────────────────────────────────
-      // (moved before MQTT — clockOutMqtt is a network call that can be slow
-      //  on iOS; firing it unawaited keeps dialog dismiss instant)
-      _closeLoading();
-
       // ── Background service off ─────────────────────────────────────────────
       unawaited(_bgTracker.clockOut());
 
-      // ── Success snackbar ───────────────────────────────────────────────────
-      AppToast.getSnackbar(
-        'Clocked out',
-        'Data saved locally',
-        snackPosition: SnackPosition.TOP,
-        backgroundColor: const Color(0xFF1C43A8),
-        colorText: Colors.white,
-        duration: const Duration(seconds: 2),
-      );
-
-      // ── Post clock-out background tasks ───────────────────────────────────
+      // ── Post clock-out background tasks (stops native monitoring, starts the sync) ──
       _runPostClockOutTasks(clockOutTime, finalDistance);
+
+      // ── v10.10 (W5): send + confirm, then check nothing is still tracking ──
+      final confirmed = await _waitForClockOutPosted(progress, outId);
+      progress.start(ClockOutStep.finalCheck);
+      final stillTracking = (await FlutterForegroundTask.isRunningService) || (prefs.getBool('isClockedIn') ?? false);
+      stillTracking ? progress.fail(ClockOutStep.finalCheck) : progress.done(ClockOutStep.finalCheck);
+      await progress.finish(confirmed
+          ? 'Clocked out — confirmed by the server'
+          : 'Clocked out — saved on this phone. It will be sent by itself.');
 
       // ✅ Manual clock-out pe bhi selfie grace window activate karo
       debugPrint('📸 [CLOCK-OUT] Triggering selfie init after manual clock-out');
       _initializeSelfieServiceAfterShiftEnd();
     } catch (e) {
       debugPrint('❌ [CLOCK-OUT] Error: $e');
-      _closeLoading();
+      progress.close();
 
       AppToast.getSnackbar(
         'Clock-out issue',
@@ -3282,6 +3279,32 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         colorText: Colors.white,
       );
     }
+  }
+
+  /// v10.10 (W5): waits (≤12 s, online only) for the clock-out row to be posted.
+  Future<bool> _waitForClockOutPosted(ClockOutProgress progress, String outId) async {
+    progress.start(ClockOutStep.send);
+    if (!_isOnline || outId.isEmpty) {
+      progress.skip(ClockOutStep.send);
+      progress.skip(ClockOutStep.confirm);
+      return false;
+    }
+    final repo = AttendanceOutRepository();
+    for (var i = 0; i < 24; i++) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      try {
+        final row = await repo.getById(outId);
+        if (row != null && row.posted == 1) {
+          progress.done(ClockOutStep.send);
+          progress.start(ClockOutStep.confirm);
+          progress.done(ClockOutStep.confirm);
+          return true;
+        }
+      } catch (_) {}
+    }
+    progress.skip(ClockOutStep.send);
+    progress.skip(ClockOutStep.confirm);
+    return false;
   }
 
   void _runPostClockOutTasks(DateTime clockOutTime, double distance) {
