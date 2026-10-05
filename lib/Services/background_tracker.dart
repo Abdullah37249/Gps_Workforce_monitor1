@@ -10,6 +10,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_live.dart';
@@ -31,6 +32,10 @@ Future<void> markClockedOut(SharedPreferences prefs) async {
   try { await WfTravel.endLocally(); } catch (_) {}
   // v10.5 (§7.3): a running break ends with the shift
   try { await WfBreaks.endForClockOut(); } catch (_) {}
+  // v10.10 (audit H5/P1/P16): the break screens keep their own flags. Left set, the native
+  // service (reads break_is_on_break) kept GPS running after clock-out, the Break screen showed
+  // "on break" with an End button that sent nothing, and the break-over reminder still fired.
+  await clearBreakUiState(prefs);
   // v10.5 (audit 11): no automatic clock-out deadline without a session
   try { await WfShiftClock.disarm(); } catch (_) {}
   // v10.3 (D-101): the live feed stops with the shift
@@ -40,6 +45,15 @@ Future<void> markClockedOut(SharedPreferences prefs) async {
   try {
     if (await FlutterForegroundTask.isRunningService) await FlutterForegroundTask.stopService();
   } catch (_) {}
+}
+
+/// Every break flag the screens and the native service read, cleared together.
+Future<void> clearBreakUiState(SharedPreferences prefs) async {
+  for (final k in const ['break_is_on_break', 'break_active_record', 'isOnBreak', 'sb_session_active',
+      'sb_session_break_type', 'sb_session_start_ts', 'sb_session_max_seconds', 'sb_session_start_lat', 'sb_session_start_lng']) {
+    try { await prefs.remove(k); } catch (_) {}
+  }
+  try { await FlutterLocalNotificationsPlugin().cancel(2001); } catch (_) {}   // BreakViewModel break-end reminder
 }
 
 class BackgroundTracker {

@@ -765,6 +765,7 @@ class OvertimeMonitorService : Service() {
                 putString(KEY_EVT_TIMESTAMP,                  timestamp)
                 putString(KEY_EVT_REASON,                     reason)
                 putBoolean(KEY_IS_CLOCKED_IN,                 false)
+                putBoolean("flutter.break_is_on_break",       false)   // v10.10 (audit P1)
                 putBoolean("flutter.pending_gpx_close",       true)
                 putString("flutter.fastClockOutTime",         timestamp)
                 putString("flutter.fastClockOutDistance",     "0.0")

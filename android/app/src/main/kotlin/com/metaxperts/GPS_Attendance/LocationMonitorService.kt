@@ -1108,6 +1108,10 @@ class LocationMonitorService : Service() {
         // fast_userId bhi rakha hai (back-compat) — Flutter dono parhta hai.
         val fastJson = """{"fast_attendanceId":"$attendanceIdNative","fast_empId":"$empIdNative","fast_userId":"$empIdNative","fast_clockOutTime":"$timestamp","fast_totalTime":"00:00:00","fast_totalDistance":0.0,"fast_reason":"$reason","fast_clockInTime":"$clockInTime"}"""
         editor.putString("flutter.fastClockOutData", fastJson)
+        // v10.10 (audit P1): a native clock-out ends the break flags too — left set, this service's
+        // "not clocked in and not on break → stop" never passed and GPS kept running after the shift.
+        // The break itself (BREAK_END at this instant) is sent by the app on its next start.
+        editor.putBoolean("flutter.break_is_on_break", false)
 
         val isTravelMode = prefs.getBoolean("flutter.is_travel_mode", false)
         if (isTravelMode) {

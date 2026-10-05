@@ -103,9 +103,38 @@ class WfBreaks {
     return true;
   }
 
-  /// Clock-out while on a break: the break ends first (same moment).
-  static Future<void> endForClockOut() async {
-    if (await current() != null) await end();
+  /// Clock-out while on a break: the break ends first, at the clock-out's own moment.
+  /// v10.10 (audit P2): before, BREAK_END was stamped when this code ran — after a native
+  /// clock-out (shift end, location off, overtime end) that is the next app open, hours later.
+  static Future<void> endForClockOut({DateTime? at}) async {
+    final cur = await current();
+    if (cur == null) return;
+    await end(when: breakEndFor(cur, at ?? await _nativeClockOutAt(), DateTime.now()));
+  }
+
+  /// The BREAK_END instant for a clock-out at [clockOut] (null = unknown): never before the
+  /// break started (a stale value from an older shift) and never after its planned end.
+  @visibleForTesting
+  static DateTime breakEndFor(Map<String, dynamic> cur, DateTime? clockOut, DateTime now) {
+    final started = DateTime.tryParse('${cur['startedAt'] ?? ''}')?.toLocal();
+    final planned = DateTime.tryParse('${cur['plannedEnd'] ?? ''}')?.toLocal();
+    var t = clockOut ?? now;
+    if (started != null && t.isBefore(started)) t = now;
+    if (planned != null && t.isAfter(planned)) t = planned;
+    if (started != null && t.isBefore(started)) t = started;
+    return t;
+  }
+
+  /// The instant a native service clocked the employee out, if one is waiting to be processed.
+  static Future<DateTime?> _nativeClockOutAt() async {
+    final prefs = await SharedPreferences.getInstance();
+    try { await prefs.reload(); } catch (_) {}
+    if (!(prefs.getBool('has_critical_event_pending') ?? false) && !(prefs.getBool('hasFastClockOutData') ?? false)) {
+      return null;
+    }
+    final utc = DateTime.tryParse(prefs.getString('event_at_utc') ?? '');
+    if (utc != null) return utc.toLocal();
+    return DateTime.tryParse(prefs.getString('fastClockOutTime') ?? '');
   }
 
   static Future<Directory> _dir() async {

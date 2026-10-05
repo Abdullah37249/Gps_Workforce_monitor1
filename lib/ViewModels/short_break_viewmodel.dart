@@ -502,6 +502,38 @@ class ShortBreakViewModel extends GetxController {
             () => statusMessage.value = '');
   }
 
+  /// v10.10 (audit P4): the countdown reached 0. The break ends at its planned end with no selfie
+  /// and no distance check — those apply to an employee ending it by hand. Before, a camera cancel
+  /// or being >20 m away returned early after the timer had already stopped: stuck "on break".
+  Future<void> _expireBreak() async {
+    final started = _breakStartTime;
+    final planned = started == null ? DateTime.now() : started.add(Duration(seconds: _elapsedSeconds));
+    _geofenceTimer?.cancel();
+    try {
+      await WfBreaks.end(when: planned);
+    } catch (e) {
+      debugPrint('⚠️ [SB-VM] _expireBreak: BREAK_END not queued: $e');
+    }
+    if (_activeBreak != null) {
+      _activeBreak!.usedCount++;
+      await _persistUsedCounts();
+      breakPolicies.refresh();
+    }
+    isOnShortBreak.value  = false;
+    isEndingBreak.value   = false;
+    activeBreakType.value = '';
+    timerDisplay.value    = '';
+    elapsedDisplay.value  = '';
+    statusMessage.value   = 'Break time is over — break ended';
+    _activeBreak    = null;
+    _breakStartTime = null;
+    _startTimestamp = null;
+    _startLat       = null;
+    _startLng       = null;
+    await _clearActiveSession();
+    Future.delayed(const Duration(seconds: 3), () => statusMessage.value = '');
+  }
+
   // ═══════════════════════════════════════════════════════════════════════════
   // ACTIVE SESSION PERSISTENCE — survives app kill & background
   // ═══════════════════════════════════════════════════════════════════════════
@@ -578,8 +610,10 @@ class ShortBreakViewModel extends GetxController {
       debugPrint('🔄 [SB-VM]   remaining     = ${remaining}s');
 
       if (remaining <= 0) {
-        // Break time already expired while app was closed — end it silently
-        debugPrint('⚠️ [SB-VM] Break already expired while app was closed — ending silently');
+        // Break time already expired while app was closed — end it at its planned end (P18:
+        // before, only the screen state was cleared and the server never got BREAK_END)
+        debugPrint('⚠️ [SB-VM] Break already expired while app was closed — ending at its planned end');
+        await WfBreaks.end(when: startTime.add(Duration(seconds: maxSeconds)));
         await _clearActiveSession();
         return;
       }
@@ -639,7 +673,7 @@ class ShortBreakViewModel extends GetxController {
       } else {
         t.cancel();
         statusMessage.value = 'Break time expired!';
-        endBreak();
+        _expireBreak();
       }
     });
   }
