@@ -13,6 +13,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:permission_handler/permission_handler.dart' as ph;
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -2368,6 +2369,44 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
               : const CheckOutcome.fail('Denied', 'Allow Location permission (Always / While using) for this app.');
         },
       ),
+      // v10.10 (audit A4–A6, spec §4): settings that silently break tracking on Android 12+.
+      // Warnings only — the server, not the phone, decides whether a punch counts.
+      PreCheck(
+        id: 'precise', title: 'Precise Location', icon: Icons.my_location_rounded,
+        mandatory: false, timeout: const Duration(seconds: 5),
+        run: () async {
+          try {
+            final a = await Geolocator.getLocationAccuracy();
+            return a == LocationAccuracyStatus.reduced
+                ? const CheckOutcome.warn('Approximate only — turn on "Use precise location" for this app')
+                : const CheckOutcome.pass('Precise');
+          } catch (_) {
+            return const CheckOutcome.pass('');
+          }
+        },
+      ),
+      if (Platform.isAndroid)
+        PreCheck(
+          id: 'notif', title: 'Notifications', icon: Icons.notifications_active_rounded,
+          mandatory: false, timeout: const Duration(seconds: 5),
+          run: () async {
+            final st = await ph.Permission.notification.status;
+            return st.isGranted
+                ? const CheckOutcome.pass('Allowed')
+                : const CheckOutcome.warn('Off — reminders and the tracking notice will not show');
+          },
+        ),
+      if (Platform.isAndroid)
+        PreCheck(
+          id: 'alarms', title: 'Alarms & Reminders', icon: Icons.alarm_rounded,
+          mandatory: false, timeout: const Duration(seconds: 5),
+          run: () async {
+            final st = await ph.Permission.scheduleExactAlarm.status;
+            return st.isGranted || st.isLimited
+                ? const CheckOutcome.pass('Allowed')
+                : const CheckOutcome.warn('Off — the automatic clock-out may come late. Allow "Alarms & reminders"');
+          },
+        ),
       PreCheck(
         id: 'gpsfix', title: 'GPS Fix & Accuracy', icon: Icons.gps_fixed_rounded,
         timeout: const Duration(seconds: 35),
