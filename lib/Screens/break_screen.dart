@@ -458,11 +458,11 @@ class _SummaryCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [
-            const Icon(Icons.wb_sunny_rounded,
+          const Row(children: [
+            Icon(Icons.wb_sunny_rounded,
                 color: Colors.white, size: 16),
-            const SizedBox(width: 6),
-            const Text(
+            SizedBox(width: 6),
+            Text(
               "Today's Break Summary",
               style: TextStyle(
                 color: Colors.white,
@@ -825,7 +825,7 @@ class _ShortBreaksTab extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               CircularProgressIndicator(color: AppColors.cyan, strokeWidth: 2.5),
-              SizedBox(height: 16),
+              const SizedBox(height: 16),
               Text('Loading break policy…',
                   style: TextStyle(color: AppColors.textSecondary, fontSize: 14)),
             ],

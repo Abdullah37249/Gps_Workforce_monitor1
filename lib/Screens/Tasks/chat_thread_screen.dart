@@ -481,8 +481,8 @@ class _Bubble extends StatelessWidget {
             },
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.location_on_rounded, color: AppColors.error),
-              SizedBox(width: 6),
-              Text('Location — tap to open', style: TextStyle(decoration: TextDecoration.underline)),
+              const SizedBox(width: 6),
+              const Text('Location — tap to open', style: TextStyle(decoration: TextDecoration.underline)),
             ]),
           ),
         _ => const SizedBox.shrink(),

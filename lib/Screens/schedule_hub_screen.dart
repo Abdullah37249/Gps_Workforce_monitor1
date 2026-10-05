@@ -8,7 +8,6 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geolocator/geolocator.dart';
 import '../AppColors.dart';
@@ -363,7 +362,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
 
       // ✅ Expand bounds slightly to tolerate normal GPS accuracy noise
       final centerLat = (minLat + maxLat) / 2;
-      final latBufferDeg = _geofenceBufferMeters / 111320.0;
+      const latBufferDeg = _geofenceBufferMeters / 111320.0;
       final lngBufferDeg = _geofenceBufferMeters /
           (111320.0 * math.cos(centerLat * math.pi / 180.0));
 
@@ -387,7 +386,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
       double lng2,
       double refLat,
       ) {
-    final mLat = 111320.0;
+    const mLat = 111320.0;
     final mLng = 111320.0 * math.cos(refLat * math.pi / 180.0);
 
     final px = (lng - lng1) * mLng;
@@ -1054,9 +1053,9 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
           if (i == 0) return _listHeader();   // v7.1: calendar scrolls with the list
           final index = i - 1;
           if (index == filtered.length) {
-            return Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: const _PageIndicator(),
+            return const Padding(
+              padding: EdgeInsets.only(top: 2),
+              child: _PageIndicator(),
             );
           }
 
@@ -1415,7 +1414,7 @@ class _LocationCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: EdgeInsets.only(top: 1),
+                  padding: const EdgeInsets.only(top: 1),
                   child: Icon(Icons.notes_rounded, size: 14, color: AppColors.textMuted),
                 ),
                 const SizedBox(width: 5),

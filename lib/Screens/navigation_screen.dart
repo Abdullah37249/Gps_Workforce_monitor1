@@ -30,7 +30,6 @@
 import '../Services/wf_api.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -924,7 +923,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                     child: CircularProgressIndicator(
                         strokeWidth: 2.5, color: _navBlue),
                   ),
-                  SizedBox(width: 12),
+                  const SizedBox(width: 12),
                   Text(
                     'Building your route…',
                     style: TextStyle(
@@ -1695,8 +1694,8 @@ class _StopRow extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: isDone && !isLast && !isFirst
-                      ? Icon(Icons.check_rounded,
-                      size: 14, color: const Color(0xFF1F9D78))
+                      ? const Icon(Icons.check_rounded,
+                      size: 14, color: Color(0xFF1F9D78))
                       : Icon(icon, size: 14, color: iconColor),
                 ),
                 if (!isLast)

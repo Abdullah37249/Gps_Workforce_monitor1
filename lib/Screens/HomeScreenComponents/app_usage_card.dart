@@ -89,7 +89,7 @@ class _AppUsageCardState extends State<AppUsageCard> with WidgetsBindingObserver
                   children: [
                     Text('App usage today',
                         style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: AppColors.textPrimary)),
-                    SizedBox(height: 1),
+                    const SizedBox(height: 1),
                     Text('Measured on this phone since midnight',
                         style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
                   ],
@@ -171,7 +171,7 @@ class _AppUsageCardState extends State<AppUsageCard> with WidgetsBindingObserver
                 fontWeight: FontWeight.w300,
                 height: 1.1,
                 color: AppColors.textPrimary,
-                fontFeatures: [FontFeature.tabularFigures()],
+                fontFeatures: const [FontFeature.tabularFigures()],
               )),
         ],
       ),

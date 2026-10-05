@@ -9,7 +9,6 @@
 // automatically when online. Also kept: the install id, the company code / name and — after
 // an offline Logout with nothing pending — the pending server sign-out (token + time only).
 // ═════════════════════════════════════════════════════════════════════════════
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';

@@ -187,8 +187,8 @@ class LocationConsentDialog {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   IconTile(icon: Icons.warning_amber_rounded, color: AppColors.warning, background: AppColors.warningBg, size: 56),
-                  SizedBox(height: 12),
-                  Text('Consent required'),
+                  const SizedBox(height: 12),
+                  const Text('Consent required'),
                 ],
               ),
               content: Text(

@@ -420,11 +420,11 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     height: 400,
     child: Center(
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        SizedBox(
+        const SizedBox(
           width: 44, height: 44,
           child: CircularProgressIndicator(
             strokeWidth: 2.5,
-            valueColor: const AlwaysStoppedAnimation<Color>(AppColors.cyanBright),
+            valueColor: AlwaysStoppedAnimation<Color>(AppColors.cyanBright),
           ),
         ),
         const SizedBox(height: 18),
@@ -590,7 +590,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     final timeRange = '${inT != '—' ? inT : '?'}  -  ${outT != '—' ? outT : '?'}';
     final noPunches = inT == '—' && outT == '—';
     // Icon tile colour follows the status text already shown on the card.
-    final st = '${addr} ${empName}'.toLowerCase();
+    final st = '$addr $empName'.toLowerCase();
     final ({Color bg, Color fg, IconData icon, bool brand}) tone =
         st.contains('absent') ? (bg: AppColors.errorBg, fg: AppColors.error, icon: Icons.event_busy_rounded, brand: false)
         : (st.contains('weekly off') || st.contains('holiday') || st.contains('off day')) ? (bg: AppColors.neutralBg, fg: AppColors.textSecondary, icon: Icons.weekend_rounded, brand: false)
@@ -750,7 +750,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
                   ),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Icon(Icons.close_rounded, size: 11, color: AppColors.error),
-                    SizedBox(width: 4),
+                    const SizedBox(width: 4),
                     Text('Clear', style: TextStyle(
                       fontSize: 10, color: AppColors.error,
                       fontWeight: FontWeight.w600,

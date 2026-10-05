@@ -4,12 +4,10 @@ import 'dart:convert';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Database/db_helper.dart';
-import 'remote_config_service.dart';
 import 'session_beacon_service.dart';
 import 'wf_outbox.dart';
 import 'wf_server.dart';

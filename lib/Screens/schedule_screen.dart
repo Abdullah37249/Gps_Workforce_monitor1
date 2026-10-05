@@ -5,7 +5,6 @@ import '../Services/wf_api.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../ui/app_ui.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../AppColors.dart';
 import 'route_map_screen.dart';
@@ -849,9 +848,9 @@ class _GpsViewButton extends StatelessWidget {
             ),
           ],
         ),
-        child: Row(
+        child: const Row(
           mainAxisSize: MainAxisSize.min,
-          children: const [
+          children: [
             Icon(Icons.map_rounded, size: 15, color: Colors.white),
             SizedBox(width: 6),
             Text(

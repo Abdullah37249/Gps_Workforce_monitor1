@@ -112,7 +112,7 @@ class _SuggestionScreenState extends State<SuggestionScreen> {
               AppButton(label: 'Send suggestion', icon: Icons.send_rounded, loading: _busy, onPressed: _busy ? null : _send),
             ]),
           ),
-          Padding(padding: EdgeInsets.fromLTRB(4, 12, 4, 6), child: Text('My suggestions', style: AppUi.title)),
+          Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 6), child: Text('My suggestions', style: AppUi.title)),
           if (_loading)
             const AppLoadingList(count: 2)
           else if (_error != null)

@@ -232,12 +232,12 @@ class WfCrm {
   static bool notEntitled(Object e) => e is WfApiError && e.status == 403;
 
   static String quoteStatusLabel(String? s) => switch (s) {
-        'draft' => 'Draft', 'sent' => 'Sent', 'accepted' => 'Accepted', 'rejected' => 'Rejected', 'expired' => 'Expired', 'cancelled' => 'Cancelled', _ => '${s ?? ''}',
+        'draft' => 'Draft', 'sent' => 'Sent', 'accepted' => 'Accepted', 'rejected' => 'Rejected', 'expired' => 'Expired', 'cancelled' => 'Cancelled', _ => s ?? '',
       };
 
   static String commissionStatusLabel(String? s) => switch (s) {
         'on_hold' => 'On hold', 'pending' => 'Waiting for approval', 'approved' => 'Approved', 'in_payout' => 'In payout', 'paid' => 'Paid',
-        'pending_recovery' => 'To recover', 'recovered' => 'Recovered', 'cancelled' => 'Cancelled', 'rejected' => 'Rejected', _ => '${s ?? ''}',
+        'pending_recovery' => 'To recover', 'recovered' => 'Recovered', 'cancelled' => 'Cancelled', 'rejected' => 'Rejected', _ => s ?? '',
       };
 
   /// The target metrics in the order the app shows them; money = in the company currency.
@@ -291,7 +291,7 @@ class WfCrm {
   /// Lead status words.
   static String leadStatusLabel(String? s) => switch (s) {
         'new' => 'New', 'contacted' => 'Contacted', 'qualified' => 'Qualified', 'disqualified' => 'Disqualified',
-        'converted' => 'Converted', 'merged' => 'Merged', _ => '${s ?? ''}',
+        'converted' => 'Converted', 'merged' => 'Merged', _ => s ?? '',
       };
 
   /// After the user called / messaged / e-mailed: the activity logged as done (§25.4).

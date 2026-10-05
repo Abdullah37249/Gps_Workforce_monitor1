@@ -380,8 +380,8 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                 child: CircularProgressIndicator(
                     strokeWidth: 2, color: _teal),
               ),
-              SizedBox(width: 10),
-              Text(
+              const SizedBox(width: 10),
+              const Text(
                 'Calculating road route…',
                 style: TextStyle(
                     fontSize: 13, fontWeight: FontWeight.w600),
@@ -476,8 +476,8 @@ class _RouteMapScreenState extends State<RouteMapScreen>
         decoration: BoxDecoration(
           color: AppColors.cardBg,
           borderRadius:
-          BorderRadius.vertical(top: Radius.circular(28)),
-          boxShadow: [
+          const BorderRadius.vertical(top: Radius.circular(28)),
+          boxShadow: const [
             BoxShadow(
                 color: Colors.black26,
                 blurRadius: 24,

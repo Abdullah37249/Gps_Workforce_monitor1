@@ -57,12 +57,12 @@ class ModuleNotEnabledScreen extends StatelessWidget {
     return BannerScaffold(
       banner: AppBanner(eyebrow: 'Module', title: title, leading: Navigator.of(context).canPop() ? const BannerBackButton() : null),
       children: [
-        AppEmptyState(
+        const AppEmptyState(
           icon: Icons.lock_outline_rounded,
           title: 'Not enabled yet',
           message: 'This module is not enabled for your company yet.',
         ),
-        SizedBox(height: 4),
+        const SizedBox(height: 4),
         Text('Your company administrator will let you know when it is available.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted)),
       ],
     );

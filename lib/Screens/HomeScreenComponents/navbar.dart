@@ -6,7 +6,7 @@ import 'package:get/get.dart';
 import '../../ViewModels/attendance_view_model.dart';           // adjust path if needed
 import '../../ViewModels/attendance_out_view_model.dart';       // adjust path if needed
 import '../../ViewModels/location_tracker_bulk_viewmodel.dart'; // adjust path if needed
-import '../../Database/db_helper.dart';                         // ← [ADD]
+// ← [ADD]
 import '../../Services/sync_report_service.dart';               // ← [ADD]
 
 import '../attendance_sync_dialog_screen.dart';

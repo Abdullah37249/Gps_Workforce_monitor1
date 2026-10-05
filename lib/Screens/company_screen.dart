@@ -1,6 +1,5 @@
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'HomeScreenComponents/app_bottom_navbar.dart';
 import 'HomeScreenComponents/navbar.dart';
@@ -322,7 +321,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
         scaffoldKey: _scaffoldKey,
         // lastSync: 'Just now', // Optional: pass if you have a sync timestamp
       ),
-      drawer: AppDrawer(),
+      drawer: const AppDrawer(),
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -493,7 +492,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
                       prefixIcon: Icon(Icons.search_rounded, color: _textGray, size: 22),
                       border: InputBorder.none,
                       isCollapsed: true,
-                      contentPadding: EdgeInsets.symmetric(vertical: 14),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                   ),
                 ),

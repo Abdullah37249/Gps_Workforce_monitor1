@@ -6,8 +6,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:url_launcher/url_launcher.dart';
 import 'wf_server.dart';
 
 class UpdateCheckService {

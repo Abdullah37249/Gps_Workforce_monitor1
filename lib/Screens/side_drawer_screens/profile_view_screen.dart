@@ -332,9 +332,9 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
 
   Widget _stateLoading() => SizedBox(height: 400, child: Center(
     child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-      SizedBox(width: 44, height: 44,
+      const SizedBox(width: 44, height: 44,
           child: CircularProgressIndicator(strokeWidth: 2.5,
-              valueColor: const AlwaysStoppedAnimation<Color>(AppColors.cyanBright))),
+              valueColor: AlwaysStoppedAnimation<Color>(AppColors.cyanBright))),
       const SizedBox(height: 18),
       Text('Loading profile...',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),

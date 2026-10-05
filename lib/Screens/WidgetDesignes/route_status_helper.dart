@@ -103,8 +103,8 @@ class RouteStatusHelper {
 
     final px = toX(point);
     final py = toY(point);
-    final ax = 0.0;
-    final ay = 0.0;
+    const ax = 0.0;
+    const ay = 0.0;
     final bx = toX(segEnd);
     final by = toY(segEnd);
 

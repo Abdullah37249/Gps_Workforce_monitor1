@@ -92,11 +92,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   Widget build(BuildContext context) {
     final tc = ThemeController.instance;
     return BannerScaffold(
-      banner: AppBanner(
+      banner: const AppBanner(
         eyebrow: 'My account',
         title: 'Settings',
         subtitle: 'Appearance, permissions and app info',
-        leading: const BannerBackButton(),
+        leading: BannerBackButton(),
       ),
       children: [
         _profileCard(),
@@ -305,7 +305,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       return Container(
         color: bg,
         child: Column(children: [
-          Container(height: 16, decoration: BoxDecoration(gradient: AppColors.brandGradient)),
+          Container(height: 16, decoration: const BoxDecoration(gradient: AppColors.brandGradient)),
           Padding(
             padding: const EdgeInsets.all(6),
             child: Container(

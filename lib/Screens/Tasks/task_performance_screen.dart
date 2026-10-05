@@ -64,7 +64,7 @@ class _TaskPerformanceScreenState extends State<TaskPerformanceScreen> {
       banner: AppBanner(
         eyebrow: 'Task Manager',
         title: 'My performance',
-        subtitle: r == null ? null : '${r['period'] is Map ? '${(r['period'] as Map)['from']} – ${(r['period'] as Map)['to']}' : ''}',
+        subtitle: r == null ? null : r['period'] is Map ? '${(r['period'] as Map)['from']} – ${(r['period'] as Map)['to']}' : '',
         leading: const BannerBackButton(),
         action: r == null ? null : BannerIconButton(icon: Icons.help_outline_rounded, tooltip: 'How the score works', onTap: () => _howItWorks(r)),
       ),

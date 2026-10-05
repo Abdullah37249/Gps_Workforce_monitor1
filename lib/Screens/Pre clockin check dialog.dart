@@ -360,11 +360,11 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
     }
     if (_allOk) {
       return Padding(
-        padding: EdgeInsets.fromLTRB(20, 12, 20, 20),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
         child: Row(
           children: [
             Icon(Icons.check_circle_rounded, color: _green, size: 20),
-            SizedBox(width: 8),
+            const SizedBox(width: 8),
             Text('Starting clock-in…', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: _green)),
           ],
         ),

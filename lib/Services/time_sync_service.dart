@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'wf_api.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'wf_server.dart';
@@ -166,7 +165,7 @@ class TimeSyncService {
   static String _p(int n) => n.toString().padLeft(2, '0');
 
   static String _fmtDiff(int ms) {
-    if (ms < 1000) return '${ms} ms';
+    if (ms < 1000) return '$ms ms';
     if (ms < 60000) return '${(ms / 1000).toStringAsFixed(0)} sec';
     return '${(ms / 60000).toStringAsFixed(1)} min';
   }

@@ -2,7 +2,6 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 
 import 'package:flutter/material.dart';
-import '../login_screen.dart';
 import '../../ui/app_ui.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -507,7 +506,7 @@ class _AppDrawerState extends State<AppDrawer>
                       Text(
                         // ── Adaptive label ───────────────────────────────────
                         _biometricTileTitle,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize:   14.5,
                           fontWeight: FontWeight.w500,
                           color:      Colors.white,
@@ -530,7 +529,7 @@ class _AppDrawerState extends State<AppDrawer>
 
                 // Switch (or loading indicator)
                 if (_biometricToggling)
-                  SizedBox(
+                  const SizedBox(
                     width: 20, height: 20,
                     child: CircularProgressIndicator(
                         strokeWidth: 2, color: Colors.white),
@@ -750,7 +749,7 @@ class _AppDrawerState extends State<AppDrawer>
   Future<bool> _showConfirmDisableDialog() async {
     bool confirmed = false;
     await Get.defaultDialog(
-      title: 'Disable ${_biometricTileTitle}',
+      title: 'Disable $_biometricTileTitle',
       titleStyle: TextStyle(
           fontWeight: FontWeight.w800,
           color:      AppColors.textPrimary,

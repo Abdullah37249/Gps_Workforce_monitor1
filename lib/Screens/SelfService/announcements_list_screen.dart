@@ -68,7 +68,7 @@ class _AnnouncementsListScreenState extends State<AnnouncementsListScreen> {
               },
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  if (a['readAt'] == null) Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.circle, size: 8, color: AppColors.tealLight)),
+                  if (a['readAt'] == null) Padding(padding: const EdgeInsets.only(right: 6), child: Icon(Icons.circle, size: 8, color: AppColors.tealLight)),
                   if (a['pinned'] == true) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.push_pin_rounded, size: 14)),
                   Expanded(child: Text('${a['title']}', style: AppUi.title)),
                   if (a['requiresAck'] == true)

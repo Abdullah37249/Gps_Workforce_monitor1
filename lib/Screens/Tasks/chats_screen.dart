@@ -203,7 +203,7 @@ class _ChatsScreenState extends State<ChatsScreen>
       subtitle: Row(children: [
         if (c['code'] != null) Text('${c['code']} · ', style: AppUi.caption),
         Expanded(child: Text(_preview(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppUi.caption)),
-        if (c['muted'] == true) Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.volume_off_rounded, size: 14, color: AppColors.textMuted)),
+        if (c['muted'] == true) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(Icons.volume_off_rounded, size: 14, color: AppColors.textMuted)),
         if (unread > 0)
           Container(
             margin: const EdgeInsets.only(left: 6),

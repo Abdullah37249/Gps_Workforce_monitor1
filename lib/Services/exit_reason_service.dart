@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'wf_api.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'wf_server.dart';
 

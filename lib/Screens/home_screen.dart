@@ -3,10 +3,8 @@ import 'dart:async';
 import '../Database/util.dart' show loadEmployeeData;
 import 'package:GPS_Workforce_Monitor/Screens/schedule_hub_screen.dart';
 
-import 'package:GPS_Workforce_Monitor/Screens/schedule_screen.dart';
 import 'package:GPS_Workforce_Monitor/Screens/sync_status_card_screen.dart';
 import 'package:GPS_Workforce_Monitor/Screens/task_screen.dart';
-import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../ui/app_ui.dart';
@@ -37,7 +35,6 @@ import 'break_screen.dart';
 import 'HomeScreenComponents/navbar.dart';
 import 'HomeScreenComponents/sidebar_drawer.dart';
 import 'HomeScreenComponents/timer_card.dart' hide LocationViewModel;
-import 'location_session_screen.dart';
 import '../Services/wf_api.dart';
 import 'location_consent_dialog.dart';
 import '../Services/wf_auth_state.dart';
@@ -117,7 +114,7 @@ class AppSetupDialog extends StatelessWidget {
                     background: AppColors.tealSurface,
                     size: 56,
                   ),
-                  SizedBox(height: 12),
+                  const SizedBox(height: 12),
                   Text(
                     'Before you start',
                     style: TextStyle(
@@ -127,12 +124,12 @@ class AppSetupDialog extends StatelessWidget {
                       color: AppColors.textPrimary,
                     ),
                   ),
-                  SizedBox(height: 8),
+                  const SizedBox(height: 8),
                   Text(
                     'Please ensure the following requirements are met',
                     style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary),
                   ),
-                  SizedBox(height: 2),
+                  const SizedBox(height: 2),
                   Align(
                     alignment: Alignment.centerRight,
                     child: Text(
@@ -146,11 +143,11 @@ class AppSetupDialog extends StatelessWidget {
             ),
 
             // ── Requirements List ──
-            Flexible(
+            const Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+                padding: EdgeInsets.fromLTRB(20, 14, 20, 4),
                 child: Column(
-                  children: const [
+                  children: [
                     _RequirementTile(
                       icon: Icons.gps_fixed_rounded,
                       title: 'Location Services (GPS) are enabled',
@@ -211,9 +208,9 @@ class AppSetupDialog extends StatelessWidget {
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: const Color(0xFFF2C77C)),
                 ),
-                child: Row(
+                child: const Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
+                  children: [
                     Icon(Icons.warning_amber_rounded, size: 20, color: Color(0xFF9A4A06)),
                     SizedBox(width: 10),
                     Expanded(
@@ -521,7 +518,7 @@ class _HomeScreenState extends State<HomeScreen>
           _isDialogShowing = false;
           // ✅ Set cooldown timestamp when dialog closes
           _lastDialogClosedTime = DateTime.now();
-          debugPrint('📋 Setup dialog closed at ${_lastDialogClosedTime}');
+          debugPrint('📋 Setup dialog closed at $_lastDialogClosedTime');
         });
       }
     });
@@ -846,7 +843,7 @@ class _HomeScreenState extends State<HomeScreen>
                 icon: Icons.beach_access_rounded,
                 label: 'Leave',
                 iconBg: const Color(0xFF0B6B57),
-                onTap: () => Get.to(() => ActionsScreen()),
+                onTap: () => Get.to(() => const ActionsScreen()),
               ),
               SizedBox(width: context.rs(12)),
               _quickActionCard(

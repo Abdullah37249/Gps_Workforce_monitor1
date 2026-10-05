@@ -139,7 +139,7 @@ class _LoginScreenState extends State<LoginScreen>
     final yes = await Get.dialog<bool>(AlertDialog(
       title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         both
-            ? Row(mainAxisSize: MainAxisSize.min, children: const [
+            ? const Row(mainAxisSize: MainAxisSize.min, children: [
                 IconTile(icon: Icons.fingerprint_rounded, size: 56),
                 SizedBox(width: 8),
                 IconTile(icon: Icons.face_unlock_rounded, size: 56),

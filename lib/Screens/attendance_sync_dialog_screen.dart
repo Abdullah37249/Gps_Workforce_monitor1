@@ -9,7 +9,6 @@ import '../ViewModels/attendance_out_view_model.dart';
 import '../ViewModels/attendance_view_model.dart';
 import 'sync_status_card_screen.dart' show SyncController;
 import '../AppColors.dart';
-import '../ui/app_ui.dart' show AppButton;
 
 import '../ui/app_toast.dart';
 /// Shows every Clock-in → Clock-out session on the device with its sync
@@ -507,18 +506,18 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
   Widget _list() {
     if (_loading) {
       return Padding(
-        padding: EdgeInsets.all(32),
+        padding: const EdgeInsets.all(32),
         child: Center(child: CircularProgressIndicator(color: _primary)),
       );
     }
     if (_sessions.isEmpty) {
       return Padding(
-        padding: EdgeInsets.all(28),
+        padding: const EdgeInsets.all(28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.inbox_rounded, size: 40, color: _textSec),
-            SizedBox(height: 8),
+            const SizedBox(height: 8),
             Text('No attendance records on this device.',
                 style: TextStyle(fontSize: 13, color: _textSec)),
           ],

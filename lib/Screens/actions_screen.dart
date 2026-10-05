@@ -95,7 +95,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
 
   // ── Expense tab cards ──────────────────────────────────────────────────
   static List<_ActionCard> get _expenseCards => [
-    _ActionCard(
+    const _ActionCard(
       iconBg: AppColors.greenTealDk,
       icon: Icons.receipt_long_rounded,
       title: 'Expense Claim',
@@ -113,7 +113,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
       subtitle: 'Share your ideas or workplace suggestions.',
       pendingCount: 0,
     ),
-    _ActionCard(
+    const _ActionCard(
       iconBg: AppColors.primaryDark,
       icon: Icons.report_problem_rounded,
       title: 'Complaint',
@@ -203,7 +203,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
             : _empName.isNotEmpty ? _empName[0].toUpperCase() : '?',
         scaffoldKey:  _scaffoldKey,
       ),
-      drawer: AppDrawer(),
+      drawer: const AppDrawer(),
       bottomNavigationBar: widget.onNavTap != null
           ? AppBottomNavBar(
         currentIndex: widget.currentIndex,
@@ -680,7 +680,7 @@ class _ActionCardWidgetState extends State<_ActionCardWidget> {
                       children: [
                         Icon(Icons.history_rounded,
                             color: AppColors.mintText, size: 18),
-                        SizedBox(width: 6),
+                        const SizedBox(width: 6),
                         Text(
                           'History',
                           style: TextStyle(

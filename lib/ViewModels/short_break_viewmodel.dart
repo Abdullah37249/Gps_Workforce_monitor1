@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
@@ -890,7 +889,7 @@ class ShortBreakViewModel extends GetxController {
       );
 
       final savedKB = ((originalBytes.length - compressed.length) / 1024).toStringAsFixed(1);
-      debugPrint('📸 [SB-VM] Compressed to: ${(compressed.length / 1024).toStringAsFixed(1)} KB  (saved ${savedKB} KB)');
+      debugPrint('📸 [SB-VM] Compressed to: ${(compressed.length / 1024).toStringAsFixed(1)} KB  (saved $savedKB KB)');
 
       return base64Encode(compressed);
     } catch (e) {

@@ -37,7 +37,7 @@ class AppUi {
   static TextStyle get overline => TextStyle(
       fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.0, color: AppColors.textSecondary);
   static TextStyle get mono => TextStyle(
-      fontFeatures: [FontFeature.tabularFigures()], fontWeight: FontWeight.w700, color: AppColors.textPrimary);
+      fontFeatures: const [FontFeature.tabularFigures()], fontWeight: FontWeight.w700, color: AppColors.textPrimary);
 
   static List<BoxShadow> get liftShadow => [
         BoxShadow(

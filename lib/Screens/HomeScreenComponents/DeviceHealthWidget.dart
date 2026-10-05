@@ -226,7 +226,7 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
           // ── 2 × 2 grid of checks ─────────────────────────────────────────
           _loading
               ? Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
+                  padding: const EdgeInsets.symmetric(vertical: 24),
                   child: Center(
                     child: SizedBox(
                       width: 22, height: 22,

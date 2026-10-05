@@ -200,7 +200,7 @@ class AppColors {
       surfaceTintColor: Colors.transparent,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(24)),
+        borderRadius: const BorderRadius.all(Radius.circular(24)),
         side: BorderSide(color: divider),
       ),
     ),
@@ -213,7 +213,7 @@ class AppColors {
       barrierColor: overlayDim, // deep-teal dim behind pop-ups
       insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(28)),
+        borderRadius: const BorderRadius.all(Radius.circular(28)),
         side: BorderSide(color: divider),
       ),
       titleTextStyle: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: textPrimary),
@@ -226,14 +226,14 @@ class AppColors {
       selectedColor: tealSurface,
       side: BorderSide.none,
       labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: textPrimary),
-      shape: StadiumBorder(),
+      shape: const StadiumBorder(),
     ),
     tabBarTheme: TabBarThemeData(
       labelColor: tealLight,
       unselectedLabelColor: textSecondary,
       indicatorColor: tealLight,
-      labelStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-      unselectedLabelStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+      unselectedLabelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
     ),
     floatingActionButtonTheme: const FloatingActionButtonThemeData(
       backgroundColor: bannerMid,
@@ -245,7 +245,7 @@ class AppColors {
       iconColor: textSecondary,
       titleTextStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: textPrimary),
       subtitleTextStyle: TextStyle(fontSize: 12.5, color: textSecondary),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(14))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(14))),
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith<Color>((s) => Colors.white),
@@ -258,11 +258,11 @@ class AppColors {
       surfaceTintColor: Colors.transparent,
       headerBackgroundColor: tealLight,
       headerForegroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(26))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(26))),
     ),
     timePickerTheme: TimePickerThemeData(
       backgroundColor: cardBg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(26))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(26))),
     ),
     // One slide-up panel style (pairs with dialogs and AppToast).
     bottomSheetTheme: BottomSheetThemeData(
@@ -272,8 +272,8 @@ class AppColors {
       modalBarrierColor: overlayDim,
       showDragHandle: true,
       dragHandleColor: border,
-      dragHandleSize: Size(40, 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      dragHandleSize: const Size(40, 4),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
     ),
     // Same look as AppToast (lib/ui/app_toast.dart) for any plain SnackBar.
     snackBarTheme: const SnackBarThemeData(
@@ -334,15 +334,15 @@ class AppColors {
         borderSide: BorderSide(color: divider, width: 1.2),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(16)),
+        borderRadius: const BorderRadius.all(Radius.circular(16)),
         borderSide: BorderSide(color: tealLight, width: 2),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(16)),
+        borderRadius: const BorderRadius.all(Radius.circular(16)),
         borderSide: BorderSide(color: error, width: 1.5),
       ),
       focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(16)),
+        borderRadius: const BorderRadius.all(Radius.circular(16)),
         borderSide: BorderSide(color: error, width: 2),
       ),
     ),

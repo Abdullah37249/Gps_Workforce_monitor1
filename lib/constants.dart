@@ -5,9 +5,9 @@ import 'package:flutter/material.dart';
 // Colors
 const kPrimaryColor = Colors.blue;
 const kPrimaryLightColor = Colors.white;
-final Color darkText = const Color(0xFF0F1F1B);
+const Color darkText = Color(0xFF0F1F1B);
 final Color subText = const Color(0xFF0F1F1B).withValues(alpha: 0.5);
-final Color bgColor = const Color(0xFFF8F9FA);
+const Color bgColor = Color(0xFFF8F9FA);
 
 
 // Shared Preferences Keys

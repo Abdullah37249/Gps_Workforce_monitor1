@@ -502,7 +502,7 @@ class _CompanyHelpTabState extends State<CompanyHelpTab> {
           prefixIcon: Icon(Icons.search_rounded, color: _textGray, size: 22),
           border: InputBorder.none,
           isCollapsed: true,
-          contentPadding: EdgeInsets.symmetric(vertical: 14),
+          contentPadding: const EdgeInsets.symmetric(vertical: 14),
         ),
       ),
     );

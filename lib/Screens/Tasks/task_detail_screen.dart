@@ -274,8 +274,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           onTap: _chat,
           child: Row(children: [
             Icon(Icons.forum_rounded, color: AppColors.tealLight),
-            SizedBox(width: 10),
-            Expanded(child: Text('Chat about this task', style: TextStyle(fontWeight: FontWeight.w700))),
+            const SizedBox(width: 10),
+            const Expanded(child: Text('Chat about this task', style: TextStyle(fontWeight: FontWeight.w700))),
             Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
           ]),
         ),

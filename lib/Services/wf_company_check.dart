@@ -53,11 +53,11 @@ class WfCompanyCheck {
           .timeout(const Duration(seconds: 30));
     } on HandshakeException catch (e) {
       debugPrint('❌ [COMPANY] SSL handshake failed: $e');
-      return WfCompanyResult(0, 'NETWORK_SSL',
+      return const WfCompanyResult(0, 'NETWORK_SSL',
           'Server unreachable: secure connection (SSL certificate) failed.');
     } on TimeoutException catch (e) {
       debugPrint('❌ [COMPANY] Timeout: $e');
-      return WfCompanyResult(0, 'NETWORK_TIMEOUT',
+      return const WfCompanyResult(0, 'NETWORK_TIMEOUT',
           'Server unreachable: the server did not answer in 30 seconds.');
     } on SocketException catch (e) {
       debugPrint('❌ [COMPANY] Socket error: $e');

@@ -1,17 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:http/http.dart' as http;
 
 import '../Database/db_helper.dart';
 import '../Models/attendanceOut_model.dart';
@@ -21,12 +16,10 @@ import 'attendance_view_model.dart';
 import 'location_view_model.dart';
 import '../Services/battery_consumption_service.dart'; // ✅ NEW
 import '../Services/attendance_sync_service.dart';
-import '../Services/session_beacon_service.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_fresh_fix.dart';
 import '../Services/wf_outbox.dart';
 
-import '../ui/app_toast.dart';
 class AttendanceOutViewModel extends GetxController {
   // ── Dependencies ──────────────────────────────────────────────────────────
   final AttendanceOutRepository _repo         = AttendanceOutRepository();

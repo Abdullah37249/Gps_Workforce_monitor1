@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:http/http.dart' as http;
 
 import '../AppColors.dart';
 import '../../Services/remote_config_service.dart';

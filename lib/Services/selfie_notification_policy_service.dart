@@ -638,8 +638,8 @@ class SelfieNotificationPolicyService extends GetxService {
       }
 
       final int remaining = count - seqNum;
-      final String title  = 'Attendance Selfie';
-      final String body   = 'Your shift has ended. Please take your selfie.';
+      const String title  = 'Attendance Selfie';
+      const String body   = 'Your shift has ended. Please take your selfie.';
 
       final Duration delay = fireAt.difference(now);
 

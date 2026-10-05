@@ -1,13 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,7 +12,6 @@ import '../../constants.dart';
 import '../AppColors.dart';
 import '../ui/auth_flow.dart';
 import '../Database/db_helper.dart';
-import '../Repositories/LoginRepositories/login_repository.dart';
 import '../../Services/remote_config_service.dart';
 import '../Services/wf_company_check.dart';
 
@@ -171,7 +167,7 @@ class _CodeScreenState extends State<CodeScreen>
       // Save company data
       final prefs = await SharedPreferences.getInstance();
       final String companyName = company['name']?.toString() ?? 'Unknown';
-      final String workspaceName = 'gps_workforce';
+      const String workspaceName = 'gps_workforce';
 
       await prefs.setString(prefCompanyCode, companyCode);
       await prefs.setString(prefCompanyName, companyName);

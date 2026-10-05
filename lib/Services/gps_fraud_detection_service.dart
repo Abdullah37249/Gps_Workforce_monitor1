@@ -4,10 +4,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'wf_server.dart';
-import '../../constants.dart'; // contains prefCompanyCode — adjust path if needed
+// contains prefCompanyCode — adjust path if needed
 
 // ══════════════════════════════════════════════════════════════════════════
 // GPS FRAUD DETECTION SERVICE

@@ -8,7 +8,6 @@ import '../constants.dart';
 import 'wf_api.dart';
 import 'wf_breaks.dart';
 
-import '../ui/app_ui.dart';
 import '../AppColors.dart';
 import '../ui/app_toast.dart';
 /// After login / fresh install: the server still holds an OPEN shift for this employee that the

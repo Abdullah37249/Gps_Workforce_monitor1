@@ -33,15 +33,12 @@ import 'wf_shift_clock.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
-import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -50,7 +47,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 
 import '../Database/db_helper.dart';
-import '../Database/util.dart';
 import '../Services/remote_config_service.dart';
 
 import '../ui/app_toast.dart';
@@ -605,7 +601,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
   Future<void> _sendLocalNotification(int index) async {
     final int notifId = _notifIdBase;
 
-    final AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
+    const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
       _channelId,
       _channelName,
       channelDescription: _channelDesc,
@@ -615,7 +611,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
       playSound: true,
       autoCancel: false,
       ongoing: false,
-      color: const Color(0xFF00BCD4),
+      color: Color(0xFF00BCD4),
       category: AndroidNotificationCategory.reminder,
       fullScreenIntent: true,
       actions: <AndroidNotificationAction>[
@@ -624,7 +620,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
           'Open Camera',
           showsUserInterface: true,
           cancelNotification: true,
-          inputs: const [],
+          inputs: [],
         ),
       ],
     );
@@ -636,7 +632,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
       interruptionLevel: InterruptionLevel.timeSensitive,
     );
 
-    final NotificationDetails details = NotificationDetails(
+    const NotificationDetails details = NotificationDetails(
       android: androidDetails,
       iOS: iosDetails,
     );
@@ -674,7 +670,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
     debugPrint('');
     debugPrint('══════════════════════════════════════════════════════');
     debugPrint('📸 [INTERVAL SELFIE] ▶ SHOWING BUTTON');
-    debugPrint('📸 [INTERVAL SELFIE]   duration = ${_notifTimeMinutes} minutes');
+    debugPrint('📸 [INTERVAL SELFIE]   duration = $_notifTimeMinutes minutes');
     debugPrint('══════════════════════════════════════════════════════');
     debugPrint('');
 
