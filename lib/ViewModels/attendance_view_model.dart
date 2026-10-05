@@ -49,6 +49,20 @@ class AttendanceViewModel extends GetxController {
 
   final Map<String, Uint8List> _uploadBytesCache = {};
 
+  /// v10.10 (audit M8): the repo drops an entry when its row posts, but rows that ended as
+  /// rejected/permanent (or synced elsewhere, e.g. the Sync dialog) kept their selfie bytes in RAM
+  /// for the whole session. After each sync keep only ids still unposted (the disk copy remains).
+  Future<void> _syncUnpostedAndPrune() async {
+    await _repo.syncUnpostedWithBytes(_uploadBytesCache);
+    if (_uploadBytesCache.isEmpty) return;
+    try {
+      final pending = (await _repo.getUnposted())
+          .map((m) => m.attendance_in_id?.toString() ?? '')
+          .toSet();
+      _uploadBytesCache.removeWhere((id, _) => !pending.contains(id));
+    } catch (_) {}
+  }
+
   static const String _keyClockInTime = 'clockInTime';
   static const String _keyCurrentId = 'currentAttendanceId';
   static const String _keyAttendanceId = 'attendanceId';
@@ -86,7 +100,7 @@ class AttendanceViewModel extends GetxController {
   // ─────────────────────────────────────────────────────────────────────────
   void _startPeriodicInSyncTimer() {
     _periodicInSyncTimer?.cancel();
-    _periodicInSyncTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+    _periodicInSyncTimer = Timer.periodic(const Duration(minutes: 2), (_) { // v10.10 (spec §19): 5 → 2 min
       _safeSyncUnpostedIn('periodic-5min');
     });
     debugPrint('⏱️ [VM] Attendance-IN periodic sync timer started (5 min)');
@@ -125,7 +139,7 @@ class AttendanceViewModel extends GetxController {
       }
 
       debugPrint('🔄 [VM] IN sync ($reason): ${unposted.length} unposted record(s)');
-      await _repo.syncUnpostedWithBytes(_uploadBytesCache);
+      await _syncUnpostedAndPrune(); // v10.10 (audit M8)
       // Auto sync behaves like manual: confirm with the server what was posted.
       unawaited(AttendanceSyncService.instance.verify());
       // NOTE: cache yahan clear NAHI karte — fail hone par retry ke paas
@@ -678,7 +692,7 @@ class AttendanceViewModel extends GetxController {
     if (status != 'none') {
       debugPrint('🌐 [VM] Manual sync triggered');
       // Repo removes cache entries only for rows that actually posted.
-      await _repo.syncUnpostedWithBytes(_uploadBytesCache);
+      await _syncUnpostedAndPrune(); // v10.10 (audit M8)
       try {
         await fetchAllAttendance();
       } catch (e) {
@@ -858,7 +872,7 @@ class AttendanceViewModel extends GetxController {
 
       if (status != 'none') {
         debugPrint('🌐 [VM] Syncing to server...');
-        await _repo.syncUnpostedWithBytes(_uploadBytesCache);
+        await _syncUnpostedAndPrune(); // v10.10 (audit M8)
         try {
           await fetchAllAttendance();
         } catch (_) {}

@@ -116,9 +116,9 @@ void main() {
     }
     // ✅ END
 
-    // ✅ POWER OFF: Check and post any pending power off event
-    // NOTE: Must be BEFORE prefs.clear() — fresh install wipe se pehle post kar do
-    await PowerOffService.checkAndPostPowerOffEvent();
+    // v10.10 (audit M12): the pending power-off post moved after runApp (unawaited) — it can wait
+    // ~15 s on the network. The old note "must be BEFORE prefs.clear()" was wrong: the fresh-install
+    // clear runs above, so ordering with it is unchanged.
 
     // Restore company code on app start
     final savedCompanyCode = prefs.getString(prefCompanyCode);
@@ -191,7 +191,7 @@ void main() {
 
     // Sync any records that were saved during offline session
     BootSplash.step(0.85, 'Checking unsent records…');
-    await FakeGpsLog.syncPending();
+    // v10.10 (audit M12): FakeGpsLog.syncPending() now runs after runApp (unawaited)
 
     // ✅ NEW: Unconditional cold-start drain of the bulk-location SQLite queue.
     // Level-triggered replacement for the old edge-triggered path (which only
@@ -215,6 +215,10 @@ void main() {
     await BootSplash.finish();
     debugPrint("Running the app...");
     runApp(const MyApp());
+
+    // v10.10 (audit M12): network posts that used to hold the splash — run once the UI is up
+    unawaited(PowerOffService.checkAndPostPowerOffEvent());
+    unawaited(FakeGpsLog.syncPending());
 
   }, (error, stack) {
     // ✅ Zone-level error catcher — Firebase + Oracle dono

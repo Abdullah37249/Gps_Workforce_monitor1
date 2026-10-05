@@ -71,6 +71,8 @@ class SelfieNotificationPolicyService extends GetxService {
   static const String _KEY_TOTAL_NOTIFS    = 'flutter.selfie_total_notifs';
   static const String _KEY_SENT_NOTIFS     = 'flutter.selfie_notifs_sent';
   static const String _KEY_GRACE_ACTIVE    = 'flutter.selfie_grace_active';
+  /// v10.10 (audit P12): grace start, so a restore can tell which reminders already fired.
+  static const String _KEY_GRACE_START_MS  = 'flutter.selfie_grace_start_ms';
   static const String _KEY_SELFIE_DONE     = 'flutter.selfie_done'; // ✅ selfie le li gayi
   static const String _KEY_SELFIE_DONE_FOR = 'wf_post_shift_done_for'; // v10.5: which clock-out it was for
   /// v10.5 (audit 16): the time of the automatic clock-out at shift end (set by TimerCard) — the
@@ -103,7 +105,12 @@ class SelfieNotificationPolicyService extends GetxService {
   Timer?      _policyRefreshTimer;          // ✅ ~1 min live policy refresh
   String      _lastEmpId      = '';
   String      _lastCompanyCode= '';
-  int         _notifIdCounter = _NOTIF_BASE_ID;
+  // v10.10 (audit P13): reminder N always uses id _NOTIF_BASE_ID + N (was an ever-growing
+  // counter, never cancelled — each initialize() added another full set).
+  static const int _MAX_NOTIFS = 50;
+  int _notifIdFor(int seqNum) => _NOTIF_BASE_ID + seqNum;
+  Timer?      _shiftEndTimer;               // v10.10 (audit P13): the single shift-end one-shot
+  String?     _initKey;                     // v10.10 (audit P13): emp|company|shift-end already set up
 
   // ── ✅ OFFLINE: Connectivity ───────────────────────────────────────────────
   final Connectivity _connectivity = Connectivity();
@@ -154,6 +161,7 @@ class SelfieNotificationPolicyService extends GetxService {
   void onClose() {
     _countdownTimer?.cancel();
     _policyRefreshTimer?.cancel();
+    _shiftEndTimer?.cancel();             // v10.10 (audit P13)
     _connectivitySubscription?.cancel();  // ✅ OFFLINE: Cancel connectivity listener
     super.onClose();
   }
@@ -167,6 +175,16 @@ class SelfieNotificationPolicyService extends GetxService {
     debugPrint('🚀 [$_TAG] initialize(empId=$empId companyCode=$companyCode)');
     _lastEmpId       = empId;
     _lastCompanyCode = companyCode;
+    // v10.10 (audit P13): idempotent — home_screen and timer_card both call this; a repeat for the
+    // same employee and the same shift-end clock-out only keeps the refresh timer alive.
+    final prefs = await SharedPreferences.getInstance();
+    final key = '$empId|$companyCode|${prefs.getString(kPostShiftFrom) ?? ''}';
+    if (key == _initKey) {
+      if (!(_policyRefreshTimer?.isActive ?? false)) _startPolicyRefreshTimer();
+      debugPrint('ℹ️ [$_TAG] initialize: already set up for this shift end — skip');
+      return;
+    }
+    _initKey = key;
     await fetchPolicy(empId, companyCode);
     _startPolicyRefreshTimer();
   }
@@ -489,13 +507,15 @@ class SelfieNotificationPolicyService extends GetxService {
       debugPrint('⏳ [$_TAG]   Shift ends in: ${untilShiftEnd.inMinutes}min ${untilShiftEnd.inSeconds % 60}s');
       debugPrint('⏳ [$_TAG]   Button will appear at: $shiftEnd');
       debugPrint('⏳ [$_TAG]   Scheduling internal Timer to fire at shift end...');
-      Timer(untilShiftEnd, () async {
+      _shiftEndTimer?.cancel(); // v10.10 (audit P13): one timer, not one per call
+      _shiftEndTimer = Timer(untilShiftEnd, () async {
         debugPrint('✅ [$_TAG] [GRACE WINDOW] Timer fired — shift end reached at ${DateTime.now()}. Activating now.');
         final refreshedPrefs = await SharedPreferences.getInstance();
         final DateTime graceStart = shiftEnd;
         final DateTime graceEnd   = graceStart.add(Duration(minutes: policy.shiftGraceMinutes));
         debugPrint('⏰ [$_TAG] [GRACE WINDOW] graceStart=$graceStart  graceEnd=$graceEnd');
         await refreshedPrefs.setInt(_KEY_GRACE_END_MS, graceEnd.millisecondsSinceEpoch);
+        await refreshedPrefs.setInt(_KEY_GRACE_START_MS, graceStart.millisecondsSinceEpoch); // v10.10 (audit P12)
         await refreshedPrefs.setInt(_KEY_TOTAL_NOTIFS,  policy.shiftNotifCount);
         await refreshedPrefs.setInt(_KEY_SENT_NOTIFS,   0);
         await refreshedPrefs.setBool(_KEY_GRACE_ACTIVE, true);
@@ -529,6 +549,7 @@ class SelfieNotificationPolicyService extends GetxService {
     debugPrint('✅ [$_TAG] [GRACE WINDOW] Grace window ACTIVE — ${remainingSec}s remaining');
 
     await prefs.setInt(_KEY_GRACE_END_MS, graceEnd.millisecondsSinceEpoch);
+    await prefs.setInt(_KEY_GRACE_START_MS, graceBase.millisecondsSinceEpoch); // v10.10 (audit P12)
     await prefs.setInt(_KEY_TOTAL_NOTIFS,  policy.shiftNotifCount);
     await prefs.setInt(_KEY_SENT_NOTIFS,   0);
     await prefs.setBool(_KEY_GRACE_ACTIVE, true);
@@ -598,6 +619,12 @@ class SelfieNotificationPolicyService extends GetxService {
     final int intervalMs = (totalMs / count).round();
     final DateTime now   = DateTime.now();
 
+    // v10.10 (audit P13): drop any earlier schedule of the not-yet-due reminders before re-adding
+    // them under the same fixed ids (already-shown ones stay in the tray).
+    for (int i = sentAlready; i < _MAX_NOTIFS; i++) {
+      _notifPlugin.cancel(_notifIdFor(i + 1)).catchError((_) {});
+    }
+
     debugPrint('📲 [$_TAG] Scheduling ${count - sentAlready} notifications '
         '(interval=${intervalMs ~/ 1000}s, sentAlready=$sentAlready/$count)');
 
@@ -618,13 +645,13 @@ class SelfieNotificationPolicyService extends GetxService {
 
       if (delay.isNegative || delay.inSeconds < 2) {
         debugPrint('📲 [$_TAG] Notif $seqNum/$count: firing immediately (past $fireAt)');
-        _showNotification(_notifIdCounter++, title, body, seqNum, count, prefs);
+        _showNotification(_notifIdFor(seqNum), title, body, seqNum, count, prefs); // v10.10 (audit P13)
       } else {
         debugPrint('📲 [$_TAG] Notif $seqNum/$count: in ${delay.inSeconds}s at $fireAt');
 
         // v10.5 (audit 16): ONE notification per reminder — the exact alarm; the in-app Timer
         // only when the alarm could not be scheduled (before: both, so every reminder came twice)
-        final int notifId = _notifIdCounter++;
+        final int notifId = _notifIdFor(seqNum); // v10.10 (audit P13): fixed id
         _scheduleZoned(
           id     : notifId,
           at     : fireAt,
@@ -749,7 +776,7 @@ class SelfieNotificationPolicyService extends GetxService {
 
       final int?  graceEndMs  = prefs.getInt(_KEY_GRACE_END_MS);
       final int?  totalNotifs = prefs.getInt(_KEY_TOTAL_NOTIFS);
-      final int   sentNotifs  = prefs.getInt(_KEY_SENT_NOTIFS) ?? 0;
+      final int?  graceStartMs = prefs.getInt(_KEY_GRACE_START_MS);
 
       if (graceEndMs == null || totalNotifs == null) {
         debugPrint('⚠️ [$_TAG] Incomplete saved state — clearing');
@@ -766,27 +793,24 @@ class SelfieNotificationPolicyService extends GetxService {
         return;
       }
 
-      final int remainSec = graceEnd.difference(now).inSeconds;
-      debugPrint('✅ [$_TAG] Restored grace period: ${remainSec}s left '
-          '| sent=$sentNotifs/$totalNotifs');
-
       _enableButtonWithCountdown(graceEnd, prefs);
 
-      final int missed = totalNotifs - sentNotifs;
-      if (missed > 0) {
-        debugPrint('📲 [$_TAG] Sending $missed missed notifications on restore');
-        for (int i = 0; i < missed; i++) {
-          await Future.delayed(Duration(seconds: i));
-          await _showNotification(
-            _notifIdCounter++,
-            'Attendance Selfie',
-            'Your shift has ended. Please take your selfie.',
-            sentNotifs + i + 1,
-            totalNotifs,
-            prefs,
-          );
-        }
+      // v10.10 (audit P12): reminders were set as OS alarms (zonedSchedule) that never bumped the
+      // sent counter, so every app start re-showed all of them. "Already sent" now comes from the
+      // schedule (fire time <= now); only the future ones are (re)scheduled, under the same ids.
+      if (graceStartMs == null || totalNotifs <= 0) {
+        debugPrint('ℹ️ [$_TAG] Restored grace period (no start saved) — not rescheduling reminders');
+        return;
       }
+      final DateTime graceStart = DateTime.fromMillisecondsSinceEpoch(graceStartMs);
+      final int intervalMs = (graceEnd.difference(graceStart).inMilliseconds / totalNotifs).round();
+      final int sentAlready = intervalMs <= 0
+          ? totalNotifs
+          : (now.difference(graceStart).inMilliseconds ~/ intervalMs).clamp(0, totalNotifs);
+      debugPrint('✅ [$_TAG] Restored grace period: ${graceEnd.difference(now).inSeconds}s left '
+          '| due=$sentAlready/$totalNotifs');
+      await prefs.setInt(_KEY_SENT_NOTIFS, sentAlready);
+      _scheduleNotifications(graceStart, graceEnd, totalNotifs, prefs, sentAlready: sentAlready);
     } catch (e) {
       debugPrint('❌ [$_TAG] _restoreGraceState error: $e');
     }
@@ -1574,6 +1598,7 @@ class SelfieNotificationPolicyService extends GetxService {
 
   Future<void> _clearSavedState(SharedPreferences prefs) async {
     await prefs.remove(_KEY_GRACE_END_MS);
+    await prefs.remove(_KEY_GRACE_START_MS); // v10.10 (audit P12)
     await prefs.remove(_KEY_TOTAL_NOTIFS);
     await prefs.remove(_KEY_SENT_NOTIFS);
     await prefs.remove(_KEY_GRACE_ACTIVE);

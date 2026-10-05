@@ -117,8 +117,9 @@ class OvertimeClockOutService {
     // ── Initial fetch + countdown set ──────────────────────────────────────
     await _fetchAndReschedule(onOvertimeExpired);
 
-    // ── Live re-fetch har 1 min ─────────────────────────────────────────────
-    _liveFetchTimer = Timer.periodic(const Duration(minutes: 1), (_) async {
+    // ── Live re-fetch har 5 min ─────────────────────────────────────────────
+    // v10.10 (audit M11): was every 1 min while the logs said 5 min
+    _liveFetchTimer = Timer.periodic(const Duration(minutes: 5), (_) async {
       if (!_isRunning) {
         _liveFetchTimer?.cancel();
         return;

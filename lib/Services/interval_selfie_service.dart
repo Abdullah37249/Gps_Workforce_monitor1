@@ -106,6 +106,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
   Timer?       _buttonHideTimer;
   Timer?       _graceCountdownTimer;
   Timer? _foregroundCheckTimer;
+  int _scheduleGen = 0; // v10.10 (audit M9a): bumps on every _scheduleNotifications call
   final List<Timer> _notifTimers = [];
 
   // ── Notifications plugin ───────────────────────────────────────────────────
@@ -321,11 +322,13 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
 
   void _startForegroundCheck() {
     _foregroundCheckTimer?.cancel();
-    _foregroundCheckTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+    // v10.10 (audit M10): resume is handled by didChangeAppLifecycleState; this is only a 30 s
+    // fallback (was every 3 s: prefs.reload + getActiveNotifications on a loop).
+    _foregroundCheckTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
       await _checkPendingOnResume();
       await _checkActiveNotification(); // ✅ FIX: active notification bhi check karo
     });
-    debugPrint('✅ [INTERVAL SELFIE] Foreground check started (every 3s)');
+    debugPrint('✅ [INTERVAL SELFIE] Foreground check started (every 30s)');
   }
 
 
@@ -482,6 +485,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
       debugPrint('══════════════════════════════════════════════════════');
       debugPrint('');
 
+      _scheduleGen++;   // v10.10 (audit M9a): drop any _scheduleNotifications run still awaiting config
       _cancelNotifTimers();
       _hideButton();   // also removes the shown reminder (v10.5: no reminder left after clock-out)
       unawaited(_recordMissed());   // a check open at clock-out counts as missed
@@ -507,9 +511,15 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
   /// no_movement (when the tracker saw no movement for `noMovementMinutes`); `checksPerShift` at
   /// most. Before: always one in each fixed 2-hour slot.
   Future<void> _scheduleNotifications() async {
+    // v10.10 (audit M9a): generation counter — a newer call supersedes one still awaiting config,
+    // so two overlapping calls can no longer both add timers (duplicate prompts).
+    final gen = ++_scheduleGen;
     _cancelNotifTimers();
     if (_notifCount <= 0 || _clockInTime == null) return;
     final cfg = await WfConfig.cached();
+    if (gen != _scheduleGen) return;
+    _cancelNotifTimers();
+    if (_clockInTime == null) return;
     final pc = cfg?['presenceCheck'] is Map ? cfg!['presenceCheck'] as Map : const {};
     if (pc['enabled'] == false) return;
     final trigger = '${pc['trigger'] ?? 'random'}';
@@ -519,13 +529,17 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
       final still = Duration(minutes: (pc['noMovementMinutes'] as num?)?.toInt() ?? 30);
       _notifTimers.add(Timer.periodic(const Duration(minutes: 1), (_) async {
         if (_notifsFired >= _notifCount || isButtonVisible.value) return;
+        // v10.10 (audit M9b): clocked out (clock-in time cleared) — no-op instead of `_clockInTime!` crash.
+        if (_clockInTime == null) return;
         final prefs = await SharedPreferences.getInstance();
         await prefs.reload();
         if (prefs.getBool('isOnBreak') ?? false) return;
+        final clockIn = _clockInTime;
+        if (clockIn == null) return;
         int? movedMs;
         try { movedMs = ((jsonDecode(prefs.getString('wf_session_distance') ?? '{}') as Map)['atMs'] as num?)?.toInt(); } catch (_) {}
-        final lastMove = movedMs == null ? _clockInTime! : DateTime.fromMillisecondsSinceEpoch(movedMs);
-        final lastCheck = DateTime.tryParse(prefs.getString(_kScheduledAt) ?? '') ?? _clockInTime!;
+        final lastMove = movedMs == null ? clockIn : DateTime.fromMillisecondsSinceEpoch(movedMs);
+        final lastCheck = DateTime.tryParse(prefs.getString(_kScheduledAt) ?? '') ?? clockIn;
         final since = lastMove.isAfter(lastCheck) ? lastMove : lastCheck;
         if (DateTime.now().difference(since) >= still) _onNotificationFired(_notifsFired + 1);
       }));
@@ -539,7 +553,9 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
         times.add(_clockInTime!.add(every * i));
       }
     } else {
-      final end = (await WfShiftClock.stored())?.at ?? _clockInTime!.add(const Duration(hours: 8));
+      final stored = await WfShiftClock.stored();
+      if (gen != _scheduleGen || _clockInTime == null) return; // v10.10 (audit M9a): superseded/clocked out during await
+      final end = stored?.at ?? _clockInTime!.add(const Duration(hours: 8));
       final span = end.difference(_clockInTime!).inMinutes;
       if (span <= 0) return;
       final part = span ~/ _notifCount;
