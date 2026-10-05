@@ -347,9 +347,41 @@ class LocationBulkTracker {
   /// the server asks); a batch is deleted only after a 200 (every point stored, new or already there).
   /// Network error / 5xx: kept, back-off with jitter. 429 SLOW_DOWN: kept, wait retryAfterSeconds.
   /// Every 200 carries `next` pacing, followed at once (v10.3, §22.3).
+  static const String _prefSyncLease = 'wf_points_sync_lease';
+
+  Future<bool> _takeSyncLease() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final raw = prefs.getString(_prefSyncLease);
+      if (raw != null) {
+        final m = jsonDecode(raw) as Map;
+        final until = (m['until'] as num?)?.toInt() ?? 0;
+        if (m['owner'] != _owner && DateTime.now().millisecondsSinceEpoch < until) return false;
+      }
+      await prefs.setString(_prefSyncLease, jsonEncode({'owner': _owner, 'until': DateTime.now().millisecondsSinceEpoch + 90000}));
+      return true;
+    } catch (_) {
+      return true;   // never block uploads on a prefs error (the server ignores re-sent seqs)
+    }
+  }
+
+  Future<void> _releaseSyncLease() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final raw = prefs.getString(_prefSyncLease);
+      if (raw != null && (jsonDecode(raw) as Map)['owner'] == _owner) await prefs.remove(_prefSyncLease);
+    } catch (_) {}
+  }
+
   Future<int> _syncFromDb({required String reason}) async {
     if (WfOutbox.capturing) await WfOutbox.waitWhile(() => _syncInProgress);   // v10.5: sign-out waits
     if (_syncInProgress) return 0;
+    // v10.10 (audit H4): the app and the background service run in separate isolates, so the
+    // in-memory flag alone let both upload the same batch at once. A short lease in prefs (shared
+    // by both isolates) lets only one sync run; it expires by itself if its owner dies.
+    if (!await _takeSyncLease()) return 0;
     _syncInProgress = true;
     int totalSynced = 0;
     Duration? wait;
@@ -425,6 +457,7 @@ class LocationBulkTracker {
       return totalSynced;
     } finally {
       _syncInProgress = false;
+      unawaited(_releaseSyncLease());
       if (totalSynced > 0) unawaited(WfStatus.refresh());
       if (!WfOutbox.capturing) {
         if (wait != null) {
