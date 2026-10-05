@@ -90,7 +90,9 @@ class LocationMonitorService : Service() {
     private val BREAK_END_CHANNEL_ID = "break_end_notification_channel" // ✅ Break end notification channel
     private val NOTIFICATION_ID      = 1001
     private val BREAK_END_NOTIF_ID   = 2001 // ✅ Break end notification ID
-    private val CHECK_INTERVAL    = 2000L
+    // v10.10 (audit P5): 10 s, was 2 s — location / permission changes are also caught at once by
+    // the MODE_CHANGED receiver, so a faster loop only cost battery
+    private val CHECK_INTERVAL    = 10_000L
     private val GPS_PUBLISH_MS    = 5000L
 
     /** This build talks only to the new server (Mobile API v1): no native uploads to the old servers. */
@@ -1417,8 +1419,12 @@ class LocationMonitorService : Service() {
             listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { p ->
                 try {
                     if (locationManager?.isProviderEnabled(p) == true) {
+                        // v10.10 (audit P5): every 15 s, was every 1 s on BOTH providers for the whole
+                        // shift (the main battery drain). These fixes only feed the dead-zone (60 s)
+                        // and fake-GPS checks — the trail itself is recorded by the Dart tracker.
+                        // No distance filter: a still phone must keep reporting, or it looks like a dead zone.
                         locationManager?.requestLocationUpdates(
-                            p, 1000L, 0f, locationListener!!, Looper.getMainLooper()
+                            p, 15_000L, 0f, locationListener!!, Looper.getMainLooper()
                         )
                     }
                 } catch (_: Exception) {}
