@@ -22,10 +22,10 @@ object LegacyAndroidWarningNotification {
         }
         manager.notify(NOTIFICATION_ID, NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("Device compatibility warning")
-            .setContentText("Your device is not compatible with the latest app features.")
+            .setContentTitle("Your phone is too old for reliable tracking")
+            .setContentText("Android 8–9 cannot keep tracking reliably in the background.")
             .setStyle(NotificationCompat.BigTextStyle().bigText(
-                "Your device is not compatible with the latest app features. Please update Android for the best experience."
+                "Your phone runs Android ${Build.VERSION.RELEASE}. Background tracking and automatic clock-out are not reliable below Android 10, and support for it will end in a later version. Please use a phone with Android 10 or newer — Android 12+ is recommended."
             ))
             .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).build())
     }
