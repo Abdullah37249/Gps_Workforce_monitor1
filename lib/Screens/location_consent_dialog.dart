@@ -8,7 +8,6 @@ import '../AppColors.dart';
 import '../constants.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_auth.dart';
-import '../Services/wf_wipe.dart';
 import '../Services/battery_sync.dart';
 
 import '../ui/app_toast.dart';
@@ -28,10 +27,9 @@ import '../ui/app_ui.dart';
 ///                      On failure the employee can try again.
 ///      - "Decline"  -> a final warning:
 ///           - "I Agree"   -> same as above.
-///           - "Exit App"  -> `POST /consent {accepted: false}` (the server
-///                            records the refusal and ends the sign-in), the
-///                            token is removed and the app returns to the
-///                            Company Code screen.
+///           - "Not now"   -> v10.10 (spec X8): the dialog closes and the app
+///                            stays usable, but clock-in is blocked
+///                            ([ensureAccepted]) until the notice is accepted.
 ///
 /// The server refuses every other call (clock-in, clock-out, points, events,
 /// selfies, heartbeat) with 409 CONSENT_REQUIRED until the notice is accepted,
@@ -41,7 +39,7 @@ const String prefLocationConsentGiven = 'location_consent_given';
 class LocationConsentDialog {
   LocationConsentDialog._();
 
-  static Future<void> show(
+  static Future<bool> show( // v10.10 (spec X8): false when the notice could not be loaded
     BuildContext context, {
     required VoidCallback onConsentGranted,
   }) async {
@@ -66,23 +64,24 @@ class LocationConsentDialog {
     if (!required) {
       await prefs.setBool(prefLocationConsentGiven, true);
       onConsentGranted();
-      return;
+      return true;
     }
 
     final notice = await WfApi.consentNotice();
     if (notice == null) {
       AppToast.getSnackbar('No connection', 'Could not load the consent notice. Check the internet and sign in again.',
           snackPosition: SnackPosition.BOTTOM);
-      return; // stay on the sign-in screen
+      return false; // stay on the sign-in screen
     }
     if (notice['accepted'] == true) {
       await _markAccepted(prefs);
       onConsentGranted();
-      return;
+      return true;
     }
 
-    if (!context.mounted) return;
+    if (!context.mounted) return false;
     _showNotice(context, notice, onConsentGranted: onConsentGranted);
+    return true;
   }
 
   static String _text(Map<String, dynamic> notice) {
@@ -192,9 +191,10 @@ class LocationConsentDialog {
                 ],
               ),
               content: Text(
-                'This app cannot be used without your consent. If you exit, you are '
-                'signed out; ask HR how your attendance will be recorded.\n\n'
-                'Do you want to agree now, or exit?',
+                // v10.10 (spec X8)
+                'Without your consent you cannot clock in. You can keep using the app '
+                'and agree later — the notice will be shown again.\n\n'
+                'Do you want to agree now?',
                 style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary),
               ),
               actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -205,14 +205,15 @@ class LocationConsentDialog {
                   onPressed: busy
                       ? null
                       : () async {
+                          // v10.10 (spec X8): "Not now" — the dialog closes, the app stays usable,
+                          // clock-in stays blocked (see [isAccepted]/[ensureAccepted]) until accepted.
+                          // POST {accepted:false} is NOT sent here: the server ends the sign-in on it.
                           setState(() => busy = true);
-                          await _refuse(notice);
+                          await _notNow();
                           if (dialogContext.mounted) Navigator.of(dialogContext).pop();
-                          // v10.5 (audit 8, D-86): refusing signs out — everything of the employee
-                          // leaves the phone (also when refused later, during a shift)
-                          await WfWipe.signOutAndWipe(message: 'You declined the notice, so you were signed out.');
+                          onConsentGranted(); // enters the app; consent still not marked accepted
                         },
-                  child: const Text('Exit App'),
+                  child: const Text('Not now'), // v10.10 (spec X8): was 'Exit App'
                 )),
                   const SizedBox(width: 10),
                   Expanded(child: ElevatedButton(
@@ -262,12 +263,45 @@ class LocationConsentDialog {
 
   /// POST /consent {accepted: false}: the server records it and ends the sign-in.
   /// The token is removed here too, so the app is signed out even when offline.
+  // v10.10 (spec X8): no longer called by the dialog ("Not now" replaces "Exit App"); kept for a
+  // future explicit "Withdraw consent" action.
+  // ignore: unused_element
   static Future<void> _refuse(Map<String, dynamic> notice) async {
     await WfApi.answerConsent(notice['version'].toString(), false);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(prefLocationConsentGiven, false);
     await prefs.setBool('wf_consent_required', true);
     await WfAuth.clearToken();
+  }
+
+  // v10.10 (spec X8): "Not now" keeps the employee signed in, consent stays pending.
+  static Future<void> _notNow() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(prefLocationConsentGiven, false);
+    await prefs.setBool('wf_consent_required', true);
+  }
+
+  /// v10.10 (spec X8): true when the current notice was accepted on this phone.
+  static Future<bool> isAccepted() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getBool(prefLocationConsentGiven) ?? false) &&
+        !(prefs.getBool('wf_consent_required') ?? false);
+  }
+
+  /// v10.10 (spec X8): gate for clock-in. Returns true when consent is accepted;
+  /// otherwise shows the notice again and returns true only if accepted now.
+  static Future<bool> ensureAccepted(BuildContext context) async {
+    if (await isAccepted()) return true;
+    if (!context.mounted) return false;
+    final done = Completer<bool>();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('wf_consent_required', true);
+    if (!context.mounted) return false;
+    final shown = await show(context, onConsentGranted: () async {
+      if (!done.isCompleted) done.complete(await isAccepted());
+    });
+    if (!shown && !done.isCompleted) return false;
+    return done.future;
   }
 
   static Future<void> _markAccepted(SharedPreferences prefs) async {

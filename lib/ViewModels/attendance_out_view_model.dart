@@ -892,7 +892,7 @@ class AttendanceOutViewModel extends GetxController {
   // ─────────────────────────────────────────────────────────────────────────
 
   void _startPeriodicSyncTimer() {
-    _periodicSyncTimer = Timer.periodic(const Duration(minutes: 5), (_) async {
+    _periodicSyncTimer = Timer.periodic(const Duration(minutes: 2), (_) async { // v10.10 (spec §19): 5 → 2 min
       try {
         final unposted = await _repo.getUnposted();
         if (unposted.isEmpty) return;

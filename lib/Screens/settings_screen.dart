@@ -19,6 +19,8 @@ import '../Services/theme_controller.dart';
 import '../constants.dart';
 import '../ui/app_toast.dart';
 import '../ui/app_ui.dart';
+import '../ui/keep_running_guide.dart'; // v10.10 (spec X2)
+import 'sync_details_screen.dart'; // v10.10 (spec V1)
 import 'attendance_sync_dialog_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -181,6 +183,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           ),
         ]),
 
+        // v10.10 (spec X2): brand-specific "Keep the app running" steps (hidden when not needed)
+        const KeepRunningSection(),
+
         // ── Data ───────────────────────────────────────────────────────────
         _section('Data', Icons.cloud_sync_rounded, [
           _tile(
@@ -188,6 +193,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             title: 'Sync now',
             status: 'Send records saved on this phone',
             onTap: () => AttendanceSyncDialog.show(context),
+          ),
+          _divider(),
+          // v10.10 (spec V1): per-stream sync view
+          _tile(
+            icon: Icons.fact_check_outlined,
+            title: 'Sync details',
+            status: 'What is still waiting, and why',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SyncDetailsScreen())),
           ),
           _divider(),
           _tile(

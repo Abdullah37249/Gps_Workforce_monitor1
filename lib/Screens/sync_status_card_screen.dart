@@ -17,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../Database/db_helper.dart';
 import '../Services/attendance_sync_service.dart';
 import 'attendance_sync_dialog_screen.dart';
+import 'sync_details_screen.dart'; // v10.10 (spec V1)
 
 
 // ───────────────────────────────────────────────────────────────────────────────
@@ -365,6 +366,20 @@ class _SyncStatusCardState extends State<SyncStatusCard>
 
             // ── Other queues (expandable) ──────────────────────────────────
             _otherQueues(c),
+
+            // v10.10 (spec V1): per-stream view (attendance, points, events, photos)
+            InkWell(
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SyncDetailsScreen())),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+                child: Row(children: [
+                  Icon(Icons.fact_check_outlined, size: 14, color: _primary),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text('See details by type', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _primary))),
+                  Icon(Icons.chevron_right_rounded, size: 18, color: _primary),
+                ]),
+              ),
+            ),
 
             // ── Footer: message + button ───────────────────────────────────
             Padding(
