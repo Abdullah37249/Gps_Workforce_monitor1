@@ -46,3 +46,10 @@
 # ── Keep line numbers for crash reports ─────────────────────
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+# ── v10.10 (spec §23, audit L1): release builds keep no debug/info/warn logs in logcat ──
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+    public static int w(...);
+}

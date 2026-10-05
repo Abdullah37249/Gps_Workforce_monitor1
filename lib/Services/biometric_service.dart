@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:io';
 
 import 'package:device_info_plus/device_info_plus.dart';
@@ -120,6 +121,6 @@ class BiometricService {
   // ── Private helpers ───────────────────────────────────────────────────────
   static void _log(String msg) {
     // ignore: avoid_print
-    print('[BiometricService] $msg');
+    debugPrint('[BiometricService] $msg');
   }
 }

@@ -11,30 +11,14 @@ class PlayIntegrityService {
 
   static const MethodChannel _channel = MethodChannel('play_integrity');
 
-  Timer? _debugTimer;
-
-  // ✅ Call this once to start printing every 1 second
-  void startDebugPrinting() {
-    _debugTimer?.cancel();
-    _debugTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
-      await requestIntegrityToken();
-    });
-    debugPrint('🟢 Play Integrity debug printing started (every 1 sec)');
-  }
-
-  // ✅ Call this to stop
-  void stopDebugPrinting() {
-    _debugTimer?.cancel();
-    _debugTimer = null;
-    debugPrint('🔴 Play Integrity debug printing stopped');
-  }
+  // v10.10 (audit L1): the 1-second token debug loop is removed (never called; a token request a second)
 
   Future<String?> requestIntegrityToken() async {
     try {
       final String? token = await _channel.invokeMethod('getIntegrityToken', {
         'cloudProjectNumber': '651989973255',
       });
-      debugPrint('✅ Play Integrity Token Obtained: $token');
+      debugPrint('✅ Play Integrity token obtained (${token?.length ?? 0} chars)');   // v10.10 (L1): never the token itself
       return token;
     } catch (e) {
       debugPrint('❌ Play Integrity Error: $e');

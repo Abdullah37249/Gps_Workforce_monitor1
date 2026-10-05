@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'wf_api.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart';
@@ -86,16 +87,16 @@ class ExitReasonService {
 
       if (sent) {
         await prefs.setInt(_prefLastReportedTs, ts);
-        print("[EXIT] posted ($classification)");
+        debugPrint("[EXIT] posted ($classification)");
       } else {
         // Offline / server down -> SAVE to queue and advance the marker,
         // because the event is now safely stored and will be flushed later.
         await _addToQueue(event);
         await prefs.setInt(_prefLastReportedTs, ts);
-        print("[EXIT] offline — event queued ($classification)");
+        debugPrint("[EXIT] offline — event queued ($classification)");
       }
     } catch (e) {
-      print("[EXIT] checkOnLaunch error $e");
+      debugPrint("[EXIT] checkOnLaunch error $e");
     }
   }
 
@@ -109,7 +110,7 @@ class ExitReasonService {
       final List<dynamic> queue = jsonDecode(rawQueue) as List<dynamic>;
       if (queue.isEmpty) return;
 
-      print("[EXIT] flushing ${queue.length} queued event(s)");
+      debugPrint("[EXIT] flushing ${queue.length} queued event(s)");
       final List<dynamic> stillPending = [];
 
       for (final item in queue) {
@@ -118,19 +119,19 @@ class ExitReasonService {
         if (!sent) {
           stillPending.add(event);
         } else {
-          print("[EXIT] flushed one queued event");
+          debugPrint("[EXIT] flushed one queued event");
         }
       }
 
       if (stillPending.isEmpty) {
         await prefs.remove(_prefPendingQueue);
-        print("[EXIT] queue empty — all flushed");
+        debugPrint("[EXIT] queue empty — all flushed");
       } else {
         await prefs.setString(_prefPendingQueue, jsonEncode(stillPending));
-        print("[EXIT] ${stillPending.length} still pending (offline)");
+        debugPrint("[EXIT] ${stillPending.length} still pending (offline)");
       }
     } catch (e) {
-      print("[EXIT] flushPending error $e");
+      debugPrint("[EXIT] flushPending error $e");
     }
   }
 

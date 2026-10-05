@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'wf_api.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -129,8 +130,8 @@ class TimeSyncService {
         'server_timestamp': serverTime,        // server ka time
       };
 
-      print('📤 [TimeSync] Mismatch POST → $_timeMismatchLogApi');
-      print('📤 [TimeSync] Body → ${jsonEncode(body)}');
+      debugPrint('📤 [TimeSync] Mismatch POST → $_timeMismatchLogApi');
+      debugPrint('📤 [TimeSync] Body → ${jsonEncode(body)}');
 
       final response = await WfApi.eventPost('TIME_DIFF', Uri.parse(_timeMismatchLogApi),
         headers: {
@@ -141,10 +142,10 @@ class TimeSyncService {
       )
           .timeout(const Duration(seconds: 10));
 
-      print('📥 [TimeSync] Response: ${response.statusCode} — ${response.body}');
+      debugPrint('📥 [TimeSync] Response: ${response.statusCode} — ${response.body}');
     } catch (e) {
       // Silent fail — log karo bas
-      print('⚠️ [TimeSync] Mismatch log POST error (silent): $e');
+      debugPrint('⚠️ [TimeSync] Mismatch log POST error (silent): $e');
     }
   }
 
