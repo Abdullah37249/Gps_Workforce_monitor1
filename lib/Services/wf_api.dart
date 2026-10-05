@@ -331,8 +331,12 @@ class WfApi {
     final list = <Map<String, dynamic>>[];
     for (final e in events) {
       final DateTime at = (e['at'] as DateTime?) ?? DateTime.now();
+      // v10.10 (audit P11): every event names its own seed; a random one would make each retry a
+      // new event on the server
+      final seed = e['seed'];
+      if (seed == null || '$seed'.isEmpty) throw ArgumentError('event ${e['type']} has no seed');
       final m = <String, dynamic>{
-        'clientRef': ref('${e['type']}|${e['seed'] ?? newRef()}'),
+        'clientRef': ref('${e['type']}|$seed'),
         'type': e['type'],
         'at': utcIso(at),
         'tz': z,
