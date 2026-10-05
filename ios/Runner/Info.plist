@@ -2,6 +2,26 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 	<dict>
+		<key>NSLocationWhenInUseUsageDescription</key>
+		<string>Your location is checked when you clock in or out, to confirm you are at your work place.</string>
+		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+		<string>While you are clocked in, your location is recorded in the background for your attendance and route. It stops when you clock out.</string>
+		<key>NSLocationAlwaysUsageDescription</key>
+		<string>While you are clocked in, your location is recorded in the background for your attendance and route. It stops when you clock out.</string>
+		<key>NSCameraUsageDescription</key>
+		<string>The camera takes your attendance selfie when you clock in, clock out or are asked for a presence check.</string>
+		<key>NSPhotoLibraryUsageDescription</key>
+		<string>Choose a photo to attach, such as an expense receipt.</string>
+		<key>NSMicrophoneUsageDescription</key>
+		<string>The microphone is used only when you record a voice note.</string>
+		<key>NSFaceIDUsageDescription</key>
+		<string>Use Face ID to sign in quickly.</string>
+		<key>UIBackgroundModes</key>
+		<array>
+			<string>location</string>
+			<string>fetch</string>
+			<string>remote-notification</string>
+		</array>
 		<key>CFBundleDevelopmentRegion</key>
 		<string>$(DEVELOPMENT_LANGUAGE)</string>
 		<key>CFBundleDisplayName</key>
