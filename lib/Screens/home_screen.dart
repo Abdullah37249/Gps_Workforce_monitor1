@@ -1,3 +1,4 @@
+import '../ui/offline_banner.dart';
 import 'dart:async';
 import '../Database/util.dart' show loadEmployeeData;
 import 'package:GPS_Workforce_Monitor/Screens/schedule_hub_screen.dart';
@@ -742,6 +743,8 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                       sliver: SliverList(
                         delegate: SliverChildListDelegate([
+                          // v10.10 (spec §18): says so when there is no connection (no height when online)
+                          const OfflineBanner(),
                           // Clock In / Clock Out card — scrolls with the page (approved preview)
                           Padding(
                             padding: EdgeInsets.symmetric(horizontal: context.rs(5)),

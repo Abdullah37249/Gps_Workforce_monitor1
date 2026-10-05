@@ -52,6 +52,7 @@ import '../../Services/gps_fraud_detection_service.dart';
 import '../../ui/app_toast.dart';
 import '../../Services/wf_fresh_fix.dart';
 import 'clock_out_progress.dart';
+import '../location_consent_dialog.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart' show FlutterForegroundTask;
 import '../../Repositories/attendance_out_repository.dart';
 import '../../ui/app_ui.dart' show AppDialog, AppButton, AppButtonKind, ChipTone;
@@ -630,8 +631,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _permissionCheckTimer = null;
     _wasLocationAvailable = true;
 
+    // v10.10 (audit H12): every 10 s (was 2 s) — the native service catches location-off at once
+    // through its MODE_CHANGED receiver; this is the in-app backup
     _permissionCheckTimer =
-        Timer.periodic(const Duration(seconds: 2), (timer) async {
+        Timer.periodic(const Duration(seconds: 10), (timer) async {
+          if (!mounted) { timer.cancel(); return; }
           SharedPreferences prefs = await SharedPreferences.getInstance();
           bool isFrozen = prefs.getBool(KEY_IS_TIMER_FROZEN) ?? false;
           if (isFrozen) {
@@ -667,7 +671,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
             await _handleAutoClockOut(
               reason: 'System Clock out - Location Off',
-              context: context,
               eventTime: eventTime,
             );
             return;
@@ -803,6 +806,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     bool fired = false;
     unawaited(WfShiftClock.arm());   // stored for the native service too
     _shiftEndClockOutTimer = Timer.periodic(const Duration(seconds: 15), (timer) async {
+      if (!mounted) { timer.cancel(); return; }   // v10.10 (audit H12): the native alarm owns it when the card is gone
       if (fired) {
         timer.cancel();
         return;
@@ -850,7 +854,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         await sp.setString(SelfieNotificationPolicyService.kPostShiftFrom, eventTime.toIso8601String());
         _initializeSelfieServiceAfterShiftEnd();
       }
-      await _handleAutoClockOut(reason: d.reason, context: context, eventTime: eventTime);
+      await _handleAutoClockOut(reason: d.reason, eventTime: eventTime);
     });
     debugPrint('⏰ [AUTO CLOCK-OUT] deadline poll started (every 15 s)');
   }
@@ -1014,7 +1018,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // Existing auto clock-out handler — data post bhi isi mein hota hai
     await _handleAutoClockOut(
       reason: 'Overtime End - Auto Clockout',
-      context: context,
       eventTime: eventTime,
     );
   }
@@ -1075,7 +1078,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
   Future<void> _handleAutoClockOut({
     required String reason,
-    required BuildContext context,
     DateTime? eventTime,
   }) async {
     if (_autoClockOutInProgress || _criticalEventProcessing || !attendanceViewModel.isClockedIn.value) {
@@ -1187,8 +1189,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // ══════════════════════════════════════════════════════════════════════════
 
   void _startDistanceUpdater() {
+    // v10.10 (audit H12): every 30 s (was 5 s) — the distance on the card does not need more
     _distanceUpdateTimer =
-        Timer.periodic(const Duration(seconds: 5), (timer) async {
+        Timer.periodic(const Duration(seconds: 30), (timer) async {
+          if (!mounted) { timer.cancel(); return; }
           SharedPreferences prefs = await SharedPreferences.getInstance();
           bool isFrozen = prefs.getBool(KEY_IS_TIMER_FROZEN) ?? false;
           if (isFrozen) {
@@ -1784,6 +1788,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
+      if (!context.mounted) return false;
       await showDialog(
         context: context,
         barrierDismissible: false,
@@ -2523,6 +2528,15 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   }
 
   Future<void> _handleClockIn(BuildContext context) async {
+    // v10.10 (spec X8): "Not now" on the consent notice keeps the app usable, but clocking in
+    // is being tracked — so clock-in waits for the notice to be accepted
+    if (!await LocationConsentDialog.ensureAccepted(context)) {
+      AppToast.getSnackbar('Clock-in needs your consent',
+          'Clocking in records your location. Accept the notice to clock in, or speak to your manager.',
+          snackPosition: SnackPosition.TOP);
+      return;
+    }
+    if (!context.mounted) return;
     debugPrint('🎯 [TIMERCARD] ===== CLOCK-IN STARTED =====');
     final clockInStart = DateTime.now();
 
@@ -2554,7 +2568,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final timeSyncResult = await TimeSyncService.validateDeviceTime();
 
       if (!timeSyncResult.isValid) {
-        if (mounted) {
+        if (context.mounted) {
           await showDialog(
             context: context,
             barrierDismissible: false,
@@ -2601,7 +2615,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // ══════════════════════════════════════════════════════════════════════
     _preflightOk = false;
     _preflightAccuracy = 999.0;
-    if (!mounted) return;
+    if (!context.mounted) return;
     final bool preflightPassed =
     await PreClockInCheckDialog.run(context, _buildPreClockInChecks());
     if (!preflightPassed) {
@@ -2609,7 +2623,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       return;
     }
     _preflightOk = true;
-    if (!mounted) return;
+    if (!context.mounted) return;
 
     // ── 1. CAMERA CAPTURE ──────────────────────────────────────────────────
     // Only when the company's selfie policy asks for it (GET /config → selfie.clockIn).
@@ -2643,6 +2657,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // stuck call (e.g. isLocationAvailable() waiting on a native iOS
       // callback that never fires) can't keep Future.wait — and therefore
       // the loading dialog — stuck indefinitely.
+      if (!context.mounted) return;
       final results = await Future.wait([
         SharedPreferences.getInstance(),
         _preflightOk
@@ -2855,7 +2870,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       );
       if (refused != null) {
         _closeLoading();
-        if (mounted) {
+        if (context.mounted) {
           await showDialog<void>(
             context: context,
             builder: (ctx) => AlertDialog(
@@ -3095,6 +3110,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         ? ' (Overtime allowed)'
         : '';
 
+    if (!context.mounted) return false;
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -3148,6 +3164,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     final DateTime? endTime = await _fetchEmployeeEndTime();
     if (endTime != null && DateTime.now().isBefore(endTime)) {
       debugPrint('⏰ [CLOCK-OUT] Early clockout detected — showing dialog');
+      if (!context.mounted) return;
       final proceed = await _showEarlyClockOutDialog(context, endTime);
       if (!proceed) {
         debugPrint('🚫 [CLOCK-OUT] User cancelled early clockout');
@@ -3159,12 +3176,13 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // ── SYNC GATE: pending / unverified records must be sent first ────────
     // Shows the list, syncs + verifies; on failure waits 30 s and retries
     // once; then explains the data is safe locally and lets the user proceed.
+    if (!context.mounted) return;
     final bool proceed = await AttendanceSyncDialog.runBeforeClockOut(context);   // v10.6: the one sync dialog
     if (!proceed) {
       debugPrint('🚫 [CLOCK-OUT] Cancelled at sync gate');
       return;
     }
-    if (!mounted) return;
+    if (!context.mounted) return;
 
     // ── CAMERA CAPTURE FOR CLOCK-OUT ─────────────────────────────────────
     // Only when the company's selfie policy asks for it (GET /config → selfie.clockOut).
@@ -3174,7 +3192,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     if (clockOutSelfie && (clockOutPhotoBytes == null || clockOutPhotoBytes.isEmpty)) {
       // v10.5 (audit MEDIUM): clock-out is always allowed (§7.2) — without the photo the employee
       // is asked, and the server records the clock-out without a selfie
-      if (!mounted) return;
+      if (!context.mounted) return;
       final go = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
@@ -3194,6 +3212,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // ✅ Show loading dialog immediately so user sees feedback right away
     // (moved before stopAndFlush which can be slow on iOS)
     // v10.10 (audit W5): each step is shown live (was a bare spinner)
+    if (!context.mounted) return;
     final progress = ClockOutProgress.show(context);
     progress.start(ClockOutStep.stopTracking);
 
