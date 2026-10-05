@@ -72,7 +72,7 @@ class DBHelper {
     String path = join(await getDatabasesPath(), dbName);
     return await openDatabase(
       path,
-      version: 25, // v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
+      version: 26, // v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
     );
@@ -429,6 +429,11 @@ class DBHelper {
       debugPrint('✅ [DB] v23 migration complete');
     }
     if (oldVersion < 25) await _addAtUtc(db);   // v10.6
+    // ── v26 (v10.10, audit P8): each point keeps the session it was recorded in ──
+    if (oldVersion < 26) {
+      await _safeAlter(db, 'ALTER TABLE $locationTrackingTable ADD COLUMN session_id TEXT',
+          '✅ [DB] v26 — session_id added to $locationTrackingTable');
+    }
     // ── v24 (D-100, MOBILE_API §21.2): every point has its own seq, its GPS time and kind ──
     if (oldVersion < 24) {
       for (final col in ['seq INTEGER', 'at_utc TEXT', 'kind TEXT']) {
@@ -438,7 +443,19 @@ class DBHelper {
       await db.rawUpdate('UPDATE $locationTrackingTable SET seq = id WHERE seq IS NULL');
       // points already accepted by the server are no longer kept (only unsent points stay)
       await db.rawDelete('DELETE FROM $locationTrackingTable WHERE posted = 1');
-      await _createPointMeta(db, 0);
+      // v10.10 (audit M6): new seqs continue after the last one this install sent — base 0 could
+      // reuse numbers after an earlier wipe, and the server drops those as duplicates
+      var base = 0;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final last = prefs.getInt(pointSeqLastPref) ?? 0;
+        final r = await db.rawQuery('SELECT coalesce(max(id), 0) AS m FROM $locationTrackingTable');
+        final maxId = (r.first['m'] as int?) ?? 0;
+        final seqMax = await db.rawQuery('SELECT coalesce(max(seq), 0) AS m FROM $locationTrackingTable');
+        final top = [last, (seqMax.first['m'] as int?) ?? 0].reduce((a, b) => a > b ? a : b);
+        base = top > maxId ? top - maxId : 0;
+      } catch (_) {}
+      await _createPointMeta(db, base);
       await db.execute('CREATE INDEX IF NOT EXISTS idx_location_tracking_seq ON $locationTrackingTable(seq)');
       debugPrint('✅ [DB] v24 migration complete');
     }
@@ -622,7 +639,8 @@ class DBHelper {
       battery               INTEGER,
       seq                   INTEGER,
       at_utc                TEXT,
-      kind                  TEXT
+      kind                  TEXT,
+      session_id            TEXT
     )
     ''');
     {
@@ -1135,6 +1153,13 @@ class DBHelper {
     final db = await database;
     final data = Map<String, dynamic>.from(record)..remove('id');
     if (_currentCompanyCode != null && data['company_code'] == null) data['company_code'] = _currentCompanyCode;
+    // v10.10 (audit P8): the session the point belongs to, fixed when it is recorded
+    if (data['session_id'] == null) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        data['session_id'] = prefs.getString('wf_session_id');
+      } catch (_) {}
+    }
     final seq = await db.transaction((txn) async {
       final id = await txn.insert(locationTrackingTable, data);
       final meta = await txn.query('wf_meta', where: 'key = ?', whereArgs: ['point_seq_base']);

@@ -1008,7 +1008,23 @@ class WfApi {
       });
       if (points.last['kind'] == 'weak') { points.last['lat'] = null; points.last['lng'] = null; }
     }
-    return post('/locations', {'sessionId': prefs.getString(kSessionId), 'points': points});
+    // v10.10 (audit P8): each point is filed under the session it was recorded in. Points from an
+    // earlier session (or none) go in their own request; never under the session open now.
+    final bySession = <String?, List<Map<String, dynamic>>>{};
+    for (var i = 0; i < points.length; i++) {
+      final row = rows.firstWhere((r) => (r['seq'] ?? r['db_id'] ?? r['id']) == points[i]['seq'], orElse: () => const {});
+      final sid = row.containsKey('session_id') ? row['session_id'] as String? : prefs.getString(kSessionId);
+      bySession.putIfAbsent(sid, () => []).add(points[i]);
+    }
+    if (bySession.length <= 1) {
+      return post('/locations', {'sessionId': bySession.keys.isEmpty ? null : bySession.keys.first, 'points': points});
+    }
+    http.Response? last;
+    for (final e in bySession.entries) {
+      last = await post('/locations', {'sessionId': e.key, 'points': e.value});
+      if (last.statusCode != 200) return last;   // the caller keeps every point and tries again
+    }
+    return last!;
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
