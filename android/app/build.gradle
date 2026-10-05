@@ -59,8 +59,8 @@ android {
         applicationId "com.metaxperts.GPS_Workforce_Monitor"
         minSdkVersion 26
         targetSdkVersion 36
-        versionCode = 50
-        versionName = "50.0.0"
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
     }
 
     signingConfigs {
