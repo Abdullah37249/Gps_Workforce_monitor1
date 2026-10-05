@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
 import '../../Services/wf_crm.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
@@ -84,6 +85,12 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
   }
 
   Future<void> _convert() async {
+    // v10.10 (CRM rules): converting needs a name and a phone or e-mail
+    final l = _l!;
+    if ('${l['full_name'] ?? ''}'.trim().isEmpty || ('${l['phone'] ?? ''}'.trim().isEmpty && '${l['email'] ?? ''}'.trim().isEmpty)) {
+      showError(context, const WfApiError(400, 'VALIDATION', 'Add the name and a phone or e-mail (Edit) before making a deal'));
+      return;
+    }
     final pipes = _list('pipelines');
     final out = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
@@ -108,7 +115,8 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
   @override
   Widget build(BuildContext context) {
     final l = _l;
-    final open = l != null && const {'new', 'contacted', 'qualified'}.contains(l['status']);
+    // v10.10 (CRM rules): converted / merged are final and an archived lead is read-only (409 ARCHIVED)
+    final open = l != null && const {'new', 'contacted', 'qualified'}.contains(l['status']) && l['archived_at'] == null && l['archived'] != true;
     final name = '${l?['full_name'] ?? ''}';
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'LEAD ${l?['code'] ?? ''}', title: name.isEmpty ? 'Lead' : name,
@@ -169,7 +177,7 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
           Row(children: [
             Expanded(child: Text('Activities', style: AppUi.title)),
             TextButton.icon(icon: const Icon(Icons.add_rounded), label: const Text('Add'),
-                onPressed: () async { if (await crmAddActivity(context, name: name, leadId: widget.id)) _load(); }),
+                onPressed: () async { if (await crmAddActivity(context, name: name, leadId: widget.id, createdAt: crmCreatedAt(l))) _load(); }),
           ]),
           if ((l['activities'] as List? ?? const []).isEmpty)
             Text('Nothing yet. Call, message or plan the next step.', style: AppUi.caption)

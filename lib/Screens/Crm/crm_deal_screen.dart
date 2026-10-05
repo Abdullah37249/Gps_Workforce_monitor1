@@ -164,8 +164,12 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
     await _run(() => WfCrm.lost(widget.id, reasonId: r.$1, note: r.$2), 'Marked as lost');
   }
 
+  // v10.10 (CRM rules): won needs a value above 0
+  bool get _hasValue => WfCrm.num0(_d?['value']) > 0;
+
   Future<void> _move(Map s) async {
     if (s['id'] == _d?['stage_id']) return;
+    if (s['kind'] == 'won' && !_hasValue) { showError(context, const WfApiError(400, 'VALIDATION', 'Set the deal value (above 0) before marking it won')); return; }
     if (s['kind'] == 'lost') return _lost();
     await _run(() => WfCrm.move(widget.id, '${s['id']}'), s['kind'] == 'won' ? 'Deal won' : 'Moved to ${foName(s)}');
   }
@@ -209,7 +213,7 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
                 Expanded(child: AppButton(label: 'Lost', icon: Icons.thumb_down_alt_rounded, kind: AppButtonKind.ghost, height: 44, onPressed: _busy ? null : _lost)),
                 const SizedBox(width: 8),
                 Expanded(child: AppButton(label: 'Won', icon: Icons.emoji_events_rounded, height: 44, loading: _busy,
-                    onPressed: () => _run(() => WfCrm.won(widget.id), 'Deal won'))),
+                    onPressed: _hasValue ? () => _run(() => WfCrm.won(widget.id), 'Deal won') : null)),
               ]),
             ],
           ]),
@@ -233,7 +237,7 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
           Row(children: [
             Expanded(child: Text('Activities', style: AppUi.title)),
             TextButton.icon(icon: const Icon(Icons.add_rounded), label: const Text('Add'),
-                onPressed: () async { if (await crmAddActivity(context, name: who, dealId: widget.id, contactId: d['contact_id']?.toString())) _load(); }),
+                onPressed: () async { if (await crmAddActivity(context, name: who, dealId: widget.id, contactId: d['contact_id']?.toString(), createdAt: crmCreatedAt(d))) _load(); }),
           ]),
           if ((d['activities'] as List? ?? const []).isEmpty)
             Text('Nothing yet.', style: AppUi.caption)

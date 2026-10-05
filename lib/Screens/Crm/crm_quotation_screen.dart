@@ -78,7 +78,9 @@ class _CrmQuotationScreenState extends State<CrmQuotationScreen> {
             onPressed: () => openDocument(context, () => WfCrm.quotationPdf(widget.id)))),
         if (q['status'] == 'draft') ...[
           const SizedBox(width: 8),
-          Expanded(child: AppButton(label: 'Mark as sent', icon: Icons.send_rounded, height: 48, loading: _busy, onPressed: _send)),
+          // v10.10 (CRM rules): sending needs at least one line and a total above 0
+          Expanded(child: AppButton(label: 'Mark as sent', icon: Icons.send_rounded, height: 48, loading: _busy,
+              onPressed: lines.isNotEmpty && WfCrm.num0(latest?['total'] ?? q['total']) > 0 ? _send : null)),
         ],
       ])),
       children: [

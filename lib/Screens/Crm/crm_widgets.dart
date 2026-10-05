@@ -153,22 +153,40 @@ Future<(String, String?)?> crmAskOutcome(BuildContext context, CrmChannel ch, St
 }
 
 /// Date and time picker; returns a local DateTime.
-Future<DateTime?> crmPickDateTime(BuildContext context, DateTime initial) async {
-  final d = await showDatePicker(context: context, initialDate: initial, firstDate: DateTime.now().subtract(const Duration(days: 1)),
-      lastDate: DateTime.now().add(const Duration(days: 730)));
+/// v10.10 (CRM rules): [notBefore] (the linked record's creation) is the earliest day; never before today.
+Future<DateTime?> crmPickDateTime(BuildContext context, DateTime initial, {DateTime? notBefore}) async {
+  final n = DateTime.now();
+  final e = crmEarliest(notBefore);
+  final first = DateTime(e.year, e.month, e.day);
+  if (initial.isBefore(first)) initial = first;
+  final d = await showDatePicker(context: context, initialDate: initial, firstDate: first,
+      lastDate: DateTime(n.year, n.month, n.day).add(const Duration(days: 730)));
   if (d == null || !context.mounted) return null;
   final t = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(initial));
   if (t == null) return null;
   return DateTime(d.year, d.month, d.day, t.hour, t.minute);
 }
 
+/// v10.10 (CRM rules): when a record was made — its created_at, or recordedAt for a record made on this phone.
+DateTime? crmCreatedAt(Map? r) {
+  final v = r?['created_at'] ?? r?['recordedAt'] ?? r?['recorded_at'];
+  return v == null ? null : DateTime.tryParse('$v')?.toLocal();
+}
+
+/// v10.10 (CRM rules): earliest plannedAt = max(now, the linked record's creation).
+DateTime crmEarliest(DateTime? created) {
+  final n = DateTime.now();
+  return created != null && created.isAfter(n) ? created : n;
+}
+
 /// Plan an activity (type, subject, date-time, reminder) or log one done now. Returns true when saved.
-Future<bool> crmAddActivity(BuildContext context, {required String name, String? leadId, String? dealId, String? contactId}) async {
+/// v10.10 (CRM rules): [createdAt] is the linked lead / deal / contact's creation (earliest plannedAt).
+Future<bool> crmAddActivity(BuildContext context, {required String name, String? leadId, String? dealId, String? contactId, DateTime? createdAt}) async {
   final saved = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
-    builder: (_) => _AddActivitySheet(name: name, leadId: leadId, dealId: dealId, contactId: contactId),
+    builder: (_) => _AddActivitySheet(name: name, leadId: leadId, dealId: dealId, contactId: contactId, createdAt: createdAt),
   );
   return saved == true;
 }
@@ -176,7 +194,8 @@ Future<bool> crmAddActivity(BuildContext context, {required String name, String?
 class _AddActivitySheet extends StatefulWidget {
   final String name;
   final String? leadId, dealId, contactId;
-  const _AddActivitySheet({required this.name, this.leadId, this.dealId, this.contactId});
+  final DateTime? createdAt;
+  const _AddActivitySheet({required this.name, this.leadId, this.dealId, this.contactId, this.createdAt});
   @override
   State<_AddActivitySheet> createState() => _AddActivitySheetState();
 }
@@ -194,11 +213,19 @@ class _AddActivitySheetState extends State<_AddActivitySheet> {
     super.initState();
     final n = DateTime.now();
     _at = DateTime(n.year, n.month, n.day + 1, 10);
+    // v10.10 (CRM rules): never default before the linked record existed
+    final e = crmEarliest(widget.createdAt);
+    if (_at.isBefore(e)) _at = DateTime(e.year, e.month, e.day + 1, 10);
   }
 
   Future<void> _save() async {
     if (_subject.text.trim().length < 2) {
       showError(context, const WfApiError(400, 'VALIDATION', 'Enter the subject'));
+      return;
+    }
+    // v10.10 (CRM rules): plannedAt after now and not before the linked record was made
+    if (!_done && !_at.isAfter(crmEarliest(widget.createdAt))) {
+      showError(context, const WfApiError(400, 'VALIDATION', 'Pick a time in the future, after this record was added'));
       return;
     }
     setState(() => _saving = true);
@@ -235,7 +262,7 @@ class _AddActivitySheetState extends State<_AddActivitySheet> {
         SwitchListTile(contentPadding: EdgeInsets.zero, value: _done, onChanged: (v) => setState(() => _done = v), title: const Text('Already done')),
         if (!_done) ...[
           AppCard(
-            onTap: () async { final d = await crmPickDateTime(context, _at); if (d != null) setState(() => _at = d); },
+            onTap: () async { final d = await crmPickDateTime(context, _at, notBefore: widget.createdAt); if (d != null) setState(() => _at = d); },
             child: Row(children: [
               Icon(Icons.event_rounded, color: AppColors.tealLight),
               const SizedBox(width: 10),
@@ -274,7 +301,9 @@ Future<bool> crmComplete(BuildContext context, Map a, {String? name}) async {
 class CrmOutcomeSheet extends StatefulWidget {
   final String title, subtitle, name;
   final Future<dynamic> Function(String? outcome, String? result, Map<String, dynamic>? next) onSave;
-  const CrmOutcomeSheet({super.key, required this.title, required this.subtitle, required this.name, required this.onSave});
+  /// v10.10 (CRM rules): the done time (check-out fix); null = now.
+  final DateTime? doneAt;
+  const CrmOutcomeSheet({super.key, required this.title, required this.subtitle, required this.name, required this.onSave, this.doneAt});
   @override
   State<CrmOutcomeSheet> createState() => _CrmOutcomeSheetState();
 }
@@ -295,6 +324,12 @@ class _CrmOutcomeSheetState extends State<CrmOutcomeSheet> {
   }
 
   Future<void> _save() async {
+    // v10.10 (CRM rules): next.plannedAt after now and after the done time (done = now, or the check-out fix)
+    final doneAt = widget.doneAt ?? DateTime.now();
+    if (_withNext && _nextSubject.text.trim().length >= 2 && (!_nextAt.isAfter(DateTime.now()) || !_nextAt.isAfter(doneAt))) {
+      showError(context, const WfApiError(400, 'VALIDATION', 'The next step must be later than now'));
+      return;
+    }
     setState(() => _saving = true);
     try {
       final next = _withNext && _nextSubject.text.trim().length >= 2
@@ -333,7 +368,7 @@ class _CrmOutcomeSheetState extends State<CrmOutcomeSheet> {
           const SizedBox(height: 8),
           TextField(controller: _nextSubject, maxLength: 200, decoration: fieldDecoration('Next step')),
           AppCard(
-            onTap: () async { final d = await crmPickDateTime(context, _nextAt); if (d != null) setState(() => _nextAt = d); },
+            onTap: () async { final d = await crmPickDateTime(context, _nextAt, notBefore: widget.doneAt); if (d != null) setState(() => _nextAt = d); },
             child: Row(children: [
               Icon(Icons.event_rounded, color: AppColors.tealLight),
               const SizedBox(width: 10),

@@ -180,7 +180,7 @@ class _CrmContactScreenState extends State<CrmContactScreen> {
           Row(children: [
             Expanded(child: Text('Activities', style: AppUi.title)),
             TextButton.icon(icon: const Icon(Icons.add_rounded), label: const Text('Add'),
-                onPressed: () async { if (await crmAddActivity(context, name: name, contactId: widget.id)) _load(); }),
+                onPressed: () async { if (await crmAddActivity(context, name: name, contactId: widget.id, createdAt: crmCreatedAt(c))) _load(); }),
           ]),
           for (final a in (c['activities'] as List? ?? const []))
             Padding(padding: const EdgeInsets.only(bottom: 8), child: CrmActivityTile(a as Map, onTap: () => crmActivityActions(context, a, name: name, onChanged: _load))),

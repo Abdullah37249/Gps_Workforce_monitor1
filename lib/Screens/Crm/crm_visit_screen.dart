@@ -119,11 +119,17 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
     if (!mounted) return;
     if (_fix == null) { showError(context, WfApiError(400, 'VALIDATION', _fixError ?? 'Capture your location first')); return; }
     final o = _open!;
+    // v10.10 (CRM rules): check-out not before check-in (the fix time is never in the future)
+    final inAt = DateTime.tryParse('${o['at'] ?? ''}');
+    if (inAt != null && _fix!.at.isBefore(inAt)) {
+      showError(context, const WfApiError(400, 'VALIDATION', 'Check-out cannot be before check-in — check the phone clock'));
+      return;
+    }
     final done = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
-      builder: (_) => CrmOutcomeSheet(title: 'Check out', subtitle: '${o['customer'] ?? o['subject'] ?? ''}', name: '${o['customer'] ?? ''}',
+      builder: (_) => CrmOutcomeSheet(title: 'Check out', subtitle: '${o['customer'] ?? o['subject'] ?? ''}', name: '${o['customer'] ?? ''}', doneAt: _fix!.at.toLocal(),
           onSave: (outcome, result, next) => WfCrm.checkOut(visitId: o['id']?.toString(), checkInRef: '${o['ref']}', body: {
                 'at': WfApi.utcIso(_fix!.at), 'lat': _fix!.lat, 'lng': _fix!.lng, 'accuracy': _fix!.accuracy, 'outcome': outcome, 'result': result, 'next': next,
               })),
