@@ -386,7 +386,10 @@ class AttendanceViewModel extends GetxController {
 
     String attendanceId = _buildAttendanceId(empId: empId);
 
-    if (await _idExistsInDb(attendanceId)) {
+    // v10.10 (audit M5): keep moving on until the id is free — one check let a second clash
+    // through, and the insert (ConflictAlgorithm.replace) then overwrote an earlier clock-in
+    var guard = 0;
+    while (await _idExistsInDb(attendanceId) && guard++ < 999) {
       _serialCounter++;
       await _saveSerialCounter();
       attendanceId = _buildAttendanceId(empId: empId);
@@ -402,9 +405,6 @@ class AttendanceViewModel extends GetxController {
     }
 
     _clockInTime = DateTime.now();
-    isClockedIn.value = true;
-    elapsedTime.value = '00:00:00';
-    _startTimer();
 
     // ✅ FIX #6: Success UI dikhane se PEHLE record ko SQLite + prefs mein
     // persist karo. Pehle order yeh tha: snackbar → (10-25s GPS/geocode) →
@@ -475,10 +475,24 @@ class AttendanceViewModel extends GetxController {
       await _saveSerialCounter();
 
     } catch (e) {
-      // Placeholder fail ho bhi jaye to purana flow (background insert) abhi
-      // bhi chalega — yeh sirf safety-net hai, block nahi karna.
-      debugPrint('⚠️ [VM] FIX #6 placeholder persist failed (non-fatal): $e');
+      // v10.10 (audit H3): no saved record → no clock-in. Before, "Clock-In Successful" showed
+      // anyway and a kill before the background insert left no record at all.
+      debugPrint('❌ [VM] offline clock-in could not be saved: $e');
+      AttendanceRepository.release(attendanceId);
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool(_keyIsClockedIn, false);
+        await prefs.remove(_keyCurrentId);
+        await prefs.remove('clockInAttendanceId');
+        await prefs.remove(_keyClockInTime);
+      } catch (_) {}
+      _clockInTime = null;
+      return 'Clock-in could not be saved on this phone. Please try again.';
     }
+
+    isClockedIn.value = true;
+    elapsedTime.value = '00:00:00';
+    _startTimer();
 
     AppToast.getSnackbar('Clock-In Successful', 'You are now clocked in',
         backgroundColor: Colors.green);
@@ -527,8 +541,10 @@ class AttendanceViewModel extends GetxController {
       company_code: DBHelper.getCompanyCode() ?? '', posted: 0,
     );
     AttendanceRepository.hold(attendanceId);   // the periodic sync must not post it at the same time
+    var saved = false;
     try {
       await _repo.add(model);
+      saved = true;
       if (uploadBytes != null) await AttendanceRepository.saveSelfie(attendanceId, uploadBytes);
       final res = await _repo.postNow(model, uploadBytes).timeout(const Duration(seconds: 60));
       if (res.rejected) {
@@ -545,7 +561,16 @@ class AttendanceViewModel extends GetxController {
         return null;
       }
       return await _clockedInLocally(attendanceId, when, 'online');
-    } on TimeoutException {
+    } catch (e) {
+      // v10.10 (audit C1): EVERY failure after the row exists — not only a timeout — keeps the
+      // same record (same clientRef) as an offline clock-in. Before, a socket / format / DB error
+      // reported "failed" while the unsent row was still posted later, and the employee's retry
+      // made a second clock-in with a new id.
+      if (!saved) {
+        debugPrint('❌ [VM] online clock-in could not be saved: $e');
+        return 'Clock-in could not be saved on this phone. Please try again.';
+      }
+      debugPrint('⚠️ [VM] online clock-in not confirmed ($e) — kept as offline clock-in');
       await _keepAsOffline(model, when);
       return null;
     } finally {
