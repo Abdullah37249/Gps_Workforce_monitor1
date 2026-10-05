@@ -1846,6 +1846,7 @@ class LocationMonitorService : Service() {
                 prefs.edit().putString("flutter.wf_airplane_episode", it).apply()
             } else prefs.getString("flutter.wf_airplane_episode", "") ?: ""
             WfNative.enqueueEvent(applicationContext, "AIRPLANE", org.json.JSONObject().apply {
+                put("on", on)   // the server's original key; phase/episodeId from its next deploy
                 put("phase", if (on) "on" else "off")
                 put("episodeId", episode)
             })

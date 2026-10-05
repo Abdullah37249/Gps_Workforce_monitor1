@@ -2902,7 +2902,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           duration: const Duration(seconds: 3),
         );
       } else {
-        debugPrint('✅ MQTT Connected — publishing locations');
+        debugPrint('✅ Background tracking service started (positions go only to our server)');
       }
 
       debugPrint('✅ [CLOCK-IN] UI completed in '
