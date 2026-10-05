@@ -249,9 +249,14 @@ class WfApi {
   /// EMP-0007 sent the SAME ref for their first clock-in of the day; the server answered
   /// "duplicate" and kept nothing. Records already queued with an old id ("ATD-EMP-00-…") keep
   /// their old ref, so a re-send still matches what the server may already hold.
+  /// v10.10 (audit P10): a ref is never made without the employee id. Before, a try made before
+  /// WfIds.load() (start-up, a background isolate) got an unscoped ref and a later try a scoped
+  /// one — two refs for one record, so the server stored it twice. Now such a try throws
+  /// [WfNoIdentity] (a SocketException: callers keep the record queued and try again later).
   static String ref(String seed) {
+    if (_legacyAtd.hasMatch(seed)) return const Uuid().v5(Uuid.NAMESPACE_URL, 'wf:$seed');
     final emp = WfIds.employeeId;
-    if (emp == null || _legacyAtd.hasMatch(seed)) return const Uuid().v5(Uuid.NAMESPACE_URL, 'wf:$seed');
+    if (emp == null) throw const WfNoIdentity();
     return const Uuid().v5(Uuid.NAMESPACE_URL, 'wf:$emp|$seed');
   }
 
@@ -321,6 +326,7 @@ class WfApi {
   /// Sends events in the new shape. [events] items: {type, at?(local DateTime),
   /// lat?, lng?, data, seed}.
   static Future<http.Response> sendEvents(List<Map<String, dynamic>> events) async {
+    await WfIds.ensure();
     final z = await tz();
     final list = <Map<String, dynamic>>[];
     for (final e in events) {
@@ -604,6 +610,7 @@ class WfApi {
   /// Throws SocketException when offline so callers keep their queue.
   static Future<String?> uploadFile(Uint8List bytes,
       {required String kind, required String seed, DateTime? at, double? lat, double? lng}) async {
+    await WfIds.ensure();
     if (WfOutbox.capturing) {   // v9.4: kept for the send-only sender (placeholder file id)
       return WfOutbox.captureFile(bytes, {
         'kind': kind, 'clientRef': ref('file|$kind|$seed'), 'at': utcIso(at ?? DateTime.now()),
@@ -729,6 +736,7 @@ class WfApi {
   /// A successful answer is returned with an empty body so the old
   /// classifier reads it as success; the sessionId is saved in prefs.
   static Future<http.Response> clockInFromLegacy(Map<String, dynamic> p) async {
+    await WfIds.ensure();
     final id = (p['attendance_in_id'] ?? '').toString();
     // v10.6 (audit 2): the stored instant first; older rows: their local date / time text
     final when = atUtcOf(p) ?? parseLocal(p['attendance_in_date']?.toString(), p['attendance_in_time']?.toString()) ??
@@ -890,6 +898,7 @@ class WfApi {
 
   /// Old clock-out payload → POST /files (selfie) + POST /attendance/clock-out.
   static Future<http.Response> clockOutFromLegacy(Map<String, dynamic> p) async {
+    await WfIds.ensure();
     final id = (p['attendance_out_id'] ?? '').toString();
     final when = atUtcOf(p) ?? parseLocal(p['attendance_out_date']?.toString(), p['attendance_out_time']?.toString()) ??
         DateTime.now();
@@ -940,6 +949,7 @@ class WfApi {
   /// v10.5 (audit 5): ONE clock-out for the session the employee chose to close — the server's
   /// own sessionId, and a clientRef from it, so a repeat never makes a second clock-out.
   static Future<http.Response> closeForeignSession(String sessionId) async {
+    await WfIds.ensure();
     return post('/attendance/clock-out', {
       'clientRef': ref('close|$sessionId'),
       'sessionId': sessionId,
@@ -2245,6 +2255,11 @@ class WfAppVersion {
 
 /// v9.5: who the records belong to — the server's employee id (uuid) and code (EMP-0007).
 /// Set at sign-in and from /config; loaded at app start (main.dart) before anything is recorded.
+/// v10.10: thrown by [WfApi.ref] while the employee id is unknown — a "try again later", never a drop.
+class WfNoIdentity extends SocketException {
+  const WfNoIdentity() : super('employee id not loaded yet');
+}
+
 class WfIds {
   WfIds._();
   static String? employeeId;
@@ -2261,6 +2276,11 @@ class WfIds {
         if (emp is Map && emp['id'] != null) await set('${emp['id']}', emp['code']?.toString());
       }
     } catch (_) {}
+  }
+
+  /// v10.10: load the ids if this isolate has not yet (before any clientRef is made).
+  static Future<void> ensure() async {
+    if (employeeId == null) await load();
   }
 
   static Future<void> set(String id, String? code) async {

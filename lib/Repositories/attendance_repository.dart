@@ -164,6 +164,7 @@ class AttendanceRepository {
       final year = DateFormat('yy').format(now);
       final empPart = WfIds.attendancePart(empId);   // v9.5: same id format as the clock-in
       final prefix = companyCode.isNotEmpty ? '$companyCode-ATD-$empPart' : 'ATD-$empPart';
+      await WfIds.ensure();
       final ids = <String, int>{};
       for (var n = 1; n <= 99; n++) {
         final id = '$prefix-$day-$month-$year-${n.toString().padLeft(3, '0')}';

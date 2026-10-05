@@ -453,6 +453,7 @@ class AttendanceSyncService {
       if (inIds.isNotEmpty) {
         // v10.5: the same seed as the clock-in itself (its date and time from 10.5 on)
         await WfApi.loadRefV2();
+        await WfIds.ensure();
         final db = await _db.database;
         final rows = await db.query(DBHelper.attendanceTable,
             where: 'attendance_in_id IN (${List.filled(inIds.length, '?').join(',')})', whereArgs: inIds);
