@@ -307,8 +307,9 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
   Widget _header() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 22, 12, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      // v10.10: a Row (as in 10.9). As a Column, the Expanded title had no height limit inside the
+      // dialog, the dialog never laid out and the clock-out stopped at a dimmed, empty screen.
+      child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(8),
