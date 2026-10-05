@@ -23,6 +23,7 @@ import '../Services/battery_consumption_service.dart'; // ✅ NEW
 import '../Services/attendance_sync_service.dart';
 import '../Services/session_beacon_service.dart';
 import '../Services/wf_api.dart';
+import '../Services/wf_fresh_fix.dart';
 import '../Services/wf_outbox.dart';
 
 import '../ui/app_toast.dart';
@@ -274,14 +275,13 @@ class AttendanceOutViewModel extends GetxController {
     String humanAddress = customAddress ?? '';
 
     // If no custom address, get from geocoding
-    double currentLat = _locVM.globalLatitude1.value;
-    double currentLng = _locVM.globalLongitude1.value;
+    // v10.10 (audit S1): a fresh fix or no position (sent as location null) — never a cached one
+    double currentLat = WfFreshFix.recent()?.latitude ?? 0.0;
+    double currentLng = WfFreshFix.recent()?.longitude ?? 0.0;
     if (humanAddress.isEmpty) {
       try {
-        final currentPosition = await Geolocator.getCurrentPosition(
-          desiredAccuracy: LocationAccuracy.high,
-          timeLimit: const Duration(seconds: 5),
-        ).timeout(const Duration(seconds: 7));
+        final currentPosition = await WfFreshFix.get(wait: const Duration(seconds: 10));
+        if (currentPosition == null) throw TimeoutException('no fresh GPS fix');
         currentLat = currentPosition.latitude;
         currentLng = currentPosition.longitude;
         _locVM.globalLatitude1.value = currentLat;
@@ -428,8 +428,8 @@ class AttendanceOutViewModel extends GetxController {
     // reverse-geocoding + addPostFrameCallback, and the POST behind a 10 s
     // Timer. Killing the app in that window lost the clock-out. Now the row
     // exists before this method yields to anything slow.
-    double latOut = _locVM.globalLatitude1.value;
-    double lngOut = _locVM.globalLongitude1.value;
+    double latOut = WfFreshFix.recent()?.latitude ?? 0.0;   // v10.10 (S1): never a cached position
+    double lngOut = WfFreshFix.recent()?.longitude ?? 0.0;
     String humanAddress = customAddress ?? _locVM.shopAddress.value;
 
     final model = AttendanceOutModel(
@@ -497,10 +497,8 @@ class AttendanceOutViewModel extends GetxController {
 
     if (customAddress == null) {
       try {
-        final pos = await Geolocator.getCurrentPosition(
-          desiredAccuracy: LocationAccuracy.high,
-          timeLimit: const Duration(seconds: 5),
-        ).timeout(const Duration(seconds: 7));
+        final pos = await WfFreshFix.get(wait: const Duration(seconds: 10));
+        if (pos == null) throw TimeoutException('no fresh GPS fix');
         latOut = pos.latitude;
         lngOut = pos.longitude;
         _locVM.globalLatitude1.value = latOut;

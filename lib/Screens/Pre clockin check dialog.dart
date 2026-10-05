@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../AppColors.dart';
@@ -26,6 +27,8 @@ class PreCheck {
   final bool mandatory;                 // false → a fail becomes a warning
   final Duration timeout;
   final Future<CheckOutcome> Function() run;
+  /// v10.10: a live line shown while the step runs (e.g. the GPS countdown "Waiting for GPS · 24 s").
+  final ValueListenable<String>? progress;
   const PreCheck({
     required this.id,
     required this.title,
@@ -33,6 +36,7 @@ class PreCheck {
     required this.run,
     this.mandatory = true,
     this.timeout = const Duration(seconds: 15),
+    this.progress,
   });
 }
 
@@ -301,6 +305,13 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(c.title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _textPri)),
+                    if (r == _Row.checking && c.progress != null)
+                      ValueListenableBuilder<String>(
+                        valueListenable: c.progress!,
+                        builder: (_, v, __) => Text(v.isEmpty ? label : v,
+                            style: TextStyle(fontSize: 11.5, color: fg, fontWeight: FontWeight.w600)),
+                      )
+                    else
                     Text(
                       (o != null && o.detail.isNotEmpty) ? '$label · ${o.detail}' : label,
                       style: TextStyle(fontSize: 11.5, color: fg, fontWeight: FontWeight.w600),

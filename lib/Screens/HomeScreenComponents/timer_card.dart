@@ -49,6 +49,7 @@ import 'package:battery_plus/battery_plus.dart'; // ✅ Battery monitoring
 import '../../Services/time_sync_service.dart';  // ✅ Server Time Sync
 import '../../Services/gps_fraud_detection_service.dart';
 import '../../ui/app_toast.dart';
+import '../../Services/wf_fresh_fix.dart';
 import '../../ui/app_ui.dart' show AppDialog, AppButton, AppButtonKind, ChipTone;
 import '../sync_status_card_screen.dart'; // ✅ GPS Fraud Detection
 
@@ -2271,6 +2272,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // Order = cheapest first. `mandatory:false` steps only warn.
   // ══════════════════════════════════════════════════════════════════════════
   List<PreCheck> _buildPreClockInChecks() {
+    final gpsProgress = ValueNotifier<String>('');
     Position? fix; // shared between the GPS steps (single fetch)
     bool online = _isOnline;
 
@@ -2365,14 +2367,20 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       ),
       PreCheck(
         id: 'gpsfix', title: 'GPS Fix & Accuracy', icon: Icons.gps_fixed_rounded,
-        timeout: const Duration(seconds: 20),
+        timeout: const Duration(seconds: 35),
+        progress: gpsProgress,
         run: () async {
+          // v10.10 (audit S1): a fresh fix only (≤10 s old, up to 30 s, asked again every 3 s) —
+          // never the phone's last-known position, which could be from somewhere else
+          final left = ValueNotifier<int>(30);
+          void show() => gpsProgress.value = 'Waiting for GPS · ${left.value} s';
+          left.addListener(show);
+          show();
           try {
-            fix = await Geolocator.getCurrentPosition(
-              desiredAccuracy: LocationAccuracy.high,
-            ).timeout(const Duration(seconds: 15));
-          } catch (_) {
-            fix = await Geolocator.getLastKnownPosition();
+            fix = await WfFreshFix.get(secondsLeft: left);
+          } finally {
+            left.removeListener(show);
+            left.dispose();
           }
           if (fix == null) {
             return const CheckOutcome.fail('No GPS fix', 'Move to an open area / near a window and re-check.');

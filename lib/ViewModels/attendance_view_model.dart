@@ -12,6 +12,7 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../Services/wf_api.dart';
+import '../Services/wf_fresh_fix.dart';
 import '../Services/wf_auth.dart';
 import '../Services/wf_shift_clock.dart';
 import 'package:connectivity_plus/connectivity_plus.dart'; // ✅ FIX #8
@@ -437,15 +438,11 @@ class AttendanceViewModel extends GetxController {
       await prefsEarly.remove('backupDistance');
       await prefsEarly.remove('fastClockOutDistance');
 
-      // Placeholder coordinates: never persist 0,0 if a last-known fix exists.
-      double phLat = _locationVM.globalLatitude1.value;
-      double phLng = _locationVM.globalLongitude1.value;
-      if (phLat == 0.0 && phLng == 0.0) {
-        try {
-          final last = await Geolocator.getLastKnownPosition();
-          if (last != null) { phLat = last.latitude; phLng = last.longitude; }
-        } catch (_) {}
-      }
+      // v10.10 (audit S1): the fresh fix of the pre-clock-in check, or no position (0,0 → sent
+      // as location null) — never a cached or last-known one from somewhere else
+      final fresh = WfFreshFix.recent();
+      final double phLat = fresh?.latitude ?? 0.0;
+      final double phLng = fresh?.longitude ?? 0.0;
 
       final AttendanceModel placeholder = AttendanceModel(
         attendance_in_id: attendanceId,
@@ -892,45 +889,18 @@ class AttendanceViewModel extends GetxController {
     }
   }
 
+  /// v10.10 (audit S1): the punch's position is a FRESH fix (≤10 s old; the pre-clock-in check
+  /// just took one) — never the view model's cached value or the last-known position. None →
+  /// 0,0, which the online clock-in refuses ("No GPS position yet") and an offline one sends
+  /// as "no location" (§3.5).
   Future<Map<String, double>> _getValidGPS() async {
-    try {
-      final pos = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-        timeLimit: const Duration(seconds: 10),
-      );
-      if (pos.latitude != 0.0 || pos.longitude != 0.0) {
-        debugPrint('✅ [GPS] Fresh: ${pos.latitude}, ${pos.longitude}');
-        return {'lat': pos.latitude, 'lng': pos.longitude};
-      }
-    } catch (e) {
-      debugPrint('⚠️ [GPS] getCurrentPosition failed: $e');
+    final pos = await WfFreshFix.get(wait: const Duration(seconds: 15));
+    if (pos != null) {
+      debugPrint('✅ [GPS] Fresh: ${pos.latitude}, ${pos.longitude} ±${pos.accuracy.toStringAsFixed(0)} m');
+      return {'lat': pos.latitude, 'lng': pos.longitude};
     }
-
-    for (int i = 0; i < 10; i++) {
-      await Future.delayed(const Duration(milliseconds: 500));
-      final lat = _locationVM.globalLatitude1.value;
-      final lng = _locationVM.globalLongitude1.value;
-      if (lat != 0.0 || lng != 0.0) {
-        debugPrint('✅ [GPS] From LocationViewModel: $lat, $lng');
-        return {'lat': lat, 'lng': lng};
-      }
-    }
-
-    try {
-      final last = await Geolocator.getLastKnownPosition();
-      if (last != null && (last.latitude != 0.0 || last.longitude != 0.0)) {
-        debugPrint('✅ [GPS] Last known: ${last.latitude}, ${last.longitude}');
-        return {'lat': last.latitude, 'lng': last.longitude};
-      }
-    } catch (e) {
-      debugPrint('⚠️ [GPS] getLastKnownPosition failed: $e');
-    }
-
-    debugPrint('⚠️ [GPS] All attempts failed – returning 0,0');
-    return {
-      'lat': _locationVM.globalLatitude1.value,
-      'lng': _locationVM.globalLongitude1.value,
-    };
+    debugPrint('⚠️ [GPS] no fresh fix — no position for this punch');
+    return {'lat': 0.0, 'lng': 0.0};
   }
 
   // ─────────────────────────────────────────────────────────────────────────
