@@ -41,7 +41,8 @@ class ChatThreadScreen extends StatefulWidget {
   State<ChatThreadScreen> createState() => _ChatThreadScreenState();
 }
 
-class _ChatThreadScreenState extends State<ChatThreadScreen> {
+class _ChatThreadScreenState extends State<ChatThreadScreen>
+    with WidgetsBindingObserver {  // v10.10 (audit M14): pause polling in background
   final _text = TextEditingController();
   final _scroll = ScrollController();
   final _recorder = AudioRecorder();
@@ -62,18 +63,41 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     super.initState();
     _load();
     // v10.5 (audit MEDIUM): only while this chat is on screen and the app is in front
-    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
-      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
-      _load(quiet: true);
-    });
+    // v10.10 (audit M14): poll only while the app is in front; paused on
+    // inactive/paused and resumed (with an immediate refresh) on resumed.
+    WidgetsBinding.instance.addObserver(this);
+    _startPoll();
     _scroll.addListener(() {
       if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 80) _loadOlder();
     });
   }
 
+  // v10.10 (audit M14): lifecycle-aware polling.
+  void _startPoll() {
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      _load(quiet: true);
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      _poll?.cancel();
+      _poll = null;
+    } else if (state == AppLifecycleState.resumed) {
+      if (!mounted) return;
+      if (_poll == null) {
+        _load(quiet: true);
+        _startPoll();
+      }
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);  // v10.10 (audit M14)
     _poll?.cancel();
     _recorder.dispose();
     _text.dispose();
@@ -155,6 +179,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     final t = _text.text.trim();
     if (t.isEmpty) return;
     final ok = await _send((ref, reply) => WfTasks.send(widget.chatId, clientRef: ref, text: t, replyTo: reply), key: 'text|$t');
+    if (!mounted) return;  // v10.10 (audit M13): _text is disposed with the State
     if (ok && _text.text.trim() == t) _text.clear();
   }
 

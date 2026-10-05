@@ -168,7 +168,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   Future<void> _attach() async {
     final r = await FilePicker.platform.pickFiles(withData: true);
     final f = r?.files.single;
-    if (f?.bytes == null) return;
+    if (f?.bytes == null || !mounted) return;  // v10.10 (audit M13)
     await _run(() => WfTasks.attach(widget.id, f!.bytes!, f.name), 'File added');
   }
 
@@ -296,6 +296,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         trailing: t['canWork'] == true
             ? IconButton(icon: const Icon(Icons.add_rounded), onPressed: () async {
                 final text = await askText(context, title: 'Add a checklist item');
+                if (!mounted) return;  // v10.10 (audit M13)
                 if (text != null) await _run(() => WfTasks.checklistAdd(widget.id, text));
               })
             : null,
@@ -337,6 +338,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           kind: AppButtonKind.secondary,
           onPressed: () async {
             final text = await askText(context, title: 'Update for your lead');
+            if (!mounted) return;  // v10.10 (audit M13)
             if (text != null && text.trim().isNotEmpty) {
               await _run(() => WfTasks.remind('${_mine?['id'] ?? widget.id}', kind: 'update', text: text.trim()), 'Update posted in the task chat');
             }
@@ -571,7 +573,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       return;
     }
     final note = await askText(context, title: 'Note (optional)', required: false);
-    if (note == null) return;
+    if (note == null || !mounted) return;  // v10.10 (audit M13)
     await _run(() => WfTasks.addReminder(widget.id, at, note: note.isEmpty ? null : note), 'Reminder set');
   }
 }

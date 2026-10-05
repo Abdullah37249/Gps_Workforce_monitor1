@@ -32,11 +32,15 @@ Future<void> foFixLocation(BuildContext context, Map shop) async {
       FilledButton(style: _popPrimary, onPressed: () => Navigator.pop(context, true), child: const Text('Send')),
     ],
   ));
+  // v10.10 (audit M15): read the note, then dispose the per-call controller once
+  // the dialog has closed (delayed past its exit animation).
+  final noteText = note.text.trim();
+  Future.delayed(const Duration(milliseconds: 500), note.dispose);
   if (go != true || !context.mounted) return;
   try {
     final fix = await FoFix.take();
     final r = await WfFieldOps.fixLocation('${shop['id']}', {
-      'clientRef': WfApi.newRef(), 'lat': fix.lat, 'lng': fix.lng, 'accuracy': fix.accuracy, 'note': note.text.trim().isEmpty ? null : note.text.trim(),
+      'clientRef': WfApi.newRef(), 'lat': fix.lat, 'lng': fix.lng, 'accuracy': fix.accuracy, 'note': noteText.isEmpty ? null : noteText,
     });
     if (context.mounted) {
       showDone(context, r.queued ? 'Saved on this phone — it will be sent when you are online.' : 'Sent. Your office will approve the new location.');

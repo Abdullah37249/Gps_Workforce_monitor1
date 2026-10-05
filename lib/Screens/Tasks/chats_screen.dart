@@ -29,7 +29,8 @@ class ChatsScreen extends StatefulWidget {
   State<ChatsScreen> createState() => _ChatsScreenState();
 }
 
-class _ChatsScreenState extends State<ChatsScreen> {
+class _ChatsScreenState extends State<ChatsScreen>
+    with WidgetsBindingObserver {  // v10.10 (audit M14): pause polling in background
   List<Map<String, dynamic>> _chats = [];
   bool _loading = true;
   bool _unreadOnly = false;
@@ -42,15 +43,38 @@ class _ChatsScreenState extends State<ChatsScreen> {
     super.initState();
     _load();
     // v10.5 (audit MEDIUM): only while the list is on screen and the app is in front
+    // v10.10 (audit M14): poll only while the app is in front; paused on
+    // inactive/paused and resumed (with an immediate refresh) on resumed.
+    WidgetsBinding.instance.addObserver(this);
+    _startPoll();
+  }
+
+  // v10.10 (audit M14): lifecycle-aware polling.
+  void _startPoll() {
+    _poll?.cancel();
     _poll = Timer.periodic(const Duration(seconds: 20), (_) {
       if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
-      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
       _load(quiet: true);
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      _poll?.cancel();
+      _poll = null;
+    } else if (state == AppLifecycleState.resumed) {
+      if (!mounted) return;
+      if (_poll == null) {
+        _load(quiet: true);
+        _startPoll();
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);  // v10.10 (audit M14)
     _poll?.cancel();
     super.dispose();
   }

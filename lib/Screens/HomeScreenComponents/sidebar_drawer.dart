@@ -15,7 +15,7 @@ import '../SalarySlipScreen.dart';
 import '../SelfService/team_screen.dart';
 import '../SelfService/announcements_list_screen.dart';
 import '../../Services/wf_api.dart';
-import '../home_screen.dart';
+import '../../constants.dart'; // v10.10 (audit L6): routeHome
 
 import '../side_drawer_screens/attendance_report.dart';
 import '../side_drawer_screens/profile_view_screen.dart';
@@ -138,7 +138,10 @@ class _AppDrawerState extends State<AppDrawer>
       _NavItem(
         icon:  Icons.home_rounded,
         label: 'Home',
-        onTap: () => Get.off(() => const HomeScreen()),
+        // v10.10 (audit L6): return to the existing Home route instead of
+        // stacking a fresh HomeScreen (which re-ran its Get.put calls).
+        // The drawer itself is already closed by Get.back() before onTap.
+        onTap: () => Get.until((r) => r.isFirst || r.settings.name == routeHome),
       ),
       _NavItem(
         icon:  Icons.person_rounded,

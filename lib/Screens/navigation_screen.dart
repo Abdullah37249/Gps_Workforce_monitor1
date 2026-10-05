@@ -321,6 +321,7 @@ class _NavigationScreenState extends State<NavigationScreen>
         debugPrint('⚠️ [Nav] Location permission denied');
         return;
       }
+      if (!mounted) return;  // v10.10 (audit M13)
       setState(() => _locationGranted = true);
 
       // Get initial position
@@ -330,6 +331,7 @@ class _NavigationScreenState extends State<NavigationScreen>
         ),
       );
       _onPositionUpdate(pos);
+      if (!mounted) return;  // v10.10 (audit M13): don't open a stream after dispose
 
       // Stream updates
       _locationSub = Geolocator.getPositionStream(
@@ -869,13 +871,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
-              // Mic / voice button
-              _GmapsCircleBtn(
-                icon: Icons.mic_rounded,
-                iconColor: AppColors.tealLight,
-                onTap: () {},
-              ),
+              // v10.10 (audit H13): removed dead Mic button (onTap was a no-op).
             ],
           ),
         ),
@@ -998,20 +994,7 @@ class _NavigationScreenState extends State<NavigationScreen>
       bottom: bottomOffset,
       child: Column(
         children: [
-          // Search button
-          _GmapsCircleBtn(
-            icon: Icons.search_rounded,
-            iconColor: AppColors.textPrimary,
-            onTap: () {},
-          ),
-          const SizedBox(height: 10),
-          // Sound / volume button
-          _GmapsCircleBtn(
-            icon: Icons.volume_up_rounded,
-            iconColor: AppColors.textPrimary,
-            onTap: () {},
-          ),
-          const SizedBox(height: 10),
+          // v10.10 (audit H13): removed dead Search and Volume buttons (onTap was a no-op).
           // Recenter — only when not following user
           if (!_followUser && _locationGranted) ...[
             _GmapsCircleBtn(

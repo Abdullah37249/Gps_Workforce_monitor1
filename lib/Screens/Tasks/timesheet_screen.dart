@@ -276,9 +276,13 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
         ),
       ),
     );
-    if (ok != true) return;
+    // v10.10 (audit M15): read the note, then dispose the per-call controller
+    // once the sheet has closed (delayed past its exit animation).
+    final noteText = note.text.trim();
+    Future.delayed(const Duration(milliseconds: 500), note.dispose);
+    if (ok != true || !mounted) return;  // v10.10 (audit M13)
     await _run(() => WfTasks.addWork(date: _day, kind: kind, taskId: kind == 'task' ? taskId : null, minutes: hours * 60 + minutes,
-        note: note.text.trim().isEmpty ? null : note.text.trim()), 'Work added');
+        note: noteText.isEmpty ? null : noteText), 'Work added');
   }
 }
 

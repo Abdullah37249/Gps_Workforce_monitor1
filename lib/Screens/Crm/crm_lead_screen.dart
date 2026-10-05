@@ -61,7 +61,7 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
 
   Future<void> _drop() async {
     final r = await crmPickReason(context, 'Why is this lead dropped?', _list('disqualifyReasons'));
-    if (r == null) return;
+    if (r == null || !mounted) return;  // v10.10 (audit M13)
     await _run(() => WfCrm.leadStatus(widget.id, 'disqualified', reasonId: r.$1, note: r.$2), 'Lead dropped');
   }
 
@@ -202,6 +202,14 @@ class _ConvertSheet extends StatefulWidget {
 class _ConvertSheetState extends State<_ConvertSheet> {
   late final TextEditingController _title = TextEditingController(text: '${widget.lead['company_name'] ?? widget.lead['full_name'] ?? ''}');
   late final TextEditingController _value = TextEditingController(text: widget.lead['expected_value'] == null ? '' : '${widget.lead['expected_value']}');
+
+  // v10.10 (audit M15): release the controllers this State owns.
+  @override
+  void dispose() {
+    _title.dispose();
+    _value.dispose();
+    super.dispose();
+  }
   String? _pipelineId, _stageId;
 
   @override
@@ -229,7 +237,7 @@ class _ConvertSheetState extends State<_ConvertSheet> {
             decoration: fieldDecoration('Value${widget.currency == null ? '' : ' (${widget.currency})'}')),
         if (widget.pipelines.length > 1)
           CrmPickField(label: 'Pipeline', value: foName(widget.pipelines.cast<Map?>().firstWhere((x) => x?['id'] == _pipelineId, orElse: () => null)),
-              onTap: () async { final v = await crmPick(context, 'Pipeline', widget.pipelines, _pipelineId); if (v != null && v.isNotEmpty) setState(() { _pipelineId = v; _stageId = null; }); }),
+              onTap: () async { final v = await crmPick(context, 'Pipeline', widget.pipelines, _pipelineId); if (!mounted) return; /* v10.10 (audit M13) */ if (v != null && v.isNotEmpty) setState(() { _pipelineId = v; _stageId = null; }); }),
         const SizedBox(height: 8),
         Text('Stage', style: AppUi.caption),
         Wrap(spacing: 6, runSpacing: 6, children: [

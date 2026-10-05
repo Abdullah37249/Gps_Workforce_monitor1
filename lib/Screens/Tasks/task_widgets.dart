@@ -149,6 +149,9 @@ Future<String?> askText(BuildContext context, {required String title, String hin
       ],
     ),
   );
+  // v10.10 (audit M15): dispose the per-call controller once the dialog has
+  // closed (delayed past its exit animation, which still builds the TextField).
+  Future.delayed(const Duration(milliseconds: 500), c.dispose);
   return out;
 }
 

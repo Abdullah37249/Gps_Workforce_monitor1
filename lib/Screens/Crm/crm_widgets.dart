@@ -149,7 +149,9 @@ Future<(String, String?)?> crmAskOutcome(BuildContext context, CrmChannel ch, St
         ]),
       ]),
     )),
-  );
+  // v10.10 (audit M15): dispose the per-call controller after the sheet closes
+  // (delayed past its exit animation, which still builds the TextField).
+  ).whenComplete(() => Future.delayed(const Duration(milliseconds: 500), c.dispose));
 }
 
 /// Date and time picker; returns a local DateTime.
@@ -202,6 +204,14 @@ class _AddActivitySheet extends StatefulWidget {
 
 class _AddActivitySheetState extends State<_AddActivitySheet> {
   final _subject = TextEditingController(), _notes = TextEditingController();
+
+  // v10.10 (audit M15): release the controllers this State owns.
+  @override
+  void dispose() {
+    _subject.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
   final String _ref = WfApi.newRef();   // one per sheet: a retry never makes a second activity
   String _type = 'follow_up';
   bool _done = false, _saving = false;
@@ -310,6 +320,14 @@ class CrmOutcomeSheet extends StatefulWidget {
 
 class _CrmOutcomeSheetState extends State<CrmOutcomeSheet> {
   final _outcome = TextEditingController(), _nextSubject = TextEditingController();
+
+  // v10.10 (audit M15): release the controllers this State owns.
+  @override
+  void dispose() {
+    _outcome.dispose();
+    _nextSubject.dispose();
+    super.dispose();
+  }
   String? _result;
   bool _withNext = true, _saving = false;
   String _nextType = 'call';
@@ -415,6 +433,8 @@ Future<bool> crmCancel(BuildContext context, Map a) async {
       FilledButton(onPressed: () => c.text.trim().length >= 3 ? Navigator.pop(ctx, c.text.trim()) : null, child: const Text('Cancel activity')),
     ],
   ));
+  // v10.10 (audit M15): dispose the per-call controller once the dialog has closed.
+  Future.delayed(const Duration(milliseconds: 500), c.dispose);
   if (reason == null) return false;
   try {
     await WfCrm.cancel('${a['id']}', reason);
@@ -449,7 +469,8 @@ Future<(String?, String?)?> crmPickReason(BuildContext context, String title, Li
         }),
       ]),
     )),
-  );
+  // v10.10 (audit M15): dispose the per-call controller after the sheet closes.
+  ).whenComplete(() => Future.delayed(const Duration(milliseconds: 500), note.dispose));
 }
 
 /// Pick one item of a company list (sources …); returns its id or '' to clear.

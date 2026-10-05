@@ -443,9 +443,8 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     return Obx(() {
       final tabs = _visibleTabs(loginVM.isTimekeeper.value, loginVM.isCrmEnabled.value, loginVM.isShopVisitEnabled.value);
       // Up to 7 tabs fit on screen (labels scale down); more than that scroll as before.
-      final double slotWidth = tabs.length <= 7
-          ? (MediaQuery.of(context).size.width - 24 - 16) / tabs.length
-          : 62;
+      // v10.10 (audit X): slotWidth now only applies to the scrolling (>7) layout.
+      const double slotWidth = 62;
 
       return Container(
         color: Colors.transparent,
@@ -467,6 +466,20 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
         padding: const EdgeInsets.only(top: 9, bottom: 9),
         child: Stack(
           children: [
+            // v10.10 (audit X): up to 7 tabs are laid out with Expanded slots
+            // (no scroll view), so the bar always fits the real width and the
+            // last tab ("Company") is never clipped; only >7 tabs scroll.
+            if (tabs.length <= 7)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < tabs.length; i++)
+                      Expanded(child: _buildTab(i, tabs)),
+                  ],
+                ),
+              )
+            else
             // Full tab bar — all visible tabs, horizontally scrollable when there are many
             SingleChildScrollView(
               controller: _scrollController,
@@ -589,7 +602,10 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
                 padding: const EdgeInsets.symmetric(horizontal: 2),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text(label, textAlign: TextAlign.center, maxLines: 1),
+                  // v10.10 (audit X): cap text scaling (e.g. 1.3) so labels shrink
+                  // via FittedBox instead of overflowing/ellipsizing.
+                  child: Text(label, textAlign: TextAlign.center, maxLines: 1,
+                      textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15)),
                 ),
               ),
             ),

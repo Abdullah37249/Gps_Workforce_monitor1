@@ -30,6 +30,15 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
   final _title = TextEditingController();
   final _desc = TextEditingController();
   final _item = TextEditingController();
+
+  // v10.10 (audit M15): release the controllers this State owns.
+  @override
+  void dispose() {
+    _title.dispose();
+    _desc.dispose();
+    _item.dispose();
+    super.dispose();
+  }
   final _checklist = <String>[];
   String _priority = 'medium';
   DateTime _due = DateTime.now().add(const Duration(hours: 4));
@@ -104,7 +113,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
     final d = await showDatePicker(context: context, initialDate: _due, firstDate: DateTime.now().subtract(const Duration(days: 1)), lastDate: DateTime.now().add(const Duration(days: 730)));
     if (d == null || !mounted) return;
     final tm = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_due));
-    if (tm == null) return;
+    if (tm == null || !mounted) return;  // v10.10 (audit M13)
     setState(() => _due = DateTime(d.year, d.month, d.day, tm.hour, tm.minute));
   }
 

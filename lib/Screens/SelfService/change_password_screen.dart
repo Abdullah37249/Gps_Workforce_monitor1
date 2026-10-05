@@ -28,6 +28,15 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   final _current = TextEditingController();
   final _next = TextEditingController();
   final _again = TextEditingController();
+
+  // v10.10 (audit M15): release the controllers this State owns.
+  @override
+  void dispose() {
+    _current.dispose();
+    _next.dispose();
+    _again.dispose();
+    super.dispose();
+  }
   bool _busy = false;
   bool _show = false;
 
