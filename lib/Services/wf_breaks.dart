@@ -171,7 +171,7 @@ class WfBreaks {
               data['selfieFileId'] = await WfApi.uploadFile(await WfVault.readFile(f), kind: 'selfie_break', seed: '${e['seed']}', at: at,
                   lat: (e['lat'] as num?)?.toDouble(), lng: (e['lng'] as num?)?.toDouble());
             } on WfApiError catch (err) {
-              if (err.status >= 500 || err.status == 423 || err.status == 429) break;
+              if (WfApi.isLater(err.status)) break;
               data['selfieFileId'] = null;   // refused for good: the break is sent without it
             }
           }
@@ -180,7 +180,7 @@ class WfBreaks {
           await prefs.setStringList(kQueue, l);
         }
         final r = await WfApi.sendEvents([{'type': e['type'], 'at': at, 'lat': e['lat'], 'lng': e['lng'], 'seed': e['seed'], 'data': data}]);
-        if (r.statusCode == 401 || r.statusCode == 423 || r.statusCode == 426 || r.statusCode == 429 || r.statusCode >= 500) break;   // later
+        if (WfApi.isLater(r.statusCode)) break;   // later
         if (r.statusCode >= 400) debugPrint('⚠️ [BREAK] ${e['type']} refused ${r.statusCode}');
         if (e['selfie'] != null) { try { await File('${e['selfie']}').delete(); } catch (_) {} }
         final now = prefs.getStringList(kQueue) ?? <String>[];

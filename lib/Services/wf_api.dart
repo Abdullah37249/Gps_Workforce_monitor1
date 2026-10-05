@@ -264,6 +264,13 @@ class WfApi {
 
   static String newRef() => const Uuid().v4();
 
+  /// v10.10 (Mobile API §3.2, audit P7): an answer that means "keep it and try again later":
+  /// no answer (0), 408, 429, 5xx — plus 401 (sign in again, the data is kept), 423 (company
+  /// frozen) and 426 (update the app). Any other 4xx is final. Before, 408 was missing everywhere
+  /// and a timeout answer deleted the record.
+  static bool isLater(int status) =>
+      status == 0 || status == 401 || status == 408 || status == 423 || status == 426 || status == 429 || status >= 500;
+
   // ── v10.5 (audit 2): clock-in refs unique per record ─────────────────────
   // Before 10.5 a clock-in's clientRef was ref('in|<id>'); the id's day serial restarts after a
   // sign-out / reinstall, so a second clock-in could get the same ref and be taken as a re-send
@@ -678,7 +685,7 @@ class WfApi {
       ]);
     } on WfApiError catch (e) {
       // v10.5: 5xx / 423 / 429 → retry later (503); other refusals are final (their status)
-      final later = e.status >= 500 || const {401, 423, 426, 429}.contains(e.status);
+      final later = isLater(e.status);
       return http.Response(jsonEncode({'code': e.code, 'message': e.message}), later ? 503 : e.status);
     }
   }
@@ -719,7 +726,7 @@ class WfApi {
       return r;
     } on WfApiError catch (e) {
       // v10.5: 5xx / 423 / 429 → retry later (503); other refusals are final (their status)
-      final later = e.status >= 500 || const {401, 423, 426, 429}.contains(e.status);
+      final later = isLater(e.status);
       return http.Response(jsonEncode({'code': e.code, 'message': e.message}), later ? 503 : e.status);
     }
   }
@@ -757,7 +764,7 @@ class WfApi {
             kind: 'selfie_in', seed: seed, at: when, lat: lat, lng: lng);
       } on WfApiError catch (e) {
         // v10.5: server busy → the clock-in waits in the queue with its selfie; refused → sent without
-        if (e.status >= 500 || const {401, 423, 426, 429}.contains(e.status)) throw SocketException('files ${e.status}');
+        if (isLater(e.status)) throw SocketException('files ${e.status}');
         debugPrint('⚠️ [WfApi] clock-in selfie upload refused: $e');
       }
     }
@@ -915,7 +922,7 @@ class WfApi {
         fileId = await uploadFile(base64Decode(b64),
             kind: 'selfie_out', seed: 'out|$id', at: when, lat: lat, lng: lng);
       } on WfApiError catch (e) {
-        if (e.status >= 500 || const {401, 423, 426, 429}.contains(e.status)) throw SocketException('files ${e.status}');
+        if (isLater(e.status)) throw SocketException('files ${e.status}');
         debugPrint('⚠️ [WfApi] clock-out selfie upload refused: $e');
       }
     }
@@ -1159,7 +1166,12 @@ class WfApi {
                 'seed': 'native|${e['id']}',
                 'data': e['data'] is Map ? Map<String, dynamic>.from(e['data'] as Map) : <String, dynamic>{},
               }).toList());
-          if (r.statusCode != 200) { ok = false; break; }   // the whole file again next time (re-sends are no-ops)
+          if (r.statusCode != 200) {
+            // v10.10 (audit P6): only a "later" answer keeps the file. A refusal for good (400/422 on
+            // a malformed native event) kept it — and every file after it — stuck for ever.
+            if (isLater(r.statusCode)) { ok = false; break; }
+            debugPrint('⚠️ [WfApi] native queue: batch refused for good (${r.statusCode}) — dropped');
+          }
         }
         if (!ok) break;
         await f.delete();

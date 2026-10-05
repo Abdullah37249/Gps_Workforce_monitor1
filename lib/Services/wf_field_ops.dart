@@ -448,7 +448,7 @@ class WfFieldOps {
           // v10.5 (audit 13): later = auth, frozen, update, rate limit, server errors, consent not yet
           // accepted, module switched off for now; only a validation refusal deletes the item
           final code = WfApi.errorCode(r);
-          if (r.statusCode == 401 || r.statusCode == 423 || r.statusCode == 426 || r.statusCode == 429 || r.statusCode >= 500 ||
+          if (WfApi.isLater(r.statusCode) ||
               code == 'CONSENT_REQUIRED' || code == 'MODULE_DISABLED' || r.statusCode == 403) break;
           if (r.statusCode >= 400) {
             String msg = 'Refused';
@@ -468,7 +468,7 @@ class WfFieldOps {
           break;
         } on WfApiError catch (e) {
           // a photo upload: later unless the server refused the picture itself (validation 4xx)
-          if (e.code == 'STORAGE_FULL' || e.status >= 500 || const {401, 403, 409, 423, 426, 429}.contains(e.status)) break;
+          if (e.code == 'STORAGE_FULL' || e.status >= 500 || const {401, 403, 408, 409, 423, 426, 429}.contains(e.status)) break;
           await _remove(d, f, photos);
         } catch (e) {
           debugPrint('⚠️ [FIELD OPS] queue item $ref: $e');

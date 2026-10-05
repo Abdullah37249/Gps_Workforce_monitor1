@@ -52,7 +52,7 @@ class LogoutApiService {
           status = 0;
         }
         // 2xx done; 401 = the token was already ended; anything else is tried again later
-        if (status == 0 || status == 423 || status == 429 || status >= 500) still.add(e);
+        if (status == 0 || status == 408 || status == 423 || status == 429 || status >= 500) still.add(e);
       }
       await _save(still);
       debugPrint('🚪 [LOGOUT QUEUE] sent ${queue.length - still.length}, left ${still.length}');

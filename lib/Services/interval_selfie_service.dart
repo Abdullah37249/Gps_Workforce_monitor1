@@ -948,7 +948,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
           'type': 'PRESENCE_CHECK', 'at': at, 'seed': 'presence-missed|${l.first}',
           'data': {'scheduledAt': WfApi.utcIso(at), 'missed': true},
         }]);
-        if (r.statusCode == 401 || r.statusCode == 423 || r.statusCode == 426 || r.statusCode == 429 || r.statusCode >= 500) return;
+        if (WfApi.isLater(r.statusCode)) return;
         final now = prefs.getStringList(_kMissedQueue) ?? <String>[];
         if (now.isNotEmpty) await prefs.setStringList(_kMissedQueue, now.sublist(1));
       }

@@ -296,8 +296,14 @@ class WfOutbox {
       }
       final res = await _send(item, token, map);
       if (res == _Res.retry) break;            // no internet / server busy: next time
-      if (res == _Res.expired) {               // 401: the send-only pass ended (HR has the count)
-        await _deleteStore(key, dir);
+      if (res == _Res.expired) {
+        // 401. v10.10 (audit M2): only the end of the 7-day send-only pass (§19.8) ends the store.
+        // Before, any 401 — a token refused for a moment before signal came back — deleted every
+        // unsent punch for good.
+        if (await _olderThan(dir, const Duration(days: 8))) {
+          debugPrint('📦 [OUTBOX] $key: send-only pass over (401 after 8 days) — store deleted');
+          await _deleteStore(key, dir);
+        }
         return;
       }
       if (res == _Res.dropped) dropped++;
@@ -347,7 +353,9 @@ class WfOutbox {
     }
     if (r.statusCode == 401) return _Res.expired;
     // v10.5: 423 (company frozen) = later as well — records made before the freeze are accepted (FRZ-05)
-    if (r.statusCode >= 500 || r.statusCode == 429 || r.statusCode == 426 || r.statusCode == 423) return _Res.retry;
+    // v10.10 (§3.2, audit M1): 408 is "later" too; 409 CONSENT_REQUIRED keeps the record (§3.2)
+    if (WfApi.isLater(r.statusCode)) return _Res.retry;
+    if (r.statusCode == 409 && r.body.contains('CONSENT_REQUIRED')) return _Res.retry;
     if (r.statusCode >= 200 && r.statusCode < 300) {
       try {
         final j = jsonDecode(r.body);
@@ -372,6 +380,21 @@ class WfOutbox {
     final d = Directory('${(await _root()).path}/$key');
     if (!await d.exists()) await d.create(recursive: true);
     return d;
+  }
+
+  /// The store's age: its oldest record (records are only ever captured at sign-out).
+  static Future<bool> _olderThan(Directory d, Duration age) async {
+    try {
+      DateTime? oldest;
+      for (final f in await _files(d)) {
+        final m = (await f.stat()).modified;
+        if (oldest == null || m.isBefore(oldest)) oldest = m;
+      }
+      oldest ??= (await d.stat()).modified;
+      return DateTime.now().difference(oldest) > age;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<List<File>> _files(Directory d) async {

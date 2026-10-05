@@ -112,7 +112,7 @@ class WfVisitActions {
     }
   }
 
-  static bool _later(int status) => status == 0 || status == 401 || status == 423 || status == 426 || status == 429 || status >= 500;
+  static bool _later(int status) => WfApi.isLater(status);
 
   /// true = sent, false = refused for good, null = try later.
   static Future<bool?> _send(Map<String, dynamic> a, Future<void> Function(Map<String, dynamic>) save) async {

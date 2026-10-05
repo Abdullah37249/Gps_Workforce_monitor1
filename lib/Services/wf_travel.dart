@@ -181,7 +181,7 @@ class WfTravel {
         if (l.isEmpty) break;
         final item = Map<String, dynamic>.from(jsonDecode(l.first) as Map);
         final r = await WfApi.post('${item['path']}', item['body']);
-        if (r.statusCode == 401 || r.statusCode == 426 || r.statusCode == 429 || r.statusCode >= 500) break;   // later
+        if (WfApi.isLater(r.statusCode)) break;   // later
         // 2xx, or refused for good (NOT_CLOCKED_IN, TRAVEL_OPEN, NO_TRAVEL, AFTER_SIGN_OUT …): leaves the queue
         if (r.statusCode >= 200 && r.statusCode < 300 && item['path'] == '/travel/start' && current.value?['clientRef'] == (item['body'] as Map)['clientRef']) {
           try { await _save({...current.value!, 'id': (jsonDecode(r.body) as Map)['id'], 'pending': false}); } catch (_) {}

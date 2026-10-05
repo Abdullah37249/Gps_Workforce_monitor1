@@ -33,4 +33,22 @@ void main() {
       expect(const WfNoIdentity(), isA<SocketException>());
     });
   });
+
+  group('which answers keep a record queued (Mobile API §3.2)', () {
+    test('no answer, 408, 429 and 5xx are "later"', () {
+      for (final c in [0, 408, 429, 500, 502, 503]) {
+        expect(WfApi.isLater(c), isTrue, reason: '$c');
+      }
+    });
+    test('401 / 423 / 426 keep the data (sign in, frozen, update)', () {
+      for (final c in [401, 423, 426]) {
+        expect(WfApi.isLater(c), isTrue, reason: '$c');
+      }
+    });
+    test('other 4xx are final', () {
+      for (final c in [400, 403, 404, 409, 413, 422]) {
+        expect(WfApi.isLater(c), isFalse, reason: '$c');
+      }
+    });
+  });
 }
