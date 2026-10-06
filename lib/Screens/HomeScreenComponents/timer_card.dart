@@ -3181,12 +3181,14 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (!context.mounted) return;
       final go = await showDialog<bool>(
         context: context,
-        builder: (c) => AlertDialog(
-          title: const Text('No photo taken'),
-          content: const Text('Your company asks for a photo at clock-out. Clock out without it?'),
+        builder: (c) => AppDialog(
+          icon: Icons.no_photography_outlined,
+          tone: ChipTone.warning,
+          title: 'No photo taken',
+          message: 'Your company asks for a photo at clock-out. Clock out without it?',
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Take photo')),
-            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Clock out without photo')),
+            AppButton(label: 'Take photo', kind: AppButtonKind.secondary, height: 48, onPressed: () => Navigator.pop(c, false)),
+            AppButton(label: 'Clock out', kind: AppButtonKind.danger, height: 48, onPressed: () => Navigator.pop(c, true)),
           ],
         ),
       );

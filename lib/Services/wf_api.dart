@@ -369,14 +369,37 @@ class WfApi {
     // SENT (synced_time changed on every retry, so a re-send after a lost answer was a new event)
     final seed = jsonEncode(Map<String, dynamic>.from(legacy)..removeWhere((k, _) => const {'synced_time', 'posted', 'sync_attempts'}.contains(k)));
     final events = await _mapLegacyEvent(type, legacy, seed);
-    if (events.isEmpty) return _ok({'results': []});
+    // v10.10 (§9.2): a STATE is sent only when it changes (DEV_OPTIONS came 13× in 40 min on a
+    // test phone, unchanged). The last state sent is kept per type; sign-out clears prefs, so the
+    // first state after a sign-in is always sent.
+    final prefsS = await SharedPreferences.getInstance();
+    final changed = <Map<String, dynamic>>[];
+    for (final e in events) {
+      final t = '${e['type']}';
+      if (_stateTypes.contains(t) && prefsS.getString('wf_last_state_$t') == jsonEncode(e['data'])) continue;
+      changed.add(e);
+    }
+    if (changed.isEmpty) return _ok({'results': []});
+    events
+      ..clear()
+      ..addAll(changed);
     // v10.6 (audit 2): a queued record carries the exact instant it was made (`at_utc`)
     final exact = atUtcOf(legacy);
     if (exact != null) {
       for (final e in events) { e['at'] = exact; }
     }
-    return sendEvents(events);
+    final r = await sendEvents(events);
+    if (r.statusCode == 200) {
+      for (final e in events) {
+        final t = '${e['type']}';
+        if (_stateTypes.contains(t)) await prefsS.setString('wf_last_state_$t', jsonEncode(e['data']));
+      }
+    }
+    return r;
   }
+
+  /// Event types that describe a state (sent on change only, §9.2).
+  static const Set<String> _stateTypes = {'DEV_OPTIONS', 'BATTERY_MODE', 'AUTO_TIME', 'TIMEZONE'};
 
   static Future<List<Map<String, dynamic>>> _mapLegacyEvent(
       String type, Map<String, dynamic> b, String seed) async {

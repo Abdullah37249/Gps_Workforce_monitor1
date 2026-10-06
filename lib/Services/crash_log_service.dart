@@ -1,3 +1,4 @@
+import 'package:get/get.dart';
 import 'wf_api.dart';
 import 'dart:convert';
 import 'package:device_info_plus/device_info_plus.dart';
@@ -47,7 +48,8 @@ class CrashLogService {
         'error_type'   : errorType,
         'error_message': error.length > 3900 ? error.substring(0, 3900) : error,
         'stack_trace'  : shortStack,
-        'screen_name'  : screenName,
+        // v10.10: the screen the employee was on (Work-Force could not tell where an overflow was)
+        'screen_name'  : screenName.isNotEmpty ? screenName : _currentScreen(),
         'crash_time'   : crashTime,
       };
 
@@ -68,6 +70,16 @@ class CrashLogService {
     } catch (e) {
       // Silent fail — crash reporting should never cause another crash
       debugPrint('⚠️ [CrashLog] Failed to post to Oracle (silent): $e');
+    }
+  }
+
+  /// The route on top (GetX), plus the widget that reported the error when Flutter names one.
+  static String _currentScreen() {
+    try {
+      final r = Get.currentRoute;
+      return r.isEmpty ? '' : r;
+    } catch (_) {
+      return '';
     }
   }
 }

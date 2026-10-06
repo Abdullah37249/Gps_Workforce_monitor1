@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 //
 //
 // import 'dart:async';
@@ -54,6 +55,9 @@ void main() {
   runZonedGuarded(() async {
 
     WidgetsFlutterBinding.ensureInitialized();
+    // Portrait only: the screens and pop-ups are designed for a phone held upright
+    // (landscape squeezed dialogs such as "Before you start").
+    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]);
     AppUsage.instance.start(); // "App usage today" card: screen-time measurement
     await ThemeController.instance.init(); // Settings › Appearance (dark mode, text size)
     BootSplash.show(); // branded launch + loading screen while start-up runs
@@ -74,6 +78,9 @@ void main() {
         error: errorDetails.exception.toString(),
         stack: errorDetails.stack.toString(),
         errorType: 'flutter_error',
+        // v10.10: where it happened — route + the widget Flutter names (e.g. "while laying out Row")
+        screenName: '${Get.currentRoute}${errorDetails.context != null ? ' · ${errorDetails.context}' : ''}'
+            '${errorDetails.library != null ? ' · ${errorDetails.library}' : ''}',
       );
     };
     PlatformDispatcher.instance.onError = (error, stack) {

@@ -30,6 +30,7 @@ import 'crm_target_screen.dart';
 import 'crm_visit_screen.dart';
 import 'crm_widgets.dart';
 
+import '../HomeScreenComponents/app_bottom_navbar.dart';
 class CrmHubScreen extends StatefulWidget {
   const CrmHubScreen({super.key});
   @override
@@ -84,6 +85,11 @@ class _CrmHubScreenState extends State<CrmHubScreen> {
       banner: AppBanner(eyebrow: 'CRM', title: 'Leads & customers', subtitle: h == null ? null : 'Today · ${foDay(DateTime.tryParse('${h['today']}') ?? DateTime.now())}',
           leading: const BannerBackButton()),
       onRefresh: _load,
+      // Same bottom bar as the other tabs (CRM is tab 6). Home pops back to the home screen.
+      bottomNavigationBar: AppBottomNavBar(
+        currentIndex: 6,
+        onTap: (_) => Navigator.of(context).popUntil((r) => r.isFirst),
+      ),
       children: [
         if (_error != null)
           AppEmptyState(

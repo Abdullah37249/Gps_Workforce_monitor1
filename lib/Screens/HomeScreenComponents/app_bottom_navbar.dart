@@ -464,75 +464,109 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
         ),
         clipBehavior: Clip.antiAlias,
         padding: const EdgeInsets.only(top: 9, bottom: 9),
-        child: Stack(
-          children: [
-            // v10.10 (audit X): up to 7 tabs are laid out with Expanded slots
-            // (no scroll view), so the bar always fits the real width and the
-            // last tab ("Company") is never clipped; only >7 tabs scroll.
-            if (tabs.length <= 7)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Row(
-                  children: [
-                    for (var i = 0; i < tabs.length; i++)
-                      Expanded(child: _buildTab(i, tabs)),
-                  ],
-                ),
-              )
-            else
-            // Full tab bar — all visible tabs, horizontally scrollable when there are many
-            SingleChildScrollView(
-              controller: _scrollController,
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: [
-                  for (var i = 0; i < tabs.length; i++)
-                    SizedBox(width: slotWidth, child: _buildTab(i, tabs)),
-                ],
-              ),
-            ),
-            // Soft edge hints when more tabs are available
-            if (tabs.length > 7 && _canScrollLeft)
-              Positioned(
-                left: 0, top: 0, bottom: 0,
-                child: IgnorePointer(
-                  child: Container(
-                    width: 28,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.centerLeft, end: Alignment.centerRight,
-                        colors: [_bgColor, _bgColor.withOpacity(0)],
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: const Icon(Icons.chevron_left_rounded, size: 18, color: _mutedIcon),
-                  ),
-                ),
-              ),
-            if (tabs.length > 7 && _canScrollRight)
-              Positioned(
-                right: 0, top: 0, bottom: 0,
-                child: IgnorePointer(
-                  child: Container(
-                    width: 28,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.centerRight, end: Alignment.centerLeft,
-                        colors: [_bgColor, _bgColor.withOpacity(0)],
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: const Icon(Icons.chevron_right_rounded, size: 18, color: _mutedIcon),
-                  ),
-                ),
-              ),
-          ],
+        // Max 5 slots: when more tabs are visible, the first 4 stay and the rest
+        // go into "More" (a sheet) — no scrolling, nothing cut at the edge.
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            children: [
+              if (tabs.length <= 5)
+                for (var i = 0; i < tabs.length; i++) Expanded(child: _buildTab(i, tabs))
+              else ...[
+                for (var i = 0; i < 4; i++) Expanded(child: _buildTab(i, tabs)),
+                Expanded(child: _buildMoreSlot(tabs)),
+              ],
+            ],
+          ),
         ),
         ),
       );
     });
+  }
+
+  // ── "More": the tabs that do not fit (presentation only — same taps) ──
+  Widget _buildMoreSlot(List<_NavTab> tabs) {
+    final overflow = tabs.sublist(4);
+    final current = overflow.where((t) => _allTabs.indexOf(t) == widget.currentIndex).toList();
+    final active = current.isNotEmpty;
+    final badge = overflow.any((t) => t.hasChat)
+        ? (WfTasks.unreadChats.value > 0 ? WfTasks.unreadChats.value : widget.chatBadgeCount)
+        : 0;
+    return _buildSlot(
+      icon: active ? current.first.icon : Icons.grid_view_rounded,
+      activeIcon: active ? current.first.activeIcon : Icons.grid_view_rounded,
+      label: active ? current.first.label : 'More',
+      active: active,
+      onTap: () => _openMoreSheet(tabs),
+      pressIdx: null,
+      badge: badge,
+    );
+  }
+
+  void _openMoreSheet(List<_NavTab> tabs) {
+    HapticFeedback.lightImpact();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF083C32),
+      builder: (sheetCtx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(4, 0, 4, 12),
+                child: Text('More', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white)),
+              ),
+              GridView.count(
+                crossAxisCount: 4,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 0.9,
+                children: [
+                  for (var i = 4; i < tabs.length; i++)
+                    _moreTile(tabs[i], () {
+                      Navigator.of(sheetCtx).pop();
+                      _handleTap(i, tabs);
+                    }),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _moreTile(_NavTab tab, VoidCallback onTap) {
+    final active = _allTabs.indexOf(tab) == widget.currentIndex;
+    final badge = tab.hasChat ? (WfTasks.unreadChats.value > 0 ? WfTasks.unreadChats.value : widget.chatBadgeCount) : 0;
+    return Material(
+      color: active ? _activeBg : Colors.white.withOpacity(0.08),
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Stack(clipBehavior: Clip.none, children: [
+              Icon(active ? tab.activeIcon : tab.icon, size: 24, color: active ? _activeIcon : Colors.white),
+              if (badge > 0) Positioned(top: -4, right: -8, child: _ChatBadge(count: badge)),
+            ]),
+            const SizedBox(height: 6),
+            Text(tab.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: active ? _activeIcon : Colors.white)),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildTab(int visibleIndex, List<_NavTab> tabs) {

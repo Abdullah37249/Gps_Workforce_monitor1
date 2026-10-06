@@ -624,7 +624,7 @@ class _AppButtonState extends State<AppButton> {
       case AppButtonKind.secondary:
         bg = AppColors.cardBg; fg = AppColors.textPrimary; side = BorderSide(color: AppColors.border); break;
       case AppButtonKind.danger:
-        bg = AppColors.error; fg = Colors.white; break;
+        bg = AppColors.isDark ? const Color(0xFFD64545) : AppColors.error; fg = Colors.white; break;
       case AppButtonKind.ghost:
         bg = Colors.transparent; fg = AppColors.tealLight; break;
     }
