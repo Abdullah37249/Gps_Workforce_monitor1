@@ -1,3 +1,4 @@
+import '../Services/power_off_service.dart';
 import '../Services/wf_native_clockout.dart';
 import '../ui/offline_banner.dart';
 import 'dart:async';
@@ -1088,7 +1089,16 @@ class MyTaskHandler extends TaskHandler {
     // the next app open (the server never closes a session by itself)
     unawaited(WfNativeClockOut.flushInBackground());
     unawaited(WfNativeClockOut.sendLocationOnIfBack());
+    // v10.10 (server test): native events (POWER_ON, LOCATION_OFF, AIRPLANE …) and the power-off
+    // record were sent only when the app was opened — the service now sends them about once a minute
+    if (timestamp.difference(_lastDrain).inSeconds >= 60) {
+      _lastDrain = timestamp;
+      unawaited(PowerOffService.checkAndPostPowerOffEvent().then((_) => WfApi.drainNativeOutbox(),
+          onError: (_) => WfApi.drainNativeOutbox()));
+    }
   }
+
+  DateTime _lastDrain = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}
