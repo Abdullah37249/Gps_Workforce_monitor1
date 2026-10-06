@@ -1,0 +1,110 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// wf_native_clockout.dart — v10.10 (phone test, Work-Force): send an AUTOMATIC clock-out made by
+// the native service (shift end, location off, permission revoked, auto time off, overtime end)
+// from the shift foreground service, without waiting for the employee to open the app.
+//
+// Before, the native service only wrote the clock-out into prefs and the app sent it the next
+// time it was opened — the server (which never closes a session by itself) kept the employee
+// "clocked in" meanwhile.
+//
+//   • One clock-out row per clock-in id (the same row the app would make; when the app opens,
+//     its own restore finds the row and does not make a second one — audit H1).
+//   • A break running at that moment ends 1 ms before the clock-out and is sent first.
+//   • The UI still shows the "automatically clocked out" notice at the next open.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../Models/attendanceOut_model.dart';
+import '../Repositories/attendance_out_repository.dart';
+import 'wf_api.dart';
+import 'wf_breaks.dart';
+
+class WfNativeClockOut {
+  WfNativeClockOut._();
+
+  static bool _busy = false;
+
+  static Future<void> flushInBackground() async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      if (!(prefs.getBool('has_critical_event_pending') ?? false)) return;
+
+      Map<String, dynamic> fd = const {};
+      try { fd = Map<String, dynamic>.from(jsonDecode(prefs.getString('fastClockOutData') ?? '{}') as Map); } catch (_) {}
+      final id = '${fd['fast_attendanceId'] ?? ''}'.trim();
+      if (id.isEmpty) return;   // nothing of ours to close (the app handles it when opened)
+
+      final at = WfApi.atUtcOf({'at_utc': prefs.getString('event_at_utc')}) ??
+          DateTime.tryParse(prefs.getString('critical_event_timestamp') ?? '') ??
+          DateTime.now();
+      final reason = prefs.getString('critical_event_reason') ?? '${fd['fast_reason'] ?? 'System Clockout'}';
+
+      final repo = AttendanceOutRepository();
+      if (await repo.getById(id) == null) {
+        try {
+          await WfBreaks.endForClockOut(at: at.subtract(const Duration(milliseconds: 1)));
+          await WfBreaks.syncQueue().timeout(const Duration(seconds: 8));
+        } catch (_) {}
+
+        String totalTime = '00:00:00';
+        final inAt = DateTime.tryParse(prefs.getString('clockInTime') ?? '');
+        if (inAt != null && at.isAfter(inAt)) {
+          final d = at.difference(inAt);
+          String two(int n) => n.toString().padLeft(2, '0');
+          totalTime = '${two(d.inHours)}:${two(d.inMinutes.remainder(60))}:${two(d.inSeconds.remainder(60))}';
+        }
+        final lat = prefs.getDouble('critical_event_latitude');
+        final lng = prefs.getDouble('critical_event_longitude');
+        await repo.add(AttendanceOutModel(
+          attendance_out_id: id,
+          emp_id: '${prefs.get('emp_id') ?? fd['fast_empId'] ?? ''}',
+          total_time: totalTime,
+          total_distance: '0.000',
+          lat_out: (lat ?? 0.0).toString(),   // 0,0 = no position → sent as location null
+          lng_out: (lng ?? 0.0).toString(),
+          address: '',
+          location_name: prefs.getString('selected_location_name') ?? '',
+          reason: reason,
+          attendance_out_time: at.toLocal(),
+          attendance_out_date: at.toLocal(),
+          posted: 0,
+          company_code: prefs.getString('companyCode') ?? prefs.getString('company_code'),
+          attendance_mode: 'offline',   // made by the phone on its own, not a live tap
+          at_utc: at.toUtc().toIso8601String(),
+        ));
+        debugPrint('🤖 [NativeClockOut] $id saved from the background ($reason at $at)');
+      }
+      final r = await repo.syncUnposted();
+      debugPrint('🤖 [NativeClockOut] sync: posted=${r.posted} pending=${r.pending}');
+    } catch (e) {
+      debugPrint('⚠️ [NativeClockOut] $e — the app sends it when opened');
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// v10.10: the native service reported LOCATION_OFF and (after its automatic clock-out) is no
+  /// longer running to see location come back — send LOCATION_ON once it is on again, so the
+  /// server can close the alert.
+  static Future<void> sendLocationOnIfBack() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      if (!(prefs.getBool('wf_loc_off_open') ?? false)) return;
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      final now = DateTime.now();
+      final r = await WfApi.sendEvents([{
+        'type': 'LOCATION_ON', 'at': now, 'seed': 'location-on|${now.millisecondsSinceEpoch ~/ 60000}', 'data': <String, dynamic>{},
+      }]);
+      if (r.statusCode == 200) await prefs.setBool('wf_loc_off_open', false);
+    } catch (_) {}
+  }
+}

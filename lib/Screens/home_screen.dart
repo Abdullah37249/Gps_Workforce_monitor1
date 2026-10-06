@@ -1,3 +1,4 @@
+import '../Services/wf_native_clockout.dart';
 import '../ui/offline_banner.dart';
 import 'dart:async';
 import '../Database/util.dart' show loadEmployeeData;
@@ -470,6 +471,8 @@ class _HomeScreenState extends State<HomeScreen>
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
       WfApi.resetTz();   // v10.5 (audit 6): the employee may have changed the phone's time zone
+      unawaited(WfNativeClockOut.flushInBackground());     // v10.10: a pending automatic clock-out
+      unawaited(WfNativeClockOut.sendLocationOnIfBack());  // v10.10: close an open LOCATION_OFF
       debugPrint('🔄 [HOME] App resumed — re-checking developer options...');
       _checkDeveloperOptions();
       // v10.5: the setup dialog is not shown again on every resume
@@ -1079,6 +1082,10 @@ class MyTaskHandler extends TaskHandler {
   @override
   void onRepeatEvent(DateTime timestamp) {
     unawaited(LocationBulkTracker.instance.backgroundTick());
+    // v10.10: an automatic clock-out made by the native service goes to the server now, not at
+    // the next app open (the server never closes a session by itself)
+    unawaited(WfNativeClockOut.flushInBackground());
+    unawaited(WfNativeClockOut.sendLocationOnIfBack());
   }
 
   @override

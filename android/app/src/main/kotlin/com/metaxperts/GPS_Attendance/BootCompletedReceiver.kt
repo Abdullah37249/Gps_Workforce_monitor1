@@ -53,15 +53,23 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     // Agar nahi kiya (ROM ne block kiya) to last_active_time use karo
                     val alreadySaved = prefs.getString("flutter.pending_power_off", null)
                     if (alreadySaved.isNullOrEmpty()) {
+                        // v10.10 (server test): the REAL shutdown instant — ACTION_SHUTDOWN's saved
+                        // time, else the service's last-alive mark (every 10 s), else the app's
+                        // 60 s checkpoint. Before, the first two were ignored and the event was
+                        // stamped at boot (06:15 for a 06:11 shutdown).
+                        fun anyLong(k: String): Long? = try { (prefs.all[k] as? Number)?.toLong() } catch (_: Exception) { null }
+                        val nowMs = System.currentTimeMillis()
+                        val bootMs = nowMs - android.os.SystemClock.elapsedRealtime()
+                        val candidates = listOfNotNull(anyLong("flutter.pending_shutdown_time"), anyLong("flutter.wf_last_alive_ms"))
+                            .filter { it in (bootMs - 3L * 24 * 3600 * 1000)..bootMs }
+                        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
                         val lastActiveTime = prefs.getString("flutter.last_active_time", null)
-                        val time = if (!lastActiveTime.isNullOrEmpty()) {
-                            lastActiveTime!! // App ka last 60-second checkpoint
-                        } else {
-                            java.text.SimpleDateFormat(
-                                "yyyy-MM-dd'T'HH:mm:ss",
-                                java.util.Locale.US
-                            ).format(java.util.Date())
+                        val time = when {
+                            candidates.isNotEmpty() -> fmt.format(java.util.Date(candidates.max()))
+                            !lastActiveTime.isNullOrEmpty() -> lastActiveTime!!
+                            else -> fmt.format(java.util.Date(bootMs))   // at worst the boot instant, never "now"
                         }
+                        prefs.edit().remove("flutter.pending_shutdown_time").apply()
 
                         val json = """{"emp_id":"$empId","emp_name":"$empName","company_code":"$companyCode","power_off":"yes","event_time":"$time"}"""
 
@@ -71,6 +79,12 @@ class BootCompletedReceiver : BroadcastReceiver() {
                             .commit()
 
                         android.util.Log.d("BootReceiver", "✅ [POWER OFF BACKUP] Saved via BOOT_COMPLETED: $json")
+                        // v10.10: POWER_ON closes the server's POWER_OFF alert (§9.2)
+                        try {
+                            WfNative.enqueueEvent(context, "POWER_ON", org.json.JSONObject().apply {
+                                put("bootAt", WfNative.utcNow())
+                            })
+                        } catch (_: Exception) {}
                     } else {
                         android.util.Log.d("BootReceiver", "ℹ️ [POWER OFF BACKUP] Already saved by ACTION_SHUTDOWN — skipping")
                     }

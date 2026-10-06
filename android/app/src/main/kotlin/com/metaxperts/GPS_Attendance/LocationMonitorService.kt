@@ -580,6 +580,11 @@ class LocationMonitorService : Service() {
             override fun run() {
                 if (isDestroyed) return
                 checkLocationAndPermission()
+                // v10.10: last-alive mark — the shutdown time when ACTION_SHUTDOWN never arrives
+                try {
+                    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                        .putLong("flutter.wf_last_alive_ms", System.currentTimeMillis()).apply()
+                } catch (_: Exception) {}
                 handler.postDelayed(this, CHECK_INTERVAL)
             }
         }
@@ -1838,6 +1843,9 @@ class LocationMonitorService : Service() {
             if (on == lastReportedLocationOn) return
             lastReportedLocationOn = on
             WfNative.enqueueEvent(applicationContext, if (on) "LOCATION_ON" else "LOCATION_OFF", org.json.JSONObject())
+            // v10.10 (server closes LOCATION_OFF on LOCATION_ON): remember an open "off" — after the
+            // automatic clock-out this service stops, so the app sends LOCATION_ON when it is back
+            prefs.edit().putBoolean("flutter.wf_loc_off_open", !on).apply()
         } catch (e: Exception) {
             android.util.Log.w("LocationMonitor", "reportLocationSwitch: ${e.message}")
         }
