@@ -17,6 +17,7 @@ import 'location_view_model.dart';
 import '../Services/battery_consumption_service.dart'; // ✅ NEW
 import '../Services/attendance_sync_service.dart';
 import '../Services/wf_api.dart';
+import '../Services/wf_breaks.dart';
 import '../Services/wf_fresh_fix.dart';
 import '../Services/wf_outbox.dart';
 
@@ -181,6 +182,18 @@ class AttendanceOutViewModel extends GetxController {
 
   // v10.10 (audit H2): no clock-in id on the phone → nothing of ours to close. Never invent an
   // id (UNKWN_/FAST_ orphans reached the server); close the server's own session if we know it.
+  // v10.10 (server test 2): a break running at clock-out ends at the clock-out instant minus 1 ms
+  // and is SENT BEFORE the clock-out. Before, BREAK_END was stamped after the clock-out (when
+  // markClockedOut ran) and arrived after it, so the server closed the session without a break end.
+  Future<void> _endBreakBefore(DateTime clockOutTime) async {
+    try {
+      await WfBreaks.endForClockOut(at: clockOutTime.subtract(const Duration(milliseconds: 1)));
+      await WfBreaks.syncQueue().timeout(const Duration(seconds: 8));
+    } catch (e) {
+      debugPrint('⚠️ [OutVM] break end before clock-out: $e (it stays queued, stamped before the clock-out)');
+    }
+  }
+
   Future<void> _noClockInToClose(SharedPreferences prefs, String reason) async {
     debugPrint('⚠️ [OutVM] clock-out ($reason) with no clock-in id — nothing local to close');
     final sessionId = prefs.getString(WfApi.kSessionId);
@@ -255,6 +268,7 @@ class AttendanceOutViewModel extends GetxController {
     }
     _outInProgress.add(attendanceOutId);
     try {
+    await _endBreakBefore(outTime);
 
     // ✅ Battery consumption tracking
     final int batteryUsed = await BatteryConsumptionService.getBatteryUsed();
@@ -399,6 +413,7 @@ class AttendanceOutViewModel extends GetxController {
       return;
     }
     _outInProgress.add(attendanceOutId);   // until the row exists (then the DB check covers it)
+    await _endBreakBefore(clockOutTime);
 
     final String? resolvedClockInStr = clockInTimeStr ?? prefs.getString(_keyClockInTime);
     String totalTime = '00:00:00';
