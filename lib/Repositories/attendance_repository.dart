@@ -436,6 +436,9 @@ class AttendanceRepository {
     } catch (_) {}
     if (outcome == _InPostOutcome.success) {
       await markAsPosted(id);
+      // v10.10: the server's 200 for this exact record IS the confirmation — mark it verified, or
+      // the clock-out sync dialog listed an accepted clock-in as "Pending" (seen on a test phone)
+      try { await _dbHelper.markVerified(DBHelper.attendanceTable, 'attendance_in_id', id); } catch (_) {}
       await deleteSelfie(id);
     }
     return ClockInPostResult(ok: outcome == _InPostOutcome.success, rejected: outcome == _InPostOutcome.rejected,
