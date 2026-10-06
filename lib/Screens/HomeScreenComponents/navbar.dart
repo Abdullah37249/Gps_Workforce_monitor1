@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -60,6 +61,29 @@ class _NavbarState extends State<Navbar> {
 
   // ── Sync loading state ───────────────────────────────────────────────────
   bool _isSyncing = false;
+
+  // v10.10: the sync pill's dot is amber while the phone has no connection (it was always green)
+  bool _online = true;
+  StreamSubscription<List<ConnectivityResult>>? _netSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _netSub = Connectivity().onConnectivityChanged.listen((r) {
+      final on = r.any((x) => x != ConnectivityResult.none);
+      if (mounted && on != _online) setState(() => _online = on);
+    });
+    Connectivity().checkConnectivity().then((r) {
+      final on = r.any((x) => x != ConnectivityResult.none);
+      if (mounted && on != _online) setState(() => _online = on);
+    });
+  }
+
+  @override
+  void dispose() {
+    _netSub?.cancel();
+    super.dispose();
+  }
 
   // ── Greeting based on time ───────────────────────────────────────────────
   String get _greeting {
@@ -220,13 +244,13 @@ class _NavbarState extends State<Navbar> {
                 Container(
                   width: 8, height: 8,
                   decoration: BoxDecoration(
-                    color: _isSyncing ? const Color(0xFF93C5FD) : const Color(0xFF6EE7B7),
+                    color: _isSyncing ? const Color(0xFF93C5FD) : (_online ? const Color(0xFF6EE7B7) : const Color(0xFFFBBF24)),
                     shape: BoxShape.circle,
                   ),
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  _isSyncing ? 'Syncing…' : (lv.isEmpty ? 'Sync now' : 'Verified $lv'),
+                  _isSyncing ? 'Syncing…' : (!_online ? 'Offline' : (lv.isEmpty ? 'Sync now' : 'Verified $lv')),
                   style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(width: 8),

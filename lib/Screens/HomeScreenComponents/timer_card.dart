@@ -123,6 +123,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // setState() the whole card (and Obx rebuilt it a second time) every second
   final RxString _elapsedRx = '00:00:00'.obs;
   Timer? _wallClockTimer;
+  bool _onBreak = false;   // v10.10: the status chip says "On break" during a break
 
   double _currentDistance = 0.0;
   int _notificationId = 0;
@@ -154,8 +155,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     // v10.10 (found on a Samsung A17): when not clocked in the card shows the current time and the
     // shift ring — refreshed here, since the per-second tick only runs during a shift (H11)
-    _wallClockTimer = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (mounted && !attendanceViewModel.isClockedIn.value) setState(() {});
+    _wallClockTimer = Timer.periodic(const Duration(seconds: 20), (_) async {
+      if (!mounted) return;
+      if (!attendanceViewModel.isClockedIn.value) { setState(() {}); return; }
+      final p = await SharedPreferences.getInstance();
+      final b = p.getBool('isOnBreak') ?? false;
+      if (mounted && b != _onBreak) setState(() => _onBreak = b);
     });
 
     _initializeUrgentNotifications();
@@ -3089,7 +3094,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     final endStr = DateFormat('hh:mm a').format(endTime);
     final shift = shiftInfo['shift'];
     final overtime = shiftInfo['over_time'].toLowerCase() == 'yes'
-        ? ' (Overtime allowed)'
+        ? ' · overtime allowed'   // v10.10: was " (Overtime allowed)" inside the shift's own brackets
         : '';
 
     if (!context.mounted) return false;
@@ -3705,12 +3710,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                 height: 7,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
-                                  color: isClockedIn ? _ccGreen : Colors.white.withOpacity(0.55),
+                                  color: isClockedIn ? (_onBreak ? const Color(0xFFFBBF24) : _ccGreen) : Colors.white.withOpacity(0.55),
                                 ),
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                isClockedIn ? 'Clocked in' : 'Not clocked in',
+                                isClockedIn ? (_onBreak ? 'On break' : 'Clocked in') : 'Not clocked in',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,

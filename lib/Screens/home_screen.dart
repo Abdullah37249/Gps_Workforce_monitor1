@@ -341,12 +341,9 @@ class _RequirementTile extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          const Icon(
-            Icons.check_circle_rounded,
-            color: AppColors.greenDot,
-            size: 18,
-          ),
+          // v10.10: no green tick — this is a list of requirements, not a check result (a tick on
+          // "Internet connection is active" showed while the phone was offline). The real checks
+          // run in the clock-in checklist.
         ],
       ),
     );
@@ -484,6 +481,11 @@ class _HomeScreenState extends State<HomeScreen>
     // Shown once per app launch: not again when Home re-opens or the app comes
     // back from the background during the same run.
     if (AppSetupDialog.shownThisLaunch) return;
+    if (!mounted) return;
+    // v10.10: acknowledged once ("I Understand" / "Later") → not shown on every start any more.
+    // The flag was saved but never read.
+    final prefsAck = await SharedPreferences.getInstance();
+    if (prefsAck.getBool(AppSetupDialog.prefSetupDialogAcknowledged) ?? false) return;
     if (!mounted) return;
 
     // ✅ Check if dialog is currently showing

@@ -324,8 +324,8 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(widget.forClockOut ? 'Before you clock out' : 'Attendance sync',
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: _textPri)),
+                    maxLines: 2, overflow: TextOverflow.ellipsis,   // v10.10: was cut to "Before you clock…"
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: _textPri)),
                 Text('All pending records • today\'s synced records',
                     style: TextStyle(fontSize: 11.5, color: _textSec)),
               ],
