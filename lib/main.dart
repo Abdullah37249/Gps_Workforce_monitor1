@@ -1,3 +1,5 @@
+import 'dart:ui' show DartPluginRegistrant;
+import 'Services/wf_native_clockout.dart';
 import 'package:flutter/services.dart';
 //
 //
@@ -367,3 +369,20 @@ class MyApp extends StatelessWidget {
 // v10.5 (audit MEDIUM): the setup dialog is shown by Home only (once per app start); this
 // observer showed a second copy on top of it.
 class AppLifecycleObserver extends NavigatorObserver {}
+
+
+/// v10.10: run by a headless Flutter engine that the native services start after an automatic
+/// clock-out when neither the app nor the shift service is running (WfNative.sendPendingClockOut).
+@pragma('vm:entry-point')
+Future<void> nativeClockOutEntry() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  try {
+    await WfIds.load();
+    await WfNetwork.load();
+    await WfNativeClockOut.flushInBackground();
+    await WfApi.drainNativeOutbox();
+  } catch (e) {
+    debugPrint('⚠️ [NativeClockOut] headless send: $e');
+  }
+}

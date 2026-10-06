@@ -1228,8 +1228,13 @@ class LocationMonitorService : Service() {
             }
         }
 
-        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
-        stopSelf()
+        // v10.10: send it now (headless Flutter if nothing else runs); the service stays in the
+        // foreground 30 s more so Android keeps the process alive while it is sent
+        WfNative.sendPendingClockOut(applicationContext)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+            stopSelf()
+        }, 30_000)
     }
 
     // ══════════════════════════════════════════════════════════════════════════

@@ -177,4 +177,34 @@ object WfNative {
             true
         }
     }
+
+    // ── v10.10: send an automatic clock-out NOW, even with no Flutter running ────────────────────
+    // The native services make the clock-out (shift end, location off, overtime end …) but only Dart
+    // can send it (token, clientRef, queue). If neither the app nor the shift service is running, a
+    // short-lived headless Flutter engine runs `nativeClockOutEntry` (main.dart), which sends it and
+    // the native event queue, then the engine is destroyed.
+    private var headless: io.flutter.embedding.engine.FlutterEngine? = null
+
+    fun sendPendingClockOut(ctx: Context) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            try {
+                if (headless != null) return@post
+                val app = ctx.applicationContext
+                val loader = io.flutter.FlutterInjector.instance().flutterLoader()
+                if (!loader.initialized()) loader.startInitialization(app)
+                loader.ensureInitializationComplete(app, null)
+                val engine = io.flutter.embedding.engine.FlutterEngine(app)
+                headless = engine
+                engine.dartExecutor.executeDartEntrypoint(
+                    io.flutter.embedding.engine.dart.DartExecutor.DartEntrypoint(loader.findAppBundlePath(), "nativeClockOutEntry"))
+                Log.d(TAG, "🚀 headless engine started to send the automatic clock-out")
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    try { engine.destroy() } catch (_: Exception) {}
+                    headless = null
+                }, 60_000)
+            } catch (e: Exception) {
+                Log.w(TAG, "headless send not started: ${e.message} — sent at the next app open")
+            }
+        }
+    }
 }
