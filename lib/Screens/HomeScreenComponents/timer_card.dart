@@ -122,6 +122,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // v10.10 (audit H11): the running time is its own small listenable — the 1-second tick used to
   // setState() the whole card (and Obx rebuilt it a second time) every second
   final RxString _elapsedRx = '00:00:00'.obs;
+  Timer? _wallClockTimer;
 
   double _currentDistance = 0.0;
   int _notificationId = 0;
@@ -151,6 +152,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     super.initState();
     // v9.1: registered once in main.dart; never a second, route-bound copy
     WidgetsBinding.instance.addObserver(this);
+    // v10.10 (found on a Samsung A17): when not clocked in the card shows the current time and the
+    // shift ring — refreshed here, since the per-second tick only runs during a shift (H11)
+    _wallClockTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted && !attendanceViewModel.isClockedIn.value) setState(() {});
+    });
 
     _initializeUrgentNotifications();
     _initializeFromPersistentState();
@@ -182,6 +188,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _wallClockTimer?.cancel();
     _localBackupTimer?.cancel();
     _autoSyncTimer?.cancel();
     _connectivitySubscription?.cancel();
@@ -1833,25 +1840,14 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // for a very long time instead of failing — this is the main cause of
       // the "Clock In" spinner getting stuck for 30-40+ minutes on iOS.
       // We now cap the wait and fall back to the last known position.
-      Position currentPosition;
-      try {
-        currentPosition = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 15),
-          ),
-        );
-      } on TimeoutException {
-        debugPrint(
-            '⏱️ [GEOFENCE] getCurrentPosition timed out after 15s — trying last known position');
-        final Position? lastPos = await Geolocator.getLastKnownPosition();
-        if (lastPos == null) {
-          debugPrint(
-              '❌ [GEOFENCE] No last known position available — failing geofence check');
-          return false;
-        }
-        currentPosition = lastPos;
+      // v10.10 (audit S1, found on a Samsung A17): the same fresh fix as the GPS step — never the
+      // last-known position (wrong place, and none at all offline, which failed the check)
+      final Position? fresh = await WfFreshFix.get(wait: const Duration(seconds: 15));
+      if (fresh == null) {
+        debugPrint('❌ [GEOFENCE] no fresh GPS fix — cannot judge the place');
+        return false;
       }
+      final Position currentPosition = fresh;
 
       final double distanceInMeters = Geolocator.distanceBetween(
         currentPosition.latitude,
