@@ -71,7 +71,6 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   // ── Design tokens ──────────────────────────────────────────────────────
   static Color get _bgPage => AppColors.surface;
   static Color get _teal => AppColors.tealLight;
-  static Color get _tealDark => AppColors.tealLight;
 
   // ── State ──────────────────────────────────────────────────────────────
   List<Map<String, dynamic>> _routes = [];
@@ -551,8 +550,6 @@ class _RouteCard extends StatelessWidget {
     required this.totalWaypoints,
   });
 
-  static Color get _teal => AppColors.tealLight;
-  static Color get _tealDark => AppColors.tealLight;
 
   @override
   Widget build(BuildContext context) {

@@ -42,7 +42,6 @@ class AttendanceViewModel extends GetxController {
   bool _clockInBusy = false;     // re-entrancy guard for clockIn()
 
   int _serialCounter = 1;
-  String _currentMonth = DateFormat('MMM').format(DateTime.now());
 
   final Map<String, Uint8List> _uploadBytesCache = {};
 

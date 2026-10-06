@@ -42,7 +42,6 @@ class RouteStatus {
 
 /// Pure helper class — no state, just static math.
 class RouteStatusHelper {
-  static const Distance _distCalc = Distance();
 
   /// Returns the on-route / off-route status for [userLocation] against
   /// the given [polyline].

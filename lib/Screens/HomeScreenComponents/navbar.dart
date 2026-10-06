@@ -1,14 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import '../../ViewModels/attendance_view_model.dart';           // adjust path if needed
-import '../../ViewModels/attendance_out_view_model.dart';       // adjust path if needed
 import '../../ViewModels/location_tracker_bulk_viewmodel.dart'; // adjust path if needed
 // ← [ADD]
-import '../../Services/sync_report_service.dart';               // ← [ADD]
 
 import '../attendance_sync_dialog_screen.dart';
 import '../notifications_inbox_screen.dart' show NotificationBell;
@@ -17,9 +13,7 @@ import 'package:intl/intl.dart';
 import '../../Database/util.dart' show emp_id, emp_job;
 import '../../ui/app_ui.dart';
 import '../../AppColors.dart';
-import '../../Services/wf_server.dart';
 
-import '../../ui/app_toast.dart';
 // ── StatefulWidget so we can show loading spinner on the button ──────────────
 class Navbar extends StatefulWidget implements PreferredSizeWidget {
   final String userName;
@@ -113,74 +107,6 @@ class _NavbarState extends State<Navbar> {
       debugPrint('❌ [Navbar] Sync dialog error: $e');
     } finally {
       if (mounted) setState(() => _isSyncing = false);
-    }
-  }
-
-  // Legacy silent sync (no longer wired to the button; kept for reference).
-  Future<void> _onSyncTapLegacy() async {
-    if (_isSyncing) return; // double-tap guard
-    setState(() => _isSyncing = true);
-
-    // ── Step 1: Real internet check via Socket ────────────────────────────
-    bool isOnline = false;
-    try {
-      final Socket socket = await Socket.connect(
-        WfServer.host,
-        443,
-        timeout: const Duration(seconds: 3),
-      );
-      socket.destroy();
-      isOnline = true;
-    } catch (_) {
-      isOnline = false;
-    }
-
-    if (!isOnline) {
-      setState(() => _isSyncing = false);
-      AppToast.show('No internet — sync not possible', tone: AppToast.toneFrom(color: Colors.orange.shade700));
-      debugPrint('🌐 [Navbar] Sync skipped — no internet');
-      return;
-    }
-
-    // ── [ADD] Snapshot BEFORE sync ────────────────────────────────────────
-    final syncSnapshot = await SyncReportService.captureSnapshot();
-
-    // ── Step 2: Real sync ─────────────────────────────────────────────────
-    bool success = false;
-    int gpsSynced = 0;
-    try {
-      if (Get.isRegistered<AttendanceViewModel>()) {
-        await Get.find<AttendanceViewModel>().syncUnposted();
-      }
-      if (Get.isRegistered<AttendanceOutViewModel>()) {
-        await Get.find<AttendanceOutViewModel>().syncUnposted();
-      }
-      gpsSynced = await LocationBulkTracker.instance.syncPendingRecords();
-      success = true;
-      debugPrint('✅ [Navbar] Sync done | GPS: $gpsSynced');
-    } catch (e) {
-      success = false;
-      debugPrint('❌ [Navbar] Sync error: $e');
-    }
-
-    setState(() => _isSyncing = false);
-
-    // ── [ADD] Post sync report (only on success) ──────────────────────────
-    if (success) {
-      unawaited(SyncReportService.postReport(
-        syncType: 'Manual',
-        beforeCounts: syncSnapshot,
-      ));
-    }
-
-    // ── Step 3: Show result ONLY after actual POST ────────────────────────
-    if (success) {
-      final String msg = gpsSynced > 0
-          ? 'All data synced ($gpsSynced GPS records)'
-          : 'All data synced successfully';
-      AppToast.show(msg, tone: AppToast.toneFrom(color: const Color(0xFF1F9D78)));
-    } else {
-      AppToast.show('Sync failed — please try again', tone: AppToast.toneFrom(color: Colors.red.shade700));
     }
   }
 

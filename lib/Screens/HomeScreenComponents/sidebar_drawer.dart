@@ -405,15 +405,6 @@ class _AppDrawerState extends State<AppDrawer>
 
 
 
-  // White grouped card for one menu section.
-  Widget _sectionCard(List<Widget> children) => Column(children: children);
-
-  Widget _rowDivider() => const SizedBox.shrink();
-
-  Widget _groupDivider() => Padding(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 2),
-        child: Container(height: 1, color: AppColors.subtleLine),
-      );
 
   // ── Section label ─────────────────────────────────────────────────────────
   Widget _buildSectionHeader(String title) {

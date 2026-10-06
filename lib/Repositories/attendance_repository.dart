@@ -234,13 +234,6 @@ class AttendanceRepository {
     }
   }
 
-  // ─────────────────────────────────────────────────────────────────────────
-  // Oracle UTL_RAW.CAST_TO_RAW limit = 32 767 bytes.
-  // Base64 inflates by ~33 %, so raw bytes must stay under 24 500 bytes
-  // ─────────────────────────────────────────────────────────────────────────
-  static const int _maxApiBytes = 22000;
-  static const int _maxBase64Chars = 24000;
-
   // ─────────────────────────────────────────────
   // READ – all records
   // ─────────────────────────────────────────────

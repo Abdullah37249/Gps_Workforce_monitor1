@@ -214,7 +214,6 @@ class _LunchBreakTab extends StatelessWidget {
   final BreakViewModel vm;
   const _LunchBreakTab({required this.vm});
 
-  static const Color _tealDark  = Color(0xFF0C5143);
 
   // ── Calculate allowed duration from "12:00 PM - 3:00 PM" type string ──────
   String _calculateAllowedDuration(String scheduleInfo) {

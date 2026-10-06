@@ -267,7 +267,7 @@ class _SyncStatusCardState extends State<SyncStatusCard>
       final bool syncing = c.isSyncing.value;
       final int total    = c.attTotal.value;
       final int synced   = c.attSynced.value;
-      final int verified = c.attVerified.value;
+      c.attVerified.value; // read to keep this Obx subscribed to attVerified
       final int pending  = c.attPending.value;
       final int failed   = c.attFailed.value;
       final int pct      = c.attPercent;

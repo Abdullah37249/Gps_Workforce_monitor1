@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:device_info_plus/device_info_plus.dart';
 import '../../Models/LoginModels/login_models.dart';
 
 import '../../Services/remote_config_service.dart';
@@ -35,7 +34,6 @@ class LoginRepository extends GetxService {
   static const String prefCachedLeaveReports = 'cached_leave_reports';
   static const String currentAppVersion = "2.5";
 
-  final DeviceInfoPlugin _deviceInfo = DeviceInfoPlugin();
 
   // ─────────────────────────────────────────────────────────────────────────
   // OFFLINE PREFETCH — Customers + Visits + Followups + Settings
@@ -149,21 +147,6 @@ class LoginRepository extends GetxService {
   // ─────────────────────────────────────────────────────────────────────────
 
 
-
-  Future<String> _getDeviceModel() async {
-    try {
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        final androidInfo = await _deviceInfo.androidInfo;
-        return androidInfo.model;
-      } else if (defaultTargetPlatform == TargetPlatform.iOS) {
-        final iosInfo = await _deviceInfo.iosInfo;
-        return iosInfo.model;
-      }
-    } catch (e) {
-      debugPrint('⚠️ Could not get device model: $e');
-    }
-    return 'unknown';
-  }
 
   // ─────────────────────────────────────────────────────────────────────────
   // DEVICE TOKEN — Single Device Login

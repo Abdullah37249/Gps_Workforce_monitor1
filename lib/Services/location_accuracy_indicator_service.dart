@@ -31,9 +31,6 @@ class _LocationAccuracyIndicatorState extends State<LocationAccuracyIndicator>
   late Animation<double>   _pulseAnim;
 
   // ── Design constants (matched to TimerCard theme) ────────────────────────────
-  static const Color _bg          = Color(0xFF0B6B57);  // same as _timerBox
-  static const Color _labelClr    = Color(0xFF3DAF93);  // same as TimerCard
-  static const Color _barInactive = Color(0xFF0B6B57);  // divider tone
 
   static const Color _clrExcellent = Color(0xFF6EE7B7); // green
   static const Color _clrGood      = Color(0xFF5EE0B5); // light green

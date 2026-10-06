@@ -389,11 +389,4 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
       ),
     );
   }
-
-  Widget _divider() => Divider(
-    height: 1,
-    indent: 14,
-    endIndent: 14,
-    color: AppColors.divider.withOpacity(0.6),
-  );
 }

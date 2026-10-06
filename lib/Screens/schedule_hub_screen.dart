@@ -38,7 +38,6 @@ class ScheduleHubScreen extends StatefulWidget {
 class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
   static Color get _teal => AppColors.tealLight;
   static Color get _tealDark => AppColors.tealLight;
-  static Color get _pillBg => AppColors.warningBg;
 
   // ✅ GPS-accuracy tolerance for rectangle/polygon geofence checks (meters)
   static const double _geofenceBufferMeters = 10.0;
@@ -274,31 +273,6 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
   String _getLocationTitle(Map<String, dynamic> r) =>
       (r['LOCATION_NAME'] ?? r['location_name'] ??
           r['BUILDING_OFFICE'] ?? r['building_office'] ?? 'Location').toString();
-
-  String _getLocationStatus(Map<String, dynamic> r) {
-    final scheduleNo = _getScheduleNo(r);
-
-    // ✅ Check cache using SCHEDULE_NO
-    if (_statusCache.containsKey(scheduleNo)) {
-      final statusData = _statusCache[scheduleNo]!;
-      final completeAction = statusData['complete_action'] ?? '';
-      final startAction = statusData['start_action'] ?? '';
-
-      if (completeAction == 'COMPLETED' || completeAction == 'Y') {
-        return 'Completed';
-      } else if (startAction == 'STARTED' || startAction == 'Y') {
-        return 'Started';
-      }
-    }
-
-    // Fallback: check local status
-    final actionStatus = r['_local_status'] ?? _savedStatus[_getScheduleNo(r)];
-    if (actionStatus != null) {
-      return actionStatus.toString();
-    }
-
-    return 'Pending';
-  }
 
   // ---------- NEW helper to expose NOTES field to UI ----------
   String _getLocationNotes(Map<String, dynamic> r) =>
@@ -1253,15 +1227,10 @@ class _LocationCard extends StatelessWidget {
     this.onCompleteTap,
   });
 
-  static Color get _teal => AppColors.tealLight;
-  static Color get _tealDark => AppColors.tealLight;
 
   @override
   Widget build(BuildContext context) {
     final statusLower = status.toLowerCase();
-    final isApproved = statusLower == 'approved';
-    final isStarted = statusLower == 'started';
-    final isCompleted = statusLower == 'completed';
 
     Color statusBg;
     Color statusFg;

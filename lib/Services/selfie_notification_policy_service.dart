@@ -637,7 +637,6 @@ class SelfieNotificationPolicyService extends GetxService {
         break;
       }
 
-      final int remaining = count - seqNum;
       const String title  = 'Attendance Selfie';
       const String body   = 'Your shift has ended. Please take your selfie.';
 
@@ -1498,20 +1497,6 @@ class SelfieNotificationPolicyService extends GetxService {
     }
   }
 
-  // ── Safe SharedPreferences reader (tries multiple key variants) ───────────
-  String _safePrefsAny(SharedPreferences prefs, List<String> keys) {
-    for (final k in keys) {
-      try {
-        final v = prefs.get(k);
-        if (v != null) {
-          final s = v.toString().trim();
-          if (s.isNotEmpty) return s;
-        }
-      } catch (_) {}
-    }
-    return '';
-  }
-
   // ══════════════════════════════════════════════════════════════════════════
   // HELPERS
   // ══════════════════════════════════════════════════════════════════════════
@@ -1563,28 +1548,6 @@ class SelfieNotificationPolicyService extends GetxService {
 
     debugPrint('⚠️ [$_TAG] Cannot parse grace time "$raw" — defaulting to 0');
     return 0;
-  }
-
-  /// Converts "HH:MM", "HH:MM:SS", "hh:mm a" etc. to DateTime today.
-  DateTime? _parseTimeToToday(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return null;
-    try {
-      final String upper   = raw.trim().toUpperCase();
-      final bool   isPM    = upper.contains('PM');
-      final bool   isAM    = upper.contains('AM');
-      final String cleaned = upper.replaceAll('PM', '').replaceAll('AM', '').trim();
-      final parts          = cleaned.split(':');
-      if (parts.length < 2) return null;
-      int  hour   = int.tryParse(parts[0].trim()) ?? 0;
-      final int min = int.tryParse(parts[1].trim().split(RegExp(r'\s+'))[0]) ?? 0;
-      if (isPM && hour != 12) hour += 12;
-      if (isAM && hour == 12) hour  = 0;
-      final now = DateTime.now();
-      return DateTime(now.year, now.month, now.day, hour, min, 0);
-    } catch (e) {
-      debugPrint('⚠️ [$_TAG] _parseTimeToToday error: $e  raw="$raw"');
-      return null;
-    }
   }
 
   /// Case-insensitive field picker

@@ -155,7 +155,6 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
   int get _total   => _sessions.length;
   int get _synced  => _sessions.where((s) => s.isConfirmed).length;
   int get _pending => _total - _synced;
-  int get _failed  => _sessions.where((s) => s.status == RecordSync.failed).length; // internal only
   int get _pct     => _total == 0 ? 100 : ((_synced * 100) / _total).round();
 
   // ── Sync ──────────────────────────────────────────────────────────────────

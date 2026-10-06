@@ -49,14 +49,13 @@ class _Waypoint {
   final LatLng position;
   final String name;
   final String address;
-  bool         visited;
+  bool         visited = false;
 
   _Waypoint({
     required this.index,
     required this.position,
     required this.name,
     required this.address,
-    this.visited = false,
   });
 
   factory _Waypoint.fromJson(Map<String, dynamic> j, int idx) {
@@ -133,9 +132,7 @@ class _NavigationScreenState extends State<NavigationScreen>
 
   // ── Tokens ────────────────────────────────────────────────────────────────
   static Color get _teal => AppColors.tealLight;
-  static Color get _tealDark => AppColors.tealLight;
   static Color get _navBlue => AppColors.tealLight; // brand teal (was Google blue)
-  static const _bgDark    = Color(0xFF1A1A2E);
 
   // ── Controllers ───────────────────────────────────────────────────────────
   final MapController        _mapCtrl      = MapController();
@@ -145,7 +142,6 @@ class _NavigationScreenState extends State<NavigationScreen>
   // ── Route data ────────────────────────────────────────────────────────────
   late LatLng  _origin;
   late LatLng  _destination;
-  late Color   _routeColor;
   late String  _routeName;
   late String  _routeId;
   late String  _travelMode;
@@ -156,7 +152,6 @@ class _NavigationScreenState extends State<NavigationScreen>
 
   // ── Waypoints ─────────────────────────────────────────────────────────────
   List<_Waypoint> _waypoints = [];
-  int _currentStopIndex = 0;           // 0 = heading to first waypoint/dest
 
   // ── Polyline / routing ────────────────────────────────────────────────────
   List<LatLng>    _polylinePoints  = [];
@@ -267,7 +262,6 @@ class _NavigationScreenState extends State<NavigationScreen>
       _asDouble(r['DEST_LAT'] ?? r['dest_lat']),
       _asDouble(r['DEST_LNG'] ?? r['dest_lng']),
     );
-    _routeColor     = _hexColor(r['ROUTE_COLOR']?.toString() ?? '#1A73E8');
     _routeName      = (r['ROUTE_NAME']     ?? r['route_name']     ?? 'Navigation').toString();
     _routeId        = (r['ROUTE_ID']       ?? r['route_id']       ?? '').toString();
     _travelMode     = (r['TRAVEL_MODE']    ?? r['travel_mode']    ?? 'DRIVING').toString();
@@ -299,14 +293,6 @@ class _NavigationScreenState extends State<NavigationScreen>
 
   double _asDouble(dynamic v) =>
       double.tryParse(v?.toString() ?? '') ?? 0.0;
-
-  Color _hexColor(String hex) {
-    try {
-      return Color(int.parse('FF${hex.replaceAll('#', '')}', radix: 16));
-    } catch (_) {
-      return _navBlue;
-    }
-  }
 
   // ── Location permission + stream ─────────────────────────────────────────
   Future<void> _requestLocationAndListen() async {
@@ -625,13 +611,6 @@ class _NavigationScreenState extends State<NavigationScreen>
     if (step == null) return _destAddress.isNotEmpty ? _destAddress : 'Destination';
     if (step.streetName.isNotEmpty) return step.streetName;
     // fallback to next waypoint name
-    final remaining = _waypoints.where((w) => !w.visited).toList();
-    if (remaining.isNotEmpty) return remaining.first.name;
-    return _destAddress.isNotEmpty ? _destAddress : 'Destination';
-  }
-
-  // ── Next stop label (for backwards compat) ────────────────────────────────
-  String get _nextStopLabel {
     final remaining = _waypoints.where((w) => !w.visited).toList();
     if (remaining.isNotEmpty) return remaining.first.name;
     return _destAddress.isNotEmpty ? _destAddress : 'Destination';
@@ -1529,29 +1508,6 @@ class _UserLocationMarker extends StatelessWidget {
 // UI Components
 // ═════════════════════════════════════════════════════════════════════════════
 
-class _NavBtn extends StatelessWidget {
-  final IconData    icon;
-  final VoidCallback onTap;
-  const _NavBtn({required this.icon, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 40, height: 40,
-        decoration: BoxDecoration(
-          color: Colors.black.withOpacity(0.55),
-          shape: BoxShape.circle,
-          border: Border.all(
-              color: Colors.white.withOpacity(0.20), width: 1),
-        ),
-        child: Icon(icon, color: Colors.white, size: 18),
-      ),
-    );
-  }
-}
-
 // map-app style white circular button
 class _GmapsCircleBtn extends StatelessWidget {
   final IconData     icon;
@@ -1581,37 +1537,6 @@ class _GmapsCircleBtn extends StatelessWidget {
           ],
         ),
         child: Icon(icon, color: iconColor, size: 22),
-      ),
-    );
-  }
-}
-
-class _SideBtn extends StatelessWidget {
-  final IconData     icon;
-  final VoidCallback onTap;
-  final Color?       _color;
-  Color get color => _color ?? AppColors.textPrimary;
-  const _SideBtn({required this.icon, required this.onTap,
-    Color? color}) : _color = color;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 44, height: 44,
-        decoration: BoxDecoration(
-          color: AppColors.cardBg,
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.18),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Icon(icon, color: color, size: 20),
       ),
     );
   }
@@ -1821,41 +1746,3 @@ class _ActionButton extends StatelessWidget {
   }
 }
 
-class _IconActionButton extends StatelessWidget {
-  final IconData      icon;
-  final Color         color;
-  final VoidCallback? onTap;
-  const _IconActionButton({
-    required this.icon,
-    required this.color,
-    this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final active = onTap != null;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 50, height: 50,
-        decoration: BoxDecoration(
-          color: active
-              ? color.withOpacity(0.10)
-              : AppColors.neutralBg,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: active
-                ? color.withOpacity(0.30)
-                : AppColors.divider,
-            width: 1.5,
-          ),
-        ),
-        child: Icon(
-          icon,
-          color: active ? color : AppColors.textMuted,
-          size: 22,
-        ),
-      ),
-    );
-  }
-}

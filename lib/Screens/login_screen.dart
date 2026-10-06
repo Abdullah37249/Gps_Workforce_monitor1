@@ -402,23 +402,6 @@ class _LoginScreenState extends State<LoginScreen>
     ));
   }
 
-  Widget _brandMark() {
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Container(
-        width: 34, height: 34,
-        decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.12),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFF8FE3C6).withOpacity(0.55)),
-        ),
-        child: const Icon(Icons.radar_rounded, color: Color(0xFF8FE3C6), size: 18),
-      ),
-      const SizedBox(width: 8),
-      const Text('GPS Workforce Monitor',
-          style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
-    ]);
-  }
-
   // ── Phone Layout ──────────────────────────────────────────────────────────
 
   // ── Tablet Layout ─────────────────────────────────────────────────────────

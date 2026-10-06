@@ -406,8 +406,7 @@ class AttendanceSyncService {
   /// Asks the server which of the locally-synced IDs it actually holds.
   /// Found → verified_at stamped (+ server time). Not found → posted=0 again.
   /// Returns (verified, requeued). Never deletes anything.
-  DateTime? _lastPostSeen;
-
+  ///
   /// [syncType] is what the server's sync report will show ('Auto'/'Manual').
   /// Every successful verification posts one report row whose sync_time is
   /// exactly the "Verified" time shown in the app.

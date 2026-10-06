@@ -40,7 +40,6 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
 
   // ── Design Tokens ──────────────────────────────────────────────────────
   // Dark floating bar — same teal gradient as the clock card.
-  static const _bgColor    = Color(0xFF0A5F4D); // edge-fade colour
   static const _activeBg   = Color(0xFFDDF0E9); // selected pill (clock-in button tone)
   static const _mutedIcon  = Color(0xB3FFFFFF); // white 70 %
   static const _activeIcon = Color(0xFF0B4F42);
@@ -85,7 +84,6 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
   late final List<AnimationController> _pressControllers;
   late final List<Animation<double>>   _pressAnimations;
   late final List<AnimationController> _bubbleControllers;
-  late final List<Animation<double>>   _bubbleAnimations;
 
   // ── Scroll state ──────────────────────────────────────────────────────
   final ScrollController _scrollController = ScrollController();
@@ -117,13 +115,6 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
         value: i == widget.currentIndex ? 1.0 : 0.0,
       ),
     );
-    _bubbleAnimations = _bubbleControllers
-        .map((c) => CurvedAnimation(
-      parent: c,
-      curve: Curves.easeOutBack,
-      reverseCurve: Curves.easeInCubic,
-    ))
-        .toList();
 
     _scrollController.addListener(_onScroll);
     // Evaluate the edge hints once the bar has laid out (presentation only)
@@ -443,8 +434,6 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     return Obx(() {
       final tabs = _visibleTabs(loginVM.isTimekeeper.value, loginVM.isCrmEnabled.value, loginVM.isShopVisitEnabled.value);
       // Up to 7 tabs fit on screen (labels scale down); more than that scroll as before.
-      // v10.10 (audit X): slotWidth now only applies to the scrolling (>7) layout.
-      const double slotWidth = 62;
 
       return Container(
         color: Colors.transparent,

@@ -101,7 +101,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
   // ── Battery ────────────────────────────────────────────────────────────────
   final Battery _battery = Battery();
-  int _batteryLevel = 0;
   bool _isCharging = false;
   Timer? _batteryTimer;
 
@@ -137,10 +136,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   static const String KEY_HAS_CRITICAL_EVENT = 'has_critical_event_pending';
   static const String KEY_EVENT_LATITUDE = 'critical_event_latitude';
   static const String KEY_EVENT_LONGITUDE = 'critical_event_longitude';
-  static const String KEY_EVENT_ELAPSED_TIME = 'critical_event_elapsed_time';
   static const String KEY_IS_TIMER_FROZEN = 'is_timer_frozen';
   static const String KEY_FROZEN_DISPLAY_TIME = 'frozen_display_time';
-  static const String KEY_GPX_FINALIZED = 'gpx_finalized_at';
   static const String KEY_GPX_FILE_PATH = 'currentGpxFilePath';
   static const String KEY_PENDING_GPX_CLOSE = 'pending_gpx_close';
 
@@ -1457,13 +1454,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     try {
       SharedPreferences prefs = await SharedPreferences.getInstance();
 
-      bool hasPendingGpx = prefs.getBool('hasPendingGpxData') ?? false;
       String? pendingGpxDate = prefs.getString('pendingGpxDate');
-      DateTime? eventDate;
 
       if (pendingGpxDate != null && pendingGpxDate.isNotEmpty) {
         try {
-          eventDate = DateFormat('dd-MM-yyyy').parse(pendingGpxDate);
+          DateFormat('dd-MM-yyyy').parse(pendingGpxDate);
           debugPrint('📅 [AUTO-SYNC] Using pending GPX date: $pendingGpxDate');
         } catch (e) {
           debugPrint('⚠️ [AUTO-SYNC] Error parsing pendingGpxDate: $e');
@@ -3467,7 +3462,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final BatteryState state = await _battery.batteryState;
       if (mounted) {
         setState(() {
-          _batteryLevel = level;
           _isCharging = state == BatteryState.charging ||
               state == BatteryState.full;
         });
@@ -3510,17 +3504,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // BUILD
   // ══════════════════════════════════════════════════════════════════════════
 
-  // ── Design constants — matched to Navbar theme ──────────────────────────────
-  static Color get _cardBg => AppColors.cardBg; // card surface
-  static Color get _cardBgLight => AppColors.surface; // inset surface
-  static Color get _timerBox => AppColors.surface; // timer inset
-  static Color get _dividerClr => AppColors.divider; // hairline
-  static Color get _labelClr => AppColors.textSecondary; // muted label
-  static Color get _valueClr => AppColors.textPrimary;
-  static const Color _accentGreen = Color(0xFF1F9D78); // calm live green
-  static const Color _accentCyan = Color(0xFF0B6B57); // primary
-  static const Color _badgeBg = Color(0xFFE6F4EE);
-
   // ── Clock card (redesign) — shift info read from the existing cache ─────────
   // Display only: start/end come from cached_entry_time / cached_end_time (the same
   // values the shift-end logic uses); refreshed at most once a minute.
@@ -3530,11 +3513,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   DateTime? _cardOtEnd;
   DateTime? _cardShiftLoadedAt;
 
-  static const Color _ccTop = Color(0xFF0B6B57);    // AppColors teal
-  static const Color _ccMid = Color(0xFF0A5F4D);
-  static const Color _ccBottom = Color(0xFF083C32);
   static const Color _ccGreen = Color(0xFF3DAF93);  // live green (GPS indicator tone)
-  static const Color _ccRed = Color(0xFF9C2A1F);    // existing clock-out red
 
   void _refreshCardShiftInfo() {
     final last = _cardShiftLoadedAt;
@@ -4060,50 +4039,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                   fontWeight: FontWeight.w700,
                   color: Colors.white,
                 ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ── UI helpers ─────────────────────────────────────────────────────────────
-
-  Widget _infoCell({
-    required String label,
-    required String value,
-    required int flex,
-    required bool showDivider,
-  }) {
-    return Expanded(
-      flex: flex,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: showDivider
-            ? BoxDecoration(
-          border: Border(right: BorderSide(color: AppColors.subtleLine, width: 1)),
-        )
-            : null,
-        child: Column(
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 8,
-                fontWeight: FontWeight.w600,
-                color: _labelClr,
-                letterSpacing: 0.5,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: _valueClr,
-                letterSpacing: 0.3,
               ),
             ),
           ],

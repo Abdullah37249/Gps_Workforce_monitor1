@@ -372,7 +372,6 @@ class _HomeScreenState extends State<HomeScreen>
   // ── State ──────────────────────────────────────────────────────────────────
   String _empName  = '';
   String _empId    = '';
-  String _empRole  = '';
   int _navIndex = 0;
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -537,7 +536,6 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() {
       _empName = prefs.getString('userName')    ?? 'Employee';
       _empId   = prefs.getString('userId')      ?? '--';
-      _empRole = prefs.getString('designation') ?? '';
     });
 
     String empId = prefs.getInt('emp_id')?.toString()
@@ -1009,20 +1007,6 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       ),
     );
-  }
-
-  Widget _sectionHeader(String title, IconData icon, Color color) {
-    return Row(children: [
-      Container(width: context.rs(4), height: context.rs(20),
-          decoration: BoxDecoration(gradient: AppColors.brandGradient, borderRadius: BorderRadius.circular(2))),
-      SizedBox(width: context.rs(8)),
-      Container(width: context.rs(28), height: context.rs(28),
-          decoration: BoxDecoration(color: color.withOpacity(0.10), borderRadius: BorderRadius.circular(context.rs(8))),
-          child: Icon(icon, size: context.rs(14), color: color)),
-      SizedBox(width: context.rs(8)),
-      Flexible(child: Text(title, overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: AppColors.primary, fontSize: context.rs(13), fontWeight: FontWeight.w700, letterSpacing: 0.3))),
-    ]);
   }
 
 }

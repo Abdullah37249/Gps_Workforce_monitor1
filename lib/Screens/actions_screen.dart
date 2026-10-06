@@ -59,14 +59,9 @@ class _ActionsScreenState extends State<ActionsScreen> {
 
   // ── Design Tokens  (mapped to AppColors) ──────────────────────────────
   static Color get _bgColor => AppColors.surface;
-  static Color get _primary => AppColors.cyan;
   static Color get _cardBg => AppColors.cardBg;
   static Color get _borderColor => AppColors.divider;
   static Color get _textGray => AppColors.textSecondary;
-  static Color get _pillBg => AppColors.cyanLight;
-  static Color get _pendingBg => AppColors.warningBg;
-  static Color get _pendingText => AppColors.warning;
-  static Color get _historyBg => AppColors.surface;
 
   // ── Request tab cards ──────────────────────────────────────────────────
   static List<_ActionCard> get _requestCards => [
@@ -359,8 +354,6 @@ class _TabButton extends StatelessWidget {
   final bool isActive;
   final VoidCallback onTap;
 
-  static Color get _primary => AppColors.cyan;
-  static Color get _bgActive => AppColors.cyan;
   static const _textActive = AppColors.textOnDark;
   static Color get _textMuted => AppColors.textSecondary;
 
@@ -460,7 +453,6 @@ class _ActionCardWidgetState extends State<_ActionCardWidget> {
   static Color get _primary => AppColors.cyan;
   static Color get _cardBg => AppColors.cardBg;
   static Color get _borderColor => AppColors.divider;
-  static Color get _historyBg => AppColors.surface;
   static Color get _historyPres => AppColors.cyanMid;
   static Color get _pendingBg => AppColors.warningBg;
   static Color get _pendingText => AppColors.warning;
