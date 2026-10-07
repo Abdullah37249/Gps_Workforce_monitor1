@@ -407,6 +407,7 @@ import 'Models/LoginModels/login_models.dart';
 import 'Services/remote_config_service.dart';
 import 'Services/play_integrity_service.dart';
 import 'Services/power_off_service.dart';
+import 'Services/offline_sync_service.dart';
 import 'Services/exit_reason_service.dart';
 import 'Services/battery_sync.dart';
 import 'Services/crash_log_service.dart';
@@ -545,6 +546,11 @@ void main() {
     // ✅ POWER OFF: auto-sync any pending power-off events the moment
     // internet is restored, not just at app start.
     PowerOffService.startConnectivityListener();
+
+    // Shops / visits / visit stock saved offline: upload on start and as soon
+    // as internet comes back (not only when a Shops screen is opened).
+    OfflineSync.instance.startConnectivityListener();
+    unawaited(OfflineSync.instance.sync());
 
     // Sync any records that were saved during offline session
     await FakeGpsLog.syncPending();

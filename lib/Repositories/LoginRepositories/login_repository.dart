@@ -57,6 +57,24 @@ class LoginRepository extends GetxService {
   static String _shopsGetUrl(String companyCode) =>
       'http://oracle.metaxperts.net/ords/gps_workforce/gpsaddshop/shops?company_code=$companyCode';
 
+  // Stock assigned to the employee (Shop Visit → Visit + Stock) and stock
+  // posted with visits (Visit history → Stock). Keys MUST match the screens:
+  // shop_visit_screen.dart / shop_visit_history_screen.dart.
+  static String _productStockPrefsKey(String empId, String companyCode) =>
+      'gps_product_stock_v2_${empId}_$companyCode';
+  static String _visitStockPrefsKey(String empId, String companyCode) =>
+      'gps_visit_stock_history_v2_${empId}_$companyCode';
+
+  static String _productStockGetUrl(String empId, String companyCode) =>
+      'http://oracle.metaxperts.net/ords/gps_workforce/product_stock/get'
+          '?emp_id=${Uri.encodeQueryComponent(empId)}'
+          '&company_code=${Uri.encodeQueryComponent(companyCode)}';
+
+  static String _visitStockGetUrl(String empId, String companyCode) =>
+      'http://oracle.metaxperts.net/ords/gps_workforce/gps_stock_get/get'
+          '?emp_id=${Uri.encodeQueryComponent(empId)}'
+          '&company_code=${Uri.encodeQueryComponent(companyCode)}';
+
   static String _leaveReportsGetUrl(String adminId, String companyCode) =>
       'http://oracle.metaxperts.net/ords/gps_workforce/wagerleavesget/get/$adminId/$companyCode';
 
@@ -75,6 +93,12 @@ class LoginRepository extends GetxService {
     unawaited(_prefetchSettings(companyCode));
     unawaited(_prefetchGpsInterval(empId, companyCode));
     unawaited(_prefetchShops(companyCode));
+    unawaited(_prefetchItems('Product stock',
+        _productStockGetUrl(empId, companyCode),
+        _productStockPrefsKey(empId, companyCode)));
+    unawaited(_prefetchItems('Visit stock history',
+        _visitStockGetUrl(empId, companyCode),
+        _visitStockPrefsKey(empId, companyCode)));
     // ✅ Prefetch leave reports at login time
     unawaited(fetchAndCacheLeaveReports(empId, companyCode));
   }
@@ -381,6 +405,32 @@ class LoginRepository extends GetxService {
       }
     } catch (e) {
       debugPrint('❌ [PREFETCH] Shops prefetch error: $e');
+    }
+  }
+
+  /// ✅ Generic ORDS list prefetch ({"items":[...]}) → cached at [prefsKey].
+  /// On failure / offline the existing cache is left untouched.
+  Future<void> _prefetchItems(String label, String url, String prefsKey) async {
+    try {
+      debugPrint('📥 [PREFETCH] $label GET: $url');
+      final response = await http
+          .get(Uri.parse(url), headers: {'Content-Type': 'application/json'})
+          .timeout(const Duration(seconds: 15));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final List list = (data is Map && data['items'] is List)
+            ? data['items'] as List
+            : (data is List ? data : const []);
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(prefsKey, jsonEncode(list));
+        debugPrint('✅ [PREFETCH] ${list.length} $label rows cached for offline use');
+      } else {
+        debugPrint('⚠️ [PREFETCH] $label GET failed: ${response.statusCode}');
+      }
+    } catch (e) {
+      debugPrint('❌ [PREFETCH] $label prefetch error: $e');
     }
   }
 

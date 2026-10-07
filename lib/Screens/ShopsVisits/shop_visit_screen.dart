@@ -17,6 +17,7 @@ import '../../AppColors.dart';
 import '../../constants.dart';
 import '../../Database/db_helper.dart';
 import 'shop_visit_history_screen.dart';
+import 'stock_count_screen.dart';
 
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -45,7 +46,8 @@ class ShopVisitScreen extends StatefulWidget {
   State<ShopVisitScreen> createState() => _ShopVisitScreenState();
 }
 
-class _ShopVisitScreenState extends State<ShopVisitScreen> {
+class _ShopVisitScreenState extends State<ShopVisitScreen>
+    with WidgetsBindingObserver {
   // ── Theme (mapped to AppColors — same palette as actions_screen) ───────────
   static const _brand     = AppColors.cyan;
   static const _brandDark = AppColors.primaryDark;
@@ -59,6 +61,16 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
   static String _shopsGetUrl(String companyCode) =>
       'http://oracle.metaxperts.net/ords/gps_workforce/gpsaddshop/shops'
           '?company_code=${Uri.encodeQueryComponent(companyCode)}';
+
+  // GET endpoint for the stock assigned to the employee.
+  static String _productStockGetUrl(String empId, String companyCode) =>
+      'http://oracle.metaxperts.net/ords/gps_workforce/product_stock/get'
+          '?emp_id=${Uri.encodeQueryComponent(empId)}'
+          '&company_code=${Uri.encodeQueryComponent(companyCode)}';
+
+  // POST endpoint for GPS_SHOP_VISIT_STOCK (trailing slash is required).
+  static const String _stockPostUrl =
+      'http://oracle.metaxperts.net/ords/gps_workforce/GPS_SHOP_VISIT_STOCK/post/';
 
   // ⚠️ SET THIS to your ORDS POST endpoint for the GPS_SHOP_VISIT table.
   static const String _visitPostUrl =
@@ -90,13 +102,37 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
 
   bool _saving = false;
 
+  // Visit type + stock entry (UI only — not sent to the API yet).
+  _VisitType _visitType = _VisitType.visitOnly;
+  final Map<String, int> _stock = {}; // product id → qty
+
+  // Products assigned to this employee (product_stock GET).
+  List<StockProduct> _products = [];
+  bool _loadingProducts = false;
+  String? _productsError;
+
   // Session-only log of visits.
   final List<_Visit> _visits = [];
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _init();
+  }
+
+  // Coming back to the app (e.g. after stock/shops were added on the web)
+  // reloads the lists without having to leave this screen.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _companyCode.isNotEmpty) {
+      _refreshAll();
+    }
+  }
+
+  Future<void> _refreshAll() async {
+    OfflineSync.instance.sync(); // upload anything saved offline
+    await Future.wait([_fetchShops(), _fetchProducts()]);
   }
 
   Future<void> _init() async {
@@ -115,6 +151,7 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
       _companyCode = company;
     });
     _fetchShops();
+    _fetchProducts();
     OfflineSync.instance.sync(); // flush any pending offline visits
   }
 
@@ -129,6 +166,7 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _remarksCtrl.dispose();
     super.dispose();
   }
@@ -230,6 +268,81 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
         _loadingShops = false;
         if (_shops.isEmpty) {
           _shopsError = 'Offline — no saved shops available yet.';
+        }
+      });
+    }
+  }
+
+  // ── Fetch assigned stock (products) from API ──────────────────────────────
+  // Per employee + company, so another login on this phone never sees it.
+  String get _productsCacheKey => 'gps_product_stock_v2_${_empId}_$_companyCode';
+
+  List<Map<String, dynamic>> _rowsOf(dynamic decoded) {
+    final list = (decoded is Map && decoded['items'] is List)
+        ? decoded['items'] as List
+        : (decoded is List ? decoded : const []);
+    return list
+        .whereType<Map>()
+        .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+        .toList()
+        .cast<Map<String, dynamic>>();
+  }
+
+  Future<void> _fetchProducts() async {
+    // 1) Cached list first — instant, and available offline.
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_productsCacheKey);
+      if (raw != null && raw.isNotEmpty && mounted) {
+        setState(() => _products = StockProduct.fromRows(_rowsOf(jsonDecode(raw))));
+      }
+    } catch (_) {/* ignore cache errors */}
+
+    if (_empId.isEmpty || _companyCode.isEmpty) {
+      if (_products.isEmpty && mounted) {
+        setState(() => _productsError = 'Employee or company not found.');
+      }
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _loadingProducts = _products.isEmpty;
+      _productsError = null;
+    });
+
+    // 2) Refresh from server when possible; keep cache if offline.
+    try {
+      final res = await http
+          .get(Uri.parse(_productStockGetUrl(_empId, _companyCode)),
+          headers: {'Content-Type': 'application/json'})
+          .timeout(const Duration(seconds: 20));
+
+      if (res.statusCode == 200) {
+        final rows = _rowsOf(jsonDecode(res.body));
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_productsCacheKey, jsonEncode(rows));
+
+        if (!mounted) return;
+        setState(() {
+          _products = StockProduct.fromRows(rows);
+          _loadingProducts = false;
+        });
+      } else {
+        if (!mounted) return;
+        setState(() {
+          _loadingProducts = false;
+          if (_products.isEmpty) {
+            _productsError = 'Failed to load stock (${res.statusCode}).';
+          }
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadingProducts = false;
+        if (_products.isEmpty) {
+          _productsError = 'Offline — no saved stock available yet.';
         }
       });
     }
@@ -355,6 +468,16 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
       _snack('Please enter remarks', error: true);
       return;
     }
+    // Stock visit needs at least one product.
+    final withStock = _visitType == _VisitType.withStock;
+    final stockLines = [
+      for (final p in _products)
+        if ((_stock[p.id] ?? 0) > 0) MapEntry(p, _stock[p.id]!),
+    ];
+    if (withStock && stockLines.isEmpty) {
+      _snack('Please add stock for at least one product', error: true);
+      return;
+    }
 
     FocusScope.of(context).unfocus();
     HapticFeedback.lightImpact();
@@ -380,6 +503,17 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
       final result =
       await OfflineSync.instance.submitShopVisit(body, _visitPostUrl);
 
+      // Visit saved (online or queued) → post its stock.
+      SyncResult? stockResult;
+      if (withStock &&
+          (result == SyncResult.online || result == SyncResult.offline)) {
+        stockResult = await OfflineSync.instance.submitVisitStock(
+          _stockBody(s, stockLines),
+          _stockPostUrl,
+          queueOnly: result == SyncResult.offline,
+        );
+      }
+
       if (!mounted) return;
       if (result == SyncResult.online || result == SyncResult.offline) {
         final visit = _Visit(
@@ -390,24 +524,65 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
           longitude: _longitude,
           remarks: _remarksCtrl.text.trim(),
           at: DateTime.now(),
+          stockItems: stockResult == SyncResult.failed ? 0 : stockLines.length,
         );
         setState(() {
           _visits.insert(0, visit);
+          if (stockResult != SyncResult.failed) _stock.clear();
           _remarksCtrl.clear();
           _latitude = null;
           _longitude = null;
           _visitPhotoB64 = null;
           _visitPhoto2B64 = null;
         });
-        _snack(result == SyncResult.online
-            ? 'Visit logged for "${visit.shop}"'
-            : 'Saved offline — will sync automatically when online');
+        if (stockResult == SyncResult.failed) {
+          _snack('Visit logged, but stock was rejected by the server. '
+              'Please check and submit again.', error: true);
+        } else if (result == SyncResult.offline ||
+            stockResult == SyncResult.offline) {
+          _snack('Saved offline — will sync automatically when online');
+        } else {
+          _snack(withStock
+              ? 'Visit + stock logged for "${visit.shop}"'
+              : 'Visit logged for "${visit.shop}"');
+        }
       } else {
         _snack('Save failed. Please try again.', error: true);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  // Body for GPS_SHOP_VISIT_STOCK/post — one request per visit.
+  Map<String, dynamic> _stockBody(
+      Map<String, dynamic> shop, List<MapEntry<StockProduct, int>> lines) {
+    final now = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final shopId = _val(shop, 'id');
+    return <String, dynamic>{
+      // Unique per visit; lets the server ignore repeats from offline retries.
+      'visit_uuid': '$_empId-$shopId-${now.millisecondsSinceEpoch}',
+      'emp_id': _empId,
+      'emp_name': _empName,
+      'company_code': _companyCode,
+      'shop_id': shopId,
+      'shop_name': _val(shop, 'shop_name'),
+      'latitude': _latitude,
+      'longitude': _longitude,
+      'visit_date': '${now.year}-${two(now.month)}-${two(now.day)} '
+          '${two(now.hour)}:${two(now.minute)}:${two(now.second)}',
+      'items': [
+        for (final e in lines)
+          {
+            'product_id': int.tryParse(e.key.id) ?? e.key.id,
+            'product_code': e.key.code,
+            'product_name': e.key.name,
+            'uom': e.key.uom,
+            'qty': e.value,
+          },
+      ],
+    };
   }
 
   // ── UI ─────────────────────────────────────────────────────────────────────
@@ -429,7 +604,11 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
         children: [
           _header(context),
           Expanded(
-            child: SingleChildScrollView(
+            child: RefreshIndicator(
+              color: _brand,
+              onRefresh: _refreshAll,
+              child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -438,6 +617,12 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
                   if (_selectedShop != null) ...[
                     const SizedBox(height: 14),
                     _shopDetailsCard(),
+                  ],
+                  const SizedBox(height: 14),
+                  _visitTypeCard(),
+                  if (_visitType == _VisitType.withStock) ...[
+                    const SizedBox(height: 14),
+                    _stockCard(),
                   ],
                   const SizedBox(height: 14),
                   _locationCard(),
@@ -460,6 +645,7 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
                   const SizedBox(height: 12),
                   if (_visits.isEmpty) _emptyState() else _visitList(),
                 ],
+              ),
               ),
             ),
           ),
@@ -874,6 +1060,307 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
     );
   }
 
+  // ── Visit type (segmented toggle) ─────────────────────────────────────────
+  Widget _visitTypeCard() {
+    return _card(
+      title: 'VISIT TYPE',
+      children: [
+        Container(
+          height: 46,
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: _fieldFill,
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: _divider, width: 1.1),
+          ),
+          child: Row(
+            children: [
+              _segment(_VisitType.visitOnly, Icons.storefront_outlined,
+                  'Just Visit'),
+              _segment(_VisitType.withStock, Icons.inventory_2_outlined,
+                  'Visit + Stock'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _segment(_VisitType type, IconData icon, String label) {
+    final selected = _visitType == type;
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (selected) return;
+          HapticFeedback.selectionClick();
+          setState(() => _visitType = type);
+          // Make sure the assigned stock is current when switching to stock.
+          if (type == _VisitType.withStock && !_loadingProducts) _fetchProducts();
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            boxShadow: selected
+                ? [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.08),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 17, color: selected ? _brand : _muted),
+              const SizedBox(width: 7),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? _ink : _muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Stock card ────────────────────────────────────────────────────────────
+  Future<void> _openStockCount() async {
+    FocusScope.of(context).unfocus();
+    if (_products.isEmpty) {
+      if (!_loadingProducts) _fetchProducts();
+      return;
+    }
+    final result = await Navigator.push<Map<String, int>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => StockCountScreen(
+          shopName: _selectedShop != null ? _shopName(_selectedShop!) : 'Shop',
+          products: _products,
+          initial: Map.of(_stock),
+          onRefresh: () async {
+            await _fetchProducts();
+            return _products;
+          },
+        ),
+      ),
+    );
+    if (result != null && mounted) {
+      setState(() {
+        _stock
+          ..clear()
+          ..addAll(result);
+      });
+    }
+  }
+
+  Widget _stockCard() {
+    final lines = [
+      for (final p in _products)
+        if ((_stock[p.id] ?? 0) > 0) MapEntry(p, _stock[p.id]!),
+    ];
+
+    return _card(
+      title: 'SHOP STOCK',
+      trailing: lines.isNotEmpty
+          ? TextButton(
+        onPressed: _openStockCount,
+        style: TextButton.styleFrom(
+          foregroundColor: _brand,
+          minimumSize: const Size(0, 30),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
+        child: const Text('Edit'),
+      )
+          : IconButton(
+        onPressed: _loadingProducts ? null : _fetchProducts,
+        icon: const Icon(Icons.refresh_rounded, color: _brand, size: 20),
+        tooltip: 'Reload stock',
+      ),
+      children: [
+        if (_loadingProducts)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 14),
+            child: Center(
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(color: _brand, strokeWidth: 2.4),
+              ),
+            ),
+          )
+        else if (_productsError != null)
+          _inlineNote(_productsError!, isError: true)
+        else if (_products.isEmpty)
+          _inlineNote('No stock is assigned to you yet.')
+        else if (lines.isEmpty)
+          _addStockTile()
+        else
+          _stockTable(lines),
+      ],
+    );
+  }
+
+  Widget _addStockTile() {
+    final n = _products.length;
+    return InkWell(
+      onTap: _openStockCount,
+      borderRadius: BorderRadius.circular(13),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        decoration: BoxDecoration(
+          color: _fieldFill,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: _divider, width: 1.2),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: _brand.withOpacity(0.10),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.add_rounded, color: _brand, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Add shop stock',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: _ink,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    '$n assigned product${n == 1 ? '' : 's'} available',
+                    style: const TextStyle(fontSize: 12.5, color: _muted),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: _brand),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _stockTable(List<MapEntry<StockProduct, int>> lines) {
+    const head = TextStyle(
+      fontSize: 10.5,
+      fontWeight: FontWeight.w800,
+      color: _muted,
+      letterSpacing: 1.1,
+    );
+    final totalQty = lines.fold<int>(0, (sum, e) => sum + e.value);
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: _divider, width: 1.1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Container(
+            color: _fieldFill,
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+            child: const Row(
+              children: [
+                Expanded(child: Text('PRODUCT', style: head)),
+                Text('QTY', style: head),
+              ],
+            ),
+          ),
+          for (final e in lines) ...[
+            const Divider(height: 1, color: _divider),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      e.key.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13.5, color: _ink),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text.rich(
+                    TextSpan(
+                      text: '${e.value}',
+                      children: [
+                        if (e.key.uom.isNotEmpty)
+                          TextSpan(
+                            text: ' ${e.key.uom}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: _muted,
+                            ),
+                          ),
+                      ],
+                    ),
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: _ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          Container(
+            color: AppColors.tealSurface,
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${lines.length} product${lines.length == 1 ? '' : 's'}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: _brandDark,
+                    ),
+                  ),
+                ),
+                Text(
+                  'Total qty $totalQty',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: _brandDark,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ── Location card ─────────────────────────────────────────────────────────
   Widget _locationCard() {
     final has = _latitude != null && _longitude != null;
@@ -1080,13 +1567,19 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
             height: 22,
             child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.6),
           )
-              : const Row(
+              : Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.add_location_alt_outlined, size: 20),
-              SizedBox(width: 10),
+              Icon(
+                  _visitType == _VisitType.withStock
+                      ? Icons.inventory_2_outlined
+                      : Icons.add_location_alt_outlined,
+                  size: 20),
+              const SizedBox(width: 10),
               Text(
-                'Log Visit',
+                _visitType == _VisitType.withStock
+                    ? 'Log Visit + Stock'
+                    : 'Log Visit',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -1169,6 +1662,18 @@ class _ShopVisitScreenState extends State<ShopVisitScreen> {
                       const SizedBox(width: 3),
                       const Text('GPS',
                           style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: _brandDark)),
+                    ],
+                    if (v.stockItems > 0) ...[
+                      const SizedBox(width: 8),
+                      const Icon(Icons.inventory_2_outlined,
+                          size: 12, color: _brandDark),
+                      const SizedBox(width: 3),
+                      Text(
+                          'Stock · ${v.stockItems} item${v.stockItems == 1 ? '' : 's'}',
+                          style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
                               color: _brandDark)),
@@ -1302,6 +1807,7 @@ class _Visit {
   final double? longitude;
   final String remarks;
   final DateTime at;
+  final int stockItems;
 
   _Visit({
     required this.shop,
@@ -1311,5 +1817,9 @@ class _Visit {
     required this.longitude,
     required this.remarks,
     required this.at,
+    this.stockItems = 0,
   });
 }
+
+// ── Visit type (UI only) ─────────────────────────────────────────────────────
+enum _VisitType { visitOnly, withStock }

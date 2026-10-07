@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
@@ -30,6 +32,7 @@ class OfflineSync {
   static const String _dbName = 'offline_queue.db';
   static const String _addShopTable = 'pending_add_shop';
   static const String _shopVisitTable = 'pending_shop_visit';
+  static const String _visitStockTable = 'pending_visit_stock';
   static const Duration _timeout = Duration(seconds: 25);
 
   // ⚠️ SET THIS: ORDS POST endpoint for the REJECTED shops table.
@@ -42,27 +45,28 @@ class OfflineSync {
 
   Database? _db;
   bool _syncing = false;
+  StreamSubscription<List<ConnectivityResult>>? _connSub;
+
+  /// Flushes the queue as soon as internet comes back (call once at startup).
+  void startConnectivityListener() {
+    _connSub?.cancel();
+    _connSub = Connectivity().onConnectivityChanged.listen((results) {
+      if (results.any((r) => r != ConnectivityResult.none)) {
+        debugPrint('🌐 [OFFLINE-SYNC] Connectivity restored — syncing queue');
+        sync();
+      }
+    });
+  }
 
   Future<Database> get _database async {
     if (_db != null) return _db!;
     final path = join(await getDatabasesPath(), _dbName);
     _db = await openDatabase(
       path,
-      version: 3, // v2: status + reason; v3: rejected_posted (reported to server)
+      version: 4, // v2: status + reason; v3: rejected_posted; v4: visit stock queue
       onCreate: (db, version) async {
-        for (final t in [_addShopTable, _shopVisitTable]) {
-          await db.execute('''
-            CREATE TABLE IF NOT EXISTS $t(
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              url TEXT NOT NULL,
-              payload TEXT NOT NULL,
-              created_at TEXT,
-              status TEXT DEFAULT 'pending',
-              reason TEXT,
-              rejected_at TEXT,
-              rejected_posted INTEGER DEFAULT 0
-            )
-          ''');
+        for (final t in [_addShopTable, _shopVisitTable, _visitStockTable]) {
+          await _createQueueTable(db, t);
         }
       },
       onUpgrade: (db, oldV, newV) async {
@@ -88,10 +92,26 @@ class OfflineSync {
             } catch (_) {}
           }
         }
+        if (oldV < 4) {
+          await _createQueueTable(db, _visitStockTable);
+        }
       },
     );
     return _db!;
   }
+
+  static Future<void> _createQueueTable(Database db, String t) => db.execute('''
+        CREATE TABLE IF NOT EXISTS $t(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          url TEXT NOT NULL,
+          payload TEXT NOT NULL,
+          created_at TEXT,
+          status TEXT DEFAULT 'pending',
+          reason TEXT,
+          rejected_at TEXT,
+          rejected_posted INTEGER DEFAULT 0
+        )
+      ''');
 
   // ── Public submit APIs ────────────────────────────────────────────────────
 
@@ -100,6 +120,17 @@ class OfflineSync {
 
   Future<SyncResult> submitShopVisit(Map<String, dynamic> body, String url) =>
       _submit(_shopVisitTable, url, body);
+
+  /// Stock entered during a shop visit (GPS_SHOP_VISIT_STOCK). The server
+  /// ignores repeats of the same visit_uuid, so retries never duplicate rows.
+  /// [queueOnly] skips the network attempt (used when the visit itself was
+  /// just saved offline, so the user isn't kept waiting for another timeout).
+  Future<SyncResult> submitVisitStock(Map<String, dynamic> body, String url,
+      {bool queueOnly = false}) async {
+    if (!queueOnly) return _submit(_visitStockTable, url, body);
+    await _queue(_visitStockTable, url, jsonEncode(body));
+    return SyncResult.offline;
+  }
 
   // ── Core submit (POST first, queue on failure) ────────────────────────────
 
@@ -153,7 +184,7 @@ class OfflineSync {
     _syncing = true;
     try {
       final db = await _database;
-      for (final table in [_addShopTable, _shopVisitTable]) {
+      for (final table in [_addShopTable, _shopVisitTable, _visitStockTable]) {
         final rows = await db.query(table,
             where: "status = 'pending' OR status IS NULL", orderBy: 'id ASC');
         List<Map<String, dynamic>>? serverShops; // loaded once per sync
@@ -280,7 +311,10 @@ class OfflineSync {
       final v = Sqflite.firstIntValue(
           await db.rawQuery('SELECT COUNT(*) FROM $_shopVisitTable $w')) ??
           0;
-      return a + v;
+      final st = Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM $_visitStockTable $w')) ??
+          0;
+      return a + v + st;
     } catch (_) {
       return 0;
     }
@@ -292,6 +326,7 @@ class OfflineSync {
 
   Future<List<Map<String, dynamic>>> localAddShops() => _localRows(_addShopTable);
   Future<List<Map<String, dynamic>>> localShopVisits() => _localRows(_shopVisitTable);
+  Future<List<Map<String, dynamic>>> localVisitStocks() => _localRows(_visitStockTable);
 
   Future<List<Map<String, dynamic>>> _localRows(String table) async {
     try {
