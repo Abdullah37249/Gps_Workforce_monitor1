@@ -1,5 +1,6 @@
 import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
+import '../Services/wf_shift_clock.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -99,6 +100,13 @@ class BreakViewModel extends GetxController {
 
   static const _keyScheduledBreakStart = 'break_scheduled_start'; // 🆕 local save
   static const _keyScheduledBreakEnd   = 'break_scheduled_end';   // 🆕 local save
+  // v10.10 (night shifts): the break window as full date-times, placed inside the running shift
+  // (/config shifts[]) — a 02:00 break on a 22:00 shift is on the next date. Null = old
+  // time-of-day schedule only.
+  static const _keyBreakWinStart = 'break_window_start';
+  static const _keyBreakWinEnd   = 'break_window_end';
+  DateTime? _winStart;
+  DateTime? _winEnd;
 
   // ─────────────────────────────────────────────────────────────────────────
   // 🔔 NOTIFICATION — only new addition, no other logic changed
@@ -187,7 +195,7 @@ class BreakViewModel extends GetxController {
       if (end == null) return;
 
       final now = DateTime.now();
-      final scheduledDateTime = DateTime(
+      final scheduledDateTime = _winEnd ?? DateTime(
         now.year, now.month, now.day,
         end.hour, end.minute, 0,
       );
@@ -256,6 +264,8 @@ class BreakViewModel extends GetxController {
       final prefs = await SharedPreferences.getInstance();
       final start = prefs.getString(_keyScheduledBreakStart) ?? '';
       final end   = prefs.getString(_keyScheduledBreakEnd)   ?? '';
+      _winStart = DateTime.tryParse(prefs.getString(_keyBreakWinStart) ?? '');
+      _winEnd   = DateTime.tryParse(prefs.getString(_keyBreakWinEnd) ?? '');
       if (start.isNotEmpty && end.isNotEmpty) {
         scheduledBreak.value = ScheduledBreak(breakStart: start, breakEnd: end);
         final startTod = _parseTime(start);
@@ -335,12 +345,47 @@ class BreakViewModel extends GetxController {
     });
   }
 
+  /// v10.10 (night shifts): the first break of the shift RUNNING now (/config shifts[], includes
+  /// yesterday's), not of the phone's weekday.
+  Future<bool> _applyRunningShiftBreak(SharedPreferences prefs) async {
+    try {
+      final cfg = await WfConfig.cached();
+      final shift = WfShiftClock.runningShift(DateTime.now(), (cfg?['shifts'] as List?) ?? const []);
+      if (shift == null) return false;
+      final breaks = (shift['breaks'] as List? ?? const []).whereType<Map>().toList();
+      if (breaks.isEmpty) return false;
+      final w = WfShiftClock.breakWindow(shift, breaks.first);
+      if (w == null) return false;
+      final startTime = DateFormat('HH:mm').format(w.start);
+      final endTime = DateFormat('HH:mm').format(w.end);
+      _winStart = w.start;
+      _winEnd = w.end;
+      scheduledBreak.value = ScheduledBreak(breakStart: startTime, breakEnd: endTime);
+      await prefs.setString(_keyScheduledBreakStart, startTime);
+      await prefs.setString(_keyScheduledBreakEnd, endTime);
+      await prefs.setString(_keyBreakWinStart, w.start.toIso8601String());
+      await prefs.setString(_keyBreakWinEnd, w.end.toIso8601String());
+      scheduledBreakInfo.value =
+          '${_formatTimeOfDay(TimeOfDay.fromDateTime(w.start))} – ${_formatTimeOfDay(TimeOfDay.fromDateTime(w.end))}';
+      debugPrint('[BreakSchedule] ✅ Running-shift break: ${w.start} – ${w.end}');
+      return true;
+    } catch (e) {
+      debugPrint('[BreakSchedule] ⚠️ running-shift break: $e');
+      return false;
+    }
+  }
+
   Future<bool> _applyTodayBreakFromSchedule() async {
     try {
       debugPrint('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
       debugPrint('[BreakSchedule] 🔍 _applyTodayBreakFromSchedule() called');
 
       final prefs = await SharedPreferences.getInstance();
+      _winStart = null;
+      _winEnd = null;
+      await prefs.remove(_keyBreakWinStart);
+      await prefs.remove(_keyBreakWinEnd);
+      if (await _applyRunningShiftBreak(prefs)) return true;
       final raw   = prefs.getString('cached_shift_schedule') ?? '';
 
       if (raw.isEmpty) {
@@ -524,6 +569,11 @@ class BreakViewModel extends GetxController {
       debugPrint('[BreakCheck] No scheduled break');
       return false;
     }
+    final ws = _winStart, we = _winEnd;
+    if (ws != null && we != null) {
+      final n = DateTime.now();
+      return !n.isBefore(ws) && n.isBefore(we.add(const Duration(minutes: 1)));
+    }
 
     final now = TimeOfDay.now();
     final start = _parseTime(scheduledBreak.value!.breakStart);
@@ -685,7 +735,8 @@ class BreakViewModel extends GetxController {
       final startFmt = start != null ? _formatTimeOfDay(start) : sb.breakStart;
       final endFmt = end != null ? _formatTimeOfDay(end) : sb.breakEnd;
 
-      if (nowMins < startMins) {
+      final ws = _winStart;
+      if (ws != null ? DateTime.now().isBefore(ws) : nowMins < startMins) {
         title = 'Break Abhi Allowed Nahi ⛔';
         message = 'Aap ki break ka waqt:\n$startFmt  ➜  $endFmt\n\nAbhi break nahi ho sakti.';
       } else {
@@ -840,6 +891,7 @@ class BreakViewModel extends GetxController {
   /// Today's scheduled break end (the break is ended there if the app is closed, v10.5).
   DateTime? _scheduledEndToday() {
     final sb = scheduledBreak.value;
+    if (sb != null && _winEnd != null) return _winEnd;
     final t = sb == null ? null : _parseTime(sb.breakEnd);
     if (t == null) return null;
     final n = DateTime.now();

@@ -142,6 +142,57 @@ class WfShiftClock {
     return ended;
   }
 
+  /// v10.10 (night shifts): the shift running at [now] from /config shifts[] (yesterday … +6 days,
+  /// full instants) — the one with start − 12 h ≤ now < end and the earliest end; otherwise the
+  /// latest one already started. Used instead of the phone's weekday, which is the next day after
+  /// midnight on a night shift.
+  static Map<dynamic, dynamic>? runningShift(DateTime now, List<dynamic> shifts) {
+    final n = now.toUtc();
+    Map<dynamic, dynamic>? best;
+    DateTime? bestEnd;
+    Map<dynamic, dynamic>? latest;
+    DateTime? latestStart;
+    for (final s in shifts) {
+      if (s is! Map) continue;
+      final start = DateTime.tryParse('${s['start'] ?? ''}')?.toUtc();
+      final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
+      if (start == null || end == null || !end.isAfter(start)) continue;
+      if (!n.isBefore(start.subtract(const Duration(hours: 12))) && n.isBefore(end)) {
+        if (bestEnd == null || end.isBefore(bestEnd)) { best = s; bestEnd = end; }
+      } else if (!n.isBefore(start) && (latestStart == null || start.isAfter(latestStart))) {
+        latest = s; latestStart = start;
+      }
+    }
+    return best ?? latest;
+  }
+
+  /// A break window ("HH:MM" local, shifts[].breaks[]) placed inside [shift]: a time earlier than
+  /// the shift's start time falls on the next date (02:00 on a 22:00 shift), and the end is after
+  /// the start. Null when the shift or the times cannot be read.
+  static ({DateTime start, DateTime end})? breakWindow(Map<dynamic, dynamic> shift, Map<dynamic, dynamic> brk) {
+    final ss = DateTime.tryParse('${shift['start'] ?? ''}')?.toLocal();
+    final bs = _hm('${brk['start'] ?? ''}');
+    final be = _hm('${brk['end'] ?? ''}');
+    if (ss == null || bs == null || be == null) return null;
+    DateTime at(List<int> hm) {
+      var d = DateTime(ss.year, ss.month, ss.day, hm[0], hm[1]);
+      if (d.isBefore(DateTime(ss.year, ss.month, ss.day, ss.hour, ss.minute))) d = d.add(const Duration(days: 1));
+      return d;
+    }
+    final start = at(bs);
+    var end = DateTime(start.year, start.month, start.day, be[0], be[1]);
+    if (!end.isAfter(start)) end = end.add(const Duration(days: 1));
+    return (start: start, end: end);
+  }
+
+  static List<int>? _hm(String t) {
+    final p = t.trim().split(':');
+    if (p.length < 2) return null;
+    final h = int.tryParse(p[0]), m = int.tryParse(p[1].substring(0, p[1].length.clamp(0, 2)));
+    if (h == null || m == null || h > 23 || m > 59) return null;
+    return [h, m];
+  }
+
   static Future<bool> isOvertimeClockIn(DateTime clockIn) async {
     final cfg = await WfConfig.cached();
     final ot = cfg?['overtime'];

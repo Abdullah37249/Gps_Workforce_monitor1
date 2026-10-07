@@ -714,6 +714,24 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   Future<void> _applyTodayScheduleToCache() async {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
+      // v10.10 (night shifts): the shift RUNNING now from /config shifts[] (it includes
+      // yesterday's), not the phone's weekday — after midnight on a 22:00–06:00 shift the weekday
+      // is already the next day.
+      final cfg = await WfConfig.cached();
+      final running = WfShiftClock.runningShift(DateTime.now(), (cfg?['shifts'] as List?) ?? const []);
+      if (running != null) {
+        final st = DateTime.tryParse('${running['start'] ?? ''}')?.toLocal();
+        final en = DateTime.tryParse('${running['end'] ?? ''}')?.toLocal();
+        if ((running['kind'] ?? 'workday').toString() != 'workday' || st == null || en == null) {
+          await prefs.setString('cached_end_time', '');
+          await prefs.setString('cached_entry_time', '');
+          return;
+        }
+        await prefs.setString('cached_entry_time', DateFormat('HH:mm').format(st));
+        await prefs.setString('cached_end_time', DateFormat('HH:mm').format(en));
+        await prefs.setString('cached_shift_type', running['spansMidnight'] == true ? 'Night Shift' : 'Day Shift');
+        return;
+      }
       final Map<String, dynamic>? todayData = _getTodayShiftSchedule(prefs);
       if (todayData == null) {
         debugPrint(
@@ -2212,6 +2230,26 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (overtimeAllowed) {
         debugPrint('✅ [SHIFT BLOCK] Overtime allowed — clocking permitted');
         return false;
+      }
+
+      // v10.10 (night shifts): with /config, blocked only when a shift ENDED (≤ 12 h ago) and none
+      // is running now — judged on full instants, so 00:30 on a 22:00–06:00 shift is inside it.
+      final cfg = await WfConfig.cached();
+      final shifts = (cfg?['shifts'] as List?) ?? const [];
+      if (shifts.isNotEmpty) {
+        if (!WfShiftClock.afterShiftEnd(DateTime.now(), shifts)) return false;
+        if (mounted) {
+          AppToast.getSnackbar(
+            'Clock-in not allowed',
+            'Clocking is not allowed after your shift end time',
+            snackPosition: SnackPosition.TOP,
+            backgroundColor: Colors.red.shade700,
+            colorText: Colors.white,
+            duration: const Duration(seconds: 4),
+            icon: const Icon(Icons.access_time_filled_rounded, color: Colors.white),
+          );
+        }
+        return true;
       }
 
       // ── Read and parse END_TIME ───────────────────────────────────────────
