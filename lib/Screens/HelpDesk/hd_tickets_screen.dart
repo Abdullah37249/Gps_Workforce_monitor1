@@ -3,6 +3,8 @@
 //   tabs Mine / Team queue / Resolved / All with counts, search, pull-to-refresh; a tile shows the
 //   code, subject, status, priority colour, customer, assignee and last activity. Queue tiles have
 //   "Take" when the server allows it. Also the small shared pieces of the Help Desk screens.
+//   v10.10 (HD 2, §26.6): ADVANCED companies (home.features.sla) — compact SLA pill and a red
+//   "Late" flag (is_late) on each tile; the countdown text refreshes once a minute.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:async';
 
@@ -14,6 +16,7 @@ import '../../Services/wf_helpdesk.dart';
 import '../../ui/app_ui.dart';
 import '../FieldOps/fo_widgets.dart' show foWhen;
 import '../SelfService/self_service_ui.dart';
+import 'hd_fields.dart';
 import 'hd_new_ticket_screen.dart';
 import 'hd_ticket_screen.dart';
 
@@ -83,15 +86,28 @@ class _HdTicketsScreenState extends State<HdTicketsScreen> {
   Map<String, dynamic>? _data;
   Object? _error;
   String? _taking;
+  bool _sla = false;   // v10.10 (HD 2, §26.6): home.features.sla
+  Timer? _tick;        // one per screen: the SLA countdown text, once a minute
 
   @override
   void initState() {
     super.initState();
+    WfHelpDesk.cachedHome().then((h) { if (mounted) _setSla(h); });
+    WfHelpDesk.home().then((h) { if (mounted) _setSla(h); }).catchError((_) {});
     _load();
+  }
+
+  void _setSla(Map? home) {
+    final on = WfHelpDesk.feature(home, 'sla');
+    if (on == _sla) return;
+    setState(() => _sla = on);
+    _tick?.cancel();
+    _tick = on ? Timer.periodic(const Duration(minutes: 1), (_) { if (mounted) setState(() {}); }) : null;
   }
 
   @override
   void dispose() {
+    _tick?.cancel();
     _debounce?.cancel();
     super.dispose();
   }
@@ -178,6 +194,13 @@ class _HdTicketsScreenState extends State<HdTicketsScreen> {
           const Spacer(),
           hdStatusChip(t),
         ]),
+        if (_sla) ...[
+          const SizedBox(height: 4),
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            if (t['is_late'] == true) const StatusChip(label: 'Late', tone: ChipTone.danger, icon: Icons.alarm_rounded),
+            hdSlaChip(t, DateTime.now(), compact: true),
+          ]),
+        ],
         const SizedBox(height: 4),
         Text('${t['subject'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis, style: AppUi.title.copyWith(fontSize: 14.5)),
         const SizedBox(height: 2),

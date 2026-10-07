@@ -8,10 +8,16 @@
 //   internal notes (amber "Internal", never shown to the customer) and system lines. Composer with
 //   Reply / Internal note, up to 5 photos and the company's canned replies (works offline).
 //   History of assignments and status changes (collapsible).
+//   v10.10 (HD 2, §26.6) — Help Desk ADVANCED (home.features { sla, customFields }): SLA pill
+//   (refreshed once a minute), "Details" (custom fields, Edit → POST /fields), fields required on
+//   resolve asked before resolving; read-only major incident / children / parent / merged / links.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
@@ -22,6 +28,7 @@ import '../../ui/app_ui.dart';
 import '../FieldOps/fo_widgets.dart' show foName, foWhen;
 import '../SelfService/self_service_ui.dart';
 import 'hd_customers_screen.dart' show HdContactButtons;
+import 'hd_fields.dart';
 import 'hd_tickets_screen.dart';
 
 class HdTicketScreen extends StatefulWidget {
@@ -39,17 +46,30 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   bool _note = false;   // composer: false = reply to the customer, true = internal note
   final _body = TextEditingController();
   final List<FoPhoto> _photos = [];
+  Timer? _tick;   // v10.10 (HD 2, §26.6): one per screen — the SLA countdown text, once a minute
 
   @override
   void initState() {
     super.initState();
-    WfHelpDesk.cachedHome().then((h) { if (mounted) setState(() => _home = h); });
+    WfHelpDesk.cachedHome().then((h) { if (mounted && h != null) _setHome(h); });
+    WfHelpDesk.home().then((h) { if (mounted) _setHome(h); }).catchError((_) {});
     WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
     _load();
   }
 
+  void _setHome(Map<String, dynamic> h) {
+    setState(() => _home = h);
+    if (WfHelpDesk.feature(h, 'sla')) {
+      _tick ??= Timer.periodic(const Duration(minutes: 1), (_) { if (mounted) setState(() {}); });
+    } else {
+      _tick?.cancel();
+      _tick = null;
+    }
+  }
+
   @override
   void dispose() {
+    _tick?.cancel();
     _body.dispose();
     super.dispose();
   }
@@ -92,11 +112,79 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     await _run(() => WfHelpDesk.move(widget.id, 'hold', reasonId: r.reasonId, note: r.text), 'Put on hold');
   }
 
+  // ── v10.10 (HD 2, §26.6): custom fields ─────────────────────────────────
+
+  bool get _sla => WfHelpDesk.feature(_home, 'sla');
+  bool get _customOn => WfHelpDesk.feature(_home, 'customFields');
+
+  /// custom_fields from the ticket (definitions, or {id, name, value}) merged over the company's
+  /// definitions that apply to this ticket's category.
+  List<Map<String, dynamic>> _fields() {
+    final t = _t;
+    if (t == null || !_customOn) return const [];
+    final cat = t['category_id']?.toString();
+    String? parent = t['category_parent_id']?.toString();
+    if (parent == null && cat != null) {
+      final c = _list('categories').cast<Map?>().firstWhere((c) => '${c?['id']}' == cat, orElse: () => null);
+      parent = c?['parentId']?.toString();
+    }
+    final out = [for (final f in WfHelpDesk.applicableFields(WfHelpDesk.fieldDefs(_home), cat, parentId: parent)) Map<String, dynamic>.from(f)];
+    for (final e in (t['custom_fields'] as List? ?? const [])) {
+      if (e is! Map || e['id'] == null) continue;
+      final i = out.indexWhere((f) => '${f['id']}' == '${e['id']}');
+      if (i >= 0) { out[i] = {...out[i], ...Map<String, dynamic>.from(e)}; } else { out.add(Map<String, dynamic>.from(e)); }
+    }
+    return out;
+  }
+
+  Map<String, dynamic> _values(List<Map<String, dynamic>> fields) {
+    final c = _t?['custom'];
+    return {
+      for (final f in fields)
+        if (c is Map && c.containsKey('${f['id']}')) '${f['id']}': c['${f['id']}']
+        else if (f.containsKey('value')) '${f['id']}': f['value'],
+    };
+  }
+
+  bool _fieldsEditable(List<Map<String, dynamic>> fields) => _can(['edit']) || fields.any((f) => f['editable'] == true);
+
+  Future<bool> _editFields({String? stage, String? message}) async {
+    final fields = _fields();
+    if (fields.isEmpty) return false;
+    final ok = await hdEditFields(context, ticketId: widget.id, fields: fields, values: _values(fields), stage: stage, message: message);
+    if (!mounted) return false;
+    if (ok) {
+      showDone(context, 'Details saved');
+      await _load();
+    }
+    return ok;
+  }
+
   Future<void> _resolve() async {
+    // v10.10 (HD 2, §26.6): fields required on resolve are asked first
+    final fields = _fields();
+    if (hdMissing(fields, _values(fields), 'resolve').isNotEmpty) {
+      if (!await _editFields(stage: 'resolve') || !mounted) return;
+      if (hdMissing(_fields(), _values(_fields()), 'resolve').isNotEmpty) return;
+    }
     final r = await _reasonSheet(title: 'Resolve', reasons: _list('resolutionReasons'), textLabel: 'What was done (the resolution) *',
         textRequired: true, rootCause: true, button: 'Resolve');
-    if (r == null || !mounted) return;
-    await _run(() => WfHelpDesk.move(widget.id, 'resolve', reasonId: r.reasonId, text: r.text, rootCause: r.rootCause), 'Resolved');
+    if (r == null || !mounted || _busy) return;
+    setState(() => _busy = true);
+    String? fieldsMessage;
+    try {
+      await WfHelpDesk.move(widget.id, 'resolve', reasonId: r.reasonId, text: r.text, rootCause: r.rootCause);
+      if (mounted) showDone(context, 'Resolved');
+    } on WfApiError catch (e) {
+      if (mounted) showError(context, e);
+      if (e.status == 400 && hdCustomPath(e.field) != null) fieldsMessage = e.message;   // custom / custom.<id>
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+      await _load();
+    }
+    if (fieldsMessage != null && mounted) await _editFields(stage: 'resolve', message: fieldsMessage);
   }
 
   Future<_Reason?> _reasonSheet({required String title, required List<Map> reasons, required String textLabel, required String button,
@@ -238,7 +326,23 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
             hdPriority(t),
             if (t['channel'] != null) StatusChip(label: '${t['channel']}', tone: ChipTone.neutral),
             for (final f in (t['flags'] as List? ?? const [])) StatusChip(label: '$f', tone: ChipTone.danger),
+            // v10.10 (HD 2, §26.6)
+            if (t['is_major'] == true) const StatusChip(label: 'Major incident', tone: ChipTone.danger, icon: Icons.crisis_alert_rounded),
+            if (_sla && t['is_late'] == true) const StatusChip(label: 'Late', tone: ChipTone.danger, icon: Icons.alarm_rounded),
+            if (_sla) hdSlaChip(t, DateTime.now()),
           ]),
+          if (t['parent_code'] != null) ...[
+            const SizedBox(height: 10),
+            AppCard(
+              onTap: t['parent_id'] == null ? null : () => Get.to(() => HdTicketScreen(id: '${t['parent_id']}'), preventDuplicates: false),
+              child: Row(children: [
+                Icon(Icons.account_tree_rounded, size: 18, color: AppColors.error),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Part of major incident ${t['parent_code']}', style: AppUi.body.copyWith(fontWeight: FontWeight.w700))),
+                if (t['parent_id'] != null) const Icon(Icons.chevron_right_rounded),
+              ]),
+            ),
+          ],
           if (t['_cached'] == true) ...[
             const SizedBox(height: 10),
             const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning,
@@ -253,6 +357,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
           _customerCard(t),
           const SizedBox(height: 10),
           _actions(),
+          ..._extras(t),
           if ((t['other_open'] as List? ?? const []).isNotEmpty) ...[
             const SizedBox(height: 10),
             SectionCard(title: 'Other open tickets of this customer', children: [
@@ -271,7 +376,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
           const SizedBox(height: 8),
           if (t['description'] != null && '${t['description']}'.trim().isNotEmpty)
             _bubble({'kind': 'customer_reply', 'author_label': t['contact_name'] ?? 'Customer', 'body': t['description'], 'created_at': t['created_at']}),
-          for (final m in (t['messages'] as List? ?? const [])) _bubble(Map<String, dynamic>.from(m as Map)),
+          for (final m in _timeline(t)) _bubble(m),
           if (_can(['reply', 'note'])) _composer(),
           const SizedBox(height: 14),
           _history('Assignments', t['assignments'], _assignLine),
@@ -279,6 +384,76 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
         ],
       ],
     );
+  }
+
+  // ── v10.10 (HD 2, §26.6): read-only extras ──────────────────────────────
+
+  /// messages + merged_messages (by time when merged ones exist).
+  List<Map<String, dynamic>> _timeline(Map t) {
+    final own = [for (final m in (t['messages'] as List? ?? const [])) if (m is Map) Map<String, dynamic>.from(m)];
+    final merged = [for (final m in (t['merged_messages'] as List? ?? const [])) if (m is Map) {...Map<String, dynamic>.from(m), '_merged': true}];
+    if (merged.isEmpty) return own;
+    final all = [...own, ...merged];
+    all.sort((a, b) => '${a['created_at'] ?? ''}'.compareTo('${b['created_at'] ?? ''}'));
+    return all;
+  }
+
+  Widget _ticketRow(Map o) => ListTile(
+        dense: true, contentPadding: EdgeInsets.zero,
+        title: Text(hdJoin([o['code'], o['subject']])),
+        subtitle: Text(WfHelpDesk.statusLabel(o)),
+        trailing: o['id'] == null ? null : const Icon(Icons.chevron_right_rounded),
+        onTap: o['id'] == null ? null : () => Get.to(() => HdTicketScreen(id: '${o['id']}'), preventDuplicates: false),
+      );
+
+  Future<void> _openLink(String url) async {
+    final u = Uri.tryParse(url);
+    if (u == null || !(u.scheme == 'http' || u.scheme == 'https')) return;
+    try {
+      await launchUrl(u, mode: LaunchMode.externalApplication);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  List<Widget> _extras(Map t) {
+    final fields = _fields();
+    final values = _values(fields);
+    final children = [for (final c in (t['children'] as List? ?? const [])) if (c is Map) c];
+    final merged = [for (final c in (t['merged_tickets'] as List? ?? const [])) if (c is Map) c];
+    final links = [for (final l in (t['links'] as List? ?? const [])) if (l is Map && l['url'] != null) l];
+    return [
+      if (fields.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        SectionCard(title: 'Details', children: [
+          for (final f in fields) InfoRow(hdFieldName(f), hdFieldText(f, values['${f['id']}'])),
+          if (_fieldsEditable(fields) && t['_cached'] != true)
+            Align(alignment: AlignmentDirectional.centerEnd,
+                child: TextButton.icon(onPressed: _busy ? null : () => _editFields(), icon: const Icon(Icons.edit_rounded, size: 18), label: const Text('Edit'))),
+        ]),
+      ],
+      if (children.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        SectionCard(title: 'Linked tickets (${children.length})', children: [for (final c in children) _ticketRow(c)]),
+      ],
+      if (merged.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        SectionCard(title: 'Merged tickets (${merged.length})', children: [for (final c in merged) _ticketRow(c)]),
+      ],
+      if (links.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        SectionCard(title: 'Links', children: [
+          for (final l in links)
+            ListTile(
+              dense: true, contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.link_rounded),
+              title: Text('${l['title'] ?? l['url']}'),
+              subtitle: l['title'] == null ? null : Text('${l['url']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+              onTap: '${l['url']}'.startsWith(RegExp(r'https?://')) ? () => _openLink('${l['url']}') : null,
+            ),
+        ]),
+      ],
+    ];
   }
 
   Widget _customerCard(Map t) {
@@ -356,6 +531,8 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
               else if (!customer)
                 const StatusChip(label: 'To customer', tone: ChipTone.info, icon: Icons.visibility_rounded),
             ]),
+            if (_mergedFrom(m) != null)   // v10.10 (HD 2, §26.6)
+              Text('merged from ${_mergedFrom(m)}', style: AppUi.caption.copyWith(fontSize: 11, fontStyle: FontStyle.italic)),
             if (body.isNotEmpty) ...[const SizedBox(height: 4), SelectableText(body, style: AppUi.body)],
             if (files.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -367,6 +544,11 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
         ),
       ),
     );
+  }
+
+  String? _mergedFrom(Map m) {
+    final c = m['merged_from_code'] ?? m['merged_from'] ?? m['source_code'] ?? m['ticket_code'];
+    return c == null || '$c'.isEmpty ? null : '$c';
   }
 
   Widget _photo(String fileId) {

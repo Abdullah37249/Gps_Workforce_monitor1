@@ -114,6 +114,9 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
   }
 
   IconData _icon(Map<String, dynamic> n) => switch ('${n['kind']}') {
+        // v10.10 (HD 2, §26.6): Help Desk SLA warning / breach
+        _ when '${n['event']}' == 'hd_sla_breached' => Icons.error_rounded,
+        _ when '${n['event']}' == 'hd_sla_warning' => Icons.warning_amber_rounded,
         'leave' => Icons.beach_access_rounded,
         'loan' => Icons.account_balance_rounded,
         'expense' => Icons.receipt_long_rounded,
@@ -135,6 +138,8 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
         'approved' || 'paid' || 'closed' || 'deducted' => AppColors.success,
         'rejected' => AppColors.error,
         'cancelled' => AppColors.warning,
+        'hd_sla_breached' => AppColors.error,     // v10.10 (HD 2, §26.6)
+        'hd_sla_warning' => AppColors.warning,
         _ => AppColors.tealLight,
       };
 

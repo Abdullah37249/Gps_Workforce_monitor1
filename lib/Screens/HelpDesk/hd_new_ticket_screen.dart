@@ -4,6 +4,8 @@
 //   with colours; the category's default is taken first), subject, description. Works offline
 //   (one clientRef per draft). 409 POSSIBLE_DUPLICATE shows the open look-alikes: open one, or
 //   "Create anyway" sends the SAME body again with allowDuplicate: true.
+//   v10.10 (HD 2, §26.6): Help Desk ADVANCED — the company's custom fields for the chosen category
+//   after the description (requiredOn create checked here), sent as `custom` { fieldId: value }.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -16,6 +18,7 @@ import '../Crm/crm_widgets.dart' show CrmPickField;
 import '../FieldOps/fo_widgets.dart' show foName;
 import '../SelfService/self_service_ui.dart';
 import 'hd_customers_screen.dart';
+import 'hd_fields.dart';
 import 'hd_ticket_screen.dart';
 import 'hd_tickets_screen.dart' show hdCustomerName, hdDot, hdJoin;
 
@@ -33,6 +36,8 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
   Map<String, dynamic>? _home, _customer;
   String? _categoryId, _priority;
   final Map<String, String> _errors = {};
+  final Map<String, dynamic> _custom = {};          // v10.10 (HD 2, §26.6): fieldId → value
+  final Map<String, String> _fieldErrors = {};
   bool _saving = false;
 
   @override
@@ -59,6 +64,13 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
     if (c == null) return '';
     final p = _category(c['parentId']?.toString());
     return p == null ? foName(c) : '${foName(p)} › ${foName(c)}';
+  }
+
+  /// v10.10 (HD 2, §26.6): the custom fields for the chosen category (none for Basic companies).
+  List<Map<String, dynamic>> _fields() {
+    if (!WfHelpDesk.feature(_home, 'customFields')) return const [];
+    return WfHelpDesk.applicableFields(WfHelpDesk.fieldDefs(_home), _categoryId,
+        parentId: _category(_categoryId)?['parentId']?.toString());
   }
 
   Future<void> _pickCustomer() async {
@@ -119,8 +131,12 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
     if (_customer == null) _errors['customer'] = 'Choose the customer';
     if (_subject.text.trim().length < 3) _errors['subject'] = 'Enter the subject';
     if (_description.text.trim().length < 3) _errors['description'] = 'Describe the problem';
+    final fields = _fields();
+    _fieldErrors..clear()..addAll(hdMissing(fields, _custom, 'create'));
     setState(() {});
-    if (_errors.isNotEmpty) return;
+    if (_errors.isNotEmpty || _fieldErrors.isNotEmpty) return;
+    // only the fields that apply to this category (a category change may leave others behind)
+    final custom = {for (final f in fields) if (!WfHelpDesk.emptyValue(_custom['${f['id']}'])) '${f['id']}': _custom['${f['id']}']};
     // always a contact; a customer added offline is named by {ref:<its clientRef>} and the queue
     // sends this ticket once that customer has its id
     final body = <String, dynamic>{
@@ -130,6 +146,7 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
       if (_priority != null) 'priority': _priority,
       'subject': _subject.text.trim(),
       'description': _description.text.trim(),
+      if (custom.isNotEmpty) 'custom': custom,
     };
     await _send(body);
   }
@@ -164,7 +181,12 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
         }
         return;
       }
-      if (e.status == 400) setState(() => _errors[e.field ?? 'server'] = e.message);
+      final fid = hdCustomPath(e.field);   // v10.10 (HD 2, §26.6): 400 at custom / custom.<id>
+      if (e.status == 400 && fid != null) {
+        setState(() { if (fid.isEmpty) { _errors['server'] = e.message; } else { _fieldErrors[fid] = e.message; } });
+      } else if (e.status == 400) {
+        setState(() => _errors[e.field ?? 'server'] = e.message);
+      }
       showError(context, e);
     } catch (e) {
       if (mounted) showError(context, e);
@@ -177,6 +199,7 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
   Widget build(BuildContext context) {
     final c = _customer;
     final priorities = _list('priorities');
+    final fields = _fields();
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'HELP DESK', title: 'New ticket', subtitle: 'Works offline too'),
       bottomBar: AppBottomBar(child: AppButton(label: 'Create ticket', icon: Icons.check_rounded, loading: _saving, onPressed: _save)),
@@ -214,6 +237,10 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
               decoration: fieldDecoration('Description *', helper: 'What happened, since when, what the customer asks for.')
                   .copyWith(errorText: _errors['description'])),
         ]),
+        if (fields.isNotEmpty)
+          SectionCard(number: 3, title: 'Details', children: [
+            HdFieldInputs(key: ValueKey('hd-fields-$_categoryId'), fields: fields, values: _custom, errors: _fieldErrors, requiredOn: const {'create'}),
+          ]),
       ],
     );
   }

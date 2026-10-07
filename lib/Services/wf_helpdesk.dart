@@ -18,6 +18,10 @@
 //                                                         works offline
 //   • customers / createCustomer  GET/POST /helpdesk/customers  (create works offline)
 //   • fileUrl                GET  /helpdesk/tickets/:id/files/:fileId
+//   • v10.10 (HD 2, §26.6) — Help Desk ADVANCED companies (home.features { sla, customFields }):
+//       SLA on every ticket (the phone never computes due times: only now vs *_due_at / *_breached_at
+//       → slaPill), custom fields (home.fields[] → applicableFields; createTicket body `custom`;
+//       saveFields  POST /helpdesk/tickets/:id/fields { custom }  online only).
 //
 // Offline items use the Field Operations queue (one clientRef per item, replay-safe; captured into
 // the send-only store at a sign-out like CRM). Status moves and assignment need a connection.
@@ -141,13 +145,18 @@ class WfHelpDesk {
         'note': note.trim(),
       }));
 
+  /// v10.10 (HD 2, §26.6): save the ticket's custom fields { fieldId: value } (online only). A 400
+  /// names the field as `custom` or `custom.<id>`.
+  static Future<Map<String, dynamic>> saveFields(String id, Map<String, dynamic> custom) async =>
+      _json(await WfApi.post('$_base/tickets/$id/fields', {'custom': custom}));
+
   // ── changes that work offline (queued with their clientRef) ──────────────
 
   static Map<String, dynamic> _withRecordedAt(Map<String, dynamic> body) =>
       {'clientRef': body['clientRef'] ?? WfApi.newRef(), ...body, 'recordedAt': WfApi.utcIso(DateTime.now())};
 
   /// New ticket: { contactId | companyId, categoryId?, priority?, subject, description,
-  /// allowDuplicate? }. A 409 POSSIBLE_DUPLICATE comes back as a WfApiError whose `data` holds the
+  /// custom? { fieldId: value } (v10.10 HD 2, §26.6), allowDuplicate? }. A 409 POSSIBLE_DUPLICATE comes back as a WfApiError whose `data` holds the
   /// candidates — resend the SAME body (same clientRef) with allowDuplicate: true.
   static Future<FoResult> createTicket(Map<String, dynamic> body) =>
       WfFieldOps.submitQueued('hd_ticket', '$_base/tickets', _withRecordedAt(body), const [],
@@ -176,4 +185,76 @@ class WfHelpDesk {
     final c = t['can'];
     return c is Map && c[action] == true;
   }
+
+  // ── v10.10 (HD 2, §26.6): SLA and custom fields (pure, unit-tested) ─────
+
+  /// home.features { sla, customFields } — both false for Help Desk Basic companies.
+  static bool feature(Map? home, String key) {
+    final f = home?['features'];
+    return f is Map && f[key] == true;
+  }
+
+  /// home.fields[] (definitions), sorted by sortOrder.
+  static List<Map<String, dynamic>> fieldDefs(Map? home) {
+    final l = home?['fields'];
+    final out = l is List ? [for (final e in l) if (e is Map) Map<String, dynamic>.from(e)] : <Map<String, dynamic>>[];
+    out.sort((a, b) => (num.tryParse('${a['sortOrder'] ?? a['sort_order'] ?? 0}') ?? 0)
+        .compareTo(num.tryParse('${b['sortOrder'] ?? b['sort_order'] ?? 0}') ?? 0));
+    return out;
+  }
+
+  /// The fields that apply to a ticket of [categoryId] (whose main category is [parentId]): a field
+  /// with categoryId null applies to all; otherwise the category or its parent must match.
+  static List<Map<String, dynamic>> applicableFields(List<Map<String, dynamic>> fields, String? categoryId, {String? parentId}) {
+    bool ok(Map f) {
+      final c = f['categoryId'] ?? f['category_id'];
+      if (c == null || '$c'.isEmpty) return true;
+      return ('$c' == categoryId && categoryId != null) || ('$c' == parentId && parentId != null);
+    }
+    return [for (final f in fields) if (ok(f)) f];
+  }
+
+  static String requiredOn(Map f) => '${f['requiredOn'] ?? f['required_on'] ?? 'never'}';
+
+  static bool emptyValue(dynamic v) =>
+      v == null || (v is String && v.trim().isEmpty) || (v is List && v.isEmpty) || (v is Map && v.isEmpty);
+
+  /// "1h 20m", "3h", "25m", "2d 3h", "<1m".
+  static String shortDuration(Duration d) {
+    final m = d.inMinutes.abs();
+    if (m < 1) return '<1m';
+    final days = m ~/ 1440, h = (m % 1440) ~/ 60, min = m % 60;
+    if (days > 0) return h > 0 ? '${days}d ${h}h' : '${days}d';
+    if (h > 0) return min > 0 ? '${h}h ${min}m' : '${h}h';
+    return '${min}m';
+  }
+
+  static DateTime? _time(dynamic v) => v == null ? null : DateTime.tryParse('$v');
+
+  /// The SLA pill of a ticket at [now], or null when the ticket has no SLA. state: due | late |
+  /// paused | met. Before first_response_at the response target counts, after it the resolution one.
+  static HdSlaPill? slaPill(Map t, DateTime now) {
+    final hasSla = t['sla_policy_id'] != null || t['response_target_min'] != null || t['resolution_target_min'] != null ||
+        t['response_due_at'] != null || t['resolution_due_at'] != null;
+    if (!hasSla) return null;
+    final response = t['first_response_at'] == null && t['response_met'] != true;
+    final p = response ? 'response' : 'resolution';
+    final met = t['${p}_met'];
+    final due = _time(t['${p}_due_at']);
+    final breached = _time(t['${p}_breached_at']);
+    if (met == true) return const HdSlaPill('On time', 'met');
+    if (met == false && due == null) return const HdSlaPill('Missed', 'late');   // decided: met late
+    if (t['sla_paused_since'] != null || due == null) return const HdSlaPill('Paused', 'paused');
+    final left = due.difference(now);
+    if (left > Duration.zero && breached == null) return HdSlaPill('${response ? 'Respond' : 'Resolve'} in ${shortDuration(left)}', 'due');
+    return HdSlaPill('${response ? 'Response late' : 'Late'} by ${shortDuration(left > Duration.zero ? now.difference(breached!) : left)}', 'late');
+  }
+}
+
+/// v10.10 (HD 2, §26.6): what the SLA pill says; [state] due | late | paused | met.
+class HdSlaPill {
+  final String text, state;
+  const HdSlaPill(this.text, this.state);
+  @override
+  String toString() => '$state:$text';
 }
