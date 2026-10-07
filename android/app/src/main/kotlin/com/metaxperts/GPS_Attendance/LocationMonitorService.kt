@@ -1079,6 +1079,16 @@ class LocationMonitorService : Service() {
     }
 
     private fun handleCriticalEvent(reason: String) {
+        // v10.10 (server test): a location-off clock-out always reports LOCATION_OFF. When the service
+        // (re)starts with location already off, the MODE_CHANGED broadcast was missed and no alert
+        // reached the server — only the clock-out.
+        if (reason.contains("Location Off", ignoreCase = true) && lastReportedLocationOn != false) {
+            try {
+                lastReportedLocationOn = false
+                WfNative.enqueueEvent(applicationContext, "LOCATION_OFF", org.json.JSONObject())
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean("flutter.wf_loc_off_open", true).apply()
+            } catch (_: Exception) {}
+        }
         val prefs         = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val alreadyFrozen = prefs.getBoolean(KEY_IS_TIMER_FROZEN, false)
         if (alreadyFrozen) return
