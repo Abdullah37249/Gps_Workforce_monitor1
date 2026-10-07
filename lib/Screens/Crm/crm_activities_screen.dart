@@ -44,7 +44,7 @@ class _CrmActivitiesScreenState extends State<CrmActivitiesScreen> {
   Future<void> _tap(Map a) async {
     if (a['type'] == 'visit' && a['status'] == 'planned') {
       // a planned visit is checked in (or out, when it is in progress) on the visit screen
-      await Get.to(() => CrmVisitScreen(activity: a));
+      await Get.to(() => CrmVisitScreen(activity: a), preventDuplicates: false);
       _load();
       return;
     }

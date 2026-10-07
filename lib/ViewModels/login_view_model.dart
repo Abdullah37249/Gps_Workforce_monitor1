@@ -258,7 +258,7 @@ class LoginViewModel extends GetxController {
           // v7: this phone is not authorized — a clear screen with what to tell the administrator
           loginError.value = result.errorMessage ??
               'This phone is not authorized for your account. Ask your administrator to authorize this phone.';
-          Get.to(() => DeviceNotAuthorizedScreen(message: loginError.value, rejected: result.code == 'DEVICE_REJECTED'));
+          Get.to(() => DeviceNotAuthorizedScreen(message: loginError.value, rejected: result.code == 'DEVICE_REJECTED'), preventDuplicates: false);
           break;
         case LoginStatus.serverMessage:
           loginError.value = result.errorMessage ?? 'Login failed. Please try again.';

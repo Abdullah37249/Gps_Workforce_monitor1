@@ -83,7 +83,7 @@ class _CrmContactsScreenState extends State<CrmContactsScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: AppCard(
-                onTap: () async { await Get.to(() => CrmContactScreen(id: '${c['id']}')); _load(); },
+                onTap: () async { await Get.to(() => CrmContactScreen(id: '${c['id']}'), preventDuplicates: false); _load(); },
                 child: Row(children: [
                   AppAvatar(name: '${c['full_name'] ?? ''}'),
                   const SizedBox(width: 10),
@@ -143,7 +143,7 @@ class _CrmContactScreenState extends State<CrmContactScreen> {
               contactId: widget.id, onLogged: _load),
           const SizedBox(height: 8),
           AppButton(label: 'Visit now', icon: Icons.add_location_alt_rounded, kind: AppButtonKind.secondary, height: 44, onPressed: () async {
-            await Get.to(() => CrmVisitScreen(customer: {'kind': 'contact', 'id': widget.id, 'name': name}));
+            await Get.to(() => CrmVisitScreen(customer: {'kind': 'contact', 'id': widget.id, 'name': name}), preventDuplicates: false);
             _load();
           }),
           SectionCard(title: 'Details', children: [

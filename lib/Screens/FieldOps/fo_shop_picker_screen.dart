@@ -78,7 +78,7 @@ class _FoShopPickerScreenState extends State<FoShopPickerScreen> {
   }
 
   Future<void> _visit(Map<String, dynamic> s) async {
-    final done = await Get.to(() => FoVisitFormScreen(shop: s));
+    final done = await Get.to(() => FoVisitFormScreen(shop: s), preventDuplicates: false);
     if (done == true && mounted) Navigator.pop(context, true);
   }
 

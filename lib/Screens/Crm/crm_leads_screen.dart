@@ -53,7 +53,7 @@ class _CrmLeadsScreenState extends State<CrmLeadsScreen> {
   int _count(String k) => int.tryParse('${(_data?['counts'] as Map?)?[k] ?? 0}') ?? 0;
 
   Future<void> _open(Widget w) async {
-    await Get.to(() => w);
+    await Get.to(() => w, preventDuplicates: false);
     _load();
   }
 

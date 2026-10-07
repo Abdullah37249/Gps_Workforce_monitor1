@@ -95,7 +95,7 @@ class _FoShopDetailScreenState extends State<FoShopDetailScreen> {
       bottomBar: s == null || s['status'] != 'active' && s['status'] != 'pending'
           ? null
           : AppBottomBar(child: AppButton(label: 'Log visit here', icon: Icons.add_location_alt_rounded, onPressed: () async {
-              final done = await Get.to(() => FoVisitFormScreen(shop: s));
+              final done = await Get.to(() => FoVisitFormScreen(shop: s), preventDuplicates: false);
               if (done == true) _load();
             })),
       children: [

@@ -414,7 +414,7 @@ Future<void> crmActivityActions(BuildContext context, Map a, {String? name, Void
   ])));
   if (pick == null || !context.mounted) return;
   if (pick == 'visit') {
-    await Get.to(() => CrmVisitScreen(activity: a));
+    await Get.to(() => CrmVisitScreen(activity: a), preventDuplicates: false);
     onChanged?.call();
     return;
   }

@@ -78,7 +78,7 @@ class _FoPlanScreenState extends State<FoPlanScreen> {
           action: BannerIconButton(icon: Icons.calendar_month_rounded, tooltip: 'Choose a day', onTap: _pickDate)),
       onRefresh: _load,
       bottomBar: shops.isEmpty ? null : AppBottomBar(child: AppButton(label: 'Show on map', icon: Icons.route_rounded, kind: AppButtonKind.secondary,
-          onPressed: () => Get.to(() => FoPlanMapScreen(shops: shops, date: _date)))),
+          onPressed: () => Get.to(() => FoPlanMapScreen(shops: shops, date: _date), preventDuplicates: false))),
       children: [
         StatStrip(items: [
           StatItem('${r?['planned'] ?? '–'}', 'Planned'),
@@ -98,7 +98,7 @@ class _FoPlanScreenState extends State<FoPlanScreen> {
           const AppEmptyState(icon: Icons.route_rounded, title: 'No plan for this day', message: 'Your office has not planned shops for you on this day.')
         else
           for (final p in shops) _PlanTile(p: p, distance: _isToday ? _dist(p) : null, canVisit: _isToday, onVisit: () async {
-            final ok = await Get.to(() => FoVisitFormScreen(shop: WfFieldOps.planShop(p)));
+            final ok = await Get.to(() => FoVisitFormScreen(shop: WfFieldOps.planShop(p)), preventDuplicates: false);
             if (ok == true) _load();
           }),
       ],

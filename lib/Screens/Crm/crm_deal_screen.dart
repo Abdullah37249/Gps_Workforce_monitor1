@@ -70,7 +70,7 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
       } else {
         showDone(context, r.answer?['duplicate'] == true ? 'Already made — nothing new was added' : 'Quotation ${r.answer?['code'] ?? ''} made (draft)');
         final id = r.answer?['id']?.toString();
-        if (id != null) await Get.to(() => CrmQuotationScreen(id: id));
+        if (id != null) await Get.to(() => CrmQuotationScreen(id: id), preventDuplicates: false);
       }
       await _load();
     } catch (e) {
@@ -120,7 +120,7 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: AppCard(
-                onTap: () async { await Get.to(() => CrmQuotationScreen(id: '${q['id']}')); _load(); },
+                onTap: () async { await Get.to(() => CrmQuotationScreen(id: '${q['id']}'), preventDuplicates: false); _load(); },
                 child: Row(children: [
                   const IconTile(icon: Icons.request_quote_rounded, size: 36),
                   const SizedBox(width: 10),

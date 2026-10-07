@@ -141,7 +141,7 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
             AppInfoBanner(icon: Icons.content_copy_rounded, tone: InfoTone.warning,
                 message: 'Looks like: ${[for (final d in (l['duplicates'] as List).take(3)) '${(d as Map)['code']} ${d['name']}'].join(', ')}. Your office can merge them.'),
           SectionCard(title: 'Details', trailing: open ? IconButton(icon: const Icon(Icons.edit_rounded), onPressed: () async {
-            if (await Get.to(() => CrmLeadFormScreen(lead: l)) == true) _load();
+            if (await Get.to(() => CrmLeadFormScreen(lead: l), preventDuplicates: false) == true) _load();
           }) : null, children: [
             for (final (k, label) in const [('phone', 'Phone'), ('whatsapp', 'WhatsApp'), ('email', 'E-mail'), ('title', 'Job title'), ('city', 'City'),
                 ('address', 'Address'), ('timeline', 'Timeline'), ('owner_name', 'Owner'), ('affiliate_name', 'Affiliate'), ('notes', 'Notes')])
@@ -171,7 +171,7 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
           if (l['converted_deal_id'] != null) ...[
             const SizedBox(height: 10),
             AppButton(label: 'Open the deal', icon: Icons.view_kanban_rounded, kind: AppButtonKind.secondary,
-                onPressed: () => Get.to(() => CrmDealScreen(id: '${l['converted_deal_id']}'))),
+                onPressed: () => Get.to(() => CrmDealScreen(id: '${l['converted_deal_id']}'), preventDuplicates: false)),
           ],
           const SizedBox(height: 14),
           Row(children: [

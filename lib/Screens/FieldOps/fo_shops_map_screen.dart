@@ -191,10 +191,10 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
                     const SizedBox(height: 10),
                     Row(children: [
                       Expanded(child: AppButton(label: 'Details', kind: AppButtonKind.secondary, height: 44,
-                          onPressed: () => Get.to(() => FoShopDetailScreen(shopId: '${sel['id']}')))),
+                          onPressed: () => Get.to(() => FoShopDetailScreen(shopId: '${sel['id']}'), preventDuplicates: false))),
                       const SizedBox(width: 10),
                       Expanded(child: AppButton(label: 'Log visit', icon: Icons.add_location_alt_rounded, height: 44,
-                          onPressed: () async { final ok = await Get.to(() => FoVisitFormScreen(shop: sel)); if (ok == true) _load(); })),
+                          onPressed: () async { final ok = await Get.to(() => FoVisitFormScreen(shop: sel), preventDuplicates: false); if (ok == true) _load(); })),
                     ]),
                   ]),
                 )),

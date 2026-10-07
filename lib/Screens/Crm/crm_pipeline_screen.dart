@@ -100,7 +100,7 @@ class _CrmPipelineScreenState extends State<CrmPipelineScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: AppCard(
-                onTap: () async { await Get.to(() => CrmDealScreen(id: '${d['id']}')); _load(); },
+                onTap: () async { await Get.to(() => CrmDealScreen(id: '${d['id']}'), preventDuplicates: false); _load(); },
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     Expanded(child: Text('${d['title'] ?? ''}', style: AppUi.title)),

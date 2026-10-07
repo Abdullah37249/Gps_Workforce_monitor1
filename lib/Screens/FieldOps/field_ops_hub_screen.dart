@@ -57,7 +57,7 @@ class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> {
   }
 
   Future<void> _open(Widget screen) async {
-    await Get.to(() => screen);
+    await Get.to(() => screen, preventDuplicates: false);
     _load();
   }
 

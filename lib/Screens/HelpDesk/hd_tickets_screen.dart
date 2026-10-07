@@ -112,7 +112,7 @@ class _HdTicketsScreenState extends State<HdTicketsScreen> {
   }
 
   Future<void> _open(Widget w) async {
-    await Get.to(() => w);
+    await Get.to(() => w, preventDuplicates: false);
     _load();
   }
 

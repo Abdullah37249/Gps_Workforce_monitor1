@@ -160,7 +160,7 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
         if (r == 'anyway') {
           await _send({...body, 'allowDuplicate': true});   // same body, same clientRef
         } else if (r is Map && r['id'] != null) {
-          await Get.to(() => HdTicketScreen(id: '${r['id']}'));
+          await Get.to(() => HdTicketScreen(id: '${r['id']}'), preventDuplicates: false);
         }
         return;
       }
