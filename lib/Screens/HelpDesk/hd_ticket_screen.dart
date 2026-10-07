@@ -59,7 +59,8 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
       final t = await WfHelpDesk.ticket(widget.id);
       if (mounted) setState(() { _t = t; _error = null; });
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      // v10.10: a failed reload keeps the ticket on screen (only the first load shows the error)
+      if (mounted) setState(() { if (_t == null) _error = e; });
     }
   }
 
@@ -238,6 +239,11 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
             if (t['channel'] != null) StatusChip(label: '${t['channel']}', tone: ChipTone.neutral),
             for (final f in (t['flags'] as List? ?? const [])) StatusChip(label: '$f', tone: ChipTone.danger),
           ]),
+          if (t['_cached'] == true) ...[
+            const SizedBox(height: 10),
+            const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning,
+                message: 'Saved copy — you are offline. Replies and notes you send now go when you are online; status changes need a connection.'),
+          ],
           if (t['pending_accept'] != null && t['pending_accept'] != false) ...[
             const SizedBox(height: 10),
             AppInfoBanner(icon: Icons.assignment_ind_rounded, tone: InfoTone.warning,

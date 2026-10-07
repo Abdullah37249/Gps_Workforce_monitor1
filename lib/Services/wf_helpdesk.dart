@@ -86,7 +86,23 @@ class WfHelpDesk {
   static Future<Map<String, dynamic>> tickets({String tab = 'mine', String? q}) async =>
       _json(await WfApi.get('$_base/tickets${_q({'tab': tab, 'q': q})}'));
 
-  static Future<Map<String, dynamic>> ticket(String id) async => _json(await WfApi.get('$_base/tickets/$id'));
+  /// One ticket. v10.10 (phone test): a copy is kept so the ticket still shows offline (and after
+  /// a reply was saved offline) — with '_cached': true; actions that need a connection then fail
+  /// with the usual offline message.
+  static Future<Map<String, dynamic>> ticket(String id) async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final j = _json(await WfApi.get('$_base/tickets/$id'));
+      await prefs.setString('wf_hd_ticket_$id', jsonEncode(j));
+      return j;
+    } on SocketException {
+      final raw = prefs.getString('wf_hd_ticket_$id');
+      if (raw != null) {
+        try { return {...Map<String, dynamic>.from(jsonDecode(raw) as Map), '_cached': true}; } catch (_) {}
+      }
+      rethrow;
+    }
+  }
 
   static Future<Map<String, dynamic>> customers({String? q}) async =>
       _json(await WfApi.get('$_base/customers${_q({'q': q})}'));
