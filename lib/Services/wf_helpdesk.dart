@@ -344,6 +344,11 @@ class WfHelpDesk {
     final hasSla = t['sla_policy_id'] != null || t['response_target_min'] != null || t['resolution_target_min'] != null ||
         t['response_due_at'] != null || t['resolution_due_at'] != null;
     if (!hasSla) return null;
+    // v10.10 (A32 test): a finished ticket shows the outcome, not a running "Late by …"
+    if (const {'resolved', 'closed', 'cancelled'}.contains('${t['status']}')) {
+      final late = t['resolution_met'] == false || t['resolution_breached_at'] != null || t['is_late'] == true;
+      return late ? const HdSlaPill('Resolved late', 'late') : const HdSlaPill('On time', 'met');
+    }
     final response = t['first_response_at'] == null && t['response_met'] != true;
     final p = response ? 'response' : 'resolution';
     final met = t['${p}_met'];

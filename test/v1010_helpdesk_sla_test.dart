@@ -112,4 +112,12 @@ void main() {
       expect(WfHelpDesk.writtenOfflineAt({'created_at': '2026-10-07T10:01:00Z'}), isNull);
     });
   });
+
+  test('a resolved ticket shows its outcome, not a running countdown', () {
+    final now = DateTime.utc(2026, 10, 7, 12);
+    final late = {'status': 'resolved', 'sla_policy_id': 'p', 'resolution_breached_at': '2026-10-07T10:06:00Z', 'resolution_met': false};
+    expect(WfHelpDesk.slaPill(late, now)!.text, 'Resolved late');
+    final ok = {'status': 'resolved', 'sla_policy_id': 'p', 'resolution_met': true};
+    expect(WfHelpDesk.slaPill(ok, now)!.text, 'On time');
+  });
 }

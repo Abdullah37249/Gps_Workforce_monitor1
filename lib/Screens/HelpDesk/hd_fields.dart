@@ -191,11 +191,14 @@ String? hdCustomPath(String? path) {
 /// Edit a ticket's custom fields; saves online. Returns true when saved.
 Future<bool> hdEditFields(BuildContext context, {required String ticketId, required List<Map<String, dynamic>> fields,
     required Map<String, dynamic> values, String? stage, String? message}) async {
+  final working = Map<String, dynamic>.of(values);
   final r = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
-    builder: (_) => _FieldsSheet(ticketId: ticketId, fields: fields, values: Map.of(values), stage: stage, message: message),
+    // v10.10 (A32 test): ONE working copy — the builder runs again when the keyboard opens/closes,
+    // and a copy made inside it threw away what had been typed ("Required" on a filled field)
+    builder: (_) => _FieldsSheet(ticketId: ticketId, fields: fields, values: working, stage: stage, message: message),
   );
   return r == true;
 }
