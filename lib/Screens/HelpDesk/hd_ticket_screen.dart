@@ -17,7 +17,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
@@ -117,36 +116,32 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   bool get _sla => WfHelpDesk.feature(_home, 'sla');
   bool get _customOn => WfHelpDesk.feature(_home, 'customFields');
 
-  /// custom_fields from the ticket (definitions, or {id, name, value}) merged over the company's
-  /// definitions that apply to this ticket's category.
+  /// The ticket's custom_fields (definitions for its category, inactive skipped); when the detail has
+  /// none, home.fields[] that apply to the category.
   List<Map<String, dynamic>> _fields() {
     final t = _t;
     if (t == null || !_customOn) return const [];
+    if (t['custom_fields'] is List) return WfHelpDesk.ticketFieldDefs(t);
     final cat = t['category_id']?.toString();
     String? parent = t['category_parent_id']?.toString();
     if (parent == null && cat != null) {
       final c = _list('categories').cast<Map?>().firstWhere((c) => '${c?['id']}' == cat, orElse: () => null);
       parent = c?['parentId']?.toString();
     }
-    final out = [for (final f in WfHelpDesk.applicableFields(WfHelpDesk.fieldDefs(_home), cat, parentId: parent)) Map<String, dynamic>.from(f)];
-    for (final e in (t['custom_fields'] as List? ?? const [])) {
-      if (e is! Map || e['id'] == null) continue;
-      final i = out.indexWhere((f) => '${f['id']}' == '${e['id']}');
-      if (i >= 0) { out[i] = {...out[i], ...Map<String, dynamic>.from(e)}; } else { out.add(Map<String, dynamic>.from(e)); }
-    }
-    return out;
+    return [
+      for (final f in WfHelpDesk.applicableFields(WfHelpDesk.fieldDefs(_home), cat, parentId: parent))
+        if (f['isActive'] != false && f['is_active'] != false) Map<String, dynamic>.from(f),
+    ];
   }
 
   Map<String, dynamic> _values(List<Map<String, dynamic>> fields) {
     final c = _t?['custom'];
     return {
       for (final f in fields)
-        if (c is Map && c.containsKey('${f['id']}')) '${f['id']}': c['${f['id']}']
-        else if (f.containsKey('value')) '${f['id']}': f['value'],
+        if (c is Map && c.containsKey('${f['id']}')) '${f['id']}': c['${f['id']}'],
     };
   }
 
-  bool _fieldsEditable(List<Map<String, dynamic>> fields) => _can(['edit']) || fields.any((f) => f['editable'] == true);
 
   Future<bool> _editFields({String? stage, String? message}) async {
     final fields = _fields();
@@ -338,7 +333,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
               child: Row(children: [
                 Icon(Icons.account_tree_rounded, size: 18, color: AppColors.error),
                 const SizedBox(width: 8),
-                Expanded(child: Text('Part of major incident ${t['parent_code']}', style: AppUi.body.copyWith(fontWeight: FontWeight.w700))),
+                Expanded(child: Text(hdJoin(['Part of major incident ${t['parent_code']}', t['parent_subject']]), style: AppUi.body.copyWith(fontWeight: FontWeight.w700))),
                 if (t['parent_id'] != null) const Icon(Icons.chevron_right_rounded),
               ]),
             ),
@@ -365,7 +360,8 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
                 ListTile(
                   dense: true, contentPadding: EdgeInsets.zero,
                   title: Text(hdJoin([(o as Map)['code'], o['subject']])),
-                  subtitle: Text(WfHelpDesk.statusLabel(o)),
+                  subtitle: o['status'] == null && o['status_label'] == null ? null
+            : Text(hdJoin([WfHelpDesk.statusLabel(o), o['assignee_name']])),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => Get.to(() => HdTicketScreen(id: '${o['id']}'), preventDuplicates: false),
                 ),
@@ -391,50 +387,43 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   /// messages + merged_messages (by time when merged ones exist).
   List<Map<String, dynamic>> _timeline(Map t) {
     final own = [for (final m in (t['messages'] as List? ?? const [])) if (m is Map) Map<String, dynamic>.from(m)];
-    final merged = [for (final m in (t['merged_messages'] as List? ?? const [])) if (m is Map) {...Map<String, dynamic>.from(m), '_merged': true}];
+    final merged = [for (final m in (t['merged_messages'] as List? ?? const [])) if (m is Map) Map<String, dynamic>.from(m)];
     if (merged.isEmpty) return own;
     final all = [...own, ...merged];
-    all.sort((a, b) => '${a['created_at'] ?? ''}'.compareTo('${b['created_at'] ?? ''}'));
+    String at(Map m) => '${WfHelpDesk.writtenOfflineAt(m)?.toUtc().toIso8601String() ?? m['created_at'] ?? ''}';
+    all.sort((a, b) => at(a).compareTo(at(b)));
     return all;
   }
 
   Widget _ticketRow(Map o) => ListTile(
         dense: true, contentPadding: EdgeInsets.zero,
         title: Text(hdJoin([o['code'], o['subject']])),
-        subtitle: Text(WfHelpDesk.statusLabel(o)),
+        subtitle: o['status'] == null && o['status_label'] == null ? null
+            : Text(hdJoin([WfHelpDesk.statusLabel(o), o['assignee_name']])),
         trailing: o['id'] == null ? null : const Icon(Icons.chevron_right_rounded),
         onTap: o['id'] == null ? null : () => Get.to(() => HdTicketScreen(id: '${o['id']}'), preventDuplicates: false),
       );
-
-  Future<void> _openLink(String url) async {
-    final u = Uri.tryParse(url);
-    if (u == null || !(u.scheme == 'http' || u.scheme == 'https')) return;
-    try {
-      await launchUrl(u, mode: LaunchMode.externalApplication);
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
-  }
 
   List<Widget> _extras(Map t) {
     final fields = _fields();
     final values = _values(fields);
     final children = [for (final c in (t['children'] as List? ?? const [])) if (c is Map) c];
     final merged = [for (final c in (t['merged_tickets'] as List? ?? const [])) if (c is Map) c];
-    final links = [for (final l in (t['links'] as List? ?? const [])) if (l is Map && l['url'] != null) l];
+    final links = [for (final l in (t['links'] as List? ?? const [])) if (l is Map) l];
     return [
       if (fields.isNotEmpty) ...[
         const SizedBox(height: 10),
         SectionCard(title: 'Details', children: [
           for (final f in fields) InfoRow(hdFieldName(f), hdFieldText(f, values['${f['id']}'])),
-          if (_fieldsEditable(fields) && t['_cached'] != true)
+          if (_can(['edit']) && t['_cached'] != true)
             Align(alignment: AlignmentDirectional.centerEnd,
                 child: TextButton.icon(onPressed: _busy ? null : () => _editFields(), icon: const Icon(Icons.edit_rounded, size: 18), label: const Text('Edit'))),
         ]),
       ],
       if (children.isNotEmpty) ...[
         const SizedBox(height: 10),
-        SectionCard(title: 'Linked tickets (${children.length})', children: [for (final c in children) _ticketRow(c)]),
+        SectionCard(title: 'Linked tickets (${hdJoin(['${t['children_count'] ?? children.length} linked', if (t['children_open'] != null) '${t['children_open']} open'])})',
+            children: [for (final c in children) _ticketRow(c)]),
       ],
       if (merged.isNotEmpty) ...[
         const SizedBox(height: 10),
@@ -442,14 +431,15 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
       ],
       if (links.isNotEmpty) ...[
         const SizedBox(height: 10),
-        SectionCard(title: 'Links', children: [
+        SectionCard(title: 'Related tickets (${links.length})', children: [
           for (final l in links)
             ListTile(
               dense: true, contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.link_rounded),
-              title: Text('${l['title'] ?? l['url']}'),
-              subtitle: l['title'] == null ? null : Text('${l['url']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-              onTap: '${l['url']}'.startsWith(RegExp(r'https?://')) ? () => _openLink('${l['url']}') : null,
+              title: Text(hdJoin([l['code'], l['subject']])),
+              subtitle: Text(hdJoin([l['note'], l['created_by_label'], foWhen(l['created_at'])])),
+              trailing: l['ticket_id'] == null ? null : const Icon(Icons.chevron_right_rounded),
+              onTap: l['ticket_id'] == null ? null : () => Get.to(() => HdTicketScreen(id: '${l['ticket_id']}'), preventDuplicates: false),
             ),
         ]),
       ],
@@ -499,6 +489,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     final kind = '${m['kind'] ?? ''}';
     final body = '${m['body'] ?? ''}';
     final files = [for (final f in (m['files'] as List? ?? const [])) f as Map];
+    final offline = WfHelpDesk.writtenOfflineAt(m);
     if (kind == 'system') {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
@@ -536,10 +527,12 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
             if (body.isNotEmpty) ...[const SizedBox(height: 4), SelectableText(body, style: AppUi.body)],
             if (files.isNotEmpty) ...[
               const SizedBox(height: 6),
-              Wrap(spacing: 6, runSpacing: 6, children: [for (final f in files) _photo('${f['id']}')]),
+              Wrap(spacing: 6, runSpacing: 6, children: [for (final f in files) _photo('${f['id']}', ticketId: m['merged_from_id']?.toString())]),
             ],
             const SizedBox(height: 4),
-            Text(foWhen(m['created_at']), style: AppUi.caption.copyWith(fontSize: 11)),
+            Text(foWhen(offline == null ? m['created_at'] : m['recorded_at']), style: AppUi.caption.copyWith(fontSize: 11)),
+            if (offline != null)   // v10.10: recorded_at > 60 s before created_at
+              Text('written offline at ${foWhen(m['recorded_at'])}', style: AppUi.caption.copyWith(fontSize: 11, fontStyle: FontStyle.italic)),
           ]),
         ),
       ),
@@ -547,18 +540,19 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   }
 
   String? _mergedFrom(Map m) {
-    final c = m['merged_from_code'] ?? m['merged_from'] ?? m['source_code'] ?? m['ticket_code'];
+    final c = m['merged_from'];
     return c == null || '$c'.isEmpty ? null : '$c';
   }
 
-  Widget _photo(String fileId) {
+  Widget _photo(String fileId, {String? ticketId}) {
     if (_headers == null) return const SizedBox(width: 76, height: 76);
-    final img = Image.network(WfHelpDesk.fileUrl(widget.id, fileId), headers: _headers, fit: BoxFit.cover,
+    final url = WfHelpDesk.fileUrl(ticketId ?? widget.id, fileId);   // merged messages: the source ticket
+    final img = Image.network(url, headers: _headers, fit: BoxFit.cover,
         errorBuilder: (_, __, ___) => Container(color: AppColors.neutralBg, child: Icon(Icons.broken_image_rounded, color: AppColors.textMuted)));
     return GestureDetector(
       onTap: () => showDialog<void>(context: context, builder: (c) => Dialog(
         insetPadding: const EdgeInsets.all(12), clipBehavior: Clip.antiAlias,
-        child: InteractiveViewer(child: Image.network(WfHelpDesk.fileUrl(widget.id, fileId), headers: _headers, fit: BoxFit.contain)),
+        child: InteractiveViewer(child: Image.network(url, headers: _headers, fit: BoxFit.contain)),
       )),
       child: ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: 76, height: 76, child: img)),
     );

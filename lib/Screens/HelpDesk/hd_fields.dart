@@ -1,8 +1,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // hd_fields.dart — Help Desk ADVANCED pieces (v10.10, HD 2, MOBILE_API.md §26.6)
 //   • hdSlaChip: the SLA pill of a ticket (text from WfHelpDesk.slaPill — server due times only)
-//   • HdFieldInputs: the company's custom fields as inputs (text, textarea, number, date, datetime,
-//     select, multiselect, checkbox, phone, email; unknown types → text)
+//   • HdFieldInputs: the company's custom fields as inputs (text, textarea, number, money, date,
+//     checkbox, select, multi_select; unknown types → text)
 //   • hdEditFields: sheet that edits a ticket's custom fields → POST /helpdesk/tickets/:id/fields
 // Only used when home.features { sla, customFields } say so; Basic companies never see them.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -35,7 +35,7 @@ String hdFieldName(Map f) {
   return ar && a != null && a.isNotEmpty ? a : '${f['name'] ?? f['label'] ?? ''}';
 }
 
-String hdFieldType(Map f) => '${f['fieldType'] ?? f['field_type'] ?? f['type'] ?? 'text'}'.toLowerCase();
+String hdFieldType(Map f) => WfHelpDesk.fieldType(f);
 
 /// options: strings or {value, label} → (value, label).
 List<(String, String)> hdFieldOptions(Map f) => [
@@ -51,11 +51,8 @@ String hdFieldText(Map f, dynamic v) {
   final type = hdFieldType(f);
   if (v is bool) return v ? 'Yes' : 'No';
   if (v is List) return v.map(label).join(', ');
-  if (type == 'datetime') {
-    final d = DateTime.tryParse('$v')?.toLocal();
-    if (d != null) return '${d.year}-${_pad2(d.month)}-${_pad2(d.day)} ${_pad2(d.hour)}:${_pad2(d.minute)}';
-  }
-  return label(v);
+  if (type == 'select') return label(v);
+  return '$v';
 }
 
 String _pad2(int n) => n.toString().padLeft(2, '0');
@@ -94,14 +91,11 @@ class _HdFieldInputsState extends State<HdFieldInputs> {
     widget.onChanged?.call();
   }
 
-  Future<void> _pickDate(String id, bool withTime) async {
-    final cur = DateTime.tryParse('${widget.values[id] ?? ''}')?.toLocal() ?? DateTime.now();
+  Future<void> _pickDate(String id) async {
+    final cur = DateTime.tryParse('${widget.values[id] ?? ''}') ?? DateTime.now();
     final d = await showDatePicker(context: context, initialDate: cur, firstDate: DateTime(1990), lastDate: DateTime(2100));
     if (d == null || !mounted) return;
-    if (!withTime) { _set(id, '${d.year}-${_pad2(d.month)}-${_pad2(d.day)}'); return; }
-    final tm = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(cur));
-    if (tm == null || !mounted) return;
-    _set(id, WfApi.utcIso(DateTime(d.year, d.month, d.day, tm.hour, tm.minute)));
+    _set(id, '${d.year}-${_pad2(d.month)}-${_pad2(d.day)}');   // yyyy-MM-dd only
   }
 
   @override
@@ -120,33 +114,29 @@ class _HdFieldInputsState extends State<HdFieldInputs> {
     Widget errText() => err == null ? const SizedBox.shrink()
         : Padding(padding: const EdgeInsets.only(top: 4), child: Text(err, style: AppUi.caption.copyWith(color: AppColors.error)));
     switch (hdFieldType(f)) {
-      case 'textarea' || 'long_text' || 'longtext':
+      case 'textarea':
         return TextField(controller: _ctl(id), minLines: 2, maxLines: 6, maxLength: 4000, textCapitalization: TextCapitalization.sentences,
             decoration: fieldDecoration(label).copyWith(errorText: err), onChanged: (s) => _set(id, s.trim()));
-      case 'number' || 'integer' || 'decimal':
+      case 'number':
         return TextField(controller: _ctl(id), keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
             decoration: fieldDecoration(label).copyWith(errorText: err),
             onChanged: (s) => _set(id, s.trim().isEmpty ? null : (num.tryParse(s.trim()) ?? s.trim())));
-      case 'phone' || 'tel':
-        return TextField(controller: _ctl(id), keyboardType: TextInputType.phone,
+      case 'money':   // kept as a string (≤ 3 decimals, checked before sending)
+        return TextField(controller: _ctl(id), keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
             decoration: fieldDecoration(label).copyWith(errorText: err), onChanged: (s) => _set(id, s.trim()));
-      case 'email':
-        return TextField(controller: _ctl(id), keyboardType: TextInputType.emailAddress,
-            decoration: fieldDecoration(label).copyWith(errorText: err), onChanged: (s) => _set(id, s.trim()));
-      case 'date' || 'datetime':
-        final withTime = hdFieldType(f) == 'datetime';
+      case 'date':
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           InkWell(
-            onTap: () => _pickDate(id, withTime),
+            onTap: () => _pickDate(id),
             child: InputDecorator(
-              decoration: fieldDecoration(label, suffix: Icon(withTime ? Icons.schedule_rounded : Icons.event_rounded)).copyWith(errorText: err),
+              decoration: fieldDecoration(label, suffix: const Icon(Icons.event_rounded)).copyWith(errorText: err),
               child: Text(WfHelpDesk.emptyValue(v) ? '' : hdFieldText(f, v)),
             ),
           ),
           if (!WfHelpDesk.emptyValue(v))
             TextButton(onPressed: () => _set(id, null), child: const Text('Clear')),
         ]);
-      case 'select' || 'dropdown' || 'radio':
+      case 'select':
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(label, style: AppUi.caption),
           const SizedBox(height: 4),
@@ -156,7 +146,7 @@ class _HdFieldInputsState extends State<HdFieldInputs> {
           ]),
           errText(),
         ]);
-      case 'multiselect' || 'multi_select' || 'checkboxes':
+      case 'multi_select':
         final sel = [for (final x in (v is List ? v : const [])) '$x'];
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(label, style: AppUi.caption),
@@ -168,7 +158,7 @@ class _HdFieldInputsState extends State<HdFieldInputs> {
           ]),
           errText(),
         ]);
-      case 'checkbox' || 'boolean' || 'bool':
+      case 'checkbox':
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           CheckboxListTile(contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
               title: Text(label), value: v == true, onChanged: (on) => _set(id, on == true ? true : (req ? null : false))),
@@ -186,6 +176,10 @@ Map<String, String> hdMissing(List<Map<String, dynamic>> fields, Map<String, dyn
       for (final f in fields)
         if (WfHelpDesk.requiredOn(f) == stage && WfHelpDesk.emptyValue(values['${f['id']}'])) '${f['id']}': 'Required',
     };
+
+/// { fieldId: value } as the server wants it (number → number, money → string, empty → null).
+Map<String, dynamic> hdWireValues(List<Map<String, dynamic>> fields, Map<String, dynamic> values) =>
+    {for (final f in fields) '${f['id']}': WfHelpDesk.wireValue(f, values['${f['id']}'])};
 
 /// The field id named by a 400 path `custom` / `custom.<id>` (null when it is not about custom fields;
 /// '' for the whole `custom`).
@@ -231,13 +225,16 @@ class _FieldsSheetState extends State<_FieldsSheet> {
     if (_saving) return;
     _errors..clear()..addAll(widget.stage == 'resolve' ? hdMissing(widget.fields, widget.values, 'resolve') : const {});
     if (_errors.isNotEmpty) { setState(() => _err = 'Fill in the required fields'); return; }
+    _errors.addAll(WfHelpDesk.fieldErrors(widget.fields, widget.values));
+    if (_errors.isNotEmpty) { setState(() => _err = 'Check the highlighted fields'); return; }
     setState(() { _saving = true; _err = null; });
     try {
       // every shown field is sent, empty ones as null (cleared)
-      await WfHelpDesk.saveFields(widget.ticketId, {for (final f in widget.fields) '${f['id']}': widget.values['${f['id']}']});
+      await WfHelpDesk.saveFields(widget.ticketId, hdWireValues(widget.fields, widget.values));
       if (mounted) Navigator.pop(context, true);
     } on WfApiError catch (e) {
       if (!mounted) return;
+      if (e.status == 403) { setState(() => _err = e.message.isNotEmpty ? e.message : 'You cannot edit this ticket.'); return; }
       final fid = hdCustomPath(e.field);
       setState(() { if (fid != null && fid.isNotEmpty) _errors[fid] = e.message; _err = e.message; });
     } catch (e) {

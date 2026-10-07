@@ -214,6 +214,113 @@ class WfHelpDesk {
     return [for (final f in fields) if (ok(f)) f];
   }
 
+  /// Field types the server knows; anything else is shown as text.
+  static const fieldTypes = {'text', 'textarea', 'number', 'money', 'date', 'checkbox', 'select', 'multi_select'};
+
+  static String fieldType(Map f) {
+    final t = '${f['fieldType'] ?? f['field_type'] ?? 'text'}'.toLowerCase();
+    return fieldTypes.contains(t) ? t : 'text';
+  }
+
+  /// The ticket's own field definitions (detail `custom_fields`, snake_case), skipping inactive ones,
+  /// sorted by sort_order.
+  static List<Map<String, dynamic>> ticketFieldDefs(Map t) {
+    final l = t['custom_fields'];
+    final out = [
+      if (l is List)
+        for (final e in l)
+          if (e is Map && e['id'] != null && e['is_active'] != false) Map<String, dynamic>.from(e),
+    ];
+    out.sort((a, b) => (num.tryParse('${a['sortOrder'] ?? a['sort_order'] ?? 0}') ?? 0)
+        .compareTo(num.tryParse('${b['sortOrder'] ?? b['sort_order'] ?? 0}') ?? 0));
+    return out;
+  }
+
+  /// money: a plain decimal with at most 3 decimals → null when fine, else the message.
+  static String? moneyError(String s) =>
+      RegExp(r'^-?\d+(\.\d{1,3})?$').hasMatch(s.trim()) ? null : 'Enter an amount with at most 3 decimals';
+
+  static final _dateRe = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+  /// Comparable value for a range check (number / money / date), or null.
+  static Comparable? _rangeValue(String type, dynamic v) {
+    if (emptyValue(v)) return null;
+    switch (type) {
+      case 'number' || 'money':
+        return num.tryParse('$v'.trim());
+      case 'date':
+        return _dateRe.hasMatch('$v') ? '$v' : null;
+    }
+    return null;
+  }
+
+  /// Fields named "<X> from" / "<X> to" (same type): from must be ≤ to. Returns {toFieldId: message}.
+  static Map<String, String> rangeErrors(List<Map<String, dynamic>> fields, Map<String, dynamic> values) {
+    final from = <String, Map>{}, to = <String, Map>{};
+    for (final f in fields) {
+      final n = '${f['name'] ?? ''}'.trim();
+      final m = RegExp(r'^(.*\S)\s+(from|to)$', caseSensitive: false).firstMatch(n);
+      if (m == null) continue;
+      (m.group(2)!.toLowerCase() == 'from' ? from : to)[m.group(1)!.toLowerCase()] = f;
+    }
+    final out = <String, String>{};
+    from.forEach((k, a) {
+      final b = to[k];
+      if (b == null) return;
+      final type = fieldType(a);
+      if (type != fieldType(b)) return;
+      final x = _rangeValue(type, values['${a['id']}']), y = _rangeValue(type, values['${b['id']}']);
+      if (x != null && y != null && x.compareTo(y) > 0) out['${b['id']}'] = '"${b['name']}" must not be before "${a['name']}"';
+    });
+    return out;
+  }
+
+  /// Per-field value errors (money format, date format) plus the from ≤ to pairs.
+  static Map<String, String> fieldErrors(List<Map<String, dynamic>> fields, Map<String, dynamic> values) {
+    final out = <String, String>{};
+    for (final f in fields) {
+      final v = values['${f['id']}'];
+      if (emptyValue(v)) continue;
+      switch (fieldType(f)) {
+        case 'money':
+          final e = moneyError('$v');
+          if (e != null) out['${f['id']}'] = e;
+        case 'number':
+          if (v is! num && num.tryParse('$v'.trim()) == null) out['${f['id']}'] = 'Enter a number';
+        case 'date':
+          if (!_dateRe.hasMatch('$v')) out['${f['id']}'] = 'Enter a date';
+      }
+    }
+    for (final e in rangeErrors(fields, values).entries) {
+      out.putIfAbsent(e.key, () => e.value);
+    }
+    return out;
+  }
+
+  /// The value as the server wants it: number → JSON number, money → string, empty → null.
+  static dynamic wireValue(Map f, dynamic v) {
+    if (emptyValue(v)) return null;
+    switch (fieldType(f)) {
+      case 'number':
+        return v is num ? v : num.tryParse('$v'.trim());
+      case 'money':
+        return '$v'.trim();
+      case 'checkbox':
+        return v == true;
+      case 'multi_select':
+        return v is List ? [for (final x in v) '$x'] : ['$v'];
+    }
+    return v;
+  }
+
+  /// A message was written offline when recorded_at (phone time) is more than 60 s before created_at
+  /// (arrival). Returns recorded_at then, else null.
+  static DateTime? writtenOfflineAt(Map m) {
+    final r = _time(m['recorded_at']), c = _time(m['created_at']);
+    if (r == null || c == null) return null;
+    return c.difference(r) > const Duration(seconds: 60) ? r : null;
+  }
+
   static String requiredOn(Map f) => '${f['requiredOn'] ?? f['required_on'] ?? 'never'}';
 
   static bool emptyValue(dynamic v) =>

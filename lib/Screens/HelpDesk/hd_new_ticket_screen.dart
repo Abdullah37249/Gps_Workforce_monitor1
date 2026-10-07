@@ -133,10 +133,11 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
     if (_description.text.trim().length < 3) _errors['description'] = 'Describe the problem';
     final fields = _fields();
     _fieldErrors..clear()..addAll(hdMissing(fields, _custom, 'create'));
+    for (final e in WfHelpDesk.fieldErrors(fields, _custom).entries) { _fieldErrors.putIfAbsent(e.key, () => e.value); }
     setState(() {});
     if (_errors.isNotEmpty || _fieldErrors.isNotEmpty) return;
     // only the fields that apply to this category (a category change may leave others behind)
-    final custom = {for (final f in fields) if (!WfHelpDesk.emptyValue(_custom['${f['id']}'])) '${f['id']}': _custom['${f['id']}']};
+    final custom = {for (final e in hdWireValues(fields, _custom).entries) if (e.value != null) e.key: e.value};
     // always a contact; a customer added offline is named by {ref:<its clientRef>} and the queue
     // sends this ticket once that customer has its id
     final body = <String, dynamic>{

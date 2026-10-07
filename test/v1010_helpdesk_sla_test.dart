@@ -66,4 +66,50 @@ void main() {
       expect(WfHelpDesk.feature({}, 'sla'), isFalse);
     });
   });
+
+  group('field values', () {
+    test('money: at most 3 decimals', () {
+      expect(WfHelpDesk.moneyError('12'), isNull);
+      expect(WfHelpDesk.moneyError('12.345'), isNull);
+      expect(WfHelpDesk.moneyError('-0.5'), isNull);
+      expect(WfHelpDesk.moneyError('12.3456'), isNotNull);
+      expect(WfHelpDesk.moneyError('1,000'), isNotNull);
+      expect(WfHelpDesk.moneyError('abc'), isNotNull);
+    });
+    test('wire values: number → num, money → string, empty → null, unknown type → text', () {
+      expect(WfHelpDesk.wireValue({'field_type': 'number'}, '12.5'), 12.5);
+      expect(WfHelpDesk.wireValue({'fieldType': 'money'}, ' 7.250 '), '7.250');
+      expect(WfHelpDesk.wireValue({'field_type': 'text'}, ''), isNull);
+      expect(WfHelpDesk.wireValue({'field_type': 'multi_select'}, ['a', 'b']), ['a', 'b']);
+      expect(WfHelpDesk.fieldType({'field_type': 'datetime'}), 'text');
+    });
+    test('"<X> from" ≤ "<X> to"', () {
+      final f = [
+        {'id': '1', 'name': 'Amount from', 'field_type': 'money'},
+        {'id': '2', 'name': 'Amount to', 'field_type': 'money'},
+        {'id': '3', 'name': 'Visit from', 'field_type': 'date'},
+        {'id': '4', 'name': 'Visit to', 'field_type': 'date'},
+      ];
+      expect(WfHelpDesk.rangeErrors(f, {'1': '5', '2': '10', '3': '2026-01-01', '4': '2026-01-01'}), isEmpty);
+      expect(WfHelpDesk.rangeErrors(f, {'1': '50', '2': '10'}).keys, ['2']);
+      expect(WfHelpDesk.rangeErrors(f, {'3': '2026-02-01', '4': '2026-01-31'}).keys, ['4']);
+      expect(WfHelpDesk.rangeErrors(f, {'1': '50'}), isEmpty);   // one side empty → fine
+      expect(WfHelpDesk.fieldErrors(f, {'1': '1.2345'}).keys, ['1']);
+    });
+    test('ticket custom_fields: inactive skipped, sorted', () {
+      final t = {'custom_fields': [
+        {'id': 'x', 'sort_order': 2}, {'id': 'y', 'sort_order': 1, 'is_active': false}, {'id': 'z', 'sort_order': 0},
+      ]};
+      expect([for (final f in WfHelpDesk.ticketFieldDefs(t)) f['id']], ['z', 'x']);
+    });
+  });
+
+  group('written offline', () {
+    test('recorded_at more than 60 s before created_at', () {
+      expect(WfHelpDesk.writtenOfflineAt({'recorded_at': '2026-10-07T10:00:00Z', 'created_at': '2026-10-07T10:05:00Z'}),
+          DateTime.utc(2026, 10, 7, 10));
+      expect(WfHelpDesk.writtenOfflineAt({'recorded_at': '2026-10-07T10:00:00Z', 'created_at': '2026-10-07T10:01:00Z'}), isNull);
+      expect(WfHelpDesk.writtenOfflineAt({'created_at': '2026-10-07T10:01:00Z'}), isNull);
+    });
+  });
 }
