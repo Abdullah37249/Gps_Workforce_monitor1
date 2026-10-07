@@ -103,6 +103,11 @@ class _HdCustomersScreenState extends State<HdCustomersScreen> {
           onChanged: (v) { _q = v.trim(); _debounce?.cancel(); _debounce = Timer(const Duration(milliseconds: 400), _load); },
         ),
         const SizedBox(height: 10),
+        if (_data?['_cached'] == true) ...[
+          const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning,
+              message: 'Saved copy — you are offline. Customers added since the last sync are not listed.'),
+          const SizedBox(height: 10),
+        ],
         if (_error != null)
           AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
         else if (_data == null)

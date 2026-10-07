@@ -108,8 +108,29 @@ class WfHelpDesk {
     }
   }
 
-  static Future<Map<String, dynamic>> customers({String? q}) async =>
-      _json(await WfApi.get('$_base/customers${_q({'q': q})}'));
+  /// Customers. v10.10 (A32 test): the full list (no search) is kept so a customer can be picked
+  /// for a ticket made offline; offline a search filters that saved copy on the phone.
+  static Future<Map<String, dynamic>> customers({String? q}) async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final j = _json(await WfApi.get('$_base/customers${_q({'q': q})}'));
+      if ((q ?? '').trim().isEmpty) await prefs.setString('wf_hd_customers', jsonEncode(j));
+      return j;
+    } on SocketException {
+      final raw = prefs.getString('wf_hd_customers');
+      if (raw == null) rethrow;
+      final j = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final term = (q ?? '').trim().toLowerCase();
+      if (term.isNotEmpty) {
+        j['items'] = [
+          for (final c in items(j))
+            if ([c['full_name'], c['code'], c['phone'], c['whatsapp'], c['email'], c['company_name']]
+                .any((v) => '${v ?? ''}'.toLowerCase().contains(term))) c
+        ];
+      }
+      return {...j, '_cached': true};
+    }
+  }
 
   static Future<Map<String, dynamic>> assignable(String id) async =>
       _json(await WfApi.get('$_base/tickets/$id/assignable'));
