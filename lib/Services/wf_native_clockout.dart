@@ -48,7 +48,9 @@ class WfNativeClockOut {
       final reason = prefs.getString('critical_event_reason') ?? '${fd['fast_reason'] ?? 'System Clockout'}';
 
       final repo = AttendanceOutRepository();
-      if (await repo.getById(id) == null) {
+      final existing = await repo.getById(id);
+      if (existing != null && existing.posted == 1) return;   // already on the server — nothing to do
+      if (existing == null) {
         try {
           await WfBreaks.endForClockOut(at: at.subtract(const Duration(milliseconds: 1)));
           await WfBreaks.syncQueue().timeout(const Duration(seconds: 8));
