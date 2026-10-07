@@ -245,14 +245,14 @@ class WfFieldOps {
   static Future<FoResult> submitQueued(String kind, String path, Map<String, dynamic> body, List<(String, String, FoPhoto)> photos,
       {String? label}) async {
     final clientRef = '${body['clientRef']}';
-    if (await _resolve(path) == null) {
+    if (await _resolve(path) == null || await _resolveBody(body) == null) {
       await _enqueue(kind, path, body, photos, label: label);
       unawaited(syncQueue());   // the check-in may be ready to go now
       return const FoResult.queued();
     }
     path = (await _resolve(path))!;
     try {
-      final out = Map<String, dynamic>.from(body);
+      final out = Map<String, dynamic>.from((await _resolveBody(body))!);
       for (var i = 0; i < photos.length; i++) {
         final (fileKind, field, ph) = photos[i];
         // v10.5 (audit 13): each picture has its own ref (a retaken photo never reuses the old one)
@@ -316,6 +316,35 @@ class WfFieldOps {
 
   /// Pure: the `{ref:…}` placeholder for a record not sent yet (tests).
   static String refPath(String clientRef) => '{ref:$clientRef}';
+
+  /// v10.10 (D-109): top-level body values that are exactly `{ref:<clientRef>}` (a Help Desk ticket
+  /// for a customer added offline) get the id the server gave that record. Pure: [lookup] gives the
+  /// id or null; the result is null while one is not known yet (the item waits, like a path).
+  static Map<String, dynamic>? swapBodyRefs(Map<String, dynamic> body, String? Function(String clientRef) lookup) {
+    final out = Map<String, dynamic>.from(body);
+    for (final e in body.entries) {
+      final v = e.value;
+      if (v is! String) continue;
+      final m = _refInPath.firstMatch(v);
+      if (m == null || m.group(0) != v) continue;
+      final id = lookup(m.group(1)!);
+      if (id == null) return null;
+      out[e.key] = id;
+    }
+    return out;
+  }
+
+  static bool hasBodyRef(Map<String, dynamic> body) => body.values.any((v) => v is String && _refInPath.hasMatch(v));
+
+  static Future<Map<String, dynamic>?> _resolveBody(Map<String, dynamic> body) async {
+    if (!hasBodyRef(body)) return body;
+    final ids = <String, String?>{};
+    for (final v in body.values) {
+      final m = v is String ? _refInPath.firstMatch(v) : null;
+      if (m != null) ids[m.group(1)!] = await idOf(m.group(1)!);
+    }
+    return swapBodyRefs(body, (r) => ids[r]);
+  }
 
   // ── the queue ────────────────────────────────────────────────────────────
 
@@ -409,7 +438,7 @@ class WfFieldOps {
       for (final f in files) {
         final item = Map<String, dynamic>.from(jsonDecode(await f.readAsString()) as Map);
         if (item['employeeId'] != null && WfIds.employeeId != null && item['employeeId'] != WfIds.employeeId) continue;
-        final body = Map<String, dynamic>.from(item['body'] as Map);
+        var body = Map<String, dynamic>.from(item['body'] as Map);
         final photos = [for (final e in (item['photos'] as List? ?? const [])) Map<String, dynamic>.from(e as Map)];
         final ref = '${body['clientRef']}';
         // v10.8: a check-out waits for its check-in (sent earlier in this loop, or later); at a sign-out
@@ -420,6 +449,17 @@ class WfFieldOps {
         if (path.contains(refusedId)) {
           await _remove(d, f, photos);   // its check-in was refused: nothing to check out of
           continue;
+        }
+        // v10.10 (D-109): a body naming an earlier record by {ref:…} waits for it (at a sign-out the
+        // send-only store swaps it); dropped when that record was refused
+        final rb = await _resolveBody(body);
+        if (rb == null && !WfOutbox.capturing) continue;
+        if (rb != null) {
+          if (rb.values.contains(refusedId)) {
+            await _remove(d, f, photos);
+            continue;
+          }
+          body = rb;
         }
         try {
           // 1. photos (each upload is saved, so a later try does not upload it again)

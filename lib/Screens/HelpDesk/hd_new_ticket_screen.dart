@@ -121,11 +121,11 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
     if (_description.text.trim().length < 3) _errors['description'] = 'Describe the problem';
     setState(() {});
     if (_errors.isNotEmpty) return;
-    final c = _customer!;
-    final isCompany = c['kind'] == 'company' || c['type'] == 'company';
+    // always a contact; a customer added offline is named by {ref:<its clientRef>} and the queue
+    // sends this ticket once that customer has its id
     final body = <String, dynamic>{
       'clientRef': _clientRef,
-      if (isCompany) 'companyId': '${c['id']}' else 'contactId': '${c['id']}',
+      'contactId': '${_customer!['id']}',
       if (_categoryId != null) 'categoryId': _categoryId,
       if (_priority != null) 'priority': _priority,
       'subject': _subject.text.trim(),
@@ -183,7 +183,10 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
       children: [
         if (_errors['server'] != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _errors['server']!),
         SectionCard(number: 1, title: 'Customer', children: [
-          CrmPickField(label: 'Customer *', value: c == null ? '' : hdJoin([hdCustomerName(c), c['phone']]), onTap: _pickCustomer),
+          CrmPickField(label: 'Customer *', value: c == null ? '' : hdJoin([hdCustomerName(c), c['code'], c['phone']]), onTap: _pickCustomer),
+          if (c?['_queued'] == true)
+            Padding(padding: const EdgeInsets.only(top: 4), child: Text('New customer saved on this phone — the ticket is sent right after it.',
+                style: AppUi.caption.copyWith(color: AppColors.warning))),
           if (_errors['customer'] != null || _errors['contactId'] != null)
             Padding(padding: const EdgeInsets.only(top: 4),
                 child: Text(_errors['customer'] ?? _errors['contactId']!, style: AppUi.caption.copyWith(color: AppColors.error))),

@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_crm.dart';
+import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../Services/wf_identity.dart';
 import '../../ui/app_ui.dart';
@@ -85,6 +86,7 @@ class _HdCustomersScreenState extends State<HdCustomersScreen> {
     final r = await Get.to<Object?>(() => const HdCustomerFormScreen());
     if (!mounted) return;
     if (widget.pick && r is Map) { Navigator.pop(context, r); return; }
+    // not picking: true (queued) or a map (sent) — reload the list
     if (r != null) _load();
   }
 
@@ -116,7 +118,7 @@ class _HdCustomersScreenState extends State<HdCustomersScreen> {
 
   Widget _tile(Map<String, dynamic> c) {
     final name = hdCustomerName(c);
-    final company = c['company_name'] ?? (c['company'] is Map ? (c['company'] as Map)['name'] : c['company']);
+    final company = c['company_name'];
     return AppCard(
       onTap: widget.pick ? () => Navigator.pop(context, c) : () => _details(c),
       child: Row(children: [
@@ -235,7 +237,8 @@ class _HdCustomerFormScreenState extends State<HdCustomerFormScreen> {
       if (!mounted) return;
       if (r.queued) {
         showDone(context, 'Saved on this phone — it will be sent by itself');
-        Navigator.pop(context, true);
+        // a new ticket may still name this customer: {ref:<clientRef>} is swapped for its id when sent
+        Navigator.pop(context, <String, dynamic>{...body, 'id': WfFieldOps.refPath('${body['clientRef']}'), 'full_name': body['fullName'], '_queued': true});
         return;
       }
       showDone(context, 'Customer ${r.answer?['code'] ?? ''} added');

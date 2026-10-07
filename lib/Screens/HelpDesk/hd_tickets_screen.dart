@@ -37,12 +37,13 @@ Widget hdStatusChip(Map t) {
   final s = '${t['status'] ?? ''}';
   return StatusChip(
     label: WfHelpDesk.statusLabel(t),
+    // new · assigned · in_progress · on_hold · resolved · closed · cancelled
     tone: switch (s) {
+      'new' => ChipTone.warning,
+      'assigned' || 'in_progress' => ChipTone.info,
+      'on_hold' => ChipTone.danger,
       'resolved' || 'closed' => ChipTone.success,
-      'in_progress' || 'accepted' => ChipTone.info,
-      'on_hold' => ChipTone.neutral,
-      'cancelled' => ChipTone.neutral,
-      _ => ChipTone.warning,
+      _ => ChipTone.neutral,   // cancelled
     },
   );
 }
@@ -166,7 +167,7 @@ class _HdTicketsScreenState extends State<HdTicketsScreen> {
   }
 
   Widget _tile(Map<String, dynamic> t) {
-    final canTake = WfHelpDesk.can(t, 'take') || (_tabs[_tab] == 'queue' && t['can'] == null && t['assignee_name'] == null);
+    final canTake = WfHelpDesk.can(t, 'take') || (_tabs[_tab] == 'queue' && t['can'] == null && t['assignee_name'] == null);   // list rows may come without `can`
     return AppCard(
       onTap: () => _open(HdTicketScreen(id: '${t['id']}')),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

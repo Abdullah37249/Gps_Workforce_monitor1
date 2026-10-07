@@ -346,6 +346,7 @@ class WfOutbox {
       } else {
         var body = jsonEncode(item['body']);
         map.forEach((ph, real) => body = body.replaceAll(ph, real));
+        if (body.contains('"{ref:')) return _Res.dropped;   // v10.10: the record it names was refused
         // v10.5 (audit 13): a kept file that could not be sent (refused) → no file id at all,
         // never a placeholder the server cannot know (it refused the whole record before)
         body = body.replaceAll(RegExp(r'"outbox-file-[0-9]+-[0-9]+"'), 'null');

@@ -65,7 +65,8 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
 
   List<Map> _list(String k) => [for (final e in (((_home?['lists'] as Map?)?[k]) as List? ?? const [])) e as Map];
 
-  /// `can` read defensively: any of [keys] true.
+  /// `can` keys (§26): edit, assign, subAssign, take, escalate, accept, start, hold, resume, resolve,
+  /// reopen, close, cancel, reply, note. Agents never get reopen / close / cancel / edit in the app.
   bool _can(List<String> keys) => _t != null && keys.any((k) => WfHelpDesk.can(_t!, k));
 
   Future<void> _run(Future<dynamic> Function() f, String done) async {
@@ -120,8 +121,13 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     }
     if (!mounted) return;
     final people = WfHelpDesk.items(a, 'people');
-    final esc = a['escalateTo'];
-    final escPeople = esc is List ? WfHelpDesk.items(a, 'escalateTo') : esc is Map ? [Map<String, dynamic>.from(esc)] : <Map<String, dynamic>>[];
+    // escalateTo: the team leads' employee ids. With several the user picks one by name; with one
+    // or none no employeeId is sent (the server picks the first lead).
+    final leadIds = [for (final x in (a['escalateTo'] as List? ?? const [])) '$x'];
+    final escPeople = leadIds.length < 2 ? <Map<String, dynamic>>[] : [
+      for (final id in leadIds)
+        people.cast<Map<String, dynamic>?>().firstWhere((p) => '${p?['id']}' == id, orElse: () => null) ?? {'id': id, 'full_name': 'Team lead'},
+    ];
     final r = await showModalBottomSheet<(String?, String)>(
       context: context,
       isScrollControlled: true,
@@ -158,7 +164,10 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   }
 
   Future<void> _canned() async {
-    final canned = _list('canned');
+    // lists.canned: id, name, body, category_id, category_name — this ticket's category first
+    final cat = '${_t?['category_id'] ?? ''}';
+    final all = _list('canned');
+    final canned = [...all.where((c) => cat.isNotEmpty && '${c['category_id']}' == cat), ...all.where((c) => cat.isEmpty || '${c['category_id']}' != cat)];
     final m = await showModalBottomSheet<Map>(
       context: context,
       isScrollControlled: true,
@@ -172,7 +181,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
           for (final c in canned)
             ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text('${c['title'] ?? foName(c)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              title: Text(hdJoin([c['name'], c['category_name']]), style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text(_cannedText(c), maxLines: 2, overflow: TextOverflow.ellipsis),
               onTap: () => Navigator.pop(ctx, c),
             ),
@@ -184,11 +193,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     setState(() => _body.text = _body.text.trim().isEmpty ? txt : '${_body.text.trimRight()}\n$txt');
   }
 
-  String _cannedText(Map c) {
-    final ar = Get.locale?.languageCode == 'ar';
-    final a = (c['bodyAr'] ?? c['body_ar'])?.toString();
-    return ar && a != null && a.isNotEmpty ? a : '${c['body'] ?? c['text'] ?? ''}';
-  }
+  String _cannedText(Map c) => '${c['body'] ?? ''}';
 
   Future<void> _send() async {
     if (_sending) return;
@@ -219,7 +224,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     final t = _t;
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'TICKET ${t?['code'] ?? ''}', title: '${t?['subject'] ?? 'Ticket'}',
-          subtitle: t == null ? null : hdJoin([t['category_parent_name'] ?? t['parent_category_name'], t['category_name']], ' › ')),
+          subtitle: t == null ? null : hdJoin([t['category_parent_name'], t['category_name']], ' › ')),
       onRefresh: _load,
       children: [
         if (_error != null)
@@ -261,10 +266,10 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
           if (t['description'] != null && '${t['description']}'.trim().isNotEmpty)
             _bubble({'kind': 'customer_reply', 'author_label': t['contact_name'] ?? 'Customer', 'body': t['description'], 'created_at': t['created_at']}),
           for (final m in (t['messages'] as List? ?? const [])) _bubble(Map<String, dynamic>.from(m as Map)),
-          if (_can(['reply', 'note', 'message'])) _composer(),
+          if (_can(['reply', 'note'])) _composer(),
           const SizedBox(height: 14),
-          _history('Assignments', t['assignments']),
-          _history('Status changes', t['statuses']),
+          _history('Assignments', t['assignments'], _assignLine),
+          _history('Status changes', t['statuses'], _statusLine),
         ],
       ],
     );
@@ -273,10 +278,12 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   Widget _customerCard(Map t) {
     final name = '${t['contact_name'] ?? t['company_name'] ?? ''}';
     return SectionCard(title: 'Customer', children: [
-      if (name.isNotEmpty) InfoRow('Name', name),
+      if (name.isNotEmpty) InfoRow('Name', hdJoin([name, t['contact_code']])),
       if (t['company_name'] != null && t['contact_name'] != null) InfoRow('Company', '${t['company_name']}'),
       if (t['contact_phone'] != null) InfoRow('Phone', '${t['contact_phone']}'),
+      if (t['contact_whatsapp'] != null && t['contact_whatsapp'] != t['contact_phone']) InfoRow('WhatsApp', '${t['contact_whatsapp']}'),
       if (t['contact_email'] != null) InfoRow('E-mail', '${t['contact_email']}'),
+      if (t['contact_city'] != null) InfoRow('City', '${t['contact_city']}'),
       InfoRow('Assigned to', hdJoin([t['assignee_name'] ?? 'Nobody yet', t['team_name']])),
       InfoRow('Opened', foWhen(t['created_at'])),
       const SizedBox(height: 8),
@@ -293,7 +300,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
       if (_can(['resume'])) _btn('Resume', Icons.play_circle_rounded, () => _run(() => WfHelpDesk.move(widget.id, 'resume'), 'Resumed'), primary: true),
       if (_can(['resolve'])) _btn('Resolve', Icons.task_alt_rounded, _resolve, primary: true),
       if (_can(['hold'])) _btn('Hold', Icons.pause_circle_rounded, _hold),
-      if (_can(['assign', 'pass', 'reassign'])) _btn('Pass to colleague', Icons.swap_horiz_rounded, () => _pass(escalate: false)),
+      if (_can(['subAssign', 'assign'])) _btn('Pass to colleague', Icons.swap_horiz_rounded, () => _pass(escalate: false)),
       if (_can(['escalate'])) _btn('Escalate', Icons.trending_up_rounded, () => _pass(escalate: true)),
     ];
     if (buttons.isEmpty) return const SizedBox.shrink();
@@ -370,7 +377,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   }
 
   Widget _composer() {
-    final canReply = _can(['reply', 'message']), canNote = _can(['note', 'internal_note', 'message']);
+    final canReply = _can(['reply']), canNote = _can(['note']);
     final note = canNote && (_note || !canReply);
     return AppCard(
       color: note ? AppColors.warningBg : null,
@@ -406,7 +413,26 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     );
   }
 
-  Widget _history(String title, dynamic rows) {
+  static const _assignKind = {'assign': 'Assigned', 'sub_assign': 'Passed on', 'take': 'Taken', 'escalate': 'Escalated', 'auto': 'Auto-assigned'};
+
+  /// assignments[]: kind, from_name, to_name / to_team_name, assigned_by_label, assigned_at, note, accepted_at
+  String _assignLine(Map r) {
+    final to = r['to_name'] ?? r['to_team_name'];
+    final move = r['from_name'] != null ? '${r['from_name']} → ${to ?? ''}' : '${to ?? ''}';
+    return hdJoin([
+      '${_assignKind[r['kind']] ?? r['kind'] ?? ''}: $move',
+      r['assigned_by_label'], foWhen(r['assigned_at']), r['note'],
+      if (r['accepted_at'] != null) 'accepted ${foWhen(r['accepted_at'])}',
+    ]);
+  }
+
+  /// statuses[]: from_status, to_status, changed_by_label, changed_at, reason, note
+  String _statusLine(Map r) => hdJoin([
+        r['from_status'] != null ? '${r['from_status']} → ${r['to_status'] ?? ''}' : r['to_status'],
+        r['changed_by_label'], foWhen(r['changed_at']), r['reason'], r['note'],
+      ]);
+
+  Widget _history(String title, dynamic rows, String Function(Map) line) {
     final l = [for (final r in (rows as List? ?? const [])) r as Map];
     if (l.isEmpty) return const SizedBox.shrink();
     return Card(
@@ -418,27 +444,13 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
         title: Text('$title (${l.length})', style: AppUi.title.copyWith(fontSize: 14)),
         shape: const Border(), collapsedShape: const Border(),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
         children: [
           for (final r in l)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_historyLine(r), style: AppUi.body.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                Text(hdJoin([r['by_name'] ?? r['by'] ?? r['actor_name'], foWhen(r['at'] ?? r['created_at'])]), style: AppUi.caption),
-                if ('${r['note'] ?? r['reason_name'] ?? r['reason'] ?? ''}'.isNotEmpty)
-                  Text(hdJoin([r['reason_name'] ?? r['reason'], r['note']], ' — '), style: AppUi.caption),
-              ]),
-            ),
+            Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(line(r), style: AppUi.body.copyWith(fontSize: 13.5))),
         ],
       ),
     );
-  }
-
-  String _historyLine(Map r) {
-    final to = r['to_label'] ?? r['to_status_label'] ?? r['to_status'] ?? r['assignee_name'] ?? r['to_name'] ?? r['employee_name'] ?? r['status_label'] ?? r['status'];
-    final from = r['from_label'] ?? r['from_status_label'] ?? r['from_status'] ?? r['from_name'];
-    final what = r['label'] ?? r['action'] ?? r['kind'];
-    return hdJoin([what, if (from != null) '$from → ${to ?? ''}' else to]);
   }
 }
 
