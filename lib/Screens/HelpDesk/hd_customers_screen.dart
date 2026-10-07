@@ -1,0 +1,293 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// hd_customers_screen.dart — Help Desk customers (v10.10, D-109, MOBILE_API.md §26)
+//   search list (call / WhatsApp / e-mail), add a customer (works offline; the server formats the
+//   phone numbers; 409 POSSIBLE_DUPLICATE shows the look-alikes and "Create anyway").
+//   Pick mode ([pick] true) returns the chosen customer map to the caller (new ticket).
+// ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_crm.dart';
+import '../../Services/wf_helpdesk.dart';
+import '../../Services/wf_identity.dart';
+import '../../ui/app_ui.dart';
+import '../SelfService/self_service_ui.dart';
+import 'hd_tickets_screen.dart' show hdCustomerName, hdJoin;
+
+/// 409 POSSIBLE_DUPLICATE: shows e.data['candidates']. Returns 'anyway' (send again with
+/// allowDuplicate), a candidate Map (the user chose to open / use it) or null (cancel).
+Future<Object?> hdConfirmDuplicates(BuildContext context, WfApiError e, {required String what, String openLabel = 'Open'}) async {
+  final cands = [for (final c in (e.data?['candidates'] as List? ?? const [])) Map<String, dynamic>.from(c as Map)];
+  return showDialog<Object>(context: context, builder: (ctx) => AlertDialog(
+    title: const Text('This may already exist'),
+    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(e.message, style: AppUi.caption),
+      const SizedBox(height: 6),
+      for (final c in cands.take(5))
+        ListTile(
+          dense: true, contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.content_copy_rounded, color: AppColors.warning),
+          title: Text(hdJoin([c['code'], c['subject'] ?? hdCustomerName(c)])),
+          subtitle: Text(hdJoin([c['status_label'] ?? c['status'], c['phone'], c['email'], (c['reasons'] as List? ?? const []).join(', ')])),
+          trailing: TextButton(onPressed: () => Navigator.pop(ctx, c), child: Text(openLabel)),
+        ),
+      const SizedBox(height: 6),
+      Text('Create anyway only if this is really a different $what.', style: AppUi.caption),
+    ])),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+      FilledButton(onPressed: () => Navigator.pop(ctx, 'anyway'), child: const Text('Create anyway')),
+    ],
+  ));
+}
+
+class HdCustomersScreen extends StatefulWidget {
+  /// true: tapping a customer returns its map (Navigator.pop(context, customer)).
+  final bool pick;
+  const HdCustomersScreen({super.key, this.pick = false});
+  @override
+  State<HdCustomersScreen> createState() => _HdCustomersScreenState();
+}
+
+class _HdCustomersScreenState extends State<HdCustomersScreen> {
+  String _q = '';
+  Timer? _debounce;
+  Map<String, dynamic>? _data;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final d = await WfHelpDesk.customers(q: _q);
+      if (mounted) setState(() { _data = d; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  Future<void> _add() async {
+    final r = await Get.to<Object?>(() => const HdCustomerFormScreen());
+    if (!mounted) return;
+    if (widget.pick && r is Map) { Navigator.pop(context, r); return; }
+    if (r != null) _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _data == null ? const <Map<String, dynamic>>[] : WfHelpDesk.items(_data!);
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'HELP DESK', title: widget.pick ? 'Choose customer' : 'Customers', subtitle: 'Your company’s customers'),
+      onRefresh: _load,
+      bottomBar: AppBottomBar(child: AppButton(label: 'Add customer', icon: Icons.person_add_rounded, onPressed: _add)),
+      children: [
+        TextField(
+          decoration: fieldDecoration('Search name, phone, e-mail, company…', suffix: const Icon(Icons.search_rounded)),
+          onChanged: (v) { _q = v.trim(); _debounce?.cancel(); _debounce = Timer(const Duration(milliseconds: 400), _load); },
+        ),
+        const SizedBox(height: 10),
+        if (_error != null)
+          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        else if (_data == null)
+          const AppLoadingList(count: 4)
+        else if (rows.isEmpty)
+          const AppEmptyState(icon: Icons.contacts_rounded, title: 'No customers', message: 'Search by another word, or add the customer.')
+        else
+          for (final c in rows)
+            Padding(padding: const EdgeInsets.only(bottom: 8), child: _tile(c)),
+      ],
+    );
+  }
+
+  Widget _tile(Map<String, dynamic> c) {
+    final name = hdCustomerName(c);
+    final company = c['company_name'] ?? (c['company'] is Map ? (c['company'] as Map)['name'] : c['company']);
+    return AppCard(
+      onTap: widget.pick ? () => Navigator.pop(context, c) : () => _details(c),
+      child: Row(children: [
+        AppAvatar(name: name),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(name, style: AppUi.title.copyWith(fontSize: 14.5)),
+          Text(hdJoin([c['code'], company, c['phone'] ?? c['email']]), style: AppUi.caption),
+        ])),
+        Icon(widget.pick ? Icons.check_circle_outline_rounded : Icons.chevron_right_rounded, color: AppColors.textMuted),
+      ]),
+    );
+  }
+
+  void _details(Map<String, dynamic> c) {
+    final name = hdCustomerName(c);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
+      builder: (ctx) => SafeArea(child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(name, style: AppUi.title),
+          const SizedBox(height: 8),
+          for (final (k, label) in const [('code', 'Code'), ('phone', 'Phone'), ('whatsapp', 'WhatsApp'), ('email', 'E-mail'),
+              ('company_name', 'Company'), ('city', 'City'), ('address', 'Address')])
+            if ('${c[k] ?? ''}'.isNotEmpty) InfoRow(label, '${c[k]}'),
+          const SizedBox(height: 10),
+          HdContactButtons(phone: c['phone']?.toString(), whatsapp: c['whatsapp']?.toString(), email: c['email']?.toString()),
+        ]),
+      )),
+    );
+  }
+}
+
+/// Call / WhatsApp / e-mail (like the CRM buttons, without the "How did it go?" log).
+class HdContactButtons extends StatelessWidget {
+  final String? phone, whatsapp, email;
+  const HdContactButtons({super.key, this.phone, this.whatsapp, this.email});
+
+  static String? _n(String? s) => s == null || s.trim().isEmpty ? null : s.trim();
+
+  Future<void> _go(BuildContext context, Uri uri) async {
+    try {
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) throw Exception();
+    } catch (_) {
+      if (context.mounted) showError(context, const WfApiError(0, 'NO_APP', 'No app on this phone can open this.'));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _n(phone), w = _n(whatsapp) ?? _n(phone), m = _n(email);
+    Widget b(IconData i, String l, Uri? uri) => Expanded(child: AppButton(label: l, icon: i, kind: AppButtonKind.secondary, height: 44,
+        onPressed: uri == null ? null : () => _go(context, uri)));
+    return Row(children: [
+      b(Icons.call_rounded, 'Call', p == null ? null : Uri(scheme: 'tel', path: p)),
+      const SizedBox(width: 8),
+      b(Icons.chat_rounded, 'WhatsApp', w == null ? null
+          : Uri.parse('https://wa.me/${WfCrm.waDigits(w, WfCrm.callingCodeOf(WfIdentity.rules.country))}')),
+      const SizedBox(width: 8),
+      b(Icons.mail_rounded, 'E-mail', m == null ? null : Uri(scheme: 'mailto', path: m)),
+    ]);
+  }
+}
+
+class HdCustomerFormScreen extends StatefulWidget {
+  const HdCustomerFormScreen({super.key});
+  @override
+  State<HdCustomerFormScreen> createState() => _HdCustomerFormScreenState();
+}
+
+class _HdCustomerFormScreenState extends State<HdCustomerFormScreen> {
+  final _name = TextEditingController(), _phone = TextEditingController(), _wa = TextEditingController(), _email = TextEditingController();
+  final _city = TextEditingController(), _address = TextEditingController(), _notes = TextEditingController();
+  final String _clientRef = WfApi.newRef();   // one per draft: a re-send never makes a second customer
+  final Map<String, String> _errors = {};
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    for (final c in [_name, _phone, _wa, _email, _city, _address, _notes]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  String? _t(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+
+  static final _phoneRe = RegExp(r'^\+?[0-9 ()\-]{6,20}$');
+  static final _mailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+  Future<void> _save() async {
+    if (_saving) return;
+    _errors.clear();
+    if (_name.text.trim().length < 2) _errors['fullName'] = 'Enter the name';
+    for (final (k, c) in [('phone', _phone), ('whatsapp', _wa)]) {
+      if (c.text.trim().isNotEmpty && !_phoneRe.hasMatch(c.text.trim())) _errors[k] = 'Enter a phone number (digits)';
+    }
+    if (_email.text.trim().isNotEmpty && !_mailRe.hasMatch(_email.text.trim())) _errors['email'] = 'Enter a valid e-mail';
+    if (_t(_phone) == null && _t(_wa) == null && _t(_email) == null) _errors['phone'] ??= 'Enter a phone or e-mail';
+    setState(() {});
+    if (_errors.isNotEmpty) return;
+    final body = <String, dynamic>{
+      'clientRef': _clientRef, 'fullName': _name.text.trim(), 'phone': _t(_phone), 'whatsapp': _t(_wa), 'email': _t(_email),
+      'city': _t(_city), 'address': _t(_address), 'notes': _t(_notes),
+    }..removeWhere((_, v) => v == null);
+    await _send(body);
+  }
+
+  Future<void> _send(Map<String, dynamic> body) async {
+    setState(() => _saving = true);
+    try {
+      final r = await WfHelpDesk.createCustomer(body);
+      if (!mounted) return;
+      if (r.queued) {
+        showDone(context, 'Saved on this phone — it will be sent by itself');
+        Navigator.pop(context, true);
+        return;
+      }
+      showDone(context, 'Customer ${r.answer?['code'] ?? ''} added');
+      final a = r.answer ?? const {};
+      Navigator.pop(context, <String, dynamic>{
+        ...body, ...a, 'full_name': a['full_name'] ?? a['fullName'] ?? body['fullName'],
+      });
+    } on WfApiError catch (e) {
+      if (!mounted) return;
+      if (e.code == 'POSSIBLE_DUPLICATE') {
+        setState(() => _saving = false);
+        final r = await hdConfirmDuplicates(context, e, what: 'customer', openLabel: 'Use');
+        if (!mounted) return;
+        if (r == 'anyway') {
+          await _send({...body, 'allowDuplicate': true});
+        } else if (r is Map) {
+          Navigator.pop(context, r);
+        }
+        return;
+      }
+      if (e.status == 400) setState(() => _errors[e.field ?? 'server'] = e.message);
+      showError(context, e);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'HELP DESK', title: 'Add customer', subtitle: 'Works offline too'),
+      bottomBar: AppBottomBar(child: AppButton(label: 'Save customer', icon: Icons.check_rounded, loading: _saving, onPressed: _save)),
+      children: [
+        if (_errors['server'] != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _errors['server']!),
+        SectionCard(number: 1, title: 'Person', children: [
+          TextField(controller: _name, maxLength: 160, textCapitalization: TextCapitalization.words,
+              decoration: fieldDecoration('Name *').copyWith(errorText: _errors['fullName'])),
+          TextField(controller: _phone, maxLength: 20, keyboardType: TextInputType.phone,
+              decoration: fieldDecoration('Phone').copyWith(errorText: _errors['phone'])),
+          TextField(controller: _wa, maxLength: 20, keyboardType: TextInputType.phone,
+              decoration: fieldDecoration('WhatsApp').copyWith(errorText: _errors['whatsapp'])),
+          TextField(controller: _email, maxLength: 160, keyboardType: TextInputType.emailAddress,
+              decoration: fieldDecoration('E-mail').copyWith(errorText: _errors['email'])),
+        ]),
+        SectionCard(number: 2, title: 'Where', children: [
+          TextField(controller: _city, maxLength: 80, textCapitalization: TextCapitalization.words, decoration: fieldDecoration('City')),
+          TextField(controller: _address, maxLength: 500, minLines: 1, maxLines: 3, decoration: fieldDecoration('Address')),
+          TextField(controller: _notes, maxLength: 4000, minLines: 1, maxLines: 4, decoration: fieldDecoration('Notes')),
+        ]),
+      ],
+    );
+  }
+}

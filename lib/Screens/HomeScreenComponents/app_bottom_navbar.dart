@@ -11,6 +11,8 @@ import '../../Services/wf_tasks.dart';
 import '../../Services/wf_modules.dart';
 import '../company_screen.dart';
 import '../Crm/crm_hub_screen.dart';
+import '../HelpDesk/hd_hub_screen.dart';
+import '../../Services/wf_helpdesk.dart';
 
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -44,6 +46,8 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
   static const _mutedIcon  = Color(0xB3FFFFFF); // white 70 %
   static const _activeIcon = Color(0xFF0B4F42);
   static const _activeLabel = Colors.white;
+
+  bool _helpDeskOn = false;   // v10.10 (D-109)
 
 
 
@@ -93,6 +97,8 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
   @override
   void initState() {
     super.initState();
+    // v10.10 (D-109): the "More" sheet has a Help Desk tile when /config.features.helpdesk
+    WfHelpDesk.enabled().then((on) { if (mounted && on != _helpDeskOn) setState(() => _helpDeskOn = on); }).catchError((_) {});
 
     _pressControllers = List.generate(
       _maxTabs,
@@ -521,6 +527,11 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
                     _moreTile(tabs[i], () {
                       Navigator.of(sheetCtx).pop();
                       _handleTap(i, tabs);
+                    }),
+                  if (_helpDeskOn)
+                    _moreTile(const _NavTab(icon: Icons.support_agent_outlined, activeIcon: Icons.support_agent_rounded, label: 'Help Desk'), () {
+                      Navigator.of(sheetCtx).pop();
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HdHubScreen()));
                     }),
                 ],
               ),

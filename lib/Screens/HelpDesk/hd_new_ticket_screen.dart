@@ -1,0 +1,217 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// hd_new_ticket_screen.dart — New Help Desk ticket (v10.10, D-109, MOBILE_API.md §26)
+//   customer (picked from the customers screen), category (main / sub), priority (company list
+//   with colours; the category's default is taken first), subject, description. Works offline
+//   (one clientRef per draft). 409 POSSIBLE_DUPLICATE shows the open look-alikes: open one, or
+//   "Create anyway" sends the SAME body again with allowDuplicate: true.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_helpdesk.dart';
+import '../../ui/app_ui.dart';
+import '../Crm/crm_widgets.dart' show CrmPickField;
+import '../FieldOps/fo_widgets.dart' show foName;
+import '../SelfService/self_service_ui.dart';
+import 'hd_customers_screen.dart';
+import 'hd_ticket_screen.dart';
+import 'hd_tickets_screen.dart' show hdCustomerName, hdDot, hdJoin;
+
+class HdNewTicketScreen extends StatefulWidget {
+  /// A customer already chosen (optional).
+  final Map<String, dynamic>? customer;
+  const HdNewTicketScreen({super.key, this.customer});
+  @override
+  State<HdNewTicketScreen> createState() => _HdNewTicketScreenState();
+}
+
+class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
+  final _subject = TextEditingController(), _description = TextEditingController();
+  final String _clientRef = WfApi.newRef();   // one per draft: a re-send never makes a second ticket
+  Map<String, dynamic>? _home, _customer;
+  String? _categoryId, _priority;
+  final Map<String, String> _errors = {};
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _customer = widget.customer;
+    WfHelpDesk.cachedHome().then((h) { if (mounted && h != null) setState(() => _home = h); });
+    WfHelpDesk.home().then((h) { if (mounted) setState(() => _home = h); }).catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    _subject.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  List<Map> _list(String k) => [for (final e in (((_home?['lists'] as Map?)?[k]) as List? ?? const [])) e as Map];
+
+  Map? _category(String? id) => _list('categories').cast<Map?>().firstWhere((c) => '${c?['id']}' == id, orElse: () => null);
+
+  String _categoryLabel() {
+    final c = _category(_categoryId);
+    if (c == null) return '';
+    final p = _category(c['parentId']?.toString());
+    return p == null ? foName(c) : '${foName(p)} › ${foName(c)}';
+  }
+
+  Future<void> _pickCustomer() async {
+    final r = await Get.to<Object?>(() => const HdCustomersScreen(pick: true));
+    if (!mounted) return;
+    if (r is Map) setState(() { _customer = Map<String, dynamic>.from(r); _errors.remove('customer'); });
+  }
+
+  Future<void> _pickCategory() async {
+    final all = _list('categories');
+    final parents = [for (final c in all) if (c['parentId'] == null) c];
+    List<Map> kids(Map p) => [for (final c in all) if ('${c['parentId']}' == '${p['id']}') c];
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false, initialChildSize: 0.7, maxChildSize: 0.95,
+        builder: (ctx, sc) => ListView(controller: sc, padding: const EdgeInsets.all(16), children: [
+          Text('Category', style: AppUi.title),
+          const SizedBox(height: 8),
+          if (all.isEmpty) Text('No categories yet.', style: AppUi.caption),
+          for (final p in parents) ...[
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(foName(p), style: const TextStyle(fontWeight: FontWeight.w700)),
+              trailing: '${p['id']}' == _categoryId ? Icon(Icons.check_rounded, color: AppColors.tealLight) : null,
+              onTap: () => Navigator.pop(ctx, '${p['id']}'),
+            ),
+            for (final k in kids(p))
+              ListTile(
+                contentPadding: const EdgeInsetsDirectional.only(start: 24),
+                dense: true,
+                leading: const Icon(Icons.subdirectory_arrow_right_rounded, size: 18),
+                title: Text(foName(k)),
+                trailing: '${k['id']}' == _categoryId ? Icon(Icons.check_rounded, color: AppColors.tealLight) : null,
+                onTap: () => Navigator.pop(ctx, '${k['id']}'),
+              ),
+          ],
+          // categories whose main category is not in the list
+          for (final c in all)
+            if (c['parentId'] != null && !parents.any((p) => '${p['id']}' == '${c['parentId']}'))
+              ListTile(contentPadding: EdgeInsets.zero, title: Text(foName(c)), onTap: () => Navigator.pop(ctx, '${c['id']}')),
+        ]),
+      ),
+    );
+    if (id == null || !mounted) return;
+    setState(() {
+      _categoryId = id;
+      final def = _category(id)?['defaultPriority']?.toString();
+      if (def != null && def.isNotEmpty) _priority = def;
+    });
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    _errors.clear();
+    if (_customer == null) _errors['customer'] = 'Choose the customer';
+    if (_subject.text.trim().length < 3) _errors['subject'] = 'Enter the subject';
+    if (_description.text.trim().length < 3) _errors['description'] = 'Describe the problem';
+    setState(() {});
+    if (_errors.isNotEmpty) return;
+    final c = _customer!;
+    final isCompany = c['kind'] == 'company' || c['type'] == 'company';
+    final body = <String, dynamic>{
+      'clientRef': _clientRef,
+      if (isCompany) 'companyId': '${c['id']}' else 'contactId': '${c['id']}',
+      if (_categoryId != null) 'categoryId': _categoryId,
+      if (_priority != null) 'priority': _priority,
+      'subject': _subject.text.trim(),
+      'description': _description.text.trim(),
+    };
+    await _send(body);
+  }
+
+  Future<void> _send(Map<String, dynamic> body) async {
+    setState(() => _saving = true);
+    try {
+      final r = await WfHelpDesk.createTicket(body);
+      if (!mounted) return;
+      if (r.queued) {
+        showDone(context, 'Saved on this phone — it will be sent by itself');
+        Navigator.pop(context, true);
+        return;
+      }
+      showDone(context, 'Ticket ${r.answer?['code'] ?? ''} created');
+      final id = r.answer?['id'];
+      if (id != null) {
+        await Get.off(() => HdTicketScreen(id: '$id'));
+      } else {
+        Navigator.pop(context, true);
+      }
+    } on WfApiError catch (e) {
+      if (!mounted) return;
+      if (e.code == 'POSSIBLE_DUPLICATE') {
+        setState(() => _saving = false);
+        final r = await hdConfirmDuplicates(context, e, what: 'problem');
+        if (!mounted) return;
+        if (r == 'anyway') {
+          await _send({...body, 'allowDuplicate': true});   // same body, same clientRef
+        } else if (r is Map && r['id'] != null) {
+          await Get.to(() => HdTicketScreen(id: '${r['id']}'));
+        }
+        return;
+      }
+      if (e.status == 400) setState(() => _errors[e.field ?? 'server'] = e.message);
+      showError(context, e);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _customer;
+    final priorities = _list('priorities');
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'HELP DESK', title: 'New ticket', subtitle: 'Works offline too'),
+      bottomBar: AppBottomBar(child: AppButton(label: 'Create ticket', icon: Icons.check_rounded, loading: _saving, onPressed: _save)),
+      children: [
+        if (_errors['server'] != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _errors['server']!),
+        SectionCard(number: 1, title: 'Customer', children: [
+          CrmPickField(label: 'Customer *', value: c == null ? '' : hdJoin([hdCustomerName(c), c['phone']]), onTap: _pickCustomer),
+          if (_errors['customer'] != null || _errors['contactId'] != null)
+            Padding(padding: const EdgeInsets.only(top: 4),
+                child: Text(_errors['customer'] ?? _errors['contactId']!, style: AppUi.caption.copyWith(color: AppColors.error))),
+        ]),
+        SectionCard(number: 2, title: 'Problem', children: [
+          CrmPickField(label: 'Category', value: _categoryLabel(), onTap: _pickCategory),
+          const SizedBox(height: 10),
+          if (priorities.isNotEmpty) ...[
+            Text('Priority', style: AppUi.caption),
+            const SizedBox(height: 4),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final p in priorities)
+                ChoiceChip(
+                  avatar: hdDot(p['color']),
+                  label: Text(foName(p)),
+                  selected: _priority == '${p['key']}',
+                  onSelected: (on) => setState(() => _priority = on ? '${p['key']}' : null),
+                ),
+            ]),
+            const SizedBox(height: 10),
+          ],
+          TextField(controller: _subject, maxLength: 200, textCapitalization: TextCapitalization.sentences,
+              decoration: fieldDecoration('Subject *').copyWith(errorText: _errors['subject'])),
+          TextField(controller: _description, maxLength: 8000, minLines: 3, maxLines: 8, textCapitalization: TextCapitalization.sentences,
+              decoration: fieldDecoration('Description *', helper: 'What happened, since when, what the customer asks for.')
+                  .copyWith(errorText: _errors['description'])),
+        ]),
+      ],
+    );
+  }
+}

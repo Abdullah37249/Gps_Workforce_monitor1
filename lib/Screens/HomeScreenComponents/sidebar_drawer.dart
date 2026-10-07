@@ -26,6 +26,8 @@ import '../Tasks/task_performance_screen.dart';
 import '../SelfService/change_password_screen.dart';
 import '../FieldOps/field_ops_hub_screen.dart';
 import '../Crm/crm_hub_screen.dart';
+import '../HelpDesk/hd_hub_screen.dart';
+import '../../Services/wf_helpdesk.dart';
 
 import '../../ui/app_toast.dart';
 import '../settings_screen.dart';
@@ -64,7 +66,8 @@ class _AppDrawerState extends State<AppDrawer>
       final p = await WfFeatures.on('payslip'), t = await WfFeatures.on('team'), a = await WfFeatures.on('announcements'), ts = await WfFeatures.on('timesheet'), tk = await WfFeatures.on('tasks');
       final fo = await WfFeatures.on('fieldOps');   // v10.0 (D-98)
       final crm = await WfFeatures.on('crm');        // v10.8 (D-104)
-      if (mounted) setState(() { _fPayslip = p; _fTeam = t; _fAnnouncements = a; _fTimesheet = ts; _fTasks = tk; _fFieldOps = fo; _fCrm = crm; });
+      final hd = await WfHelpDesk.enabled();          // v10.10 (D-109)
+      if (mounted) setState(() { _fPayslip = p; _fTeam = t; _fAnnouncements = a; _fTimesheet = ts; _fTasks = tk; _fFieldOps = fo; _fCrm = crm; _fHelpDesk = hd; });
     }();
     _ctrl = AnimationController(
       vsync:    this,
@@ -130,7 +133,7 @@ class _AppDrawerState extends State<AppDrawer>
   }
 
   // ── Nav sections ──────────────────────────────────────────────────────────
-  bool _fPayslip = false, _fTeam = false, _fAnnouncements = false, _fTimesheet = false, _fTasks = false, _fFieldOps = false, _fCrm = false;   // v9: Task notifications
+  bool _fPayslip = false, _fTeam = false, _fAnnouncements = false, _fTimesheet = false, _fTasks = false, _fFieldOps = false, _fCrm = false, _fHelpDesk = false;   // v9: Task notifications
 
   List<_NavSection> get _sections => [
     _NavSection(header: 'MAIN', items: [
@@ -165,6 +168,13 @@ class _AppDrawerState extends State<AppDrawer>
           icon:  Icons.handshake_rounded,
           label: 'CRM',
           onTap: () => Get.to(() => const CrmHubScreen()),
+        ),
+      // v10.10 (D-109): ONE entry for Help Desk; tickets, queue and customers open inside it
+      if (_fHelpDesk)
+        _NavItem(
+          icon:  Icons.support_agent_rounded,
+          label: 'Help Desk',
+          onTap: () => Get.to(() => const HdHubScreen()),
         ),
       if (_fPayslip)
         _NavItem(

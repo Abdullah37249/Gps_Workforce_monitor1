@@ -22,6 +22,7 @@ import 'Tasks/task_detail_screen.dart';
 import 'Tasks/chat_thread_screen.dart';
 import 'Tasks/timesheet_screen.dart';
 import 'FieldOps/fo_shop_detail_screen.dart';
+import 'HelpDesk/hd_ticket_screen.dart';
 
 class NotificationsInboxScreen extends StatefulWidget {
   const NotificationsInboxScreen({super.key});
@@ -106,6 +107,7 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       'task_timesheet' => const TimesheetScreen(),        // v8
       'task_chat' => ChatThreadScreen(chatId: id, title: '${n['title'] ?? 'Chat'}'),   // v8
       'fo_shop' => FoShopDetailScreen(shopId: id),         // v10.5: shop approved / rejected / merged
+      'hd_ticket' => HdTicketScreen(id: id),               // v10.10 (D-109): Help Desk ticket
       _ => null,
     };
     if (screen != null && mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
@@ -121,6 +123,7 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
             'announcement' => Icons.campaign_rounded,
             // v10.5: the other notices the server sends
             'fo_shop' => Icons.storefront_rounded,
+            'hd_ticket' => Icons.support_agent_rounded,
             'geofence_live' || 'geofence_trip' => Icons.wrong_location_rounded,
             'task' || 'task_digest' || 'task_timesheet' => Icons.task_alt_rounded,
             'task_chat' => Icons.chat_rounded,

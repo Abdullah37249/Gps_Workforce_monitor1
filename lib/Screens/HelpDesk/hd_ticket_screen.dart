@@ -1,0 +1,561 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// hd_ticket_screen.dart — A Help Desk ticket (v10.10, D-109, MOBILE_API.md §26)
+//   header (code, subject, status, priority, category, customer with call / WhatsApp / e-mail),
+//   the actions the server allows (`can`): Accept · Start · Hold (reason) · Resume · Resolve (reason,
+//   text, root cause) · Take · Pass to colleague · Escalate (note required) — status moves need a
+//   connection; a 409 STATUS_NOT_ALLOWED shows the server's message and reloads.
+//   Conversation: customer replies, agent replies (shown to the customer on their tracking page),
+//   internal notes (amber "Internal", never shown to the customer) and system lines. Composer with
+//   Reply / Internal note, up to 5 photos and the company's canned replies (works offline).
+//   History of assignments and status changes (collapsible).
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_auth.dart';
+import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_helpdesk.dart';
+import '../../ui/app_ui.dart';
+import '../FieldOps/fo_widgets.dart' show foName, foWhen;
+import '../SelfService/self_service_ui.dart';
+import 'hd_customers_screen.dart' show HdContactButtons;
+import 'hd_tickets_screen.dart';
+
+class HdTicketScreen extends StatefulWidget {
+  final String id;
+  const HdTicketScreen({super.key, required this.id});
+  @override
+  State<HdTicketScreen> createState() => _HdTicketScreenState();
+}
+
+class _HdTicketScreenState extends State<HdTicketScreen> {
+  Map<String, dynamic>? _t, _home;
+  Map<String, String>? _headers;
+  Object? _error;
+  bool _busy = false, _sending = false;
+  bool _note = false;   // composer: false = reply to the customer, true = internal note
+  final _body = TextEditingController();
+  final List<FoPhoto> _photos = [];
+
+  @override
+  void initState() {
+    super.initState();
+    WfHelpDesk.cachedHome().then((h) { if (mounted) setState(() => _home = h); });
+    WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _body.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final t = await WfHelpDesk.ticket(widget.id);
+      if (mounted) setState(() { _t = t; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  List<Map> _list(String k) => [for (final e in (((_home?['lists'] as Map?)?[k]) as List? ?? const [])) e as Map];
+
+  /// `can` read defensively: any of [keys] true.
+  bool _can(List<String> keys) => _t != null && keys.any((k) => WfHelpDesk.can(_t!, k));
+
+  Future<void> _run(Future<dynamic> Function() f, String done) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await f();
+      if (mounted) showDone(context, done);
+    } catch (e) {
+      if (mounted) showError(context, e);   // 409 STATUS_NOT_ALLOWED: the server's words, then reload
+    } finally {
+      if (mounted) setState(() => _busy = false);
+      await _load();
+    }
+  }
+
+  // ── actions ────────────────────────────────────────────────────────────
+
+  Future<void> _hold() async {
+    final r = await _reasonSheet(title: 'Put on hold', reasons: _list('holdReasons'), textLabel: 'Note (optional)', button: 'Hold');
+    if (r == null || !mounted) return;
+    await _run(() => WfHelpDesk.move(widget.id, 'hold', reasonId: r.reasonId, note: r.text), 'Put on hold');
+  }
+
+  Future<void> _resolve() async {
+    final r = await _reasonSheet(title: 'Resolve', reasons: _list('resolutionReasons'), textLabel: 'What was done (the resolution) *',
+        textRequired: true, rootCause: true, button: 'Resolve');
+    if (r == null || !mounted) return;
+    await _run(() => WfHelpDesk.move(widget.id, 'resolve', reasonId: r.reasonId, text: r.text, rootCause: r.rootCause), 'Resolved');
+  }
+
+  Future<_Reason?> _reasonSheet({required String title, required List<Map> reasons, required String textLabel, required String button,
+      bool textRequired = false, bool rootCause = false}) {
+    return showModalBottomSheet<_Reason>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
+      builder: (_) => _ReasonSheet(title: title, reasons: reasons, textLabel: textLabel, button: button, textRequired: textRequired, rootCause: rootCause),
+    );
+  }
+
+  Future<void> _pass({required bool escalate}) async {
+    Map<String, dynamic> a;
+    setState(() => _busy = true);
+    try {
+      a = await WfHelpDesk.assignable(widget.id);
+    } catch (e) {
+      if (mounted) showError(context, e);
+      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (!mounted) return;
+    final people = WfHelpDesk.items(a, 'people');
+    final esc = a['escalateTo'];
+    final escPeople = esc is List ? WfHelpDesk.items(a, 'escalateTo') : esc is Map ? [Map<String, dynamic>.from(esc)] : <Map<String, dynamic>>[];
+    final r = await showModalBottomSheet<(String?, String)>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
+      builder: (_) => _PassSheet(escalate: escalate, people: escalate ? escPeople : people),
+    );
+    if (r == null || !mounted) return;
+    if (escalate) {
+      await _run(() => WfHelpDesk.escalate(widget.id, r.$2, employeeId: r.$1), 'Escalated');
+    } else {
+      await _run(() => WfHelpDesk.assign(widget.id, r.$1!, note: r.$2), 'Passed on');
+    }
+  }
+
+  // ── composer ───────────────────────────────────────────────────────────
+
+  Future<void> _addPhoto() async {
+    if (_photos.length >= 5) return;
+    final src = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const IconTile(icon: Icons.photo_camera_rounded, size: 40), title: const Text('Take a photo'),
+            onTap: () => Navigator.pop(c, ImageSource.camera)),
+        ListTile(leading: const IconTile(icon: Icons.photo_library_rounded, size: 40), title: const Text('Choose from gallery'),
+            onTap: () => Navigator.pop(c, ImageSource.gallery)),
+      ])),
+    );
+    if (src == null) return;
+    final x = await ImagePicker().pickImage(source: src, imageQuality: 60, maxWidth: 1280, maxHeight: 1280);
+    if (x == null) return;
+    final bytes = await x.readAsBytes();
+    if (!mounted) return;
+    setState(() { if (_photos.length < 5) _photos.add(FoPhoto(bytes, DateTime.now())); });
+  }
+
+  Future<void> _canned() async {
+    final canned = _list('canned');
+    final m = await showModalBottomSheet<Map>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false, initialChildSize: 0.6, maxChildSize: 0.95,
+        builder: (ctx, sc) => ListView(controller: sc, padding: const EdgeInsets.all(16), children: [
+          Text('Canned replies', style: AppUi.title),
+          const SizedBox(height: 8),
+          if (canned.isEmpty) Text('Your company has no canned replies yet.', style: AppUi.caption),
+          for (final c in canned)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('${c['title'] ?? foName(c)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(_cannedText(c), maxLines: 2, overflow: TextOverflow.ellipsis),
+              onTap: () => Navigator.pop(ctx, c),
+            ),
+        ]),
+      ),
+    );
+    if (m == null || !mounted) return;
+    final txt = _cannedText(m);
+    setState(() => _body.text = _body.text.trim().isEmpty ? txt : '${_body.text.trimRight()}\n$txt');
+  }
+
+  String _cannedText(Map c) {
+    final ar = Get.locale?.languageCode == 'ar';
+    final a = (c['bodyAr'] ?? c['body_ar'])?.toString();
+    return ar && a != null && a.isNotEmpty ? a : '${c['body'] ?? c['text'] ?? ''}';
+  }
+
+  Future<void> _send() async {
+    if (_sending) return;
+    if (_body.text.trim().isEmpty) {
+      showError(context, const WfApiError(400, 'VALIDATION', 'Write the message'));
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      final r = await WfHelpDesk.message(widget.id, kind: _note ? 'internal_note' : 'agent_reply', body: _body.text, photos: List.of(_photos));
+      if (!mounted) return;
+      showDone(context, r.queued ? 'Saved on this phone — it will be sent by itself' : _note ? 'Note added' : 'Reply sent');
+      _body.clear();
+      _photos.clear();
+      FocusScope.of(context).unfocus();
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  // ── build ──────────────────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    final t = _t;
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'TICKET ${t?['code'] ?? ''}', title: '${t?['subject'] ?? 'Ticket'}',
+          subtitle: t == null ? null : hdJoin([t['category_parent_name'] ?? t['parent_category_name'], t['category_name']], ' › ')),
+      onRefresh: _load,
+      children: [
+        if (_error != null)
+          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        else if (t == null)
+          const AppLoadingList(count: 3)
+        else ...[
+          Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            hdStatusChip(t),
+            hdPriority(t),
+            if (t['channel'] != null) StatusChip(label: '${t['channel']}', tone: ChipTone.neutral),
+            for (final f in (t['flags'] as List? ?? const [])) StatusChip(label: '$f', tone: ChipTone.danger),
+          ]),
+          if (t['pending_accept'] != null && t['pending_accept'] != false) ...[
+            const SizedBox(height: 10),
+            AppInfoBanner(icon: Icons.assignment_ind_rounded, tone: InfoTone.warning,
+                message: t['pending_accept'] is String ? '${t['pending_accept']}' : 'This ticket was given to you — accept it to start.'),
+          ],
+          const SizedBox(height: 10),
+          _customerCard(t),
+          const SizedBox(height: 10),
+          _actions(),
+          if ((t['other_open'] as List? ?? const []).isNotEmpty) ...[
+            const SizedBox(height: 10),
+            SectionCard(title: 'Other open tickets of this customer', children: [
+              for (final o in (t['other_open'] as List))
+                ListTile(
+                  dense: true, contentPadding: EdgeInsets.zero,
+                  title: Text(hdJoin([(o as Map)['code'], o['subject']])),
+                  subtitle: Text(WfHelpDesk.statusLabel(o)),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Get.to(() => HdTicketScreen(id: '${o['id']}'), preventDuplicates: false),
+                ),
+            ]),
+          ],
+          const SizedBox(height: 14),
+          Text('Conversation', style: AppUi.title),
+          const SizedBox(height: 8),
+          if (t['description'] != null && '${t['description']}'.trim().isNotEmpty)
+            _bubble({'kind': 'customer_reply', 'author_label': t['contact_name'] ?? 'Customer', 'body': t['description'], 'created_at': t['created_at']}),
+          for (final m in (t['messages'] as List? ?? const [])) _bubble(Map<String, dynamic>.from(m as Map)),
+          if (_can(['reply', 'note', 'message'])) _composer(),
+          const SizedBox(height: 14),
+          _history('Assignments', t['assignments']),
+          _history('Status changes', t['statuses']),
+        ],
+      ],
+    );
+  }
+
+  Widget _customerCard(Map t) {
+    final name = '${t['contact_name'] ?? t['company_name'] ?? ''}';
+    return SectionCard(title: 'Customer', children: [
+      if (name.isNotEmpty) InfoRow('Name', name),
+      if (t['company_name'] != null && t['contact_name'] != null) InfoRow('Company', '${t['company_name']}'),
+      if (t['contact_phone'] != null) InfoRow('Phone', '${t['contact_phone']}'),
+      if (t['contact_email'] != null) InfoRow('E-mail', '${t['contact_email']}'),
+      InfoRow('Assigned to', hdJoin([t['assignee_name'] ?? 'Nobody yet', t['team_name']])),
+      InfoRow('Opened', foWhen(t['created_at'])),
+      const SizedBox(height: 8),
+      HdContactButtons(phone: t['contact_phone']?.toString(), whatsapp: (t['contact_whatsapp'] ?? t['contact_phone'])?.toString(),
+          email: t['contact_email']?.toString()),
+    ]);
+  }
+
+  Widget _actions() {
+    final buttons = <Widget>[
+      if (_can(['take'])) _btn('Take', Icons.pan_tool_alt_rounded, () => _run(() => WfHelpDesk.take(widget.id), 'The ticket is now yours'), primary: true),
+      if (_can(['accept'])) _btn('Accept', Icons.check_circle_rounded, () => _run(() => WfHelpDesk.move(widget.id, 'accept'), 'Accepted'), primary: true),
+      if (_can(['start'])) _btn('Start', Icons.play_arrow_rounded, () => _run(() => WfHelpDesk.move(widget.id, 'start'), 'Started'), primary: true),
+      if (_can(['resume'])) _btn('Resume', Icons.play_circle_rounded, () => _run(() => WfHelpDesk.move(widget.id, 'resume'), 'Resumed'), primary: true),
+      if (_can(['resolve'])) _btn('Resolve', Icons.task_alt_rounded, _resolve, primary: true),
+      if (_can(['hold'])) _btn('Hold', Icons.pause_circle_rounded, _hold),
+      if (_can(['assign', 'pass', 'reassign'])) _btn('Pass to colleague', Icons.swap_horiz_rounded, () => _pass(escalate: false)),
+      if (_can(['escalate'])) _btn('Escalate', Icons.trending_up_rounded, () => _pass(escalate: true)),
+    ];
+    if (buttons.isEmpty) return const SizedBox.shrink();
+    return LayoutBuilder(builder: (ctx, c) {
+      final w = (c.maxWidth - 8) / 2;
+      return Wrap(spacing: 8, runSpacing: 8, children: [for (final b in buttons) SizedBox(width: w, child: b)]);
+    });
+  }
+
+  Widget _btn(String label, IconData icon, VoidCallback onTap, {bool primary = false}) => AppButton(
+      label: label, icon: icon, height: 44, kind: primary ? AppButtonKind.primary : AppButtonKind.secondary,
+      onPressed: _busy ? null : onTap);
+
+  Widget _bubble(Map<String, dynamic> m) {
+    final kind = '${m['kind'] ?? ''}';
+    final body = '${m['body'] ?? ''}';
+    final files = [for (final f in (m['files'] as List? ?? const [])) f as Map];
+    if (kind == 'system') {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(children: [
+          Expanded(child: Divider(color: AppColors.divider)),
+          Flexible(flex: 4, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text('$body · ${foWhen(m['created_at'])}', textAlign: TextAlign.center, style: AppUi.caption.copyWith(fontSize: 11.5)))),
+          Expanded(child: Divider(color: AppColors.divider)),
+        ]),
+      );
+    }
+    final customer = kind == 'customer_reply';
+    final note = kind == 'internal_note';
+    final bg = note ? AppColors.warningBg : customer ? AppColors.cardBg : AppColors.tealSurface;
+    return Align(
+      alignment: customer ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.82),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: note ? AppColors.warning.withValues(alpha: 0.5) : AppColors.border)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: Text('${m['author_label'] ?? (customer ? 'Customer' : '')}', style: AppUi.caption.copyWith(fontWeight: FontWeight.w800))),
+              const SizedBox(width: 6),
+              if (note)
+                const StatusChip(label: 'Internal', tone: ChipTone.warning, icon: Icons.lock_rounded)
+              else if (!customer)
+                const StatusChip(label: 'To customer', tone: ChipTone.info, icon: Icons.visibility_rounded),
+            ]),
+            if (body.isNotEmpty) ...[const SizedBox(height: 4), SelectableText(body, style: AppUi.body)],
+            if (files.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Wrap(spacing: 6, runSpacing: 6, children: [for (final f in files) _photo('${f['id']}')]),
+            ],
+            const SizedBox(height: 4),
+            Text(foWhen(m['created_at']), style: AppUi.caption.copyWith(fontSize: 11)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _photo(String fileId) {
+    if (_headers == null) return const SizedBox(width: 76, height: 76);
+    final img = Image.network(WfHelpDesk.fileUrl(widget.id, fileId), headers: _headers, fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => Container(color: AppColors.neutralBg, child: Icon(Icons.broken_image_rounded, color: AppColors.textMuted)));
+    return GestureDetector(
+      onTap: () => showDialog<void>(context: context, builder: (c) => Dialog(
+        insetPadding: const EdgeInsets.all(12), clipBehavior: Clip.antiAlias,
+        child: InteractiveViewer(child: Image.network(WfHelpDesk.fileUrl(widget.id, fileId), headers: _headers, fit: BoxFit.contain)),
+      )),
+      child: ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: 76, height: 76, child: img)),
+    );
+  }
+
+  Widget _composer() {
+    final canReply = _can(['reply', 'message']), canNote = _can(['note', 'internal_note', 'message']);
+    final note = canNote && (_note || !canReply);
+    return AppCard(
+      color: note ? AppColors.warningBg : null,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (canReply && canNote)
+          AppTabs(labels: const ['Reply', 'Internal note'], icons: const [Icons.reply_rounded, Icons.lock_rounded], index: note ? 1 : 0, lifted: false,
+              onChanged: (i) => setState(() => _note = i == 1)),
+        const SizedBox(height: 6),
+        Text(note ? 'Internal note — only your team sees it. It is never shown to the customer.'
+                  : 'Reply — the customer sees it on their tracking page.',
+            style: AppUi.caption.copyWith(color: note ? AppColors.warning : AppColors.info, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        TextField(controller: _body, minLines: 2, maxLines: 6, maxLength: 8000, textCapitalization: TextCapitalization.sentences,
+            decoration: fieldDecoration(note ? 'Internal note' : 'Reply to the customer')),
+        if (_photos.isNotEmpty)
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (var i = 0; i < _photos.length; i++)
+              Stack(children: [
+                ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(_photos[i].bytes, width: 64, height: 64, fit: BoxFit.cover)),
+                Positioned(right: 2, top: 2, child: GestureDetector(
+                  onTap: () => setState(() => _photos.removeAt(i)),
+                  child: const CircleAvatar(radius: 10, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 12, color: Colors.white)),
+                )),
+              ]),
+          ]),
+        Row(children: [
+          IconButton(tooltip: 'Photo (${_photos.length}/5)', icon: const Icon(Icons.add_a_photo_rounded), onPressed: _photos.length >= 5 ? null : _addPhoto),
+          IconButton(tooltip: 'Canned replies', icon: const Icon(Icons.quickreply_rounded), onPressed: _canned),
+          const Spacer(),
+          SizedBox(width: 130, child: AppButton(label: note ? 'Add note' : 'Send', icon: Icons.send_rounded, height: 42, loading: _sending, onPressed: _send)),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _history(String title, dynamic rows) {
+    final l = [for (final r in (rows as List? ?? const [])) r as Map];
+    if (l.isEmpty) return const SizedBox.shrink();
+    return Card(
+      elevation: 0,
+      color: AppColors.cardBg,
+      margin: const EdgeInsets.only(bottom: 8),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: AppColors.border)),
+      child: ExpansionTile(
+        title: Text('$title (${l.length})', style: AppUi.title.copyWith(fontSize: 14)),
+        shape: const Border(), collapsedShape: const Border(),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        children: [
+          for (final r in l)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_historyLine(r), style: AppUi.body.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                Text(hdJoin([r['by_name'] ?? r['by'] ?? r['actor_name'], foWhen(r['at'] ?? r['created_at'])]), style: AppUi.caption),
+                if ('${r['note'] ?? r['reason_name'] ?? r['reason'] ?? ''}'.isNotEmpty)
+                  Text(hdJoin([r['reason_name'] ?? r['reason'], r['note']], ' — '), style: AppUi.caption),
+              ]),
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _historyLine(Map r) {
+    final to = r['to_label'] ?? r['to_status_label'] ?? r['to_status'] ?? r['assignee_name'] ?? r['to_name'] ?? r['employee_name'] ?? r['status_label'] ?? r['status'];
+    final from = r['from_label'] ?? r['from_status_label'] ?? r['from_status'] ?? r['from_name'];
+    final what = r['label'] ?? r['action'] ?? r['kind'];
+    return hdJoin([what, if (from != null) '$from → ${to ?? ''}' else to]);
+  }
+}
+
+// ── sheets ─────────────────────────────────────────────────────────────────
+
+class _Reason {
+  final String? reasonId, text, rootCause;
+  const _Reason(this.reasonId, this.text, this.rootCause);
+}
+
+class _ReasonSheet extends StatefulWidget {
+  final String title, textLabel, button;
+  final List<Map> reasons;
+  final bool textRequired, rootCause;
+  const _ReasonSheet({required this.title, required this.reasons, required this.textLabel, required this.button,
+      required this.textRequired, required this.rootCause});
+  @override
+  State<_ReasonSheet> createState() => _ReasonSheetState();
+}
+
+class _ReasonSheetState extends State<_ReasonSheet> {
+  final _text = TextEditingController(), _root = TextEditingController();
+  String? _reasonId, _err;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _root.dispose();
+    super.dispose();
+  }
+
+  void _ok() {
+    if (_reasonId == null) { setState(() => _err = 'Choose a reason'); return; }
+    if (widget.textRequired && _text.text.trim().length < 3) { setState(() => _err = 'Write what was done'); return; }
+    Navigator.pop(context, _Reason(_reasonId, _text.text.trim(), widget.rootCause ? _root.text.trim() : null));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(widget.title, style: AppUi.title),
+        const SizedBox(height: 8),
+        Text('Reason *', style: AppUi.caption),
+        const SizedBox(height: 4),
+        if (widget.reasons.isEmpty) Text('No reasons are set up — open Help Desk once while online.', style: AppUi.caption.copyWith(color: AppColors.warning)),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final r in widget.reasons)
+            ChoiceChip(label: Text(foName(r)), selected: _reasonId == '${r['id']}',
+                onSelected: (on) => setState(() { _reasonId = on ? '${r['id']}' : null; _err = null; })),
+        ]),
+        const SizedBox(height: 10),
+        TextField(controller: _text, maxLength: 4000, minLines: widget.textRequired ? 3 : 1, maxLines: 6, decoration: fieldDecoration(widget.textLabel)),
+        if (widget.rootCause)
+          TextField(controller: _root, maxLength: 2000, minLines: 1, maxLines: 4, decoration: fieldDecoration('Root cause (optional)')),
+        if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_err!, style: AppUi.caption.copyWith(color: AppColors.error))),
+        AppButton(label: widget.button, icon: Icons.check_rounded, onPressed: _ok),
+      ])),
+    );
+  }
+}
+
+/// Pass to a colleague (choose one, optional note) or escalate (note required, person optional).
+class _PassSheet extends StatefulWidget {
+  final bool escalate;
+  final List<Map<String, dynamic>> people;
+  const _PassSheet({required this.escalate, required this.people});
+  @override
+  State<_PassSheet> createState() => _PassSheetState();
+}
+
+class _PassSheetState extends State<_PassSheet> {
+  final _note = TextEditingController();
+  String? _who, _err;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _ok() {
+    if (!widget.escalate && _who == null) { setState(() => _err = 'Choose a colleague'); return; }
+    if (widget.escalate && _note.text.trim().length < 3) { setState(() => _err = 'Write why you escalate'); return; }
+    Navigator.pop(context, (_who, _note.text.trim()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(widget.escalate ? 'Escalate' : 'Pass to colleague', style: AppUi.title),
+        Text(widget.escalate ? 'Goes to your team lead, with your note.' : 'The ticket goes to the colleague you choose.', style: AppUi.caption),
+        const SizedBox(height: 8),
+        if (widget.people.isEmpty && !widget.escalate) Text('Nobody you can pass it to.', style: AppUi.caption),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.4),
+          child: ListView(shrinkWrap: true, children: [
+            for (final p in widget.people)
+              ListTile(
+                dense: true, contentPadding: EdgeInsets.zero,
+                leading: AppAvatar(name: '${p['full_name'] ?? p['name'] ?? ''}', size: 34),
+                title: Text('${p['full_name'] ?? p['name'] ?? ''}'),
+                subtitle: Text(hdJoin([p['code'], if (p['open_tickets'] != null) '${p['open_tickets']} open'])),
+                trailing: _who == '${p['id']}' ? Icon(Icons.check_circle_rounded, color: AppColors.tealLight) : null,
+                onTap: () => setState(() { _who = _who == '${p['id']}' ? null : '${p['id']}'; _err = null; }),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 8),
+        TextField(controller: _note, maxLength: 2000, minLines: 2, maxLines: 4,
+            decoration: fieldDecoration(widget.escalate ? 'Why? (required)' : 'Note (optional)')),
+        if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_err!, style: AppUi.caption.copyWith(color: AppColors.error))),
+        AppButton(label: widget.escalate ? 'Escalate' : 'Pass on', icon: widget.escalate ? Icons.trending_up_rounded : Icons.swap_horiz_rounded, onPressed: _ok),
+      ])),
+    );
+  }
+}

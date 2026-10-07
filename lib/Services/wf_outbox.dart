@@ -72,10 +72,14 @@ class WfOutbox {
     // v10.8 (D-104): CRM records made before the sign-out (leads, contacts, activities, visits)
     '/crm/leads', '/crm/contacts', '/crm/activities', '/crm/visits/check-in',
     // v10.9 (CRM 2): a draft quotation made before the sign-out
-    '/crm/quotations'};
+    '/crm/quotations',
+    // v10.10 (D-109, §26): Help Desk tickets and customers made before the sign-out
+    '/helpdesk/tickets', '/helpdesk/customers'};
   static final List<RegExp> _capturedPatterns = [
     RegExp(r'^/field-ops/shops/[0-9a-fA-F-]{36}/location$'),
     RegExp(r'^/crm/activities/[0-9a-fA-F-]{36}/complete$'),
+    // v10.10 (§26): a Help Desk reply / note made before the sign-out
+    RegExp(r'^/helpdesk/tickets/[0-9a-fA-F-]{36}/messages$'),
     // a check-out names its check-in by id, or by {ref:<clientRef>} when the check-in is in the same store
     RegExp(r'^/crm/visits/([0-9a-fA-F-]{36}|\{ref:[^}]+\})/check-out$'),
   ];
