@@ -55,6 +55,7 @@ class _HdJobScreenState extends State<HdJobScreen> {
   bool _busy = false;
   Map<String, String>? _headers;
   String? _checkInNote;          // what the server said at check-in (distance + flags)
+  final List<String> _refused = [];   // steps the server refused for good (e.g. 400 recordedAt)
   List<String> _checkInFlags = const [];
 
   @override
@@ -66,6 +67,8 @@ class _HdJobScreenState extends State<HdJobScreen> {
 
   Future<void> _load() async {
     await WfFieldOps.syncQueue();
+    final refused = await WfHelpDesk.takeJobRefusals(widget.id);
+    if (refused.isNotEmpty && mounted) setState(() => _refused.addAll(refused));
     try {
       final j = await WfHelpDesk.job(widget.id);
       if (mounted) setState(() { _j = j; _error = null; });
@@ -143,7 +146,10 @@ class _HdJobScreenState extends State<HdJobScreen> {
   }
 
   Future<void> _addPart() async {
+    final products = await WfHelpDesk.productsOn();
+    if (!mounted) return;
     final name = TextEditingController(), qty = TextEditingController(text: '1'), unit = TextEditingController();
+    Map<String, dynamic>? product;   // chosen from the company's product list (crmProducts)
     String? err;
     final ok = await showModalBottomSheet<bool>(
       context: context, isScrollControlled: true, backgroundColor: AppColors.cardBg,
@@ -153,7 +159,35 @@ class _HdJobScreenState extends State<HdJobScreen> {
           return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text('Part used', style: AppUi.title),
             const SizedBox(height: 10),
-            TextField(controller: name, autofocus: true, textCapitalization: TextCapitalization.sentences, decoration: fieldDecoration('Part *')),
+            if (products) ...[
+              AppCard(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                onTap: () async {
+                  final p = await showModalBottomSheet<Map<String, dynamic>>(context: ctx, isScrollControlled: true,
+                      backgroundColor: AppColors.cardBg, builder: (_) => const _ProductPicker());
+                  if (p != null) {
+                    setS(() {
+                      product = p;
+                      name.text = '${p['name'] ?? ''}';
+                      if ('${p['unit'] ?? ''}'.isNotEmpty) unit.text = '${p['unit']}';
+                    });
+                  }
+                },
+                child: Row(children: [
+                  const Icon(Icons.inventory_2_rounded),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(product == null ? 'Choose from products' : hdJoin([product!['name'], product!['code'] ?? product!['sku']]),
+                      style: AppUi.title.copyWith(fontSize: 14))),
+                  if (product != null)
+                    IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => setS(() { product = null; name.clear(); })),
+                ]),
+              ),
+              const SizedBox(height: 6),
+              if (product == null) Text('Not in the list? Type it below.', style: AppUi.caption),
+              const SizedBox(height: 6),
+            ],
+            if (product == null)
+              TextField(controller: name, autofocus: !products, textCapitalization: TextCapitalization.sentences, decoration: fieldDecoration('Part *')),
             const SizedBox(height: 10),
             Row(children: [
               Expanded(child: TextField(controller: qty, keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -165,7 +199,7 @@ class _HdJobScreenState extends State<HdJobScreen> {
             AppButton(label: 'Add part', icon: Icons.add_rounded, onPressed: () {
               final q = num.tryParse(qty.text.trim());
               if (name.text.trim().isEmpty || q == null || q <= 0) {
-                setS(() => err = name.text.trim().isEmpty ? 'Enter the part' : 'Enter a quantity above 0');
+                setS(() => err = name.text.trim().isEmpty ? 'Choose or type the part' : 'Enter a quantity above 0');
                 return;
               }
               Navigator.pop(ctx, true);
@@ -175,18 +209,19 @@ class _HdJobScreenState extends State<HdJobScreen> {
       ),
     );
     if (ok != true) return;
-    await _step(() => WfHelpDesk.addPart(widget.id, name: name.text.trim(), qty: num.parse(qty.text.trim()), unit: unit.text), 'Part added');
+    await _step(() => WfHelpDesk.addPart(widget.id, name: name.text.trim(), productId: product?['id']?.toString(),
+        qty: num.parse(qty.text.trim()), unit: unit.text), 'Part added');
   }
 
   Future<void> _removePart(Map p) async {
-    final go = await _confirm(title: 'Remove part', message: 'Remove "${p['name'] ?? p['product_name'] ?? ''}"?', confirmLabel: 'Remove');
+    final go = await _confirm(title: 'Remove part', message: 'Remove "${p['name'] ?? ''}"?', confirmLabel: 'Remove');
     if (go != true) return;
     await _step(() => WfHelpDesk.removePart(widget.id, '${p['id']}'), 'Part removed');
   }
 
   Future<void> _checkOut() async {
     final j = _j!;
-    final signatureNeeded = j['signature_required'] != false && j['signatureRequired'] != false;
+    final signatureNeeded = j['signature_required'] == true;   // §26.8: ask before "done" only when true
     final r = await Get.to<Map<String, dynamic>>(() => _CheckOutScreen(job: j, signatureNeeded: signatureNeeded));
     if (r == null || !mounted) return;
     FoFix? fix;
@@ -267,14 +302,15 @@ class _HdJobScreenState extends State<HdJobScreen> {
     final photos = [for (final p in (j['photos'] as List? ?? const [])) if (p is Map) p];
     final parts = [for (final p in (j['parts'] as List? ?? const [])) if (p is Map) p];
     final events = [for (final e in (j['events'] as List? ?? const [])) if (e is Map) e];
-    final sig = j['signature'] is Map ? j['signature'] as Map : null;
-    final name = '${j['contact_name'] ?? j['customer_name'] ?? j['company_name'] ?? ''}';
-    final phone = (j['contact_phone'] ?? j['customer_phone'] ?? j['phone'])?.toString();
-    final whatsapp = (j['contact_whatsapp'] ?? j['customer_whatsapp'] ?? j['whatsapp'] ?? phone)?.toString();
+    final sigUrl = WfHelpDesk.jobImageUrl(widget.id, url: j['signature_url']?.toString(), fileId: j['signature_file_id']?.toString());
+    final name = '${j['customer_name'] ?? j['contact_name'] ?? ''}';
+    final phone = j['customer_phone']?.toString();
+    final whatsapp = (j['customer_whatsapp'] ?? phone)?.toString();
     return [
       if (j['_cached'] == true)
         const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning,
             message: 'Saved copy — you are offline. Steps you save now are sent when you are online.'),
+      for (final m in _refused) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: 'Not accepted: $m'),
       Wrap(spacing: 6, runSpacing: 6, children: [
         hdJobStatusChip(j),
         if (j['is_late'] == true) const StatusChip(label: 'Late', tone: ChipTone.danger, icon: Icons.alarm_rounded),
@@ -287,10 +323,12 @@ class _HdJobScreenState extends State<HdJobScreen> {
             tone: _checkInFlags.any(WfHelpDesk.flagIsWarning) ? InfoTone.warning : InfoTone.success,
             message: 'Check-in: $_checkInNote'),
       SectionCard(title: 'Customer', children: [
-        if (name.isNotEmpty) InfoRow('Name', hdJoin([name, j['contact_code']])),
+        if (name.isNotEmpty) InfoRow('Name', name),
         if (phone != null) InfoRow('Phone', phone),
         if ('${j['address'] ?? ''}'.isNotEmpty) InfoRow('Address', '${j['address']}'),
         InfoRow('When', WfHelpDesk.jobWindow(j, foToday())),
+        if (j['check_in_distance_m'] is num)
+          InfoRow('Checked in', '${WfHelpDesk.distanceLabel(j['check_in_distance_m'] as num)} from the customer'),
         if (j['minutes_on_site'] is num) InfoRow('On site', WfHelpDesk.shortDuration(Duration(minutes: (j['minutes_on_site'] as num).round()))),
         const SizedBox(height: 8),
         HdContactButtons(phone: phone, whatsapp: whatsapp),
@@ -308,7 +346,7 @@ class _HdJobScreenState extends State<HdJobScreen> {
           child: Row(children: [
             const Icon(Icons.support_agent_rounded),
             const SizedBox(width: 10),
-            Expanded(child: Text(hdJoin([j['ticket_code'] ?? 'Ticket', j['ticket_subject']]), maxLines: 2, overflow: TextOverflow.ellipsis, style: AppUi.title.copyWith(fontSize: 14))),
+            Expanded(child: Text(hdJoin([j['ticket_code'] ?? 'Ticket', j['ticket_subject'], j['ticket_status']]), maxLines: 2, overflow: TextOverflow.ellipsis, style: AppUi.title.copyWith(fontSize: 14))),
             const Icon(Icons.chevron_right_rounded),
           ]),
         ),
@@ -336,23 +374,24 @@ class _HdJobScreenState extends State<HdJobScreen> {
               dense: true, contentPadding: EdgeInsets.zero,
               leading: Icon(p['_queued'] == true ? Icons.schedule_send_rounded : Icons.build_rounded,
                   color: p['_queued'] == true ? AppColors.warning : AppColors.tealLight),
-              title: Text('${p['name'] ?? p['product_name'] ?? ''}'),
-              subtitle: Text(hdJoin(['${p['qty'] ?? ''} ${p['unit'] ?? ''}'.trim(), if (p['_queued'] == true) 'saved on this phone'])),
+              title: Text('${p['name'] ?? ''}'),
+              subtitle: Text(hdJoin(['${WfHelpDesk.qtyText(p['qty'])} ${p['unit'] ?? ''}'.trim(), p['created_by_label'],
+                if (p['_queued'] == true) 'saved on this phone'])),
               trailing: _can('work')
                   ? IconButton(icon: const Icon(Icons.delete_outline_rounded), onPressed: _busy ? null : () => _removePart(p))
                   : null,
             ),
         ],
       ),
-      if (sig != null)
+      if (sigUrl != null || j['signer_name'] != null)
         SectionCard(title: 'Customer signature', children: [
-          if (_sigUrl(sig) != null && _headers != null)
+          if (sigUrl != null && _headers != null)
             Container(
               height: 120, color: Colors.white,
-              child: Image.network(_sigUrl(sig)!, headers: _headers, fit: BoxFit.contain,
+              child: Image.network(sigUrl, headers: _headers, fit: BoxFit.contain,
                   errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.draw_rounded, color: Colors.black38))),
             ),
-          InfoRow('Signed by', hdJoin([sig['signer_name'] ?? sig['signerName'], foWhen(sig['signed_at'] ?? sig['at'] ?? sig['created_at'])])),
+          InfoRow('Signed by', hdJoin([j['signer_name'], foWhen(j['checked_out_at'])])),
         ]),
       if (events.isNotEmpty)
         SectionCard(title: 'History', children: [
@@ -360,11 +399,13 @@ class _HdJobScreenState extends State<HdJobScreen> {
             ListTile(
               dense: true, contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.history_rounded, size: 20),
-              title: Text('${e['label'] ?? WfHelpDesk.jobStatusLabel('${e['event'] ?? e['kind'] ?? ''}')}'),
+              title: Text(WfHelpDesk.eventLabel(e)),
               subtitle: Text(hdJoin([
-                foWhen(e['recorded_at'] ?? e['at'] ?? e['created_at']),
-                if (e['distance_m'] is num) '${WfHelpDesk.distanceLabel(e['distance_m'] as num)} away',
-                for (final f in (e['flags'] as List? ?? const [])) WfHelpDesk.flagLabel('$f'),
+                foWhen(e['recorded_at'] ?? e['at']),
+                e['by_label'],
+                e['note'],
+                if (e['recorded_at'] != null && e['at'] != null && WfHelpDesk.writtenOfflineAt({'recorded_at': e['recorded_at'], 'created_at': e['at']}) != null)
+                  'saved offline',
               ])),
             ),
         ]),
@@ -381,17 +422,9 @@ class _HdJobScreenState extends State<HdJobScreen> {
     ]);
   }
 
-  String? _fileId(Map p) => (p['file_id'] ?? p['fileId'] ?? p['id'])?.toString();
-
-  String? _sigUrl(Map s) {
-    if (s['url'] is String) return s['url'] as String;
-    final id = (s['file_id'] ?? s['fileId'])?.toString();
-    return id == null ? null : WfHelpDesk.jobFileUrl(widget.id, id);
-  }
-
   Widget _photoTile(Map p) {
-    final url = p['url'] is String ? p['url'] as String : (_fileId(p) == null ? null : WfHelpDesk.jobFileUrl(widget.id, _fileId(p)!));
-    final reused = p['reused'] == true || p['photo_reused'] == true || p['photoReused'] == true;
+    final url = WfHelpDesk.jobImageUrl(widget.id, url: p['url']?.toString(), fileId: p['file_id']?.toString());
+    final reused = WfHelpDesk.photoReused(p);
     if (url == null || _headers == null) return const SizedBox(width: 76, height: 76);
     return GestureDetector(
       onTap: () => showDialog(context: context, builder: (_) => Dialog(
@@ -404,7 +437,7 @@ class _HdJobScreenState extends State<HdJobScreen> {
           Positioned(left: 2, bottom: 2, child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
             decoration: BoxDecoration(color: AppColors.warning, borderRadius: BorderRadius.circular(4)),
-            child: const Text('Used before', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
+            child: Text(p['reused_from_code'] != null ? 'Used in ${p['reused_from_code']}' : 'Used before', style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
           )),
       ]),
     );
@@ -438,7 +471,7 @@ class _CheckOutScreenState extends State<_CheckOutScreen> {
   @override
   void initState() {
     super.initState();
-    final n = widget.job['contact_name'] ?? widget.job['customer_name'];
+    final n = widget.job['customer_name'];
     if (n != null) _signer.text = '$n';
   }
 
@@ -461,15 +494,10 @@ class _CheckOutScreenState extends State<_CheckOutScreen> {
     Uint8List? sig;
     if (done && _sig.hasSignature()) {
       final png = await hdSignaturePng(_sig.strokes, _padKey.currentState?.size ?? const Size(360, 200));
-      if (png != null) {
-        // JPEG on white is smaller; the PNG is kept when the converter is not there
-        try {
-          sig = await FlutterImageCompress.compressWithList(png, quality: 85, format: CompressFormat.jpeg);
-        } catch (_) {
-          sig = png;
-        }
-        if (sig.length > hdMaxUploadBytes) sig = png;
-      }
+      // the server takes a PNG by its content (§26.8); a smaller one when the first is too big
+      sig = (png != null && png.length > hdMaxUploadBytes)
+          ? await hdSignaturePng(_sig.strokes, _padKey.currentState?.size ?? const Size(360, 200), maxSide: 600)
+          : png;
     }
     if (!mounted) return;
     Navigator.pop(context, <String, dynamic>{
@@ -508,5 +536,64 @@ class _CheckOutScreenState extends State<_CheckOutScreen> {
           ]),
       ],
     );
+  }
+}
+
+/// The company's products (GET /crm/products?q=), searched as you type; works from a saved copy offline.
+class _ProductPicker extends StatefulWidget {
+  const _ProductPicker();
+  @override
+  State<_ProductPicker> createState() => _ProductPickerState();
+}
+
+class _ProductPickerState extends State<_ProductPicker> {
+  List<Map<String, dynamic>>? _rows;
+  Object? _error;
+  String _q = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final q = _q;
+    try {
+      final r = await WfHelpDesk.products(q.isEmpty ? null : q);
+      if (mounted && q == _q) setState(() { _rows = r; _error = null; });
+    } catch (e) {
+      if (mounted && q == _q) setState(() => _error = e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows ?? const <Map<String, dynamic>>[];
+    return SafeArea(child: SizedBox(
+      height: MediaQuery.of(context).size.height * 0.75,
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+          child: TextField(autofocus: true, decoration: fieldDecoration('Search products', suffix: const Icon(Icons.search_rounded)),
+              onChanged: (v) { _q = v.trim(); _load(); }),
+        ),
+        Expanded(child: _error != null
+            ? Center(child: Text(errorText(_error!), style: AppUi.caption))
+            : _rows == null
+                ? const Center(child: CircularProgressIndicator())
+                : rows.isEmpty
+                    ? Center(child: Text('No products found — close this and type the part.', style: AppUi.caption))
+                    : ListView(children: [
+                        for (final p in rows)
+                          ListTile(
+                            leading: const Icon(Icons.inventory_2_rounded),
+                            title: Text('${p['name'] ?? ''}'),
+                            subtitle: Text(hdJoin([p['code'] ?? p['sku'], p['unit'], p['category']])),
+                            onTap: () => Navigator.pop(context, p),
+                          ),
+                      ])),
+      ]),
+    ));
   }
 }

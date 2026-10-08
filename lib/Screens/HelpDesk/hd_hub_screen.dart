@@ -115,8 +115,9 @@ class _HdHubScreenState extends State<HdHubScreen> {
               _HubCard(icon: Icons.task_alt_rounded, title: 'Resolved', caption: 'Tickets you solved',
                   badge: _n('mine_resolved'), onTap: () => _open(const HdTicketsScreen(initialTab: 2))),
               if (WfHelpDesk.feature(h, 'fieldJobs'))
-                _HubCard(icon: Icons.home_repair_service_rounded, title: 'Field jobs', caption: 'Visits at customers · map',
-                    badge: _n('jobs_today'), onTap: () => _open(const HdJobsScreen())),
+                _HubCard(icon: Icons.home_repair_service_rounded, title: 'Field jobs',
+                    caption: '${_n('jobs_today')} today · ${_n('jobs_open')} open',
+                    badge: _n('jobs_today'), warn: _n('jobs_today') > 0, onTap: () => _open(const HdJobsScreen())),
             ],
           ),
         ],

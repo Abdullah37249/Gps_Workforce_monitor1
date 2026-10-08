@@ -163,10 +163,10 @@ class _HdJobsScreenState extends State<HdJobsScreen> {
           hdJobStatusChip(j),
         ]),
         const SizedBox(height: 4),
-        Text('${j['contact_name'] ?? j['customer_name'] ?? j['company_name'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis,
+        Text('${j['customer_name'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis,
             style: AppUi.title.copyWith(fontSize: 14.5)),
         if ('${j['ticket_subject'] ?? ''}'.isNotEmpty)
-          Text(hdJoin([j['ticket_code'], j['ticket_subject']]), maxLines: 2, overflow: TextOverflow.ellipsis, style: AppUi.caption),
+          Text(hdJoin([j['ticket_code'], j['ticket_subject'], j['customer_phone']]), maxLines: 2, overflow: TextOverflow.ellipsis, style: AppUi.caption),
         const SizedBox(height: 4),
         Row(children: [
           Icon(Icons.schedule_rounded, size: 14, color: AppColors.textMuted),

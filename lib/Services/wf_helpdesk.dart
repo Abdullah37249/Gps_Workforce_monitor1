@@ -260,7 +260,8 @@ class WfHelpDesk {
       final list = <Map<String, dynamic>>[];
       for (final e in items(j)) {
         final c = await cachedJob('${e['id']}');
-        list.add(c == null ? e : {...e, 'status': c['status'], 'photo_count': c['photo_count'], 'part_count': c['part_count']});
+        list.add(c == null ? e : {...e, 'status': c['status'], 'photo_count': c['photo_count'], 'part_count': c['part_count'],
+        if (c['flags'] is List) 'flags': c['flags']});
       }
       return {...j, 'items': list, '_cached': true};
     }
@@ -292,11 +293,20 @@ class WfHelpDesk {
     }
   }
 
+  /// Steps of job [id] are sent in the order they were made: while one is waiting on the phone
+  /// (offline, or the send just failed), the next one waits behind it.
+  static Future<bool> _waiting(String jobId) async {
+    if ((await _pendingSteps(jobId, any: true)).isEmpty) return false;
+    await WfFieldOps.syncQueue();
+    return (await _pendingSteps(jobId, any: true)).isNotEmpty;
+  }
+
   /// Steps of job [id] still in the queue: (step, body).
-  static Future<List<(String, Map<String, dynamic>)>> _pendingSteps(String id) async {
+  static Future<List<(String, Map<String, dynamic>)>> _pendingSteps(String id, {bool any = false}) async {
     final out = <(String, Map<String, dynamic>)>[];
     for (final q in (await WfFieldOps.queuedItems()).reversed) {   // oldest first
       final path = '${q['path'] ?? ''}';
+      if (any && jobIdOfPath(path) == id) { out.add(('', const {})); continue; }
       final m = RegExp('^$_base/jobs/${RegExp.escape(id)}/(on-the-way|check-in|photos|parts|check-out)\$').firstMatch(path);
       if (m != null) out.add((m.group(1)!, Map<String, dynamic>.from((q['body'] as Map?) ?? const {})));
     }
@@ -322,7 +332,8 @@ class WfHelpDesk {
         j['part_count'] = n('part_count') + 1;
         j['parts'] = [
           ...((j['parts'] as List?) ?? const []),
-          {'id': WfFieldOps.refPath('${body['clientRef']}'), 'name': body['name'] ?? '', 'qty': body['qty'], 'unit': body['unit'], '_queued': true},
+          {'id': WfFieldOps.refPath('${body['clientRef']}'), 'name': body['_productName'] ?? body['name'] ?? '', 'qty': '${body['qty']}',
+            'unit': body['unit'], 'product_id': body['productId'], '_queued': true},
         ];
       case 'part-removed':
         final pid = '${body['partId']}';
@@ -339,7 +350,8 @@ class WfHelpDesk {
 
   static Future<FoResult> _jobStep(String jobId, String step, Map<String, dynamic> body,
       {List<(String, String, FoPhoto)> files = const [], required String label, Map<String, dynamic>? local}) async {
-    final r = await WfFieldOps.submitQueued('hd_job', '$_base/jobs/$jobId/$step', _withRecordedAt(body), files, label: label);
+    final r = await WfFieldOps.submitQueued('hd_job', '$_base/jobs/$jobId/$step', _withRecordedAt(body), files, label: label,
+        afterQueued: await _waiting(jobId));
     // the saved copy follows (offline the next screen still knows where the job stands)
     final c = await cachedJob(jobId);
     if (c != null && r.queued) await _saveJob(jobId, applyLocalStep(c, step, local ?? body));
@@ -372,19 +384,44 @@ class WfHelpDesk {
 
   /// A part used: [name] (free text) or [productId], [qty], [unit]. Answer { id }.
   static Future<FoResult> addPart(String jobId, {String? name, String? productId, required num qty, String? unit}) {
-    final body = <String, dynamic>{
-      'clientRef': WfApi.newRef(),
-      if (productId != null) 'productId': productId else 'name': (name ?? '').trim(),
-      'qty': qty,
-      if (unit != null && unit.trim().isNotEmpty) 'unit': unit.trim(),
-    };
-    return _jobStep(jobId, 'parts', body, label: 'Part "${name ?? productId}"');
+    final body = partBody(WfApi.newRef(), name: name, productId: productId, qty: qty, unit: unit);
+    return _jobStep(jobId, 'parts', body, label: 'Part "${name ?? productId}"', local: {...body, '_productName': name});
+  }
+
+  /// Pure: a part from the product list (productId; [name] is for the screen only) or typed.
+  static Map<String, dynamic> partBody(String clientRef, {String? name, String? productId, required num qty, String? unit}) => {
+        'clientRef': clientRef,
+        if (productId != null && productId.isNotEmpty) 'productId': productId else 'name': (name ?? '').trim(),
+        'qty': qty,
+        if (unit != null && unit.trim().isNotEmpty) 'unit': unit.trim(),
+      };
+
+  /// /config.features.crmProducts: parts are picked from the company's product list
+  /// (GET /crm/products?q=); otherwise typed.
+  static Future<bool> productsOn() => WfFeatures.on('crmProducts');
+
+  static Future<List<Map<String, dynamic>>> products(String? q) async {
+    final query = _q({'q': q});
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final j = _json(await WfApi.get('/crm/products$query'));
+      if ((q ?? '').isEmpty) await prefs.setString('wf_hd_products', jsonEncode(j));
+      return items(j);
+    } on SocketException {
+      final raw = prefs.getString('wf_hd_products');
+      if (raw == null) rethrow;
+      final term = (q ?? '').trim().toLowerCase();
+      return [
+        for (final p in items(Map<String, dynamic>.from(jsonDecode(raw) as Map)))
+          if (term.isEmpty || [p['name'], p['code'], p['sku']].any((v) => '${v ?? ''}'.toLowerCase().contains(term))) p
+      ];
+    }
   }
 
   /// Removes a part; [partId] may be `{ref:<clientRef>}` of a part added offline (sent after it).
   static Future<FoResult> removePart(String jobId, String partId) async {
     final r = await WfFieldOps.submitQueued('hd_job', '$_base/jobs/$jobId/parts/$partId/remove',
-        _withRecordedAt({'clientRef': WfApi.newRef()}), const [], label: 'Remove part');
+        _withRecordedAt({'clientRef': WfApi.newRef()}), const [], label: 'Remove part', afterQueued: await _waiting(jobId));
     final c = await cachedJob(jobId);
     if (c != null) await _saveJob(jobId, applyLocalStep(c, 'part-removed', {'partId': partId}));
     return r;
@@ -423,6 +460,65 @@ class WfHelpDesk {
 
   /// Address of a job file (photo / signature).
   static String jobFileUrl(String jobId, String fileId) => '${WfApi.base}$_base/jobs/$jobId/files/$fileId';
+
+  /// Pure: a server url ("/api/v1/mobile/helpdesk/jobs/…/files/…", already with the API prefix) on
+  /// the API's host — the prefix is not added twice. A full http(s) url is kept.
+  static String absoluteUrl(String url, String apiBase) {
+    if (url.startsWith('http://') || url.startsWith('https://')) return url;
+    final b = Uri.parse(apiBase);
+    if (!url.startsWith('/')) return '${apiBase.endsWith('/') ? apiBase : '$apiBase/'}$url';
+    return '${b.scheme}://${b.authority}$url';
+  }
+
+  /// The address of a job photo / signature: the server's url, else built from the file id.
+  static String? jobImageUrl(String jobId, {String? url, String? fileId}) {
+    if (url != null && url.isNotEmpty) return absoluteUrl(url, WfApi.base);
+    return fileId == null ? null : jobFileUrl(jobId, fileId);
+  }
+
+  /// Pure: a part quantity sent as text "1.000" → "1", "2.500" → "2.5".
+  static String qtyText(dynamic q) {
+    final t = '${q ?? ''}'.trim();
+    if (!t.contains('.')) return t;
+    final x = t.replaceFirst(RegExp(r'0+$'), '');
+    return x.endsWith('.') ? x.substring(0, x.length - 1) : x;
+  }
+
+  /// A job photo was used before (on another job) — reused_from_code / reused_from_job_id.
+  static bool photoReused(Map p) => p['reused_from_code'] != null || p['reused_from_job_id'] != null;
+
+  /// What a job event says ("On site", "On the way", …).
+  static String eventLabel(Map e) {
+    final to = '${e['to_status'] ?? ''}';
+    if (to.isNotEmpty) return jobStatusLabel(to);
+    return switch ('${e['kind'] ?? ''}') {
+      'photo' || 'photos' => 'Photo added',
+      'part' || 'part_added' => 'Part added',
+      'part_removed' => 'Part removed',
+      final k => k.replaceAll('_', ' '),
+    };
+  }
+
+  /// Refusals of field job steps (a step the server will never take, e.g. 400 recordedAt), shown
+  /// on the job. Written by the queue, read (and cleared) by the job screen.
+  static const String kJobRefused = 'wf_hd_job_refused';
+
+  /// Pure: the job id in a job step path, or null.
+  static String? jobIdOfPath(String path) => RegExp(r'^/helpdesk/jobs/([^/]+)/').firstMatch(path)?.group(1);
+
+  static Future<List<String>> takeJobRefusals(String jobId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final l = prefs.getStringList(kJobRefused) ?? const <String>[];
+    final mine = <String>[], rest = <String>[];
+    for (final raw in l) {
+      try {
+        final m = jsonDecode(raw) as Map;
+        (m['jobId'] == jobId ? mine : rest).add(raw);
+      } catch (_) {}
+    }
+    if (mine.isNotEmpty) await prefs.setStringList(kJobRefused, rest);
+    return [for (final raw in mine) '${(jsonDecode(raw) as Map)['message']}'];
+  }
 
   // ── field job words (pure, unit-tested) ─────────────────────────────────────
 

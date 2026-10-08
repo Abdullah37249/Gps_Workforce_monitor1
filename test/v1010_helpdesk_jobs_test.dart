@@ -183,4 +183,55 @@ void main() {
       expect(await tester.runAsync(() => hdSignaturePng([[]], const Size(300, 200))), isNull);
     });
   });
+
+  group('contract answers (Work-Force)', () {
+    test('a server url with /api/v1/mobile is joined to the host once', () {
+      const base = 'https://workforce.metaxperts.net/api/v1/mobile';
+      expect(WfHelpDesk.absoluteUrl('/api/v1/mobile/helpdesk/jobs/j1/files/f1', base),
+          'https://workforce.metaxperts.net/api/v1/mobile/helpdesk/jobs/j1/files/f1');
+      expect(WfHelpDesk.absoluteUrl('https://cdn.example/x.png', base), 'https://cdn.example/x.png');
+      expect(WfHelpDesk.absoluteUrl('/api/v1/mobile/a', 'http://10.0.2.2:8080/api/v1/mobile'), 'http://10.0.2.2:8080/api/v1/mobile/a');
+    });
+
+    test('quantity text without trailing zeros', () {
+      expect(WfHelpDesk.qtyText('1.000'), '1');
+      expect(WfHelpDesk.qtyText('2.500'), '2.5');
+      expect(WfHelpDesk.qtyText('10'), '10');
+      expect(WfHelpDesk.qtyText(3), '3');
+      expect(WfHelpDesk.qtyText('0.125'), '0.125');
+    });
+
+    test('a photo was used before when it names its first job', () {
+      expect(WfHelpDesk.photoReused({'reused_from_code': 'FJ-00001'}), isTrue);
+      expect(WfHelpDesk.photoReused({'reused_from_job_id': 'x'}), isTrue);
+      expect(WfHelpDesk.photoReused({'reused_from_code': null}), isFalse);
+    });
+
+    test('event words from to_status, else kind', () {
+      expect(WfHelpDesk.eventLabel({'kind': 'status', 'to_status': 'checked_in'}), 'On site');
+      expect(WfHelpDesk.eventLabel({'kind': 'part_removed'}), 'Part removed');
+      expect(WfHelpDesk.eventLabel({'kind': 'something_new'}), 'something new');
+    });
+
+    test('a part from the product list sends productId only; a typed one its name', () {
+      expect(WfHelpDesk.partBody('p1', name: 'Cable', productId: 'prod-9', qty: 2, unit: 'm'),
+          {'clientRef': 'p1', 'productId': 'prod-9', 'qty': 2, 'unit': 'm'});
+      expect(WfHelpDesk.partBody('p2', name: ' Tape ', qty: 1, unit: ' '), {'clientRef': 'p2', 'name': 'Tape', 'qty': 1});
+    });
+
+    test('a queued part from a product shows its name and qty as text', () {
+      final j = WfHelpDesk.applyLocalStep({'parts': [], 'part_count': 0},
+          'parts', {'clientRef': 'p3', 'productId': 'prod-1', '_productName': 'Splitter', 'qty': 1});
+      final p = (j['parts'] as List).single as Map;
+      expect(p['name'], 'Splitter');
+      expect(p['qty'], '1');
+      expect(p['product_id'], 'prod-1');
+    });
+
+    test('the job of a step path (refusals are shown on that job)', () {
+      expect(WfHelpDesk.jobIdOfPath('/helpdesk/jobs/abc/check-in'), 'abc');
+      expect(WfHelpDesk.jobIdOfPath('/helpdesk/jobs/abc/parts/{ref:x}/remove'), 'abc');
+      expect(WfHelpDesk.jobIdOfPath('/helpdesk/tickets/abc/messages'), isNull);
+    });
+  });
 }

@@ -242,10 +242,12 @@ class WfFieldOps {
   /// Sends [body] to [path] now (photos first: `(file kind, body field, photo)`), or keeps it in the
   /// queue when there is no internet. [label] names the item in "Not accepted: …" messages.
   /// A path with `{ref:<clientRef>}` (a CRM check-out of a visit checked in offline) is always queued.
+  /// [afterQueued] (v10.10 HD 3): an earlier item of the same record is still waiting — this one
+  /// goes into the queue behind it, never ahead of it.
   static Future<FoResult> submitQueued(String kind, String path, Map<String, dynamic> body, List<(String, String, FoPhoto)> photos,
-      {String? label}) async {
+      {String? label, bool afterQueued = false}) async {
     final clientRef = '${body['clientRef']}';
-    if (await _resolve(path) == null || await _resolveBody(body) == null) {
+    if (afterQueued || await _resolve(path) == null || await _resolveBody(body) == null) {
       await _enqueue(kind, path, body, photos, label: label);
       unawaited(syncQueue());   // the check-in may be ready to go now
       return const FoResult.queued();
@@ -499,6 +501,13 @@ class WfFieldOps {
             final l = prefs.getStringList(_kRefused) ?? <String>[];
             l.add('${item['label'] ?? (item['kind'] == 'visit' ? 'Visit' : item['kind'] == 'shop' ? 'Shop "${body['name']}"' : 'Location fix')}: $msg');
             await prefs.setStringList(_kRefused, l);
+            // v10.10 (HD 3): a refused field job step (e.g. 400 recordedAt) is also shown on its job
+            final jm = item['kind'] == 'hd_job' ? RegExp(r'^/helpdesk/jobs/([^/]+)/').firstMatch(path) : null;
+            if (jm != null) {
+              final jl = prefs.getStringList('wf_hd_job_refused') ?? <String>[];
+              jl.add(jsonEncode({'jobId': jm.group(1), 'message': '${item['label'] ?? 'Step'}: $msg'}));
+              await prefs.setStringList('wf_hd_job_refused', jl);
+            }
             await _remember(ref, {'id': refusedId});
           } else {
             try { await _remember(ref, Map<String, dynamic>.from(jsonDecode(r.body) as Map)); } catch (_) {}
