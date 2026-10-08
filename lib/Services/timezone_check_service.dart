@@ -115,7 +115,7 @@ class TimezoneCheckService {
         'emp_id': empId,
         'emp_name': empName,
         'company_code': companyCode,
-        'timestamp': DateTime.now().toIso8601String(),
+        'timestamp': DateTime.now().toUtc().toIso8601String(),   // v10.10: UTC (was local, no offset)
         'device_timezone': offset,
         'timezone_name': tzName,
         'allowed_timezones': allowed.join(','),

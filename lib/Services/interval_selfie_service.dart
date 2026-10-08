@@ -28,6 +28,7 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 import 'wf_api.dart';
+import 'wf_refused.dart';
 import 'wf_vault.dart';
 import 'wf_shift_clock.dart';
 import 'dart:async';
@@ -960,7 +961,11 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
           'type': 'PRESENCE_CHECK', 'at': at, 'seed': 'presence-missed|${l.first}',
           'data': {'scheduledAt': WfApi.utcIso(at), 'missed': true},
         }]);
-        if (WfApi.isLater(r.statusCode)) return;
+        if (WfApi.isHold(r.statusCode, WfApi.codeOf(r.body))) return;
+        if (r.statusCode >= 400) {
+          await WfRefused.add(stream: 'Presence checks', what: 'Missed presence check', status: r.statusCode,
+              code: WfApi.codeOf(r.body), message: WfApi.messageOf(r.body), at: at);
+        }
         final now = prefs.getStringList(_kMissedQueue) ?? <String>[];
         if (now.isNotEmpty) await prefs.setStringList(_kMissedQueue, now.sublist(1));
       }

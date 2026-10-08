@@ -75,7 +75,9 @@ object WfNative {
                 }
                 val dir = java.io.File(ctx.filesDir, QUEUE_DIR).apply { mkdirs() }
                 val f = java.io.File(dir, QUEUE_FILE)
-                if (f.length() > MAX_QUEUE_BYTES) { Log.w(TAG, "native queue full — $type dropped"); return }
+                // v10.10 (audit week 1): a full queue makes room instead of dropping the NEWEST event
+                // (the newest tamper events are the ones that matter)
+                if (f.length() > MAX_QUEUE_BYTES) trimQueue(f)
                 java.io.FileOutputStream(f, true).use { out ->
                     out.write((e.toString() + "\n").toByteArray(Charsets.UTF_8))
                     out.fd.sync()
@@ -85,7 +87,59 @@ object WfNative {
                 Log.e(TAG, "enqueueEvent $type failed: ${e.message}")
             }
         }
+        // v10.10 (audit week 1): sent without waiting for the app to be opened
+        try { WfEventSendWorker.schedule(ctx) } catch (e: Exception) { Log.w(TAG, "send job not scheduled: ${e.message}") }
     }
+
+    /** Low-value events dropped first when the queue is full. */
+    private val LOW_VALUE = setOf("DEAD_ZONE", "NOTIFICATION_SHOWN")
+
+    /**
+     * v10.10 (audit week 1): brings a full queue file down to ~75 % of the cap — the oldest
+     * low-value events first, then the oldest of any type — and appends one QUEUE_OVERFLOW event
+     * with how many of each type were dropped. Called under [lock].
+     */
+    private fun trimQueue(f: java.io.File) {
+        try {
+            val lines = f.readLines(Charsets.UTF_8).filter { it.isNotBlank() }.toMutableList()
+            val target = MAX_QUEUE_BYTES * 3 / 4
+            var size = lines.sumOf { it.length.toLong() + 1 }
+            val dropped = mutableMapOf<String, Int>()
+            fun typeOf(l: String) = try { JSONObject(l).optString("type", "?") } catch (_: Exception) { "?" }
+            val it1 = lines.iterator()
+            while (size > target && it1.hasNext()) {
+                val l = it1.next(); val t = typeOf(l)
+                if (t in LOW_VALUE) { it1.remove(); size -= l.length + 1; dropped[t] = (dropped[t] ?: 0) + 1 }
+            }
+            val it2 = lines.iterator()
+            while (size > target && it2.hasNext()) {
+                val l = it2.next(); val t = typeOf(l)
+                it2.remove(); size -= l.length + 1; dropped[t] = (dropped[t] ?: 0) + 1
+            }
+            val total = dropped.values.sum()
+            if (total > 0) {
+                lines.add(JSONObject().apply {
+                    put("id", UUID.randomUUID().toString())
+                    put("type", "QUEUE_OVERFLOW")
+                    put("at", utcNow())
+                    put("tz", TimeZone.getDefault().id)
+                    put("data", JSONObject().apply { put("dropped", total); put("byType", JSONObject(dropped as Map<*, *>)) })
+                }.toString())
+            }
+            val tmp = java.io.File(f.parentFile, "$QUEUE_FILE.tmp")
+            tmp.writeText(lines.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
+            if (!tmp.renameTo(f)) { f.writeText(tmp.readText()); tmp.delete() }
+            Log.w(TAG, "native queue full — $total old event(s) dropped: $dropped")
+        } catch (e: Exception) {
+            Log.e(TAG, "trimQueue failed: ${e.message}")
+        }
+    }
+
+    /** True when the native queue file holds events (the send job has work). */
+    fun hasQueuedEvents(ctx: Context): Boolean = try {
+        val dir = java.io.File(ctx.filesDir, QUEUE_DIR)
+        dir.listFiles()?.any { it.isFile && it.length() > 0 && it.name.endsWith(".jsonl") } ?: false
+    } catch (_: Exception) { false }
 
     /**
      * Writes one location point into the Flutter SQLite queue (posted = 0), with the fix's
@@ -185,7 +239,13 @@ object WfNative {
     // the native event queue, then the engine is destroyed.
     private var headless: io.flutter.embedding.engine.FlutterEngine? = null
 
-    fun sendPendingClockOut(ctx: Context) {
+    fun sendPendingClockOut(ctx: Context) = runHeadless(ctx, "nativeClockOutEntry")
+
+    /**
+     * v10.10 (audit week 1): runs a Dart entry point in a short-lived headless engine (destroyed
+     * after 60 s). Does nothing while another headless engine runs.
+     */
+    fun runHeadless(ctx: Context, entry: String) {
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             try {
                 if (headless != null) return@post
@@ -196,8 +256,8 @@ object WfNative {
                 val engine = io.flutter.embedding.engine.FlutterEngine(app)
                 headless = engine
                 engine.dartExecutor.executeDartEntrypoint(
-                    io.flutter.embedding.engine.dart.DartExecutor.DartEntrypoint(loader.findAppBundlePath(), "nativeClockOutEntry"))
-                Log.d(TAG, "🚀 headless engine started to send the automatic clock-out")
+                    io.flutter.embedding.engine.dart.DartExecutor.DartEntrypoint(loader.findAppBundlePath(), entry))
+                Log.d(TAG, "🚀 headless engine started ($entry)")
                 android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                     try { engine.destroy() } catch (_: Exception) {}
                     headless = null

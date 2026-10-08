@@ -41,6 +41,7 @@ import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'fcm_service.dart';
 import 'wf_auth.dart';
 import 'wf_late_selfie.dart';
+import 'wf_refused.dart';
 import 'wf_auth_state.dart';
 import 'wf_shift_clock.dart';
 import 'wf_visit_actions.dart';
@@ -125,7 +126,23 @@ class WfApi {
 
   /// App-wide reactions (guide B.9): flags that the UI layer can act on.
   static Future<void> _afterResponse(http.Response r, String path) async {
-    if (r.statusCode < 400) return;
+    if (r.statusCode < 400) {
+      // v10.10 (audit week 1): a later success ends a freeze / an update demand the app saw
+      // before (the flags used to stay set until the next sign-in)
+      if (r.statusCode >= 200 && r.statusCode < 300) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          if (prefs.getBool(kFrozen) ?? false) await prefs.setBool(kFrozen, false);
+          // /config answers older builds too (it carries the minimum build), so only a normal call
+          // proves the update demand is over
+          if (!path.startsWith('/config')) {
+            if (prefs.getBool(kUpdateRequired) ?? false) await prefs.setBool(kUpdateRequired, false);
+            if (prefs.containsKey(WfAuthState.kUpdateRequiredBuild)) await prefs.remove(WfAuthState.kUpdateRequiredBuild);
+          }
+        } catch (_) {}
+      }
+      return;
+    }
     debugPrint('⚠️ [WfApi] $path → ${r.statusCode} ${r.body.length > 300 ? r.body.substring(0, 300) : r.body}');
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -272,6 +289,34 @@ class WfApi {
   static bool isLater(int status) =>
       status == 0 || status == 401 || status == 408 || status == 423 || status == 426 || status == 429 || status >= 500;
 
+  /// v10.10 (audit week 1): codes that mean "not now" although the status is a 4xx — the module or
+  /// feature is switched off for the company (it may come back), or the employee has not accepted
+  /// the current consent notice yet. A queue keeps the record; before, three queues deleted it.
+  static const Set<String> holdCodes = {'FEATURE_NOT_ENTITLED', 'MODULE_DISABLED', 'CONSENT_REQUIRED'};
+
+  /// [isLater], plus 403 FEATURE_NOT_ENTITLED / MODULE_DISABLED and 409 CONSENT_REQUIRED
+  /// ([code] = the answer's error code, see [errorCode] / [codeOf]).
+  static bool isHold(int status, [String code = '']) =>
+      isLater(status) || ((status == 403 || status == 409) && holdCodes.contains(code));
+
+  /// The error code of an answer body ('' when none).
+  static String codeOf(String body) {
+    try {
+      final j = jsonDecode(body);
+      if (j is Map && j['code'] is String) return j['code'] as String;
+    } catch (_) {}
+    return '';
+  }
+
+  /// The message of an answer body ('' when none).
+  static String messageOf(String body) {
+    try {
+      final j = jsonDecode(body);
+      if (j is Map && j['message'] != null) return '${j['message']}';
+    } catch (_) {}
+    return '';
+  }
+
   // ── v10.5 (audit 2): clock-in refs unique per record ─────────────────────
   // Before 10.5 a clock-in's clientRef was ref('in|<id>'); the id's day serial restarts after a
   // sign-out / reinstall, so a second clock-in could get the same ref and be taken as a re-send
@@ -396,6 +441,64 @@ class WfApi {
       }
     }
     return r;
+  }
+
+  // ── v10.10 (audit week 1): events that used to be sent only when online ────
+  // GPS_FRAUD, APP_UPDATE and TIME_DIFF were posted once; without internet they were lost. They
+  // now carry the instant they were made (at_utc) and wait in [kEventQueue] until they are sent.
+  static const String kEventQueue = 'wf_event_queue';
+  static const int _eventQueueCap = 500;
+
+  /// Sends one legacy-shaped event now, or keeps it for later (no internet, server busy,
+  /// module off). A refusal for good is listed in WfRefused.
+  static Future<void> eventPostQueued(String type, Map<String, dynamic> body) async {
+    final b = Map<String, dynamic>.of(body);
+    b['at_utc'] ??= atUtcNow();
+    if (!await _sendQueuedEvent(type, b)) await _keepEvent(type, b);
+  }
+
+  /// true = done (sent or refused for good), false = keep it.
+  static Future<bool> _sendQueuedEvent(String type, Map<String, dynamic> b) async {
+    try {
+      final r = await eventPost(type, Uri.parse('$base/events'), body: jsonEncode(b)).timeout(const Duration(seconds: 15));
+      if (r.statusCode >= 200 && r.statusCode < 300) return true;
+      if (isHold(r.statusCode, codeOf(r.body))) return false;
+      await WfRefused.add(stream: 'Phone events', what: type, status: r.statusCode, code: codeOf(r.body), message: messageOf(r.body));
+      return true;
+    } catch (_) {
+      return false;   // no internet / timeout
+    }
+  }
+
+  static Future<void> _keepEvent(String type, Map<String, dynamic> b) async {
+    final prefs = await SharedPreferences.getInstance();
+    final l = prefs.getStringList(kEventQueue) ?? <String>[];
+    l.add(jsonEncode({'type': type, 'body': b}));
+    await prefs.setStringList(kEventQueue, l.length > _eventQueueCap ? l.sublist(l.length - _eventQueueCap) : l);
+  }
+
+  static bool _eventQueueBusy = false;
+
+  /// Sends the kept events in order; stops at the first one that must wait.
+  static Future<void> drainEventQueue() async {
+    if (_eventQueueBusy) return;
+    _eventQueueBusy = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      while (true) {
+        final l = prefs.getStringList(kEventQueue) ?? <String>[];
+        if (l.isEmpty) break;
+        Map<String, dynamic> e;
+        try { e = Map<String, dynamic>.from(jsonDecode(l.first) as Map); } catch (_) { e = const {}; }
+        if (e.isNotEmpty && !await _sendQueuedEvent('${e['type']}', Map<String, dynamic>.from(e['body'] as Map? ?? {}))) break;
+        final now = prefs.getStringList(kEventQueue) ?? <String>[];
+        if (now.isNotEmpty) await prefs.setStringList(kEventQueue, now.sublist(1));
+      }
+    } catch (e) {
+      debugPrint('⚠️ [WfApi] event queue: $e');
+    } finally {
+      _eventQueueBusy = false;
+    }
   }
 
   /// Event types that describe a state (sent on change only, §9.2).
@@ -714,7 +817,7 @@ class WfApi {
       final fileId = await uploadFile(bytes,
           kind: 'selfie_post_shift', seed: seed, at: captured, lat: lat, lng: lng);
       final prefs = await SharedPreferences.getInstance();
-      return sendEvents([
+      return await sendEvents([
         {
           'type': 'POST_SHIFT_SELFIE',
           'at': captured,
@@ -727,7 +830,7 @@ class WfApi {
       ]);
     } on WfApiError catch (e) {
       // v10.5: 5xx / 423 / 429 → retry later (503); other refusals are final (their status)
-      final later = isLater(e.status);
+      final later = isHold(e.status, e.code);
       return http.Response(jsonEncode({'code': e.code, 'message': e.message}), later ? 503 : e.status);
     }
   }
@@ -768,7 +871,7 @@ class WfApi {
       return r;
     } on WfApiError catch (e) {
       // v10.5: 5xx / 423 / 429 → retry later (503); other refusals are final (their status)
-      final later = isLater(e.status);
+      final later = isHold(e.status, e.code);
       return http.Response(jsonEncode({'code': e.code, 'message': e.message}), later ? 503 : e.status);
     }
   }
@@ -1197,7 +1300,9 @@ class WfApi {
   static Future<Directory> nativeQueueDir() async => Directory('${(await getApplicationSupportDirectory()).path}/wf_native_outbox');
 
   static Future<void> drainNativeOutbox() async {
-    if (_draining || await WfAuth.token() == null) return;
+    if (await WfAuth.token() == null) return;
+    await drainEventQueue();   // v10.10 (audit week 1): the kept GPS_FRAUD / APP_UPDATE / TIME_DIFF
+    if (_draining) return;
     _draining = true;
     try {
       final dir = await nativeQueueDir();
@@ -1239,8 +1344,10 @@ class WfApi {
           if (r.statusCode != 200) {
             // v10.10 (audit P6): only a "later" answer keeps the file. A refusal for good (400/422 on
             // a malformed native event) kept it — and every file after it — stuck for ever.
-            if (isLater(r.statusCode)) { ok = false; break; }
+            if (isHold(r.statusCode, codeOf(r.body))) { ok = false; break; }
             debugPrint('⚠️ [WfApi] native queue: batch refused for good (${r.statusCode}) — dropped');
+            await WfRefused.add(stream: 'Phone events', what: '${batch.length} phone event(s)',
+                status: r.statusCode, code: codeOf(r.body), message: messageOf(r.body));
           }
         }
         if (!ok) break;

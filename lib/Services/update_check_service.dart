@@ -2,11 +2,9 @@
 
 import 'wf_auth_state.dart';
 import 'wf_api.dart';
-import 'dart:convert';
 import 'dart:io';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/material.dart';
-import 'wf_server.dart';
 
 class UpdateCheckService {
 
@@ -51,20 +49,16 @@ class UpdateCheckService {
     required String companyCode,
   }) async {
     try {
-      final body = jsonEncode({
+      // v10.10 (audit week 1): kept on the phone when offline (was lost), with its exact instant
+      await WfApi.eventPostQueued('APP_UPDATE', {
         'emp_id'        : empId,
         'emp_name'      : empName,
         'company_code'  : companyCode,
         'action_date'   : DateTime.now().toIso8601String(),
         'update_action' : 'YES',
+        'at_utc'        : WfApi.atUtcNow(),
       });
-
-      final response = await WfApi.eventPost('APP_UPDATE', Uri.parse('${WfServer.mobile}/events'),
-        headers: {'Content-Type': 'application/json'},
-        body: body,
-      ).timeout(const Duration(seconds: 10));
-
-      debugPrint('📦 [UPDATE] postUpdateAction status: ${response.statusCode}');
+      debugPrint('📦 [UPDATE] postUpdateAction sent or kept');
     } catch (e) {
       debugPrint('❌ [UPDATE] postUpdateAction failed: $e');
     }

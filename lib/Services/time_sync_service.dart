@@ -132,16 +132,8 @@ class TimeSyncService {
       debugPrint('📤 [TimeSync] Mismatch POST → $_timeMismatchLogApi');
       debugPrint('📤 [TimeSync] Body → ${jsonEncode(body)}');
 
-      final response = await WfApi.eventPost('TIME_DIFF', Uri.parse(_timeMismatchLogApi),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept':       'application/json',
-        },
-        body: jsonEncode(body),
-      )
-          .timeout(const Duration(seconds: 10));
-
-      debugPrint('📥 [TimeSync] Response: ${response.statusCode} — ${response.body}');
+      // v10.10 (audit week 1): kept on the phone when offline (was lost), with its exact instant
+      await WfApi.eventPostQueued('TIME_DIFF', {...body, 'at_utc': WfApi.atUtcNow()});
     } catch (e) {
       // Silent fail — log karo bas
       debugPrint('⚠️ [TimeSync] Mismatch log POST error (silent): $e');

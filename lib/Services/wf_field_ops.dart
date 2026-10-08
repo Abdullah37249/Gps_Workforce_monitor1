@@ -43,6 +43,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_refused.dart';
 import 'wf_vault.dart';
 import 'wf_identity.dart';
 import 'wf_outbox.dart';
@@ -499,8 +500,14 @@ class WfFieldOps {
             try { msg = ((jsonDecode(r.body) as Map)['message'] ?? msg).toString(); } catch (_) {}
             final prefs = await SharedPreferences.getInstance();
             final l = prefs.getStringList(_kRefused) ?? <String>[];
-            l.add('${item['label'] ?? (item['kind'] == 'visit' ? 'Visit' : item['kind'] == 'shop' ? 'Shop "${body['name']}"' : 'Location fix')}: $msg');
+            final what = '${item['label'] ?? (item['kind'] == 'visit' ? 'Visit' : item['kind'] == 'shop' ? 'Shop "${body['name']}"' : 'Location fix')}';
+            l.add('$what: $msg');
             await prefs.setStringList(_kRefused, l);
+            // v10.10 (audit week 1): also in the app-wide list shown in Sync details
+            final k = '${item['kind']}';
+            await WfRefused.add(
+                stream: k.startsWith('hd') ? 'Help Desk' : k.startsWith('crm') ? 'CRM' : 'Field operations',
+                what: what, status: r.statusCode, code: code, message: msg);
             // v10.10 (HD 3): a refused field job step (e.g. 400 recordedAt) is also shown on its job
             final jm = item['kind'] == 'hd_job' ? RegExp(r'^/helpdesk/jobs/([^/]+)/').firstMatch(path) : null;
             if (jm != null) {

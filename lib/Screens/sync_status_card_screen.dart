@@ -17,7 +17,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../Database/db_helper.dart';
 import '../Services/attendance_sync_service.dart';
 import 'attendance_sync_dialog_screen.dart';
-import 'sync_details_screen.dart'; // v10.10 (spec V1)
+import 'sync_details_screen.dart';
+import '../ui/sync_streams.dart'; // v10.10 (spec V1)
 
 
 // ───────────────────────────────────────────────────────────────────────────────
@@ -165,6 +166,15 @@ class SyncController extends GetxController {
         dbCounts.forEach((k, v) { if (v > 0) counts[k] = v; });
       } catch (_) {}
 
+      // v10.10 (audit week 1): every other queue (field operations, Help Desk, CRM, travel,
+      // visits, presence checks, phone status, signed-out store). Unsent presence selfies are
+      // counted there, so the DB's "Selfie" row is not counted twice.
+      try {
+        final other = await SyncStreams.otherQueueCounts();
+        if (other.isNotEmpty) counts.remove('Selfie');
+        other.forEach((k, v) => counts[k] = (counts[k] ?? 0) + v);
+      } catch (_) {}
+
       pendingBreakdown.value = counts;
       pendingCount.value = counts.values.fold(0, (sum, v) => sum + v);
 
@@ -271,7 +281,10 @@ class _SyncStatusCardState extends State<SyncStatusCard>
       final int pending  = c.attPending.value;
       final int failed   = c.attFailed.value;
       final int pct      = c.attPercent;
-      final bool allGood = pending == 0 && failed == 0;
+      // v10.10 (audit week 1): "up to date" only when no queue at all is waiting
+      final int otherWaiting = (Map.of(c.pendingBreakdown.value)..remove('Clock In')..remove('Clock Out'))
+          .values.fold(0, (a, b) => a + b);
+      final bool allGood = pending == 0 && failed == 0 && otherWaiting == 0;
 
       final Color ringColor = failed > 0 ? _errTxt : (pct == 100 ? _onlineTxt : _primary);
       return Container(
@@ -335,7 +348,7 @@ class _SyncStatusCardState extends State<SyncStatusCard>
                               ? 'No attendance records on this device'
                               : allGood
                               ? 'All attendance data is synced'
-                              : '$synced of $total records posted',
+                              : '$synced of $total confirmed by the server',
                           style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _textPri),
                         ),
                         const SizedBox(height: 2),
@@ -396,10 +409,12 @@ class _SyncStatusCardState extends State<SyncStatusCard>
                           ? '$failed record${failed == 1 ? '' : 's'} could not be posted — tap Sync Now to retry'
                           : pending > 0
                           ? '$pending record${pending == 1 ? '' : 's'} waiting to be synced'
+                          : otherWaiting > 0
+                          ? '$otherWaiting other item${otherWaiting == 1 ? '' : 's'} waiting to be sent'
                           : 'Everything is up to date',
                       style: TextStyle(
                         fontSize: 11.5, fontWeight: FontWeight.w600,
-                        color: failed > 0 ? _errTxt : (pending > 0 || !online) ? _offlineTxt : _onlineTxt,
+                        color: failed > 0 ? _errTxt : (pending > 0 || otherWaiting > 0 || !online) ? _offlineTxt : _onlineTxt,
                       ),
                     ),
                   ),

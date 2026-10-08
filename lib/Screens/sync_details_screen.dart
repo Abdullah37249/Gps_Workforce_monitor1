@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../AppColors.dart';
 import '../ui/app_ui.dart';
+import '../Services/wf_refused.dart';
 import '../ui/sync_streams.dart';
 
 class SyncDetailsScreen extends StatefulWidget {
@@ -15,6 +16,7 @@ class SyncDetailsScreen extends StatefulWidget {
 
 class _SyncDetailsScreenState extends State<SyncDetailsScreen> {
   List<SyncStream>? _streams;
+  List<Map<String, dynamic>> _refused = const [];
 
   @override
   void initState() {
@@ -24,7 +26,8 @@ class _SyncDetailsScreenState extends State<SyncDetailsScreen> {
 
   Future<void> _load() async {
     final s = await SyncStreams.load();
-    if (mounted) setState(() => _streams = s);
+    final r = await WfRefused.all();
+    if (mounted) setState(() { _streams = s; _refused = r.reversed.toList(); });
   }
 
   static String _when(DateTime d) {
@@ -37,7 +40,8 @@ class _SyncDetailsScreenState extends State<SyncDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     final s = _streams;
-    final allSent = s != null && s.every((e) => e.allSent);
+    final allSent = s != null && s.every((e) => e.allSent) && _refused.isEmpty;
+    final headline = s == null ? '' : SyncStreams.headline(s, _refused.length);
     return BannerScaffold(
       banner: const AppBanner(
         eyebrow: 'Sync',
@@ -50,17 +54,19 @@ class _SyncDetailsScreenState extends State<SyncDetailsScreen> {
         if (s == null)
           const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
         else ...[
-          if (allSent)
-            AppCard(
-              color: AppColors.successBg,
-              child: Row(children: [
-                Icon(Icons.cloud_done_rounded, color: AppColors.success),
-                const SizedBox(width: 10),
-                Expanded(child: Text('Everything is on the server',
-                    style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.success))),
-              ]),
-            ),
+          AppCard(
+            color: allSent ? AppColors.successBg : AppColors.warningBg,
+            child: Row(children: [
+              Icon(allSent ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded,
+                  color: allSent ? AppColors.success : AppColors.warning),
+              const SizedBox(width: 10),
+              Expanded(child: Text(headline,
+                  style: TextStyle(fontWeight: FontWeight.w800, color: allSent ? AppColors.success : AppColors.warning))),
+            ]),
+          ),
           for (final st in s) ...[const SizedBox(height: 12), _streamCard(st)],
+          // v10.10 (audit week 1): records a queue gave up on, with the server's reason
+          if (_refused.isNotEmpty) ...[const SizedBox(height: 12), _refusedCard()],
         ],
       ],
     );
@@ -89,6 +95,34 @@ class _SyncDetailsScreenState extends State<SyncDetailsScreen> {
         ],
       ]),
     );
+  }
+
+  Widget _refusedCard() {
+    final shown = _refused.take(50).toList();
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text('Not accepted by the server', style: AppUi.title.copyWith(fontSize: 15, fontWeight: FontWeight.w800))),
+          StatusChip(label: '${_refused.length}', tone: ChipTone.danger),
+        ]),
+        const SizedBox(height: 4),
+        Text('These were not saved on the server. Tell your HR if one of them matters.',
+            style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        for (final e in shown)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${e['stream']} · ${e['what']}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+              Text(WfRefused.label(e) + _whenOf(e), style: TextStyle(fontSize: 12, color: AppColors.error)),
+            ]),
+          ),
+      ]),
+    );
+  }
+
+  static String _whenOf(Map<String, dynamic> e) {
+    final d = DateTime.tryParse('${e['when']}');
+    return d == null ? '' : ' · ${_when(d)}';
   }
 
   Widget _line(String k, String v, {Color? color}) => Padding(

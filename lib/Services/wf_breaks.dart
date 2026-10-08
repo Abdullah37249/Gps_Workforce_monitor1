@@ -22,6 +22,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_refused.dart';
 import 'wf_vault.dart';
 
 class WfBreaks {
@@ -183,8 +184,9 @@ class WfBreaks {
               data['selfieFileId'] = await WfApi.uploadFile(await WfVault.readFile(f), kind: 'selfie_break', seed: '${e['seed']}', at: at,
                   lat: (e['lat'] as num?)?.toDouble(), lng: (e['lng'] as num?)?.toDouble());
             } on WfApiError catch (err) {
-              if (WfApi.isLater(err.status)) break;
+              if (WfApi.isHold(err.status, err.code)) break;
               data['selfieFileId'] = null;   // refused for good: the break is sent without it
+              await WfRefused.add(stream: 'Breaks', what: 'Break selfie', status: err.status, code: err.code, message: err.message);
             }
           }
           e['data'] = data;
@@ -192,8 +194,12 @@ class WfBreaks {
           await prefs.setStringList(kQueue, l);
         }
         final r = await WfApi.sendEvents([{'type': e['type'], 'at': at, 'lat': e['lat'], 'lng': e['lng'], 'seed': e['seed'], 'data': data}]);
-        if (WfApi.isLater(r.statusCode)) break;   // later
-        if (r.statusCode >= 400) debugPrint('⚠️ [BREAK] ${e['type']} refused ${r.statusCode}');
+        if (WfApi.isHold(r.statusCode, WfApi.codeOf(r.body))) break;   // later (v10.10: incl. module off / consent)
+        if (r.statusCode >= 400) {
+          debugPrint('⚠️ [BREAK] ${e['type']} refused ${r.statusCode}');
+          await WfRefused.add(stream: 'Breaks', what: '${e['type']}' == 'BREAK_START' ? 'Break start' : 'Break end',
+              status: r.statusCode, code: WfApi.codeOf(r.body), message: WfApi.messageOf(r.body), at: at);
+        }
         if (e['selfie'] != null) { try { await File('${e['selfie']}').delete(); } catch (_) {} }
         final now = prefs.getStringList(kQueue) ?? <String>[];
         if (now.isNotEmpty) await prefs.setStringList(kQueue, now.sublist(1));

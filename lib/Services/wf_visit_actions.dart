@@ -27,6 +27,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_refused.dart';
 import 'wf_outbox.dart';
 import 'wf_vault.dart';
 
@@ -111,7 +112,8 @@ class WfVisitActions {
     }
   }
 
-  static bool _later(int status) => WfApi.isLater(status);
+  // v10.10 (audit week 1): a module switched off / consent not yet accepted is "later" too
+  static bool _later(int status, [String code = '']) => WfApi.isHold(status, code);
 
   /// true = sent, false = refused for good, null = try later.
   static Future<bool?> _send(Map<String, dynamic> a, Future<void> Function(Map<String, dynamic>) save) async {
@@ -124,8 +126,12 @@ class WfVisitActions {
         'type': type, 'at': at, 'lat': lat, 'lng': lng,
         'seed': 'visit|${a['id']}|${a['type']}', 'data': {'visitId': visitId},
       }]);
-      if (_later(r.statusCode)) return null;
-      if (r.statusCode >= 400) return false;
+      if (_later(r.statusCode, WfApi.codeOf(r.body))) return null;
+      if (r.statusCode >= 400) {
+        await WfRefused.add(stream: 'Visits', what: type == 'VISIT_START' ? 'Visit start' : 'Visit done',
+            status: r.statusCode, code: WfApi.codeOf(r.body), message: WfApi.messageOf(r.body), at: at);
+        return false;
+      }
       if (a['type'] == 'start') return true;
       a['eventSent'] = true;
       await save(a);
@@ -145,7 +151,8 @@ class WfVisitActions {
             kind: 'visit_photo', seed: 'visit|${a['id']}|photo|$i', at: at, lat: lat, lng: lng);
         if (fid != null) ids['$i'] = fid;
       } on WfApiError catch (e) {
-        if (_later(e.status)) return null;
+        if (_later(e.status, e.code)) return null;
+        await WfRefused.add(stream: 'Visits', what: 'Visit photo', status: e.status, code: e.code, message: e.message, at: at);
         ids['$i'] = '';   // refused for good: the result goes without this photo
       }
       a['photoIds'] = ids;
@@ -160,7 +167,8 @@ class WfVisitActions {
       );
       return true;
     } on WfApiError catch (e) {
-      if (_later(e.status)) return null;
+      if (_later(e.status, e.code)) return null;
+      await WfRefused.add(stream: 'Visits', what: 'Visit result', status: e.status, code: e.code, message: e.message, at: at);
       return false;
     }
   }

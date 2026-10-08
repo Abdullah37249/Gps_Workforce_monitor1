@@ -45,6 +45,7 @@ import 'interval_selfie_service.dart';
 import 'power_off_service.dart';
 import 'selfie_notification_policy_service.dart';
 import 'wf_api.dart';
+import 'wf_refused.dart';
 import 'logout_api_service.dart';
 import 'wf_auth.dart';
 import 'wf_field_ops.dart';
@@ -291,6 +292,11 @@ class WfOutbox {
     final token = await WfAuth.secureRead('wf_outbox_${key}_token');
     final secret = await _secret(key);
     if (token == null || secret == null) {
+      final n = (await _files(dir)).length;
+      if (n > 0) {
+        await WfRefused.add(stream: 'Signed-out phone', what: '$n record(s) kept at sign-out',
+            message: 'Could not be read any more (sign-in key missing)');
+      }
       await _deleteStore(key, dir);   // cannot be read or sent any more
       return;
     }
@@ -301,6 +307,7 @@ class WfOutbox {
       try {
         item = Map<String, dynamic>.from(jsonDecode(utf8.decode(_Seal.open(secret, await f.readAsBytes()))) as Map);
       } catch (_) {
+        await WfRefused.add(stream: 'Signed-out phone', what: 'A record kept at sign-out', message: 'Damaged on the phone');
         await f.delete();   // damaged: nothing can be sent from it
         continue;
       }
@@ -312,6 +319,9 @@ class WfOutbox {
         // unsent punch for good.
         if (await _olderThan(dir, const Duration(days: 8))) {
           debugPrint('📦 [OUTBOX] $key: send-only pass over (401 after 8 days) — store deleted');
+          final n = (await _files(dir)).length;
+          await WfRefused.add(stream: 'Signed-out phone', what: '$n record(s) kept at sign-out', status: 401,
+              message: 'Not sent within 8 days of signing out');
           await _deleteStore(key, dir);
         }
         return;
@@ -337,7 +347,10 @@ class WfOutbox {
     // v10.8: a CRM check-out kept with {ref:<clientRef>} gets the id its check-in received from this store
     var path = '${item['path']}';
     map.forEach((ph, real) { if (ph.startsWith('{ref:')) path = path.replaceAll(ph, real); });
-    if (path.contains('{ref:')) return _Res.dropped;   // its check-in was refused: nothing to check out of
+    if (path.contains('{ref:')) {
+      await WfRefused.add(stream: 'Signed-out phone', what: _what(item), message: 'The record it belongs to was not accepted');
+      return _Res.dropped;   // its check-in was refused: nothing to check out of
+    }
     final uri = Uri.parse('${WfApi.base}$path');
     http.Response r;
     try {
@@ -350,7 +363,10 @@ class WfOutbox {
       } else {
         var body = jsonEncode(item['body']);
         map.forEach((ph, real) => body = body.replaceAll(ph, real));
-        if (body.contains('"{ref:')) return _Res.dropped;   // v10.10: the record it names was refused
+        if (body.contains('"{ref:')) {
+          await WfRefused.add(stream: 'Signed-out phone', what: _what(item), message: 'The record it belongs to was not accepted');
+          return _Res.dropped;   // v10.10: the record it names was refused
+        }
         // v10.5 (audit 13): a kept file that could not be sent (refused) → no file id at all,
         // never a placeholder the server cannot know (it refused the whole record before)
         body = body.replaceAll(RegExp(r'"outbox-file-[0-9]+-[0-9]+"'), 'null');
@@ -367,8 +383,8 @@ class WfOutbox {
     if (r.statusCode == 401) return _Res.expired;
     // v10.5: 423 (company frozen) = later as well — records made before the freeze are accepted (FRZ-05)
     // v10.10 (§3.2, audit M1): 408 is "later" too; 409 CONSENT_REQUIRED keeps the record (§3.2)
-    if (WfApi.isLater(r.statusCode)) return _Res.retry;
-    if (r.statusCode == 409 && r.body.contains('CONSENT_REQUIRED')) return _Res.retry;
+    // v10.10 (audit week 1): a module / feature switched off (403) is kept as well, not deleted
+    if (WfApi.isHold(r.statusCode, WfApi.codeOf(r.body))) return _Res.retry;
     if (r.statusCode >= 200 && r.statusCode < 300) {
       try {
         final j = jsonDecode(r.body);
@@ -376,11 +392,28 @@ class WfOutbox {
         // v10.8: remember the id of a record a later request names by its clientRef ({ref:…})
         final b = item['body'];
         if (j is Map && j['id'] != null && b is Map && b['clientRef'] != null) map['{ref:${b['clientRef']}}'] = '${j['id']}';
-        if (j is Map && (int.tryParse('${j['refusedAfterSignOut'] ?? 0}') ?? 0) > 0) return _Res.dropped;
+        if (j is Map && (int.tryParse('${j['refusedAfterSignOut'] ?? 0}') ?? 0) > 0) {
+          await WfRefused.add(stream: 'Signed-out phone', what: _what(item), status: r.statusCode,
+              code: 'AFTER_SIGN_OUT', message: 'Made after signing out');
+          return _Res.dropped;
+        }
       } catch (_) {}
       return _Res.sent;
     }
+    await WfRefused.add(stream: 'Signed-out phone', what: _what(item), status: r.statusCode,
+        code: WfApi.codeOf(r.body), message: WfApi.messageOf(r.body));
     return _Res.dropped;   // 409 AFTER_SIGN_OUT, 400 …: can never be accepted
+  }
+
+  static String _what(Map<String, dynamic> item) {
+    final p = '${item['path']}';
+    if (p.contains('clock-in')) return 'Clock-in';
+    if (p.contains('clock-out')) return 'Clock-out';
+    if (p == '/files') return 'Photo';
+    if (p.contains('/break')) return 'Break';
+    if (p.contains('/events')) return 'Phone events';
+    if (p.contains('/locations')) return 'Location points';
+    return p;
   }
 
   // ── storage helpers ───────────────────────────────────────────────────────

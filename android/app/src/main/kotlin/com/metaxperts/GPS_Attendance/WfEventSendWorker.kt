@@ -1,0 +1,66 @@
+package com.metaxperts.GPS_Workforce_Monitor
+
+// ═════════════════════════════════════════════════════════════════════════════
+// WfEventSendWorker — v10.10 (audit week 1): sends the native event queue
+// (location off/on, airplane, power on, fake GPS, time change …) without waiting
+// for the employee to open the app.
+//
+// Before, the queue was only drained by the heartbeat, Home, a clock-out or the
+// sign-out, so a closed app kept tamper events on the phone for days.
+//   • after each queued event: one job ~30 s later (events close together go in one run);
+//   • every 15 min while anything waits (periodic job, survives reboots).
+// Both need a network. The job starts the Dart entry `nativeEventsEntry` (main.dart)
+// in a short-lived headless engine; Dart holds the token and does the sending.
+// ═════════════════════════════════════════════════════════════════════════════
+
+import android.content.Context
+import android.util.Log
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import java.util.concurrent.TimeUnit
+
+class WfEventSendWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
+
+    override fun doWork(): Result {
+        val ctx = applicationContext
+        if (!WfNative.hasQueuedEvents(ctx) && !hasDartQueue(ctx)) return Result.success()
+        WfNative.runHeadless(ctx, "nativeEventsEntry")
+        Log.d(TAG, "send job ran")
+        return Result.success()
+    }
+
+    /** Events kept by Dart while offline (flutter.wf_event_queue). */
+    private fun hasDartQueue(ctx: Context): Boolean = try {
+        val v = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).all["flutter.wf_event_queue"]
+        v != null && v.toString().length > 40
+    } catch (_: Exception) { false }
+
+    companion object {
+        private const val TAG = "WfEventSend"
+        private const val ONE_OFF = "wf_native_events_now"
+        private const val PERIODIC = "wf_native_events_periodic"
+
+        fun schedule(ctx: Context) {
+            val net = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+            val wm = WorkManager.getInstance(ctx.applicationContext)
+            wm.enqueueUniqueWork(
+                ONE_OFF, ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<WfEventSendWorker>()
+                    .setConstraints(net)
+                    .setInitialDelay(30, TimeUnit.SECONDS)
+                    .build())
+            wm.enqueueUniquePeriodicWork(
+                PERIODIC, ExistingPeriodicWorkPolicy.KEEP,
+                PeriodicWorkRequestBuilder<WfEventSendWorker>(15, TimeUnit.MINUTES)
+                    .setConstraints(net)
+                    .build())
+        }
+    }
+}

@@ -6,8 +6,8 @@
 //     it and flags "selfie_missing" for the manager).
 //   • The photo waits here, sealed (WfVault), and is sent later:
 //       POST /files (kind selfie_in | selfie_out)  →  POST /attendance/selfie {clientRef, selfieFileId, at}
-//   • 200 → deleted. 404 (clock record not on the server yet) or a "later" answer → kept.
-//     Any other refusal → dropped (the clock record already carries the flag).
+//   • 200 → deleted. A "later" answer (incl. module off / consent) → kept; 404 (clock record not
+//     on the server yet) → kept for 3 days. Any other refusal → listed in WfRefused and dropped.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 import 'dart:io';
@@ -18,6 +18,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_refused.dart';
 import 'wf_vault.dart';
 
 class WfLateSelfie {
@@ -25,6 +26,10 @@ class WfLateSelfie {
 
   static const String _kQueue = 'wf_late_selfies';
   static bool _draining = false;
+
+  /// v10.10 (audit week 1): a 404 (clock record not on the server) is retried this long, then
+  /// listed as refused — before, it was retried for ever.
+  static const Duration notFoundFor = Duration(days: 3);
 
   static Future<Directory> _dir() async {
     final d = Directory(p.join((await getApplicationDocumentsDirectory()).path, 'late_selfies'));
@@ -69,20 +74,33 @@ class WfLateSelfie {
           final r = await WfApi.post('/attendance/selfie', {
             'clientRef': e['clientRef'], 'selfieFileId': fileId, 'at': WfApi.utcIso(at),
           });
+          final code = WfApi.codeOf(r.body);
           if (r.statusCode == 200) {
             await f.delete();
-          } else if (r.statusCode == 404 || WfApi.isLater(r.statusCode)) {
-            keep.add(raw);   // clock record not there yet / server busy
-            if (WfApi.isLater(r.statusCode)) stop = true;
+          } else if (WfApi.isHold(r.statusCode, code)) {
+            keep.add(raw);   // server busy / module off / consent not yet accepted
+            stop = true;
+          } else if (r.statusCode == 404 && DateTime.now().difference(at) < notFoundFor) {
+            keep.add(raw);   // clock record not on the server yet
           } else {
             debugPrint('⚠️ [LateSelfie] refused for good (${r.statusCode}) — dropped');
+            await WfRefused.add(stream: 'Selfies', what: e['kind'] == 'selfie_out' ? 'Clock-out selfie' : 'Clock-in selfie',
+                status: r.statusCode, code: code,
+                message: r.statusCode == 404 ? 'Its clock record never reached the server' : WfApi.messageOf(r.body), at: at);
             await f.delete();
           }
         } on SocketException {
           keep.add(raw);
           stop = true;
         } on WfApiError catch (err) {
-          if (WfApi.isLater(err.status)) { keep.add(raw); stop = true; } else { await f.delete(); }
+          if (WfApi.isHold(err.status, err.code)) {
+            keep.add(raw);
+            stop = true;
+          } else {
+            await WfRefused.add(stream: 'Selfies', what: e['kind'] == 'selfie_out' ? 'Clock-out selfie' : 'Clock-in selfie',
+                status: err.status, code: err.code, message: err.message, at: at);
+            await f.delete();
+          }
         } catch (err) {
           debugPrint('⚠️ [LateSelfie] $err');
           keep.add(raw);

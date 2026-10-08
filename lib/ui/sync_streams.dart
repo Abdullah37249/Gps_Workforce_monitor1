@@ -4,10 +4,13 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Database/db_helper.dart';
 import '../Services/wf_api.dart';
+import '../Services/wf_outbox.dart';
 
 class SyncStream {
   final String title;
@@ -138,9 +141,89 @@ class SyncStreams {
     return SyncStream(title: 'Photos (selfies)', waiting: waiting, oldest: oldest);
   }
 
+  // ── v10.10 (audit week 1): every other queue on the phone ─────────────────
+  // Before, Sync details and the home card left out field operations, Help Desk, CRM, travel,
+  // visit actions, the signed-out store, presence checks and the state-event queues, so
+  // "Everything is up to date" could show while records still waited.
+
+  static int _listLen(SharedPreferences prefs, String key) => (prefs.getStringList(key) ?? const <String>[]).length;
+
+  static int _jsonLen(SharedPreferences prefs, String key) {
+    try {
+      final v = jsonDecode(prefs.getString(key) ?? '[]');
+      return v is List ? v.length : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Field operations / Help Desk / CRM requests waiting in <documents>/field_ops_queue.
+  static Future<Map<String, int>> _fieldQueue() async {
+    final out = <String, int>{};
+    try {
+      final d = Directory(p.join((await getApplicationDocumentsDirectory()).path, 'field_ops_queue'));
+      if (!await d.exists()) return out;
+      await for (final f in d.list()) {
+        if (f is! File || !f.path.endsWith('.json')) continue;
+        var kind = '';
+        try { kind = '${(jsonDecode(await f.readAsString()) as Map)['kind'] ?? ''}'; } catch (_) {}
+        final k = streamOfKind(kind);
+        out[k] = (out[k] ?? 0) + 1;
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  /// Pure: which stream a field-ops queue item belongs to.
+  static String streamOfKind(String kind) =>
+      kind.startsWith('hd') ? 'Help Desk' : kind.startsWith('crm') ? 'CRM' : 'Field operations';
+
+  static Future<int> _unsentSelfies() async {
+    try {
+      final db = await DBHelper().database;
+      final r = await db.rawQuery('SELECT COUNT(*) c FROM ${DBHelper.selfieLogTable} WHERE COALESCE(posted,0)=0');
+      return (r.first['c'] as int?) ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Every queue outside the attendance / location-point tables, by name (only the non-empty
+  /// ones). Used by the home sync card and by [load].
+  static Future<Map<String, int>> otherQueueCounts() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final m = <String, int>{};
+    void put(String k, int v) { if (v > 0) m[k] = (m[k] ?? 0) + v; }
+    (await _fieldQueue()).forEach(put);
+    put('Travel', _listLen(prefs, 'wf_travel_queue'));
+    put('Visits', _listLen(prefs, 'wf_visit_actions_queue'));
+    put('Presence checks', _listLen(prefs, 'wf_presence_missed_queue') + await _unsentSelfies());
+    put('Phone status', _jsonLen(prefs, 'dev_options_log_pending_queue') + _jsonLen(prefs, 'auto_time_log_pending_queue') +
+        _jsonLen(prefs, 'timezone_log_pending_queue') + _jsonLen(prefs, 'exit_reason_pending_queue') +
+        _listLen(prefs, 'clockin_validation_queue_v1') + _listLen(prefs, WfApi.kEventQueue));
+    try { put('Signed-out phone', await WfOutbox.storedCount()); } catch (_) {}
+    return m;
+  }
+
+  /// Pure: the headline for Sync details. "Everything is on the server" only when nothing waits
+  /// in any queue and nothing was refused.
+  static String headline(List<SyncStream> streams, int refusedCount) {
+    final waiting = streams.fold<int>(0, (a, s) => a + s.waiting);
+    final refused = streams.fold<int>(0, (a, s) => a + s.refused) + refusedCount;
+    if (waiting == 0 && refused == 0) return 'Everything is on the server';
+    if (waiting == 0) return 'Nothing is waiting. $refused record${refused == 1 ? ' was' : 's were'} not accepted by the server.';
+    return '$waiting record${waiting == 1 ? '' : 's'} waiting to be sent';
+  }
+
   static Future<List<SyncStream>> load() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    return [await _attendance(), await _points(), await _events(prefs), _photos(prefs)];
+    final base = [await _attendance(), await _points(), await _events(prefs), _photos(prefs)];
+    final other = await otherQueueCounts();
+    return [
+      ...base,
+      for (final e in other.entries) SyncStream(title: e.key, waiting: e.value),
+    ];
   }
 }

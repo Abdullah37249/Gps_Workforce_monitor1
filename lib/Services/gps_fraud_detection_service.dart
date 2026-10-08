@@ -1,6 +1,5 @@
 import 'wf_api.dart';
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -271,29 +270,16 @@ class GpsFraudDetectionService {
         'satellites_used': result.satellitesUsed,
         'accuracy_meters': result.accuracyMeters,
         'reason'         : result.reason,
-        'timestamp'      : DateTime.now().toIso8601String(),
+        'timestamp'      : DateTime.now().toUtc().toIso8601String(),   // v10.10: UTC (was local, no offset)
+        'at_utc'         : WfApi.atUtcNow(),
         'platform'       : Platform.isAndroid ? 'android' : 'ios',
         'check_version'  : 1,
       };
 
       debugPrint('🛰️  [GPS FRAUD POST] Payload: $payload');
 
-      final response = await WfApi.eventPost('GPS_FRAUD', Uri.parse(_satelliteApiUrl),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept'      : 'application/json',
-        },
-        body: jsonEncode(payload),
-      )
-          .timeout(const Duration(seconds: 10));
-
-      debugPrint('🛰️  [GPS FRAUD POST] HTTP ${response.statusCode}');
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        debugPrint('✅  [GPS FRAUD POST] Server accepted the log');
-      } else {
-        debugPrint('⚠️  [GPS FRAUD POST] Server returned ${response.statusCode} '
-            '— body: ${response.body.length > 300 ? response.body.substring(0, 300) : response.body}');
-      }
+      // v10.10 (audit week 1): kept on the phone when offline (was lost), with its exact instant
+      await WfApi.eventPostQueued('GPS_FRAUD', payload);
       debugPrint('🛰️  [GPS FRAUD POST] ===========================');
       debugPrint('');
     } catch (e) {

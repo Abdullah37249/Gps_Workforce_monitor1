@@ -23,6 +23,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_refused.dart';
 import 'wf_status.dart';
 
 /// English / Arabic for the travel screens (the app shows Arabic when the phone runs in Arabic).
@@ -181,7 +182,12 @@ class WfTravel {
         if (l.isEmpty) break;
         final item = Map<String, dynamic>.from(jsonDecode(l.first) as Map);
         final r = await WfApi.post('${item['path']}', item['body']);
-        if (WfApi.isLater(r.statusCode)) break;   // later
+        // v10.10 (audit week 1): a module switched off / consent not yet accepted keeps it too
+        if (WfApi.isHold(r.statusCode, WfApi.codeOf(r.body))) break;   // later
+        if (r.statusCode >= 400) {
+          await WfRefused.add(stream: 'Travel', what: item['path'] == '/travel/start' ? 'Travel start' : 'Travel end',
+              status: r.statusCode, code: WfApi.codeOf(r.body), message: WfApi.messageOf(r.body));
+        }
         // 2xx, or refused for good (NOT_CLOCKED_IN, TRAVEL_OPEN, NO_TRAVEL, AFTER_SIGN_OUT …): leaves the queue
         if (r.statusCode >= 200 && r.statusCode < 300 && item['path'] == '/travel/start' && current.value?['clientRef'] == (item['body'] as Map)['clientRef']) {
           try { await _save({...current.value!, 'id': (jsonDecode(r.body) as Map)['id'], 'pending': false}); } catch (_) {}
