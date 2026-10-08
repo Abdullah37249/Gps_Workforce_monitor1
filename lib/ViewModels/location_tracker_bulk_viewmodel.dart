@@ -20,6 +20,9 @@ import '../Services/wf_pacing.dart';
 import '../Services/wf_live.dart';
 import '../Services/wf_status.dart';
 import '../Services/wf_server.dart';
+import '../Services/wf_consent.dart';
+import '../Services/wf_point_rules.dart';
+import '../Services/wf_refused.dart';
 
 /// Standalone bulk location tracker — v10.2 (D-100, MOBILE_API.md §21).
 ///
@@ -208,6 +211,8 @@ class LocationBulkTracker {
       _wasClockedIn = true;
       // v10.5 (§7.3): no points during a break (attendance stays open; the heartbeat says onBreak)
       if (prefs.getBool('isOnBreak') ?? false) return;
+      // v10.10 (D-86): nothing is recorded while the consent notice is not accepted
+      if (!WfConsent.allowed(prefs)) return;
       final int interval = await _currentIntervalSeconds();
       // this isolate records; the other one leaves it alone until the lease runs out
       await prefs.setString(_prefLease, jsonEncode({'owner': _owner, 'until': DateTime.now().millisecondsSinceEpoch + interval * 2500}));
@@ -407,6 +412,19 @@ class LocationBulkTracker {
       while (true) {
         final List<Map<String, dynamic>> rows = await _dbHelper.getUnsentPoints(limit: WfNetwork.historyBatchMax);
         if (rows.isEmpty) break;
+        // v10.10: the server refuses the WHOLE batch for one point older than 35 days or more than
+        // 10 min ahead — such points are set aside first and listed as not accepted
+        final now = DateTime.now();
+        var setAside = 0;
+        for (final r in rows) {
+          final why = WfPointRules.rejectReason(WfPointRules.pointTime(r), now);
+          if (why == null) continue;
+          await _dbHelper.quarantinePoint(r['id'] as int, why);
+          await WfRefused.add(stream: 'Location', what: 'point ${r['seq'] ?? r['id']}', message: why,
+              at: WfPointRules.pointTime(r));
+          setAside++;
+        }
+        if (setAside > 0) continue;   // fetch the batch again without them
         final http.Response response = await WfApi.postLocations(rows).timeout(const Duration(seconds: 45));
         if (response.statusCode == 200) {
           await _dbHelper.deletePoints([for (final r in rows) r['id'] as int]);
@@ -423,27 +441,32 @@ class LocationBulkTracker {
           debugPrint('🐢 [BULK] server busy (429) — ${rows.length} points kept, next try in ${wait.inSeconds}s');
           break;
         } else if (response.statusCode == 400 && rows.length > 1) {
-          // v10.5 (audit 13): one bad point must not block the queue for ever — send this batch one
-          // by one; a point refused on its own (400) is set aside (quarantined), the rest goes
-          var sent = 0, bad = 0;
-          for (final r in rows) {
-            final one = await WfApi.postLocations([r]).timeout(const Duration(seconds: 30));
-            if (one.statusCode == 200) {
-              await _dbHelper.deletePoints([r['id'] as int]);
-              sent++;
-            } else if (one.statusCode == 400) {
-              await _dbHelper.quarantinePoint(r['id'] as int, one.body);
-              bad++;
-            } else {
-              failed = true;
-              break;
+          // v10.5 (audit 13) / v10.10: one bad point must not block the queue — the batch is halved
+          // until the refused points are found; they are set aside (listed), the rest is sent
+          var sent = 0;
+          final bad = await WfPointRules.findRefused<Map<String, dynamic>>(rows, (part) async {
+            final r = await WfApi.postLocations(part).timeout(const Duration(seconds: 30));
+            if (r.statusCode == 200) {
+              await _dbHelper.deletePoints([for (final x in part) x['id'] as int]);
+              sent += part.length;
             }
-          }
+            return r.statusCode;
+          });
           totalSynced += sent;
-          debugPrint('⚠️ [BULK] 400 batch split: $sent sent, $bad set aside');
-          if (failed) break;
+          if (bad == null) {
+            failed = true;   // no internet / server busy: the rest stays for later
+            break;
+          }
+          for (final r in bad) {
+            await _dbHelper.quarantinePoint(r['id'] as int, 'refused by the server');
+            await WfRefused.add(stream: 'Location', what: 'point ${r['seq'] ?? r['id']}', status: 400,
+                code: 'VALIDATION_FAILED', message: 'refused by the server', at: WfPointRules.pointTime(r));
+          }
+          debugPrint('⚠️ [BULK] 400 batch split: $sent sent, ${bad.length} set aside');
         } else if (response.statusCode == 400) {
           await _dbHelper.quarantinePoint(rows.first['id'] as int, response.body);
+          await WfRefused.add(stream: 'Location', what: 'point ${rows.first['seq'] ?? rows.first['id']}', status: 400,
+              code: WfApi.codeOf(response.body), message: 'refused by the server', at: WfPointRules.pointTime(rows.first));
           debugPrint('⚠️ [BULK] point refused (400) — set aside');
         } else if (response.statusCode == 403) {
           // 403 (module / access off): stop recording until the next /config says otherwise

@@ -41,6 +41,7 @@ import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'fcm_service.dart';
 import 'wf_auth.dart';
 import 'wf_late_selfie.dart';
+import 'wf_consent.dart';
 import 'wf_refused.dart';
 import 'wf_auth_state.dart';
 import 'wf_shift_clock.dart';
@@ -164,7 +165,7 @@ class WfApi {
       // D-86: no accepted consent on the server (e.g. a new notice version):
       // the notice is shown again at the next sign-in; queued data waits.
       if (r.statusCode == 409 && errorCode(r) == 'CONSENT_REQUIRED') {
-        await prefs.setBool('wf_consent_required', true);
+        await WfConsent.markRequired(prefs);   // v10.10 (D-86): recording stops until accepted
         await prefs.setBool('location_consent_given', false);
       }
       // v10.5 (audit 7): the app reacts at once (sign-in screen, consent, freeze, update)
@@ -452,6 +453,9 @@ class WfApi {
   /// Sends one legacy-shaped event now, or keeps it for later (no internet, server busy,
   /// module off). A refusal for good is listed in WfRefused.
   static Future<void> eventPostQueued(String type, Map<String, dynamic> body) async {
+    // v10.10 (D-86): nothing is recorded while the consent notice is not accepted
+    final prefs = await SharedPreferences.getInstance();
+    if (!WfConsent.allowed(prefs)) return;
     final b = Map<String, dynamic>.of(body);
     b['at_utc'] ??= atUtcNow();
     if (!await _sendQueuedEvent(type, b)) await _keepEvent(type, b);
@@ -1329,6 +1333,17 @@ class WfApi {
         for (final l in await f.readAsLines()) {
           if (l.trim().isEmpty) continue;
           try { all.add(Map<String, dynamic>.from(jsonDecode(l) as Map)); } catch (_) {}
+        }
+        // v10.10 (D-86): events recorded while consent was outstanding are never sent
+        final ws = WfConsent.windows(prefs);
+        if (ws.isNotEmpty) {
+          final before = all.length;
+          all.removeWhere((e) {
+            final at = DateTime.tryParse(e['at']?.toString() ?? '');
+            return at != null && WfConsent.inWindows(at, ws);
+          });
+          final n = before - all.length;
+          if (n > 0) await WfRefused.add(stream: 'Phone events', what: '$n event(s)', message: 'made before consent');
         }
         var ok = true;
         for (var i = 0; i < all.length; i += 200) {

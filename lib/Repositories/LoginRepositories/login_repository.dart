@@ -1,3 +1,4 @@
+import '../../Services/wf_consent.dart';
 import '../../Services/wf_api.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -285,7 +286,12 @@ class LoginRepository extends GetxService {
       await prefs.setString('wf_employee_code', emp['code']?.toString() ?? userId);
       await prefs.setString('wf_employee_department', emp['department']?.toString() ?? '');
       await prefs.setBool('wf_must_change_password', signIn.mustChangePassword);
-      await prefs.setBool('wf_consent_required', signIn.consentRequired);
+      // v10.10 (D-86): with consent outstanding nothing is recorded until it is accepted
+      if (signIn.consentRequired) {
+        await WfConsent.markRequired(prefs);
+      } else {
+        await prefs.setBool(WfConsent.kRequired, false);
+      }
       if (user.image_url != null && user.image_url!.isNotEmpty) {
         await prefs.setString(prefCachedImageUrl, user.image_url!);
       }

@@ -1,3 +1,4 @@
+import '../Services/wf_consent.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -266,12 +267,13 @@ class LocationConsentDialog {
     await WfApi.answerConsent(notice['version'].toString(), false);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(prefLocationConsentGiven, false);
-    await prefs.setBool('wf_consent_required', true);
+    await WfConsent.markRequired(prefs);   // v10.10 (D-86): nothing recorded until accepted
     await WfAuth.clearToken();
   }
 
   static Future<void> _markAccepted(SharedPreferences prefs) async {
     await prefs.setBool(prefLocationConsentGiven, true);
-    await prefs.setBool('wf_consent_required', false);
+    // v10.10 (D-86): recording may start; anything recorded while it was outstanding is dropped
+    await WfConsent.markAccepted(prefs);
   }
 }

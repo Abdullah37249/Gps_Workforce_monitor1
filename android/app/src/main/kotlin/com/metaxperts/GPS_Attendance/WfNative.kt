@@ -60,6 +60,9 @@ object WfNative {
      * TIME_CHANGED, NOTIFICATION_SHOWN). `id` is the event's clientRef: never changes.
      */
     fun enqueueEvent(ctx: Context, type: String, data: JSONObject = JSONObject(), lat: Double? = null, lng: Double? = null, at: String = utcNow()) {
+        // v10.10 (D-86, privacy): nothing is recorded while the consent notice is not accepted
+        // (Dart's WfConsent sets flutter.wf_consent_required)
+        if (!consentAllowed(ctx)) { Log.d(TAG, "⏸ $type not recorded — consent outstanding"); return }
         // v10.6 (audit 6): Kotlin's OWN queue — one JSON line appended to
         // <filesDir>/wf_native_outbox/pending.jsonl. Only Kotlin appends; Dart renames the file
         // (atomic) before reading it, so nobody reads-modifies-writes a value the other side writes.
@@ -134,6 +137,11 @@ object WfNative {
             Log.e(TAG, "trimQueue failed: ${e.message}")
         }
     }
+
+    /** D-86: false while the employee has not accepted the consent notice (unknown = allowed). */
+    fun consentAllowed(ctx: Context): Boolean = try {
+        !ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("flutter.wf_consent_required", false)
+    } catch (_: Exception) { true }
 
     /** True when the native queue file holds events (the send job has work). */
     fun hasQueuedEvents(ctx: Context): Boolean = try {
