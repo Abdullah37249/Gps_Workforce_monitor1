@@ -80,6 +80,10 @@ class WfOutbox {
     RegExp(r'^/crm/activities/[0-9a-fA-F-]{36}/complete$'),
     // v10.10 (§26): a Help Desk reply / note made before the sign-out
     RegExp(r'^/helpdesk/tickets/[0-9a-fA-F-]{36}/messages$'),
+    // v10.10 (HD 3, §26.8): field job steps made before the sign-out (a part added offline is
+    // removed by {ref:<clientRef>})
+    RegExp(r'^/helpdesk/jobs/[0-9a-fA-F-]{36}/(on-the-way|check-in|photos|parts|check-out)$'),
+    RegExp(r'^/helpdesk/jobs/[0-9a-fA-F-]{36}/parts/([0-9a-fA-F-]{36}|\{ref:[^}]+\})/remove$'),
     // a check-out names its check-in by id, or by {ref:<clientRef>} when the check-in is in the same store
     RegExp(r'^/crm/visits/([0-9a-fA-F-]{36}|\{ref:[^}]+\})/check-out$'),
   ];

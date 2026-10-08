@@ -258,8 +258,8 @@ class WfFieldOps {
         // v10.5 (audit 13): each picture has its own ref (a retaken photo never reuses the old one)
         final id = await WfApi.uploadFile(ph.bytes, kind: fileKind, seed: '$clientRef|$i|${ph.at.microsecondsSinceEpoch}', at: ph.at, lat: ph.lat, lng: ph.lng);
         if (id == null) throw const WfApiError(409, 'STORAGE_FULL', 'Your company’s storage is full. Please tell your HR.');
-        if (field == 'photoFileIds') {
-          ((out['photoFileIds'] ??= <String>[]) as List).add(id);
+        if (isListField(field)) {
+          ((out[field] ??= <String>[]) as List).add(id);
         } else {
           out[field] = id;
         }
@@ -313,6 +313,9 @@ class WfFieldOps {
     }
     return out;
   }
+
+  /// Body fields that hold a LIST of file ids (v10.10 HD 3: a job's photos go as `fileIds`).
+  static bool isListField(String field) => field == 'photoFileIds' || field == 'fileIds';
 
   /// Pure: the `{ref:…}` placeholder for a record not sent yet (tests).
   static String refPath(String clientRef) => '{ref:$clientRef}';
@@ -476,8 +479,8 @@ class WfFieldOps {
           }
           // 2. the request, with the file ids; a visit made offline is sent as offline
           for (final ph in photos) {
-            if (ph['field'] == 'photoFileIds') {
-              ((body['photoFileIds'] ??= <String>[]) as List).add(ph['fileId']);
+            if (isListField('${ph['field']}')) {
+              ((body['${ph['field']}'] ??= <String>[]) as List).add(ph['fileId']);
             } else {
               body['${ph['field']}'] = ph['fileId'];
             }

@@ -18,6 +18,14 @@
 //                                                         works offline
 //   • customers / createCustomer  GET/POST /helpdesk/customers  (create works offline)
 //   • fileUrl                GET  /helpdesk/tickets/:id/files/:fileId
+//   • v10.10 (HD 3, §26.7–26.8) — home.features { assets, fieldJobs }:
+//       assets(contactId)  GET /helpdesk/assets       a customer's assets with warranty_state;
+//                                                      createTicket body `assetId`
+//       jobs / job         GET /helpdesk/jobs(/:id)   the technician's field jobs (kept for offline)
+//       onTheWay / checkIn / addPhotos / addPart / removePart / checkOut   POST /helpdesk/jobs/:id/…
+//                          — all work offline (clientRef + recordedAt); check-in is never blocked
+//                          (the server answers distanceM + flags); a done check-out carries the
+//                          customer's signature (POST /files kind helpdesk_signature).
 //   • v10.10 (HD 2, §26.6) — Help Desk ADVANCED companies (home.features { sla, customFields }):
 //       SLA on every ticket (the phone never computes due times: only now vs *_due_at / *_breached_at
 //       → slaPill), custom fields (home.fields[] → applicableFields; createTicket body `custom`;
@@ -197,6 +205,284 @@ class WfHelpDesk {
   static Future<FoResult> createCustomer(Map<String, dynamic> body) =>
       WfFieldOps.submitQueued('hd_customer', '$_base/customers', _withRecordedAt(body), const [],
           label: 'Customer "${body['fullName']}"');
+
+  // ── v10.10 (HD 3, §26.7): customer assets ─────────────────────────────────
+
+  /// A customer's active assets (warranty_state active | soon | expired | none). Kept per customer
+  /// for offline use.
+  static Future<List<Map<String, dynamic>>> assets({String? contactId, String? companyId, String? q}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'wf_hd_assets_${contactId ?? companyId ?? ''}';
+    try {
+      final j = _json(await WfApi.get('$_base/assets${_q({'contactId': contactId, 'companyId': companyId, 'q': q})}'));
+      if ((q ?? '').isEmpty) await prefs.setString(key, jsonEncode(j));
+      return items(j);
+    } on SocketException {
+      final raw = prefs.getString(key);
+      if (raw == null) rethrow;
+      return items(Map<String, dynamic>.from(jsonDecode(raw) as Map));
+    }
+  }
+
+  /// warranty_state → words and tone (good | warn | bad | none).
+  static (String, String) warrantyLabel(String? state) => switch (state) {
+        'active' => ('Under warranty', 'good'),
+        'soon' => ('Warranty ends soon', 'warn'),
+        'expired' => ('Warranty expired', 'bad'),
+        _ => ('No warranty', 'none'),
+      };
+
+  /// A one-line name for an asset (list item or the ticket's asset_* fields).
+  static String assetName(Map a, {String prefix = ''}) {
+    String v(String k) => '${a['$prefix$k'] ?? ''}'.trim();
+    final parts = [v('name'), v('model'), if (v('serial_no').isNotEmpty) 'S/N ${v('serial_no')}'].where((e) => e.isNotEmpty);
+    return parts.isEmpty ? v('code') : parts.join(' · ');
+  }
+
+  // ── v10.10 (HD 3, §26.8): field jobs ───────────────────────────────────────
+
+  static String _jobsKey(String query) => 'wf_hd_jobs_$query';
+
+  /// The technician's jobs; [status] open | done | not_done | cancelled. [from]/[to] yyyy-MM-dd.
+  /// A copy is kept per query (offline: '_cached': true).
+  static Future<Map<String, dynamic>> jobs({String? from, String? to, String? status}) async {
+    final query = _q({'from': from, 'to': to, 'status': status});
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final j = _json(await WfApi.get('$_base/jobs$query'));
+      await prefs.setString(_jobsKey(query), jsonEncode(j));
+      return j;
+    } on SocketException {
+      final raw = prefs.getString(_jobsKey(query));
+      if (raw == null) rethrow;
+      final j = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      // steps saved offline since then show on the list too
+      final list = <Map<String, dynamic>>[];
+      for (final e in items(j)) {
+        final c = await cachedJob('${e['id']}');
+        list.add(c == null ? e : {...e, 'status': c['status'], 'photo_count': c['photo_count'], 'part_count': c['part_count']});
+      }
+      return {...j, 'items': list, '_cached': true};
+    }
+  }
+
+  static Future<Map<String, dynamic>?> cachedJob(String id) async {
+    final raw = (await SharedPreferences.getInstance()).getString('wf_hd_job_$id');
+    if (raw == null) return null;
+    try { return Map<String, dynamic>.from(jsonDecode(raw) as Map); } catch (_) { return null; }
+  }
+
+  static Future<void> _saveJob(String id, Map<String, dynamic> j) async =>
+      (await SharedPreferences.getInstance()).setString('wf_hd_job_$id', jsonEncode(j));
+
+  /// One job (events, photos, parts, signature, can{…}). Offline: the saved copy with the steps
+  /// saved on this phone applied ('_cached': true).
+  static Future<Map<String, dynamic>> job(String id) async {
+    try {
+      final j = _json(await WfApi.get('$_base/jobs/$id'));
+      // steps still waiting on this phone keep showing until the server has them
+      final pending = await _pendingSteps(id);
+      final shown = pending.fold<Map<String, dynamic>>(j, (a, s) => applyLocalStep(a, s.$1, s.$2));
+      await _saveJob(id, shown);
+      return pending.isEmpty ? j : shown;
+    } on SocketException {
+      final c = await cachedJob(id);
+      if (c != null) return {...c, '_cached': true};
+      rethrow;
+    }
+  }
+
+  /// Steps of job [id] still in the queue: (step, body).
+  static Future<List<(String, Map<String, dynamic>)>> _pendingSteps(String id) async {
+    final out = <(String, Map<String, dynamic>)>[];
+    for (final q in (await WfFieldOps.queuedItems()).reversed) {   // oldest first
+      final path = '${q['path'] ?? ''}';
+      final m = RegExp('^$_base/jobs/${RegExp.escape(id)}/(on-the-way|check-in|photos|parts|check-out)\$').firstMatch(path);
+      if (m != null) out.add((m.group(1)!, Map<String, dynamic>.from((q['body'] as Map?) ?? const {})));
+    }
+    return out;
+  }
+
+  /// Pure: [job] as it looks after [step] (on-the-way | check-in | photos | parts | part-removed |
+  /// check-out) saved on this phone, before the server has it. The server's next answer replaces it.
+  static Map<String, dynamic> applyLocalStep(Map<String, dynamic> job, String step, [Map<String, dynamic> body = const {}]) {
+    final j = Map<String, dynamic>.from(job);
+    final can = Map<String, dynamic>.from((j['can'] as Map?) ?? const {});
+    int n(String k) => int.tryParse('${j[k] ?? 0}') ?? 0;
+    switch (step) {
+      case 'on-the-way':
+        j['status'] = 'on_the_way';
+        can..['onTheWay'] = false..['checkIn'] = true;
+      case 'check-in':
+        j['status'] = 'checked_in';
+        can..['onTheWay'] = false..['checkIn'] = false..['work'] = true..['checkOut'] = true;
+      case 'photos':
+        j['photo_count'] = n('photo_count') + ((body['_count'] as int?) ?? 1);
+      case 'parts':
+        j['part_count'] = n('part_count') + 1;
+        j['parts'] = [
+          ...((j['parts'] as List?) ?? const []),
+          {'id': WfFieldOps.refPath('${body['clientRef']}'), 'name': body['name'] ?? '', 'qty': body['qty'], 'unit': body['unit'], '_queued': true},
+        ];
+      case 'part-removed':
+        final pid = '${body['partId']}';
+        final parts = [for (final p in ((j['parts'] as List?) ?? const [])) if ('${(p as Map)['id']}' != pid) p];
+        if (parts.length != ((j['parts'] as List?) ?? const []).length) j['part_count'] = (n('part_count') - 1).clamp(0, 1 << 30);
+        j['parts'] = parts;
+      case 'check-out':
+        j['status'] = body['outcome'] == 'not_done' ? 'not_done' : 'done';
+        can..['onTheWay'] = false..['checkIn'] = false..['work'] = false..['checkOut'] = false;
+    }
+    j['can'] = can;
+    return j;
+  }
+
+  static Future<FoResult> _jobStep(String jobId, String step, Map<String, dynamic> body,
+      {List<(String, String, FoPhoto)> files = const [], required String label, Map<String, dynamic>? local}) async {
+    final r = await WfFieldOps.submitQueued('hd_job', '$_base/jobs/$jobId/$step', _withRecordedAt(body), files, label: label);
+    // the saved copy follows (offline the next screen still knows where the job stands)
+    final c = await cachedJob(jobId);
+    if (c != null && r.queued) await _saveJob(jobId, applyLocalStep(c, step, local ?? body));
+    return r;
+  }
+
+  static Future<FoResult> onTheWay(String jobId) =>
+      _jobStep(jobId, 'on-the-way', {'clientRef': WfApi.newRef()}, label: 'On my way');
+
+  /// Pure: the check-in body. A missing fix is sent without position (the server flags no_location).
+  static Map<String, dynamic> checkInBody(String clientRef, {double? lat, double? lng, double? accuracyM, bool? mock}) {
+    final has = lat != null && lng != null && !(lat == 0 && lng == 0);
+    return {
+      'clientRef': clientRef,
+      if (has) ...{'lat': lat, 'lng': lng},
+      if (has && accuracyM != null) 'accuracyM': double.parse(accuracyM.toStringAsFixed(1)),
+      if (mock == true) 'mock': true,
+    };
+  }
+
+  /// Never blocked: the answer { status, distanceM, flags[] } is shown to the technician.
+  static Future<FoResult> checkIn(String jobId, {double? lat, double? lng, double? accuracyM, bool? mock}) =>
+      _jobStep(jobId, 'check-in', checkInBody(WfApi.newRef(), lat: lat, lng: lng, accuracyM: accuracyM, mock: mock), label: 'Check-in');
+
+  /// Camera photos (JPEG ≤ 2 MB each), uploaded as helpdesk_job_photo → fileIds[]. Answer { photoReused }.
+  static Future<FoResult> addPhotos(String jobId, List<FoPhoto> photos) =>
+      _jobStep(jobId, 'photos', {'clientRef': WfApi.newRef()},
+          files: [for (final p in photos) ('helpdesk_job_photo', 'fileIds', p)],
+          label: photos.length == 1 ? 'Job photo' : '${photos.length} job photos', local: {'_count': photos.length});
+
+  /// A part used: [name] (free text) or [productId], [qty], [unit]. Answer { id }.
+  static Future<FoResult> addPart(String jobId, {String? name, String? productId, required num qty, String? unit}) {
+    final body = <String, dynamic>{
+      'clientRef': WfApi.newRef(),
+      if (productId != null) 'productId': productId else 'name': (name ?? '').trim(),
+      'qty': qty,
+      if (unit != null && unit.trim().isNotEmpty) 'unit': unit.trim(),
+    };
+    return _jobStep(jobId, 'parts', body, label: 'Part "${name ?? productId}"');
+  }
+
+  /// Removes a part; [partId] may be `{ref:<clientRef>}` of a part added offline (sent after it).
+  static Future<FoResult> removePart(String jobId, String partId) async {
+    final r = await WfFieldOps.submitQueued('hd_job', '$_base/jobs/$jobId/parts/$partId/remove',
+        _withRecordedAt({'clientRef': WfApi.newRef()}), const [], label: 'Remove part');
+    final c = await cachedJob(jobId);
+    if (c != null) await _saveJob(jobId, applyLocalStep(c, 'part-removed', {'partId': partId}));
+    return r;
+  }
+
+  /// Pure: why a check-out cannot be sent yet (null = fine).
+  static String? checkOutError({required String outcome, String? reason, required bool signatureNeeded,
+      bool hasSignature = false, String? signerName}) {
+    if (outcome != 'done' && outcome != 'not_done') return 'Choose done or not done';
+    if (outcome == 'not_done' && (reason ?? '').trim().isEmpty) return 'Say why the job could not be done';
+    if (outcome == 'done' && signatureNeeded) {
+      if (!hasSignature) return 'Ask the customer to sign';
+      if ((signerName ?? '').trim().isEmpty) return 'Enter the name of the person who signed';
+    }
+    return null;
+  }
+
+  /// Pure: the check-out body (the signature file id is added by the queue).
+  static Map<String, dynamic> checkOutBody(String clientRef, {required String outcome, String? note, String? reason,
+      String? signerName, double? lat, double? lng}) => {
+        'clientRef': clientRef,
+        'outcome': outcome,
+        if ((note ?? '').trim().isNotEmpty) 'note': note!.trim(),
+        if (outcome == 'not_done') 'reason': (reason ?? '').trim(),
+        if (outcome == 'done' && (signerName ?? '').trim().isNotEmpty) 'signerName': signerName!.trim(),
+        if (lat != null && lng != null && !(lat == 0 && lng == 0)) ...{'lat': lat, 'lng': lng},
+      };
+
+  /// [signature] PNG or JPEG ≤ 2 MB, uploaded as helpdesk_signature → signatureFileId.
+  static Future<FoResult> checkOut(String jobId, {required String outcome, String? note, String? reason,
+      FoPhoto? signature, String? signerName, double? lat, double? lng}) =>
+      _jobStep(jobId, 'check-out',
+          checkOutBody(WfApi.newRef(), outcome: outcome, note: note, reason: reason, signerName: signerName, lat: lat, lng: lng),
+          files: [if (signature != null && outcome == 'done') ('helpdesk_signature', 'signatureFileId', signature)],
+          label: outcome == 'done' ? 'Job done' : 'Job not done');
+
+  /// Address of a job file (photo / signature).
+  static String jobFileUrl(String jobId, String fileId) => '${WfApi.base}$_base/jobs/$jobId/files/$fileId';
+
+  // ── field job words (pure, unit-tested) ─────────────────────────────────────
+
+  static const jobStatusLabels = {
+    'planned': 'Planned', 'on_the_way': 'On the way', 'checked_in': 'On site',
+    'done': 'Done', 'not_done': 'Not done', 'cancelled': 'Cancelled',
+  };
+
+  static String jobStatusLabel(String? s) => jobStatusLabels[s] ?? (s ?? '');
+
+  /// A check-in / job flag in words.
+  static String flagLabel(String flag) => switch (flag) {
+        'outside_radius' => 'Outside the customer\'s area',
+        'mock' => 'Fake GPS detected',
+        'no_location' => 'No location',
+        'no_place' => 'Customer has no saved location',
+        'offline' => 'Saved offline',
+        'late_arrival' => 'Arrived late',
+        'photo_reused' => 'Photo used before',
+        _ => flag.replaceAll('_', ' '),
+      };
+
+  /// Flags that a manager will look at (shown in warning colour).
+  static bool flagIsWarning(String flag) => const {'outside_radius', 'mock', 'no_location', 'late_arrival', 'photo_reused'}.contains(flag);
+
+  /// "35 m", "1.2 km", "12 km"; null → ''.
+  static String distanceLabel(num? m) {
+    if (m == null) return '';
+    if (m < 1000) return '${m.round()} m';
+    final km = m / 1000;
+    return km < 10 ? '${km.toStringAsFixed(1)} km' : '${km.round()} km';
+  }
+
+  /// The check-in answer in one line: "48 m from the customer · Outside the customer's area".
+  static String checkInSummary(Map answer) {
+    final flags = [for (final f in (answer['flags'] as List? ?? const [])) '$f'];
+    final d = answer['distanceM'] as num?;
+    return [
+      if (d != null) '${distanceLabel(d)} from the customer',
+      for (final f in flags) flagLabel(f),
+    ].join(' · ');
+  }
+
+  /// "Today 10:00–12:00", "Fri 9 Oct 14:00" (window times are company time "HH:MM").
+  static String jobWindow(Map j, DateTime today) {
+    final d = DateTime.tryParse('${j['planned_date'] ?? ''}');
+    final ws = '${j['window_start'] ?? ''}'.trim(), we = '${j['window_end'] ?? ''}'.trim();
+    String day;
+    if (d == null) {
+      day = '';
+    } else if (d.year == today.year && d.month == today.month && d.day == today.day) {
+      day = 'Today';
+    } else {
+      const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      const mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      day = '${wd[d.weekday - 1]} ${d.day} ${mo[d.month - 1]}';
+    }
+    final win = ws.isEmpty ? '' : (we.isEmpty ? ws : '$ws–$we');
+    return [day, win].where((e) => e.isNotEmpty).join(' ');
+  }
 
   // ── words the app shows ──────────────────────────────────────────────────
 

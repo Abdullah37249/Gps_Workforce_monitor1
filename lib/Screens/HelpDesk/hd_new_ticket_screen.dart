@@ -35,6 +35,7 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
   final String _clientRef = WfApi.newRef();   // one per draft: a re-send never makes a second ticket
   Map<String, dynamic>? _home, _customer;
   String? _categoryId, _priority;
+  Map<String, dynamic>? _asset;                     // v10.10 (HD 3, §26.7): the customer's equipment
   final Map<String, String> _errors = {};
   final Map<String, dynamic> _custom = {};          // v10.10 (HD 2, §26.6): fieldId → value
   final Map<String, String> _fieldErrors = {};
@@ -76,7 +77,44 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
   Future<void> _pickCustomer() async {
     final r = await Get.to<Object?>(() => const HdCustomersScreen(pick: true));
     if (!mounted) return;
-    if (r is Map) setState(() { _customer = Map<String, dynamic>.from(r); _errors.remove('customer'); });
+    if (r is Map) setState(() { _customer = Map<String, dynamic>.from(r); _errors.remove('customer'); _asset = null; });
+  }
+
+  /// v10.10 (HD 3, §26.7): the customer's assets (Help Desk Advanced, home.features.assets). A
+  /// customer added offline has none yet.
+  bool get _assetsOn => WfHelpDesk.feature(_home, 'assets') && _customer != null && _customer!['_queued'] != true;
+
+  Future<void> _pickAsset() async {
+    final c = _customer;
+    if (c == null) return;
+    List<Map<String, dynamic>> list;
+    try {
+      list = await WfHelpDesk.assets(contactId: '${c['id']}');
+    } catch (e) {
+      if (mounted) showError(context, e);
+      return;
+    }
+    if (!mounted) return;
+    final r = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context, backgroundColor: AppColors.cardBg, isScrollControlled: true,
+      builder: (ctx) => SafeArea(child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.7),
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(12), children: [
+          Text('Equipment', style: AppUi.title),
+          const SizedBox(height: 6),
+          if (list.isEmpty) Padding(padding: const EdgeInsets.all(12), child: Text('This customer has no equipment on record.', style: AppUi.caption)),
+          ListTile(leading: const Icon(Icons.block_rounded), title: const Text('No equipment'), onTap: () => Navigator.pop(ctx, <String, dynamic>{})),
+          for (final a in list)
+            ListTile(
+              leading: const Icon(Icons.router_rounded),
+              title: Text(WfHelpDesk.assetName(a)),
+              subtitle: Text(hdJoin([a['code'], WfHelpDesk.warrantyLabel(a['warranty_state']?.toString()).$1])),
+              onTap: () => Navigator.pop(ctx, a),
+            ),
+        ]),
+      )),
+    );
+    if (r != null && mounted) setState(() => _asset = r.isEmpty ? null : r);
   }
 
   Future<void> _pickCategory() async {
@@ -145,6 +183,7 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
       'contactId': '${_customer!['id']}',
       if (_categoryId != null) 'categoryId': _categoryId,
       if (_priority != null) 'priority': _priority,
+      if (_asset != null && _assetsOn) 'assetId': '${_asset!['id']}',
       'subject': _subject.text.trim(),
       'description': _description.text.trim(),
       if (custom.isNotEmpty) 'custom': custom,
@@ -214,6 +253,11 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
           if (_errors['customer'] != null || _errors['contactId'] != null)
             Padding(padding: const EdgeInsets.only(top: 4),
                 child: Text(_errors['customer'] ?? _errors['contactId']!, style: AppUi.caption.copyWith(color: AppColors.error))),
+          if (_assetsOn) ...[
+            const SizedBox(height: 10),
+            CrmPickField(label: 'Equipment', value: _asset == null ? '' : hdJoin([WfHelpDesk.assetName(_asset!),
+                WfHelpDesk.warrantyLabel(_asset!['warranty_state']?.toString()).$1]), onTap: _pickAsset),
+          ],
         ]),
         SectionCard(number: 2, title: 'Problem', children: [
           CrmPickField(label: 'Category', value: _categoryLabel(), onTap: _pickCategory),

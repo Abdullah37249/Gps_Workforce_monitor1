@@ -28,6 +28,7 @@ import '../FieldOps/fo_widgets.dart' show foName, foWhen;
 import '../SelfService/self_service_ui.dart';
 import 'hd_customers_screen.dart' show HdContactButtons;
 import 'hd_fields.dart';
+import 'hd_job_screen.dart' show hdWarrantyChip;
 import 'hd_tickets_screen.dart';
 
 class HdTicketScreen extends StatefulWidget {
@@ -350,6 +351,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
           ],
           const SizedBox(height: 10),
           _customerCard(t),
+          if (t['asset_id'] != null || t['asset_name'] != null) _assetCard(t),   // v10.10 (HD 3, §26.7)
           const SizedBox(height: 10),
           _actions(),
           ..._extras(t),
@@ -444,6 +446,17 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
         ]),
       ],
     ];
+  }
+
+  Widget _assetCard(Map t) {
+    final (w, tone) = WfHelpDesk.warrantyLabel(t['asset_warranty_state']?.toString());
+    return SectionCard(title: 'Equipment', children: [
+      InfoRow('Asset', WfHelpDesk.assetName(t, prefix: 'asset_')),
+      if (t['asset_code'] != null) InfoRow('Code', '${t['asset_code']}'),
+      if (t['asset_warranty_until'] != null) InfoRow('Warranty until', '${t['asset_warranty_until']}'),
+      const SizedBox(height: 6),
+      Align(alignment: Alignment.centerLeft, child: hdWarrantyChip(w, tone)),
+    ]);
   }
 
   Widget _customerCard(Map t) {

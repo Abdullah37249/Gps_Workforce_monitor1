@@ -22,6 +22,7 @@ import 'Tasks/task_detail_screen.dart';
 import 'Tasks/chat_thread_screen.dart';
 import 'Tasks/timesheet_screen.dart';
 import 'FieldOps/fo_shop_detail_screen.dart';
+import 'HelpDesk/hd_job_screen.dart';
 import 'HelpDesk/hd_ticket_screen.dart';
 
 class NotificationsInboxScreen extends StatefulWidget {
@@ -108,6 +109,7 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       'task_chat' => ChatThreadScreen(chatId: id, title: '${n['title'] ?? 'Chat'}'),   // v8
       'fo_shop' => FoShopDetailScreen(shopId: id),         // v10.5: shop approved / rejected / merged
       'hd_ticket' => HdTicketScreen(id: id),               // v10.10 (D-109): Help Desk ticket
+      'hd_job' => HdJobScreen(id: id),                     // v10.10 (HD 3): field job planned / late / done
       _ => null,
     };
     if (screen != null && mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
@@ -117,6 +119,7 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
         // v10.10 (HD 2, §26.6): Help Desk SLA warning / breach
         _ when '${n['event']}' == 'hd_sla_breached' => Icons.error_rounded,
         _ when '${n['event']}' == 'hd_sla_warning' => Icons.warning_amber_rounded,
+        _ when '${n['event']}' == 'hd_job_late' => Icons.alarm_rounded,
         'leave' => Icons.beach_access_rounded,
         'loan' => Icons.account_balance_rounded,
         'expense' => Icons.receipt_long_rounded,
@@ -127,6 +130,7 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
             // v10.5: the other notices the server sends
             'fo_shop' => Icons.storefront_rounded,
             'hd_ticket' => Icons.support_agent_rounded,
+            'hd_job' => Icons.home_repair_service_rounded,
             'geofence_live' || 'geofence_trip' => Icons.wrong_location_rounded,
             'task' || 'task_digest' || 'task_timesheet' => Icons.task_alt_rounded,
             'task_chat' => Icons.chat_rounded,
@@ -140,6 +144,8 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
         'cancelled' => AppColors.warning,
         'hd_sla_breached' => AppColors.error,     // v10.10 (HD 2, §26.6)
         'hd_sla_warning' => AppColors.warning,
+        'hd_job_late' => AppColors.warning,       // v10.10 (HD 3, §26.8)
+        'hd_job_done' => AppColors.success,
         _ => AppColors.tealLight,
       };
 

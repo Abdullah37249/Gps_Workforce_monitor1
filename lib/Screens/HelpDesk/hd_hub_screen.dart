@@ -2,7 +2,8 @@
 // hd_hub_screen.dart — Help Desk (v10.10, D-109, MOBILE_API.md §26)
 //
 // The ONE entry of the module (menu "Help Desk", and the "More" sheet of the bottom bar). Cards:
-//   My tickets · Team queue · New ticket · Customers · Resolved
+//   My tickets · Team queue · New ticket · Customers · Resolved · Field jobs (v10.10 HD 3, when
+//   home.features.fieldJobs)
 // Badges from GET /helpdesk/home (counts); items made offline are sent from here first.
 // A 403 means Help Desk is not in the company's package.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -18,6 +19,7 @@ import '../../ui/app_ui.dart';
 import '../FieldOps/fo_widgets.dart' show foDay;
 import '../SelfService/self_service_ui.dart';
 import 'hd_customers_screen.dart';
+import 'hd_jobs_screen.dart';
 import 'hd_new_ticket_screen.dart';
 import 'hd_tickets_screen.dart';
 
@@ -112,6 +114,9 @@ class _HdHubScreenState extends State<HdHubScreen> {
                   onTap: () => _open(const HdCustomersScreen())),
               _HubCard(icon: Icons.task_alt_rounded, title: 'Resolved', caption: 'Tickets you solved',
                   badge: _n('mine_resolved'), onTap: () => _open(const HdTicketsScreen(initialTab: 2))),
+              if (WfHelpDesk.feature(h, 'fieldJobs'))
+                _HubCard(icon: Icons.home_repair_service_rounded, title: 'Field jobs', caption: 'Visits at customers · map',
+                    badge: _n('jobs_today'), onTap: () => _open(const HdJobsScreen())),
             ],
           ),
         ],
