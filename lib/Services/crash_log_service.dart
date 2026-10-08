@@ -53,7 +53,7 @@ class CrashLogService {
         'crash_time'   : crashTime,
       };
 
-      debugPrint('📡 [CrashLog] Posting to Oracle: $errorType');
+      debugPrint('📡 [CrashLog] Posting crash report: $errorType');
       debugPrint('   emp_id=$empId | device=$deviceModel | os=$osVersion');
       debugPrint('   error=${error.substring(0, error.length.clamp(0, 100))}...');
 
@@ -63,13 +63,13 @@ class CrashLogService {
       ).timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200 || response.statusCode == 201) {
-        debugPrint('✅ [CrashLog] Posted to Oracle successfully');
+        debugPrint('✅ [CrashLog] Crash report sent');
       } else {
-        debugPrint('⚠️ [CrashLog] Oracle response: ${response.statusCode}');
+        debugPrint('⚠️ [CrashLog] Server response: ${response.statusCode}');
       }
     } catch (e) {
       // Silent fail — crash reporting should never cause another crash
-      debugPrint('⚠️ [CrashLog] Failed to post to Oracle (silent): $e');
+      debugPrint('⚠️ [CrashLog] Crash report not sent (silent): $e');
     }
   }
 

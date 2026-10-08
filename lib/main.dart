@@ -94,7 +94,7 @@ void main() {
       );
       return true;
     };
-    debugPrint("🛡️ Crashlytics + Oracle crash logging initialized");
+    debugPrint("🛡️ Crashlytics + server crash logging initialized");
 
     // v10.5: no Firebase Remote Config (every setting comes from our server's /config)
 
@@ -370,6 +370,21 @@ class MyApp extends StatelessWidget {
 // observer showed a second copy on top of it.
 class AppLifecycleObserver extends NavigatorObserver {}
 
+
+/// v10.10 (audit week 1): run by a headless engine from WfEventSendWorker (Kotlin) — sends the
+/// native event queue and the kept GPS_FRAUD / APP_UPDATE / TIME_DIFF events without the app open.
+@pragma('vm:entry-point')
+Future<void> nativeEventsEntry() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  try {
+    await WfIds.load();
+    await WfNetwork.load();
+    await WfApi.drainNativeOutbox();
+  } catch (e) {
+    debugPrint('⚠️ [NativeEvents] headless send: $e');
+  }
+}
 
 /// v10.10: run by a headless Flutter engine that the native services start after an automatic
 /// clock-out when neither the app nor the shift service is running (WfNative.sendPendingClockOut).

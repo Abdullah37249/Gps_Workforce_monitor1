@@ -82,7 +82,6 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
         if (!(isClockedIn && !isFrozen)) {
             LocationMonitorService.cleanupAfterClockOut(this)
         }
-        GeofenceViolationNotificationService.stopService(this)   // phones updated while it was running
     }
 
     private fun installProvider() {

@@ -163,10 +163,6 @@ flutter:
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
 
-#flutter_native_splash:
-#    color: "#42a5f5"
-#    image: "assets/images/logo GPS.png"
-
 flutter_launcher_icons:
   android: true
   ios: true

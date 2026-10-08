@@ -61,12 +61,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -118,11 +115,12 @@ class OvertimeMonitorService : Service() {
     private val CLOCKOUT_NOTIF_ID     = 3002
     private val ALARM_REQ_CODE        = 88
 
-    /** Har 10 second mein API fetch — live data aya kare */
-    private val FETCH_INTERVAL_MS     = 10_000L
+    /** v10.10 (audit): re-check every 60 s (was a new thread every 10 s). The exact end is kept by
+     *  the exact alarm and by a one-shot check posted for the last minute. */
+    private val FETCH_INTERVAL_MS     = 60_000L
 
-    /** OT cap API endpoint */
-    private val OT_API_BASE           = ""   // v7: old server removed — the cap comes from /config (NEW_SERVER_ONLY)
+    /** One background thread for every check (no new Thread per tick). */
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     // ── SharedPreferences ────────────────────────────────────────────────────
     private val PREFS_NAME            = "FlutterSharedPreferences"
@@ -138,7 +136,6 @@ class OvertimeMonitorService : Service() {
     private val KEY_OT_CLOCK_IN_TIME  = "overtime_session_clock_in_time"   // ISO-8601
     private val KEY_OT_END_TIME       = "overtime_session_end_time"         // ISO-8601
     private val KEY_DEP_ID            = "cached_dep_id"                     // department
-    private val KEY_OT_CAP_RESPONSE   = "cached_ot_cap_api_response"        // raw JSON per dep
     private val KEY_OT_CAP_MINUTES    = "flutter.cached_ot_cap_minutes"     // parsed int
     private val KEY_OT_LAST_FETCH     = "flutter.ot_api_last_fetch"         // timestamp string
     private val KEY_OT_DONE_DATE      = "flutter.overtime_clockout_done_date"
@@ -237,8 +234,6 @@ class OvertimeMonitorService : Service() {
     private lateinit var handler: Handler
     private var fetchRunnable: Runnable? = null
     private var isServiceDestroyed      = false
-
-    private var wakeLock: PowerManager.WakeLock? = null
 
     /** Overtime clock-in time (read from prefs on start) */
     private var overtimeClockInTime: Date? = null
@@ -504,13 +499,14 @@ class OvertimeMonitorService : Service() {
     override fun onDestroy() {
         isServiceDestroyed = true
         fetchRunnable?.let { handler.removeCallbacks(it) }
-        releaseWakeLock()
+        handler.removeCallbacksAndMessages(null)
+        worker.shutdownNow()
         Log.d(TAG, "⏹️ [OT] OvertimeMonitorService onDestroy()")
         super.onDestroy()
     }
 
     // ════════════════════════════════════════════════════════════════════════
-    // FETCH LOOP  — har 10 seconds mein chalata hai
+    // CHECK LOOP — every 60 s
     // ════════════════════════════════════════════════════════════════════════
 
     private fun startFetchLoop() {
@@ -532,8 +528,7 @@ class OvertimeMonitorService : Service() {
                     return
                 }
 
-                // Run network call off the main thread
-                Thread { fetchAndEvaluate() }.start()
+                runCheck()
 
                 if (!isServiceDestroyed) handler.postDelayed(this, FETCH_INTERVAL_MS)
             }
@@ -544,6 +539,11 @@ class OvertimeMonitorService : Service() {
     // ════════════════════════════════════════════════════════════════════════
     // FETCH + EVALUATE  — background thread
     // ════════════════════════════════════════════════════════════════════════
+
+    private fun runCheck() {
+        if (isServiceDestroyed) return
+        try { worker.execute { fetchAndEvaluate() } } catch (_: Exception) {}
+    }
 
     private fun fetchAndEvaluate() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -558,87 +558,19 @@ class OvertimeMonitorService : Service() {
 
         // New server: the daily overtime cap comes from GET /config (overtime.dailyCapMinutes),
         // cached by the Dart client as "flutter.wf_config". No call to the old maxot/get.
-        if (WfNative.NEW_SERVER_ONLY) {
-            val capMinutes = try {
-                val cfg = org.json.JSONObject(prefs.getString("flutter.wf_config", null) ?: "{}")
-                cfg.optJSONObject("overtime")?.optInt("dailyCapMinutes", 0) ?: 0
-            } catch (_: Exception) { 0 }
-            if (capMinutes <= 0) {
-                Log.w(TAG, "⚠️ [OT] No overtime cap in /config — using cached cap")
-                evaluateWithCachedCap(prefs)
-                return
-            }
-            prefs.edit().putInt(KEY_OT_CAP_MINUTES, capMinutes).putString(KEY_OT_LAST_FETCH, sdfFull.format(Date())).apply()
-            cachedCapMinutes = capMinutes
-            Log.d(TAG, "✅ [OT] Daily overtime cap from /config = ${capMinutes}min")
-            evaluateOtExpiry(prefs, capMinutes)
-            return
-        }
-
-        if (depId.isEmpty()) {
-            Log.w(TAG, "⚠️ [OT API] dep_id empty — skipping API call. Using cached cap if available.")
+        val capMinutes = try {
+            val cfg = org.json.JSONObject(prefs.getString("flutter.wf_config", null) ?: "{}")
+            cfg.optJSONObject("overtime")?.optInt("dailyCapMinutes", 0) ?: 0
+        } catch (_: Exception) { 0 }
+        if (capMinutes <= 0) {
+            Log.w(TAG, "⚠️ [OT] No overtime cap in /config — using cached cap")
             evaluateWithCachedCap(prefs)
             return
         }
-
-        val url = "$OT_API_BASE?dep_id=$depId"
-        Log.d(TAG, "🌐 [OT API] Request URL: $url")
-
-        try {
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.requestMethod  = "GET"
-            conn.setRequestProperty("Accept", "application/json")
-            conn.connectTimeout = 10_000
-            conn.readTimeout    = 10_000
-
-            val status = conn.responseCode
-            Log.d(TAG, "🌐 [OT API] HTTP status: $status")
-
-            if (status != 200) {
-                Log.w(TAG, "⚠️ [OT API] Non-200 ($status) — using cached cap")
-                conn.disconnect()
-                evaluateWithCachedCap(prefs)
-                return
-            }
-
-            val body = conn.inputStream.bufferedReader().readText().trim()
-            conn.disconnect()
-
-            Log.d(TAG, "📦 [OT API] Raw response: $body")
-
-            val capMinutes = parseOtCapFromBody(body)
-
-            if (capMinutes == null || capMinutes <= 0) {
-                Log.w(TAG, "⚠️ [OT API] DAILY_OT_CAP not found in response — using cached cap")
-                evaluateWithCachedCap(prefs)
-                return
-            }
-
-            Log.d(TAG, "✅ [OT API] DAILY_OT_CAP = ${capMinutes}min (${capMinutes/60}h ${capMinutes%60}m)")
-
-            // ── Store live API data in SharedPreferences ─────────────────────
-            val responseKey = "${KEY_OT_CAP_RESPONSE}_dep_${depId}"
-            prefs.edit().apply {
-                putString(responseKey,    body)                        // raw JSON
-                putInt(KEY_OT_CAP_MINUTES, capMinutes)                 // parsed cap
-                putString(KEY_OT_LAST_FETCH, sdfFull.format(Date()))   // last fetch timestamp
-                apply()
-            }
-            Log.d(TAG, "💾 [OT PREFS] Stored → key=\"$responseKey\"  cap=${capMinutes}min  fetchTime=${sdfFull.format(Date())}")
-
-            if (cachedCapMinutes != capMinutes) {
-                Log.d(TAG, "📢 [OT API] Cap CHANGED: ${cachedCapMinutes}min → ${capMinutes}min")
-            }
-            cachedCapMinutes = capMinutes
-
-            // ── Now evaluate remaining time ───────────────────────────────────
-            evaluateOtExpiry(prefs, capMinutes)
-
-        } catch (e: Exception) {
-            Log.e(TAG, "❌ [OT API] Network/parse error: ${e.message}")
-            Log.e(TAG, "❌ [OT API] Falling back to cached cap")
-            evaluateWithCachedCap(prefs)
-        }
+        prefs.edit().putInt(KEY_OT_CAP_MINUTES, capMinutes).putString(KEY_OT_LAST_FETCH, sdfFull.format(Date())).apply()
+        cachedCapMinutes = capMinutes
+        Log.d(TAG, "✅ [OT] Daily overtime cap from /config = ${capMinutes}min")
+        evaluateOtExpiry(prefs, capMinutes)
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -733,6 +665,8 @@ class OvertimeMonitorService : Service() {
             handler.post { updateStatusNotification("⏱️ Overtime: $label remaining") }
             // Refresh kill-safe alarm each time cap is re-calculated
             scheduleOtAlarm(endTime.time)
+            // last minute: one exact check at the end (the loop runs every 60 s)
+            if (remainMs < FETCH_INTERVAL_MS) handler.postDelayed({ runCheck() }, remainMs + 500)
         }
     }
 
@@ -900,42 +834,6 @@ class OvertimeMonitorService : Service() {
      * DAILY_OT_CAP = hours → returns minutes.
      * Returns null if key not found / parse fails.
      */
-    private fun parseOtCapFromBody(body: String): Int? {
-        return try {
-            val json = JSONObject(body)
-
-            // Helper: try both DAILY_OT_CAP and daily_ot_cap
-            fun JSONObject.getCapRaw(): Any? = opt("DAILY_OT_CAP") ?: opt("daily_ot_cap")
-
-            val capRaw: Any? = run {
-                val items = json.optJSONArray("items")
-                if (items != null && items.length() > 0) {
-                    val first = items.getJSONObject(0)
-                    first.getCapRaw().also {
-                        Log.d(TAG, "📦 [OT PARSE] Found in items[0]: $it")
-                    }
-                } else {
-                    json.getCapRaw().also {
-                        Log.d(TAG, "📦 [OT PARSE] Found in flat map: $it")
-                    }
-                }
-            }
-
-            if (capRaw == null) {
-                Log.w(TAG, "⚠️ [OT PARSE] DAILY_OT_CAP key NOT found in response")
-                return null
-            }
-
-            val capHours   = capRaw.toString().toDoubleOrNull() ?: return null
-            val capMinutes = (capHours * 60).toInt()
-
-            Log.d(TAG, "✅ [OT PARSE] DAILY_OT_CAP = $capHours hours = $capMinutes minutes")
-            if (capMinutes > 0) capMinutes else null
-        } catch (e: Exception) {
-            Log.e(TAG, "❌ [OT PARSE] parseOtCapFromBody error: ${e.message}")
-            null
-        }
-    }
 
     // ════════════════════════════════════════════════════════════════════════
     // NOTIFICATIONS
@@ -1032,31 +930,6 @@ class OvertimeMonitorService : Service() {
             this, reqCode, launchIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-    }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // WAKELOCK
-    // ════════════════════════════════════════════════════════════════════════
-
-    private fun acquireWakeLock() {
-        try {
-            val pm   = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = pm.newWakeLock(
-                PowerManager.PARTIAL_WAKE_LOCK,
-                "GPS_Workforce_Monitor:OtMonitorLock"
-            )
-            wakeLock?.acquire()
-            Log.d(TAG, "✅ [OT] PARTIAL_WAKE_LOCK acquired")
-        } catch (e: Exception) {
-            Log.w(TAG, "⚠️ [OT] WakeLock acquire failed: ${e.message}")
-        }
-    }
-
-    private fun releaseWakeLock() {
-        try {
-            if (wakeLock?.isHeld == true) wakeLock?.release()
-            Log.d(TAG, "✅ [OT] WakeLock released")
-        } catch (_: Exception) {}
     }
 
     // ════════════════════════════════════════════════════════════════════════

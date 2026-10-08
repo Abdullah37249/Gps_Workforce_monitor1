@@ -36,9 +36,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 import java.io.File
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
-import java.net.URL
 
 import android.os.BatteryManager
 import android.location.Geocoder
@@ -93,13 +90,10 @@ class LocationMonitorService : Service() {
     // v10.10 (audit P5): 10 s, was 2 s — location / permission changes are also caught at once by
     // the MODE_CHANGED receiver, so a faster loop only cost battery
     private val CHECK_INTERVAL    = 10_000L
-    private val GPS_PUBLISH_MS    = 5000L
 
-    /** This build talks only to the new server (Mobile API v1): no native uploads to the old servers. */
-    private val WF_NEW_SERVER = true
-
-    private val HTTP_POST_MS  = 3 * 60 * 1000L
-    private val HTTP_POST_URL = ""   // v7: old server removed — nothing is sent there (WF_NEW_SERVER / NEW_SERVER_ONLY)
+    // v10.10 (audit): native code sends nothing itself — events go into the native outbox
+    // (WfNative) and the app's Dart client delivers them; location points are recorded and
+    // uploaded only by the app's tracker. The old-server upload paths are removed.
 
     // ✅ FIX #1: Increased capture interval from 1s → 10s to reduce polyline noise
     // ✅ NEW: BULK_CAPTURE_MS ab constant nahi — DYNAMIC, server-driven interval
@@ -108,9 +102,7 @@ class LocationMonitorService : Service() {
     private val DEFAULT_BULK_CAPTURE_MS = 60_000L
     private val MIN_BULK_CAPTURE_MS     = 5_000L  // matches server CHK_GPS_CFG_INTERVAL (>=5s)
     private val PREF_GPS_INTERVAL_SECONDS_KEY = "gps_post_interval_seconds"
-    private val BULK_POST_MS    = 30_000L   // was 10_000L — less network spam
-    //    private val BULK_POST_URL   = "http://103.149.33.102:8001/location/bulk"
-    private val BULK_POST_URL   = ""   // v7: old server removed — nothing is sent there (WF_NEW_SERVER / NEW_SERVER_ONLY)
+    private val BULK_POST_MS    = 30_000L
 
     // ✅ FIX #3: Accuracy filter — skip poor GPS readings
     private val MIN_ACCURACY_METERS  = 50f    // skip if GPS accuracy worse than 50m
@@ -141,15 +133,11 @@ class LocationMonitorService : Service() {
 
     private lateinit var handler: Handler
     private var checkRunnable: Runnable     = Runnable {}
-    private var gpsRunnable: Runnable       = Runnable {}
-    private var httpPostRunnable: Runnable? = null
     private var watchdogRunnable: Runnable? = null
     private var heartbeatRunnable: Runnable? = null
-    private var bulkCaptureRunnable: Runnable? = null
     private var bulkPostRunnable: Runnable? = null
     private var isDestroyed = false
 
-    private var wakeLock: android.os.PowerManager.WakeLock? = null
     // ✅ FIX: Class-level reference so onDestroy() can unregisterReceiver()
     private var locationModeReceiver: android.content.BroadcastReceiver? = null
     private var shutdownReceiver: BroadcastReceiver? = null
@@ -190,19 +178,11 @@ class LocationMonitorService : Service() {
     private var depId       = ""
     private var empImage    = ""
 
-    private val bulkLocationBuffer = mutableListOf<JSONObject>()
 
-    // ✅ NEW: guards the native drain of the Flutter SQLite bulk queue so the
-    // 30s loop and onTaskRemoved can never overlap into a double-drain.
-    private val isSqliteDraining = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    private val FAKE_GPS_API         = ""   // v7: old server removed — nothing is sent there (WF_NEW_SERVER / NEW_SERVER_ONLY)
     private var lastFakeGpsReportTime: Long = 0
     private val FAKE_GPS_COOLDOWN_MS = 30_000L
 
     // ── Dead Zone Detection ─────────────────────────────────────────────────
-    // ✅ Confirmed live endpoint — inserts into APP_EMP_DEADZONE_TRACKING
-    private val DEAD_ZONE_API                = ""   // v7: old server removed — nothing is sent there (WF_NEW_SERVER / NEW_SERVER_ONLY)
     private val DEAD_ZONE_THRESHOLD_MS       = 60_000L        // no usable fix for 60s → dead zone
     private val DEAD_ZONE_REPORT_COOLDOWN_MS = 5 * 60_000L    // re-report every 5min while it persists
     private val DEAD_ZONE_OFFLINE_FILE       = "dead_zone_offline.json"
@@ -270,7 +250,6 @@ class LocationMonitorService : Service() {
                 cancelRestartAlarm(context)
                 IntervalSelfieAlarmReceiver.cancelAll(context)
                 OvertimeMonitorService.cancelPendingAlarms(context)
-                GeofenceViolationNotificationService.stopService(context)
                 context.stopService(Intent(context, OvertimeMonitorService::class.java))
 
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -328,19 +307,6 @@ class LocationMonitorService : Service() {
     // Saves in-memory buffer to disk so it survives service kill
     // ══════════════════════════════════════════════════════════════════════════
 
-    private fun saveOfflineBuffer(records: List<JSONObject>) {
-        if (records.isEmpty()) return
-        try {
-            val file  = File(filesDir, OFFLINE_BUFFER_FILE)
-            val array = JSONArray()
-            records.forEach { array.put(it) }
-            file.writeText(array.toString())
-            android.util.Log.d("LocationMonitor",
-                "💾 [BULK OFFLINE] Saved ${records.size} records to disk → $OFFLINE_BUFFER_FILE")
-        } catch (e: Exception) {
-            android.util.Log.e("LocationMonitor", "❌ [BULK OFFLINE] saveOfflineBuffer error: ${e.message}")
-        }
-    }
 
     /**
      * Loads previously-saved offline records from disk and DELETES the file.
@@ -573,8 +539,6 @@ class LocationMonitorService : Service() {
 
     private fun startMonitoring() {
         checkRunnable.let { handler.removeCallbacks(it) }
-        gpsRunnable.let { handler.removeCallbacks(it) }
-        httpPostRunnable?.let { handler.removeCallbacks(it) }
 
         checkRunnable = object : Runnable {
             override fun run() {
@@ -590,76 +554,14 @@ class LocationMonitorService : Service() {
         }
         handler.post(checkRunnable)
 
-        gpsRunnable = object : Runnable {
-            override fun run() {
-                if (isDestroyed) return
-                // v10.3: nothing to publish here any more (the native MQTT client was removed)
-            }
-        }
-        handler.postDelayed(gpsRunnable, GPS_PUBLISH_MS)
-
-        httpPostRunnable = object : Runnable {
-            override fun run() {
-                if (isDestroyed || !isClockedIn) return
-                try {
-                    val p       = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    val clocked = p.getBoolean(KEY_IS_CLOCKED_IN, false)
-                    val frozen  = p.getBoolean(KEY_IS_TIMER_FROZEN, false)
-                    if (clocked && !frozen && isNetworkAvailable()) {
-                        postLocationToApi()
-                    }
-                    if (!isDestroyed) handler.postDelayed(this, HTTP_POST_MS)
-                } catch (e: Exception) {
-                    if (!isDestroyed && isClockedIn) handler.postDelayed(this, HTTP_POST_MS)
-                }
-            }
-        }.also {
-            if (!isDestroyed) handler.postDelayed(it, HTTP_POST_MS)
-        }
-
-        // ✅ NEW: Capture interval ab DYNAMIC hai — har cycle ke baad
-        // SharedPreferences se fresh value padh kar next delay set hota hai.
-        // LoginRepository (Dart side) yehi key ("gps_post_interval_seconds")
-        // login aur Clock-In refresh par likhta hai, isliye is service ko
-        // (jo app background/killed hone par bhi zinda rehti hai) bhi turant
-        // naya interval mil jata hai — koi restart/redeploy zaroori nahi.
-        // ✅ FIX: onStartCommand() Android lifecycle mein multiple baar call hoti hai
-        // (clock-in, geofence-restart alarm, boot receiver, waghera — sab startService()
-        // fire karte hain). Pehle yahan naya bulkCaptureRunnable seedha overwrite +
-        // postDelayed ho raha tha bina purana cancel kiye — is se multiple overlapping
-        // capture loops zinda ho jate the, jo combined output mein 60s ki jagah
-        // 5-15s ke irregular gaps ki tarah dikhte the ("Buffered #1" wali entries).
-        // Isliye ab naya schedule karne se pehle purana runnable hamesha cancel hoga.
-        bulkCaptureRunnable?.let { handler.removeCallbacks(it) }
-        bulkCaptureRunnable = object : Runnable {
-            override fun run() {
-                if (isDestroyed) return
-                val p = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                val clocked = p.getBoolean(KEY_IS_CLOCKED_IN, false)
-                val frozen  = p.getBoolean(KEY_IS_TIMER_FROZEN, false)
-                // v10.5 (audit 12): ONE tracker — points are recorded only by the app's
-                // LocationBulkTracker (also in the shift foreground service). No native capture.
-                if (!isDestroyed) handler.postDelayed(this, getDynamicCaptureIntervalMs())
-            }
-        }
-        handler.postDelayed(bulkCaptureRunnable!!, getDynamicCaptureIntervalMs())
-
-        // ✅ FIX #1: BULK_POST_MS is now 30 seconds (was 10s)
-        // ✅ Same overlap bug yahan bhi tha — cancel karo pehle
+        // Every 30 s: location records saved by an older version move into the app's SQLite queue.
         bulkPostRunnable?.let { handler.removeCallbacks(it) }
         bulkPostRunnable = object : Runnable {
             override fun run() {
                 if (isDestroyed) return
                 val p = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val clocked = p.getBoolean(KEY_IS_CLOCKED_IN, false)
-                if (clocked && isNetworkAvailable()) {
-                    postBulkLocationToApi()
-                    // ✅ NEW: when app is background/killed, also drain the Flutter
-                    // SQLite queue (foreground → Flutter owns it; the method self-
-                    // guards on isFlutterAppForeground()). This is what makes bulk
-                    // sync as reliable as the 3-min log across kill/force-stop/boot.
-                    drainFlutterSqliteBulk("bulkPostRunnable")
-                }
+                if (clocked) moveLegacyLocationRecords()
                 if (!isDestroyed) handler.postDelayed(this, BULK_POST_MS)
             }
         }
@@ -674,21 +576,6 @@ class LocationMonitorService : Service() {
     // same user ke duplicate records server pe jayenge.
     // ══════════════════════════════════════════════════════════════════════════
     @Suppress("DEPRECATION")
-    private fun isFlutterAppForeground(): Boolean {
-        return try {
-            val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-            val processes = am.runningAppProcesses ?: return false
-            for (proc in processes) {
-                if (proc.processName == packageName) {
-                    return proc.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND ||
-                            proc.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
-                }
-            }
-            false
-        } catch (e: Exception) {
-            false
-        }
-    }
 
     // ══════════════════════════════════════════════════════════════════════════
     // ✅ BULK CAPTURE — FIXED VERSION
@@ -703,93 +590,13 @@ class LocationMonitorService : Service() {
     //    Fix: Save to file on failure so no data is lost
     //    Fix: Comprehensive request/response logging
     // ══════════════════════════════════════════════════════════════════════════
-    private fun postBulkLocationToApi() {
-        // New server: nothing is posted from native code. Records saved by an older
-        // version of this service move into the SQLite queue once.
+    private fun moveLegacyLocationRecords() {
+        // Records saved on disk by an older version of this service move into the SQLite queue once.
         try {
-            val leftover = synchronized(bulkLocationBuffer) { bulkLocationBuffer.toList().also { bulkLocationBuffer.clear() } } + loadAndClearOfflineBuffer()
+            val leftover = loadAndClearOfflineBuffer()
             if (leftover.isNotEmpty()) WfNative.insertLegacyRecords(applicationContext, leftover)
         } catch (e: Exception) {
             android.util.Log.e("LocationMonitor", "❌ [BULK] move to SQLite failed: ${e.message}")
-        }
-        if (WF_NEW_SERVER) return
-        try {
-            // Take current in-memory snapshot
-            val inMemorySnapshot = synchronized(bulkLocationBuffer) {
-                if (bulkLocationBuffer.isEmpty()) {
-                    // Still check disk for any saved offline records
-                    val fromDisk = loadAndClearOfflineBuffer()
-                    if (fromDisk.isEmpty()) {
-                        android.util.Log.d("LocationMonitor", "ℹ️ [BULK] Nothing to post — buffer and disk both empty")
-                        return
-                    }
-                    return@synchronized fromDisk
-                }
-                val copy = bulkLocationBuffer.toList()
-                bulkLocationBuffer.clear()
-                copy
-            }
-
-            // ✅ FIX #4: Merge with any records saved offline on previous failure/kill
-            val offlineRecords = loadAndClearOfflineBuffer()
-            val allRecords     = offlineRecords + inMemorySnapshot
-
-            if (allRecords.isEmpty()) return
-
-            android.util.Log.d("LocationMonitor",
-                "📤 [BULK] Sending ${allRecords.size} records " +
-                        "(disk: ${offlineRecords.size}, buffer: ${inMemorySnapshot.size}) → $BULK_POST_URL")
-
-            Thread {
-                var success = false
-                try {
-                    val jsonArray = JSONArray()
-                    allRecords.forEach { jsonArray.put(it) }
-                    val rootObj = JSONObject().apply { put("records", jsonArray) }
-                    val body    = rootObj.toString()
-
-                    android.util.Log.d("LocationMonitor",
-                        "📡 [BULK] REQUEST body (first record): ${allRecords.firstOrNull()}")
-
-                    val conn = (URL(BULK_POST_URL).openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        setRequestProperty("Content-Type", "application/json")
-                        setRequestProperty("Accept", "application/json")
-                        doOutput        = true
-                        connectTimeout  = 15000
-                        readTimeout     = 15000
-                    }
-
-                    OutputStreamWriter(conn.outputStream).use { it.write(body) }
-                    val responseCode = conn.responseCode
-                    val responseMsg  = try { conn.responseMessage } catch (_: Exception) { "" }
-                    conn.disconnect()
-
-                    android.util.Log.d("LocationMonitor",
-                        "📥 [BULK] RESPONSE code=$responseCode msg=$responseMsg " +
-                                "records_sent=${allRecords.size}")
-
-                    if (responseCode in 200..299) {
-                        success = true
-                        android.util.Log.d("LocationMonitor",
-                            "✅ [BULK] Successfully synced ${allRecords.size} records to server")
-                    } else {
-                        android.util.Log.w("LocationMonitor",
-                            "⚠️ [BULK] API returned $responseCode — saving ${allRecords.size} records to disk")
-                    }
-                } catch (e: Exception) {
-                    android.util.Log.e("LocationMonitor",
-                        "❌ [BULK] Network error: ${e.message} — saving ${allRecords.size} records to disk")
-                }
-
-                // ✅ FIX #4: On any failure, persist records to disk so they survive kill
-                if (!success) {
-                    saveOfflineBuffer(allRecords)
-                }
-            }.start()
-
-        } catch (e: Exception) {
-            android.util.Log.e("LocationMonitor", "❌ [BULK] postBulkLocationToApi error: ${e.message}")
         }
     }
 
@@ -808,159 +615,8 @@ class LocationMonitorService : Service() {
     // alongside Flutter. Server MUST upsert on locationtracking_id (idempotency)
     // to absorb the rare transition-moment overlap.
     // ══════════════════════════════════════════════════════════════════════════
-    private fun drainFlutterSqliteBulk(triggerReason: String) {
-        // New server: the Dart tracker (with the sign-in token) uploads the SQLite queue.
-        // Draining it here sent the points to the old server and marked them posted,
-        // so they never reached the new one.
-        if (WF_NEW_SERVER) return
-        // Foreground → Flutter owns the drain. Skip here.
-        if (isFlutterAppForeground()) return
-        if (!isNetworkAvailable()) return
-        // Prevent overlapping native drains.
-        if (!isSqliteDraining.compareAndSet(false, true)) return
-
-        Thread {
-            var db: android.database.sqlite.SQLiteDatabase? = null
-            try {
-                val dbFile = applicationContext.getDatabasePath("employee_portal.db")
-                if (!dbFile.exists()) {
-                    android.util.Log.d("LocationMonitor",
-                        "ℹ️ [BULK-SQLITE] DB not found yet — nothing to drain ($triggerReason)")
-                    return@Thread
-                }
-
-                db = android.database.sqlite.SQLiteDatabase.openDatabase(
-                    dbFile.absolutePath, null,
-                    android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
-                )
-
-                var totalSynced = 0
-
-                while (true) {
-                    val sendable = ArrayList<Pair<Int, JSONObject>>()
-                    val zeroIds  = ArrayList<Int>()
-
-                    val cursor = db.rawQuery(
-                        "SELECT id, locationtracking_id, locationtracking_date, " +
-                                "locationtracking_time, user_id, company_code, lat_in, lng_in, " +
-                                "booker_name, designation " +
-                                "FROM location_tracking WHERE posted = 0 " +
-                                "ORDER BY created_at ASC LIMIT 500",
-                        null
-                    )
-
-                    cursor.use { c ->
-                        while (c.moveToNext()) {
-                            val id  = c.getInt(0)
-                            val lat = c.getDouble(6)
-                            val lng = c.getDouble(7)
-
-                            // Zero-coord rows can never be posted — mark them posted
-                            // directly so they never block the queue forever.
-                            if (lat == 0.0 && lng == 0.0) {
-                                zeroIds.add(id)
-                                continue
-                            }
-
-                            val obj = JSONObject().apply {
-                                put("locationtracking_id",   c.getString(1) ?: "")
-                                put("locationtracking_date", c.getString(2) ?: "")
-                                put("locationtracking_time", c.getString(3) ?: "")
-                                put("user_id",               c.getString(4) ?: "")
-                                put("company_code",          c.getString(5) ?: "")
-                                put("lat_in",                lat)
-                                put("lng_in",                lng)
-                                put("booker_name",           c.getString(8) ?: "")
-                                put("designation",           c.getString(9) ?: "GPS")
-                                put("posted",                true)
-                            }
-                            sendable.add(Pair(id, obj))
-                        }
-                    }
-
-                    val batchCount = sendable.size + zeroIds.size
-                    if (batchCount == 0) {
-                        android.util.Log.d("LocationMonitor",
-                            "🏁 [BULK-SQLITE] queue empty — total=$totalSynced ($triggerReason)")
-                        break
-                    }
-
-                    if (zeroIds.isNotEmpty()) {
-                        markSqlitePosted(db, zeroIds)
-                        android.util.Log.w("LocationMonitor",
-                            "⚠️ [BULK-SQLITE] marked ${zeroIds.size} zero-coord rows posted ($triggerReason)")
-                    }
-
-                    if (sendable.isEmpty()) {
-                        if (batchCount < 500) break else continue
-                    }
-
-                    // Build payload — identical shape to postBulkLocationToApi
-                    val arr = JSONArray()
-                    sendable.forEach { arr.put(it.second) }
-                    val body = JSONObject().apply { put("records", arr) }.toString()
-
-                    var ok = false
-                    try {
-                        val conn = (URL(BULK_POST_URL).openConnection() as HttpURLConnection).apply {
-                            requestMethod  = "POST"
-                            setRequestProperty("Content-Type", "application/json")
-                            setRequestProperty("Accept",       "application/json")
-                            doOutput       = true
-                            connectTimeout = 15000
-                            readTimeout    = 15000
-                        }
-                        OutputStreamWriter(conn.outputStream).use { it.write(body) }
-                        val code = conn.responseCode
-                        conn.disconnect()
-                        ok = code in 200..299
-                        android.util.Log.d("LocationMonitor",
-                            "📥 [BULK-SQLITE] RESPONSE code=$code sent=${sendable.size} ($triggerReason)")
-                    } catch (e: Exception) {
-                        android.util.Log.e("LocationMonitor",
-                            "❌ [BULK-SQLITE] POST error: ${e.message} — rows stay posted=0")
-                        ok = false
-                    }
-
-                    if (ok) {
-                        markSqlitePosted(db, sendable.map { it.first })
-                        totalSynced += sendable.size
-                        android.util.Log.d("LocationMonitor",
-                            "✅ [BULK-SQLITE] drained ${sendable.size} rows (total=$totalSynced) via $triggerReason")
-                        if (batchCount < 500) break
-                    } else {
-                        // Stop — data stays safe (posted=0), retried next cycle.
-                        break
-                    }
-                }
-            } catch (e: Exception) {
-                android.util.Log.e("LocationMonitor", "❌ [BULK-SQLITE] drain error: ${e.message}")
-            } finally {
-                try { db?.close() } catch (_: Exception) {}
-                isSqliteDraining.set(false)
-            }
-        }.start()
-    }
 
     /** Marks the given SQLite row ids posted=1, with a small lock-retry. */
-    private fun markSqlitePosted(db: android.database.sqlite.SQLiteDatabase, ids: List<Int>) {
-        if (ids.isEmpty()) return
-        val inList = ids.joinToString(",")   // ids are our own Ints — no injection risk
-        var attempt = 0
-        while (attempt < 3) {
-            try {
-                db.execSQL("UPDATE location_tracking SET posted = 1 WHERE id IN ($inList)")
-                return
-            } catch (e: android.database.sqlite.SQLiteDatabaseLockedException) {
-                attempt++
-                try { Thread.sleep(150) } catch (_: InterruptedException) {}
-            } catch (e: Exception) {
-                android.util.Log.e("LocationMonitor", "❌ [BULK-SQLITE] mark posted error: ${e.message}")
-                return
-            }
-        }
-        android.util.Log.w("LocationMonitor", "⚠️ [BULK-SQLITE] mark posted gave up after lock retries")
-    }
 
     // ══════════════════════════════════════════════════════════════════════════
     // (v10.3: the MQTT + heartbeat watchdogs were removed with the native MQTT client)
@@ -1213,30 +869,9 @@ class LocationMonitorService : Service() {
         }
 
         handler.removeCallbacks(checkRunnable)
-        handler.removeCallbacks(gpsRunnable)
-        httpPostRunnable?.let { handler.removeCallbacks(it) }
         watchdogRunnable?.let { handler.removeCallbacks(it) }
         heartbeatRunnable?.let { handler.removeCallbacks(it) }
-        bulkCaptureRunnable?.let { handler.removeCallbacks(it) }
         bulkPostRunnable?.let { handler.removeCallbacks(it) }
-
-        // ✅ FIX: Flush + persist remaining bulk buffer before stopping
-        val remaining = synchronized(bulkLocationBuffer) {
-            if (bulkLocationBuffer.isNotEmpty()) {
-                val copy = bulkLocationBuffer.toList()
-                bulkLocationBuffer.clear()
-                copy
-            } else emptyList()
-        }
-        if (remaining.isNotEmpty()) {
-            if (isNetworkAvailable()) {
-                postBulkLocationToApi()
-            } else {
-                saveOfflineBuffer(remaining)
-                android.util.Log.d("LocationMonitor",
-                    "💾 [BULK] Saved ${remaining.size} records offline (critical event, no network)")
-            }
-        }
 
         // v10.10: send it now (headless Flutter if nothing else runs); the service stays in the
         // foreground 30 s more so Android keeps the process alive while it is sent
@@ -1510,225 +1145,37 @@ class LocationMonitorService : Service() {
         gnssStatusCallback = null
     }
 
-    private fun buildPayload(): String {
-        val ts = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(Date())
-        return JSONObject().apply {
-            put("device_id",    deviceId)
-            put("company_code", companyCode)
-            put("emp_name",     empName)
-            put("dept_id",      depId)
-            put("emp_image",    empImage)
-            put("track_id",     System.currentTimeMillis())
-            put("lat",          lastLat)
-            put("lon",          lastLon)
-            put("accuracy",     lastAccuracy.toDouble())
-            put("speed",        lastSpeed.toDouble())
-            put("timestamp",    ts)
-            put("source",       "android_background_service")
-        }.toString()
-    }
 
-    private fun postLocationToApi() {
-        if (WF_NEW_SERVER) return   // old emplocation/post (3-minute tracker) removed (Mobile API §8.1)
-        try {
-            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val empIdKeys = listOf(
-                "flutter.emp_id", "emp_id", "flutter.empId", "empId",
-                "flutter.user_id", "user_id", "flutter.userId", "userId"
-            )
-            var empId = ""
-            for (key in empIdKeys) {
-                val value = prefString(prefs, key)
-                if (value.isNotEmpty()) { empId = value; break }
-            }
-            if (empId.isEmpty()) {
-                try {
-                    for ((key, raw) in prefs.all) {
-                        if (key.contains("emp_id", true) || key.contains("empId", true) ||
-                            key.contains("user_id", true) || key.contains("userId", true)) {
-                            val candidate = raw?.toString()?.trim() ?: ""
-                            if (candidate.isNotEmpty() && candidate != "null") {
-                                empId = candidate; break
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-            if (empId.isEmpty()) return
-
-            var lat = lastLat; var lon = lastLon
-            if (lat == 0.0 && lon == 0.0) {
-                try {
-                    val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-                    for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
-                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-                            val loc = lm.getLastKnownLocation(p)
-                            if (loc != null) { lat = loc.latitude; lon = loc.longitude; break }
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-            if (lat == 0.0 && lon == 0.0) return
-
-            val name    = empName.ifEmpty { prefString(prefs, "flutter.emp_name").ifEmpty { prefString(prefs, "emp_name") } }
-            val company = companyCode.ifEmpty { prefString(prefs, "flutter.company_code").ifEmpty { prefString(prefs, "company_code") } }
-
-            val snapLat = lat; val snapLon = lon
-            val snapEmp = empId; val snapName = name; val snapCo = company
-
-            Thread {
-                try {
-                    val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-                    val battery = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
-
-                    var address = ""
-                    try {
-                        @Suppress("DEPRECATION")
-                        val results = Geocoder(applicationContext, JavaLocale.getDefault()).getFromLocation(snapLat, snapLon, 1)
-                        if (!results.isNullOrEmpty()) {
-                            val a = results[0]
-                            address = listOfNotNull(a.thoroughfare, a.subLocality, a.locality, a.adminArea, a.countryName)
-                                .filter { it.isNotEmpty() }.joinToString(", ")
-                        }
-                    } catch (_: Exception) {}
-
-                    val trackDate = SimpleDateFormat("dd-MM-yyyy HH:mm:ss", Locale.US).format(Date())
-                    val json = JSONObject().apply {
-                        put("lat", snapLat); put("lng", snapLon); put("emp_id", snapEmp)
-                        put("emp_name", snapName); put("company_code", snapCo)
-                        put("track_date", trackDate); put("battery_percent", battery); put("address", address)
-                    }.toString()
-
-                    val conn = (URL(HTTP_POST_URL).openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        setRequestProperty("Content-Type", "application/json")
-                        setRequestProperty("Accept", "application/json")
-                        doOutput = true; connectTimeout = 15000; readTimeout = 15000
-                    }
-                    OutputStreamWriter(conn.outputStream).use { it.write(json) }
-                    conn.responseCode
-                    conn.disconnect()
-                } catch (_: Exception) {}
-            }.start()
-        } catch (_: Exception) {}
-    }
 
     private fun checkAndReportFakeGps(loc: Location) {
         val now = System.currentTimeMillis()
         if (now - lastFakeGpsReportTime < FAKE_GPS_COOLDOWN_MS) return
         lastFakeGpsReportTime = now
-
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val empId = prefString(prefs, "emp_id")
-        val detectedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
-        val json = JSONObject().apply {
-            put("emp_id", empId); put("emp_name", empName); put("company_code", companyCode)
-            put("latitude", loc.latitude); put("longitude", loc.longitude); put("detected_at", detectedAt)
-        }.toString()
-
-        if (WF_NEW_SERVER) {
-            WfNative.enqueueEvent(applicationContext, "FAKE_GPS", JSONObject().apply {
-                put("fakeLat", loc.latitude); put("fakeLng", loc.longitude); put("source", "native")
-            }, loc.latitude, loc.longitude)
-            return
-        }
-        Thread {
-            try {
-                val conn = (URL(FAKE_GPS_API).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"; setRequestProperty("Content-Type", "application/json")
-                    doOutput = true; connectTimeout = 10_000; readTimeout = 10_000
-                }
-                OutputStreamWriter(conn.outputStream).use { it.write(json) }
-                conn.responseCode; conn.disconnect()
-            } catch (_: Exception) {}
-        }.start()
+        WfNative.enqueueEvent(applicationContext, "FAKE_GPS", JSONObject().apply {
+            put("fakeLat", loc.latitude); put("fakeLng", loc.longitude); put("source", "native")
+        }, loc.latitude, loc.longitude)
     }
 
     /**
-     * Reports a sustained GPS dead zone to the server (company_code + emp_name included).
-     * Cooldown-gated so it fires once on entry, then re-fires every DEAD_ZONE_REPORT_COOLDOWN_MS
-     * while the dead zone persists — duration_seconds keeps growing each report.
-     * ✅ Offline-safe: if there's no network, or the POST fails, the event is saved to disk
-     * and auto-synced later via flushDeadZoneOffline() when connectivity returns.
+     * Records a sustained GPS dead zone (DEAD_ZONE event in the native outbox). Cooldown-gated:
+     * once on entry, then every DEAD_ZONE_REPORT_COOLDOWN_MS while it lasts.
      */
     private fun checkAndReportDeadZone(durationMs: Long) {
         val now = System.currentTimeMillis()
         if (now - lastDeadZoneReportTime < DEAD_ZONE_REPORT_COOLDOWN_MS) return
         lastDeadZoneReportTime = now
 
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val empId = prefString(prefs, "emp_id")
-        val detectedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
-        val record = JSONObject().apply {
-            put("emp_id", empId); put("emp_name", empName); put("company_code", companyCode)
-            put("last_lat", lastLat); put("last_lon", lastLon)
-            put("duration_seconds", durationMs / 1000)
-            put("gps_unavailable", true)
-            put("detected_at", detectedAt)
-        }
-
         android.util.Log.w("LocationMonitor",
             "⚠️ [DEAD ZONE] No usable GPS fix for ${durationMs / 1000}s — reporting to server")
 
-        if (WF_NEW_SERVER) {
-            WfNative.enqueueEvent(applicationContext, "DEAD_ZONE", JSONObject().apply {
-                put("seconds", durationMs / 1000); put("lastLat", lastLat); put("lastLng", lastLon)
-            }, lastLat, lastLon)
-            return
-        }
-
-        if (!isNetworkAvailable()) {
-            saveDeadZoneOffline(record)
-            android.util.Log.d("LocationMonitor",
-                "💾 [DEAD ZONE OFFLINE] No network — saved event to disk")
-            return
-        }
-
-        Thread {
-            try {
-                val conn = (URL(DEAD_ZONE_API).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"; setRequestProperty("Content-Type", "application/json")
-                    doOutput = true; connectTimeout = 10_000; readTimeout = 10_000
-                }
-                OutputStreamWriter(conn.outputStream).use { it.write(record.toString()) }
-                val code = conn.responseCode
-                conn.disconnect()
-                if (code !in 200..299) {
-                    saveDeadZoneOffline(record)
-                    android.util.Log.w("LocationMonitor",
-                        "⚠️ [DEAD ZONE OFFLINE] Server $code — saved event to disk")
-                }
-            } catch (_: Exception) {
-                saveDeadZoneOffline(record)
-                android.util.Log.w("LocationMonitor",
-                    "⚠️ [DEAD ZONE OFFLINE] POST failed — saved event to disk")
-            }
-        }.start()
+        WfNative.enqueueEvent(applicationContext, "DEAD_ZONE", JSONObject().apply {
+            put("seconds", durationMs / 1000); put("lastLat", lastLat); put("lastLng", lastLon)
+        }, lastLat, lastLon)
     }
 
-    /**
-     * Appends one dead-zone event to disk (JSON array file). Safe to call from any thread
-     * that already caught its own exceptions — this function catches its own too.
-     */
-    private fun saveDeadZoneOffline(record: JSONObject) {
-        try {
-            val file  = File(filesDir, DEAD_ZONE_OFFLINE_FILE)
-            val array = if (file.exists() && file.readText().trim().isNotEmpty())
-                JSONArray(file.readText()) else JSONArray()
-            array.put(record)
-            file.writeText(array.toString())
-        } catch (e: Exception) {
-            android.util.Log.e("LocationMonitor", "❌ [DEAD ZONE OFFLINE] save error: ${e.message}")
-        }
-    }
-
-    /**
-     * Called when connectivity returns — resends every saved dead-zone event.
-     * On success the file is cleared; on failure records are re-saved for the next attempt.
-     */
+    /** Dead-zone events saved on disk by an older version move into the outbox, once. */
     private fun flushDeadZoneOffline() {
-        if (WF_NEW_SERVER) {
-            // events saved by an older version → the outbox, once
+        run {
             try {
                 val file = File(filesDir, DEAD_ZONE_OFFLINE_FILE)
                 if (file.exists()) {
@@ -1747,56 +1194,7 @@ class LocationMonitorService : Service() {
             } catch (e: Exception) {
                 android.util.Log.e("LocationMonitor", "❌ [DEAD ZONE] move to outbox failed: ${e.message}")
             }
-            return
         }
-        Thread {
-            try {
-                val file = File(filesDir, DEAD_ZONE_OFFLINE_FILE)
-                if (!file.exists()) return@Thread
-                val content = file.readText().trim()
-                if (content.isEmpty()) { file.delete(); return@Thread }
-                val array = JSONArray(content)
-                if (array.length() == 0) { file.delete(); return@Thread }
-                file.delete()   // clear now — failed sends re-append below
-
-                val stillFailed = mutableListOf<JSONObject>()
-                for (i in 0 until array.length()) {
-                    val record = array.getJSONObject(i)
-                    try {
-                        val conn = (URL(DEAD_ZONE_API).openConnection() as HttpURLConnection).apply {
-                            requestMethod = "POST"; setRequestProperty("Content-Type", "application/json")
-                            doOutput = true; connectTimeout = 10_000; readTimeout = 10_000
-                        }
-                        OutputStreamWriter(conn.outputStream).use { it.write(record.toString()) }
-                        val code = conn.responseCode
-                        conn.disconnect()
-                        if (code !in 200..299) stillFailed.add(record)
-                    } catch (_: Exception) {
-                        stillFailed.add(record)
-                    }
-                }
-
-                if (stillFailed.isNotEmpty()) {
-                    val retryArray = JSONArray()
-                    stillFailed.forEach { retryArray.put(it) }
-                    file.writeText(retryArray.toString())
-                    android.util.Log.w("LocationMonitor",
-                        "⚠️ [DEAD ZONE OFFLINE] ${stillFailed.size} events still failed — kept on disk")
-                } else {
-                    android.util.Log.d("LocationMonitor",
-                        "✅ [DEAD ZONE OFFLINE] Synced ${array.length()} saved event(s)")
-                }
-            } catch (e: Exception) {
-                android.util.Log.e("LocationMonitor", "❌ [DEAD ZONE OFFLINE] flush error: ${e.message}")
-            }
-        }.start()
-    }
-
-    private fun isNetworkAvailable(): Boolean {
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val nw = cm.activeNetwork ?: return false
-        val nc = cm.getNetworkCapabilities(nw) ?: return false
-        return nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     private fun registerNetworkCallback() {
@@ -1811,7 +1209,7 @@ class LocationMonitorService : Service() {
                     handler.post {
                         // ✅ FIX: Trigger bulk post when internet comes back
                         if (!isDestroyed) {
-                            postBulkLocationToApi()
+                            moveLegacyLocationRecords()
                             flushDeadZoneOffline()
                         }
                     }
@@ -2144,25 +1542,6 @@ class LocationMonitorService : Service() {
         val clocked = prefs.getBoolean(KEY_IS_CLOCKED_IN, false)
         val frozen  = prefs.getBoolean(KEY_IS_TIMER_FROZEN, false)
 
-        // ✅ FIX: Save buffer to disk before task is removed
-        val snapshot = synchronized(bulkLocationBuffer) {
-            if (bulkLocationBuffer.isNotEmpty()) {
-                val copy = bulkLocationBuffer.toList()
-                bulkLocationBuffer.clear()
-                copy
-            } else emptyList()
-        }
-        if (snapshot.isNotEmpty()) {
-            saveOfflineBuffer(snapshot)
-            android.util.Log.d("LocationMonitor",
-                "💾 [BULK] onTaskRemoved — persisted ${snapshot.size} records to disk")
-        }
-
-        // ✅ NEW: user swiped the app away → app is now background/killed. Drain
-        // the Flutter SQLite bulk queue promptly instead of waiting for the 30s
-        // loop. Self-guards on foreground + network + concurrency.
-        drainFlutterSqliteBulk("onTaskRemoved")
-
         if (clocked && !frozen) {
             // v10.5 (audit 11): the app's deadline (flutter.wf_auto_clockout_at)
             val deadline = autoClockOutAt(prefs)
@@ -2282,79 +1661,9 @@ class LocationMonitorService : Service() {
         isDestroyed = true
         unregisterShutdownReceiver()
         handler.removeCallbacks(checkRunnable)
-        handler.removeCallbacks(gpsRunnable)
-        httpPostRunnable?.let { handler.removeCallbacks(it) }
         watchdogRunnable?.let { handler.removeCallbacks(it) }
         heartbeatRunnable?.let { handler.removeCallbacks(it) }
-        bulkCaptureRunnable?.let { handler.removeCallbacks(it) }
         bulkPostRunnable?.let { handler.removeCallbacks(it) }
-
-        val clockedForDestroy = try {
-            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getBoolean(KEY_IS_CLOCKED_IN, false)
-        } catch (_: Exception) { false }
-
-        // ✅ FIX #13: onDestroy — synchronous bulk flush before process dies
-        // postBulkLocationToApi() uses Thread{}.start() which gets killed when
-        // onDestroy() returns. We must send synchronously here.
-        val remaining = synchronized(bulkLocationBuffer) {
-            if (bulkLocationBuffer.isNotEmpty()) {
-                val copy = bulkLocationBuffer.toList()
-                bulkLocationBuffer.clear()
-                copy
-            } else emptyList()
-        }
-
-        if (WF_NEW_SERVER) {
-            if (remaining.isNotEmpty()) WfNative.insertLegacyRecords(applicationContext, remaining)
-        } else if (remaining.isNotEmpty()) {
-            if (!clockedForDestroy) {
-                saveOfflineBuffer(remaining)
-                android.util.Log.d("LocationMonitor",
-                    "💾 [BULK] onDestroy — clocked out, saved ${remaining.size} records locally without backend sync")
-            } else if (isNetworkAvailable()) {
-                // ✅ FIX #13: Synchronous HTTP POST — blocks onDestroy until send completes
-                // This is intentional: we MUST NOT return until data is safe
-                try {
-                    val offlineRecords = loadAndClearOfflineBuffer()
-                    val allRecords     = offlineRecords + remaining
-
-                    val jsonArray = JSONArray()
-                    allRecords.forEach { jsonArray.put(it) }
-                    val body = JSONObject().apply { put("records", jsonArray) }.toString()
-
-                    val conn = (URL(BULK_POST_URL).openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        setRequestProperty("Content-Type", "application/json")
-                        setRequestProperty("Accept",       "application/json")
-                        doOutput       = true
-                        connectTimeout = 10000 // shorter timeout on destroy
-                        readTimeout    = 10000
-                    }
-                    OutputStreamWriter(conn.outputStream).use { it.write(body) }
-                    val code = conn.responseCode
-                    conn.disconnect()
-
-                    if (code in 200..299) {
-                        android.util.Log.d("LocationMonitor",
-                            "✅ [BULK] onDestroy — synced ${allRecords.size} records synchronously")
-                    } else {
-                        saveOfflineBuffer(allRecords)
-                        android.util.Log.w("LocationMonitor",
-                            "⚠️ [BULK] onDestroy — server $code — saved ${allRecords.size} to disk")
-                    }
-                } catch (e: Exception) {
-                    saveOfflineBuffer(remaining)
-                    android.util.Log.e("LocationMonitor",
-                        "❌ [BULK] onDestroy sync error: ${e.message} — saved to disk")
-                }
-            } else {
-                // Save to disk for next launch
-                saveOfflineBuffer(remaining)
-                android.util.Log.d("LocationMonitor",
-                    "💾 [BULK] onDestroy — persisted ${remaining.size} records to disk (offline)")
-            }
-        }
 
         // Permission-revoked auto clockout check
         try {
@@ -2388,8 +1697,6 @@ class LocationMonitorService : Service() {
         } catch (e: Exception) {
             android.util.Log.w("LocationMonitor", "unregisterReceiver warning: ${e.message}")
         }
-
-        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
 
         // ✅ FIX: make sure the persistent "Attendance Active" notification never
         // outlives the service (Flutter stopService() → onDestroy path).

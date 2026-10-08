@@ -115,23 +115,13 @@ package com.metaxperts.GPS_Workforce_Monitor
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
 import android.provider.Settings
-import androidx.work.Constraints
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -139,7 +129,6 @@ import java.util.Locale
 class DateTimeChangeReceiver : BroadcastReceiver() {
 
     // ── Configuration ──────────────────────────────────────────────────────
-    private val API_URL        = ""   // v7: old server removed — nothing is sent there (WF_NEW_SERVER / NEW_SERVER_ONLY)
     private val APP_VERSION    = "2.3"
     private val PREFS_NAME     = "FlutterSharedPreferences"
     private val TAG            = "DateTimeChangeReceiver"
@@ -147,7 +136,6 @@ class DateTimeChangeReceiver : BroadcastReceiver() {
     // ── Offline queue config ───────────────────────────────────────────────
     private val PENDING_PREFS  = "DateTimeChangePending"
     private val PENDING_KEY    = "pending_queue"
-    private val SYNC_WORK_NAME = "datetime_pending_sync"
 
     // ── old_time snapshot config ───────────────────────────────────────────
     // Key where the last-known device time is persisted between snapshots.
@@ -211,20 +199,15 @@ class DateTimeChangeReceiver : BroadcastReceiver() {
             return   // nothing else to do for a tick
         }
 
-        val isTimeSet     = (action == "android.intent.action.TIME_SET")
-        val isTimeChanged = (action == Intent.ACTION_TIME_CHANGED)
-        val isDateChanged = (action == "android.intent.action.DATE_CHANGED")
-
-        if (!isTimeSet && !isTimeChanged && !isDateChanged) {
-            android.util.Log.d(TAG, "ℹ️ Action '$action' is not a date/time change — ignoring")
-            return
-        }
-
-        val changeType = when {
-            isTimeSet     -> "TIME_SET"
-            isTimeChanged -> "TIME_CHANGED"
-            isDateChanged -> "DATE_CHANGED"
-            else          -> return
+        // v10.10 (audit): TIME_SET (Intent.ACTION_TIME_CHANGED has this same value) and
+        // TIMEZONE_CHANGED. DATE_CHANGED is not delivered to manifest receivers on Android 8+.
+        val changeType = when (action) {
+            Intent.ACTION_TIME_CHANGED     -> "TIME_SET"
+            Intent.ACTION_TIMEZONE_CHANGED -> "TIMEZONE_CHANGED"
+            else -> {
+                android.util.Log.d(TAG, "ℹ️ Action '$action' is not a date/time change — ignoring")
+                return
+            }
         }
 
         android.util.Log.d(TAG, "🕐 [$changeType] Device date/time was manually changed by user")
@@ -375,109 +358,25 @@ class DateTimeChangeReceiver : BroadcastReceiver() {
 
         android.util.Log.d(TAG, "📦 [$changeType] Payload built → $payload")
 
-        // v10.5 (audit MEDIUM): goAsync keeps the receiver alive until the thread is done (Android may
-        // kill the process right after onReceive returns otherwise)
-        val pending = goAsync()
-        Thread {
-          try {
-            android.util.Log.d(TAG, "🧵 [$changeType] Background thread started")
-
-            // Always pre-flush any older pending payloads first (safety net)
-            flushPendingPayloads(context, changeType)
-
-            if (isNetworkAvailable(context)) {
-                android.util.Log.d(TAG, "🌐 [$changeType] Online — posting to API")
-                val success = WfNative.queueTimeChange(context, payload)   // new server: POST /events via the Dart client
-                if (!success) {
-                    android.util.Log.w(TAG, "⚠️ [$changeType] Post failed — saving to offline queue, WorkManager will retry")
-                    savePendingPayload(context, payload, changeType)
-                }
-            } else {
-                android.util.Log.w(TAG, "📴 [$changeType] Offline — saving to queue, WorkManager will post when online")
-                savePendingPayload(context, payload, changeType)
-            }
-          } finally {
-            pending.finish()
-          }
-        }.start()
+        // v10.10 (audit): the event goes into the native outbox (a local file write), which the app
+        // and the background sender deliver to POST /events. Records left in the old pending queue by
+        // an earlier version are moved over first. No network work happens here.
+        movePendingPayloads(context, changeType)
+        WfNative.queueTimeChange(context, payload)
     }
 
-    // ══════════════════════════════════════════════════════════════════════════
-    // Offline Queue Helpers
-    // ══════════════════════════════════════════════════════════════════════════
-
-    private fun savePendingPayload(context: Context, jsonPayload: String, changeType: String) {
-        try {
-            val pendingPrefs = context.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE)
-            val existing     = pendingPrefs.getString(PENDING_KEY, "[]") ?: "[]"
-            val arr          = try { JSONArray(existing) } catch (_: Exception) { JSONArray() }
-            arr.put(JSONObject(jsonPayload))
-            pendingPrefs.edit().putString(PENDING_KEY, arr.toString()).apply()
-            android.util.Log.d(TAG, "💾 [$changeType] Saved to offline queue — total pending: ${arr.length()}")
-        } catch (e: Exception) {
-            android.util.Log.e(TAG, "❌ [$changeType] Failed to save pending payload: ${e.message}")
-        }
-        // Schedule WorkManager — runs when NETWORK_CONNECTED, survives app kill
-        scheduleWorkManagerSync(context, changeType)
-    }
-
-    private fun scheduleWorkManagerSync(context: Context, changeType: String) {
-        try {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-
-            val syncWork = OneTimeWorkRequestBuilder<PendingSyncWorker>()
-                .setConstraints(constraints)
-                .build()
-
-            WorkManager.getInstance(context.applicationContext)
-                .enqueueUniqueWork(SYNC_WORK_NAME, ExistingWorkPolicy.KEEP, syncWork)
-
-            android.util.Log.d(TAG, "📅 [$changeType] WorkManager job scheduled — will run when online")
-        } catch (e: Exception) {
-            android.util.Log.e(TAG, "❌ [$changeType] Failed to schedule WorkManager job: ${e.message}")
-        }
-    }
-
-    private fun flushPendingPayloads(context: Context, changeType: String) {
-        if (!isNetworkAvailable(context)) {
-            android.util.Log.d(TAG, "📴 [$changeType] Offline — skipping pre-flush")
-            return
-        }
+    /** Moves payloads saved by older versions (offline queue) into the native outbox. */
+    private fun movePendingPayloads(context: Context, changeType: String) {
         val pendingPrefs = context.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE)
         val raw          = pendingPrefs.getString(PENDING_KEY, "[]") ?: "[]"
-        val arr          = try { JSONArray(raw) } catch (e: Exception) { return }
-
+        val arr          = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
         if (arr.length() == 0) return
-
-        android.util.Log.d(TAG, "📤 [$changeType] Pre-flushing ${arr.length()} pending payload(s)")
-        val remaining = JSONArray()
         for (i in 0 until arr.length()) {
             val item = arr.optJSONObject(i) ?: continue
-            val ct   = item.optString("change_type", "PENDING")
-            if (!WfNative.queueTimeChange(context, item.toString())) remaining.put(item)
+            WfNative.queueTimeChange(context, item.toString())
         }
-        pendingPrefs.edit().putString(PENDING_KEY, remaining.toString()).apply()
-        android.util.Log.d(TAG, "✅ [$changeType] Pre-flush done — sent=${arr.length() - remaining.length()}  still_pending=${remaining.length()}")
-    }
-
-    private fun isNetworkAvailable(context: Context): Boolean {
-        return try {
-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val network = cm.activeNetwork ?: return false
-                val caps    = cm.getNetworkCapabilities(network) ?: return false
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            } else {
-                @Suppress("DEPRECATION")
-                cm.activeNetworkInfo?.isConnected == true
-            }
-        } catch (e: Exception) {
-            android.util.Log.w(TAG, "⚠️ isNetworkAvailable check failed: ${e.message}")
-            false
-        }
+        pendingPrefs.edit().putString(PENDING_KEY, "[]").apply()
+        android.util.Log.d(TAG, "✅ [$changeType] moved ${arr.length()} older saved change(s) to the outbox")
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -521,41 +420,6 @@ class DateTimeChangeReceiver : BroadcastReceiver() {
         } catch (e: Exception) {
             android.util.Log.e(TAG, "❌ [$changeType] Failed to parse cached_employees JSON: ${e.message}")
             ""
-        }
-    }
-
-    private fun postToApi(jsonPayload: String, changeType: String): Boolean {
-        return try {
-            android.util.Log.d(TAG, "📡 [$changeType] Opening connection → $API_URL")
-
-            val conn = (URL(API_URL).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Accept",       "application/json")
-                doOutput        = true
-                connectTimeout  = 15_000
-                readTimeout     = 15_000
-            }
-
-            android.util.Log.d(TAG, "📤 [$changeType] Writing payload to output stream...")
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonPayload) }
-
-            val responseCode = conn.responseCode
-            val responseMsg  = try { conn.responseMessage } catch (_: Exception) { "" }
-            conn.disconnect()
-
-            android.util.Log.d(TAG, "📥 [$changeType] Response → HTTP $responseCode '$responseMsg'")
-
-            if (responseCode in 200..299) {
-                android.util.Log.d(TAG, "✅ [$changeType] API post success — HTTP $responseCode $responseMsg")
-                true
-            } else {
-                android.util.Log.w(TAG, "⚠️ [$changeType] API returned non-2xx → HTTP $responseCode $responseMsg")
-                false
-            }
-        } catch (e: Exception) {
-            android.util.Log.e(TAG, "❌ [$changeType] Network error: ${e.message}")
-            false
         }
     }
 
@@ -619,7 +483,6 @@ class PendingSyncWorker(
     params: WorkerParameters
 ) : Worker(context, params) {
 
-    private val API_URL       = ""   // v7: old server removed — nothing is sent there (WF_NEW_SERVER / NEW_SERVER_ONLY)
     private val PENDING_PREFS = "DateTimeChangePending"
     private val PENDING_KEY   = "pending_queue"
     private val TAG           = "PendingSyncWorker"
@@ -663,27 +526,6 @@ class PendingSyncWorker(
         } catch (e: Exception) {
             android.util.Log.e(TAG, "❌ WorkManager exception: ${e.message}")
             Result.retry()
-        }
-    }
-
-    private fun postToApi(jsonPayload: String, changeType: String): Boolean {
-        return try {
-            val conn = (URL(API_URL).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Accept",       "application/json")
-                doOutput       = true
-                connectTimeout = 15_000
-                readTimeout    = 15_000
-            }
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonPayload) }
-            val code = conn.responseCode
-            conn.disconnect()
-            android.util.Log.d(TAG, "📥 [$changeType] HTTP $code")
-            code in 200..299
-        } catch (e: Exception) {
-            android.util.Log.e(TAG, "❌ [$changeType] ${e.message}")
-            false
         }
     }
 }

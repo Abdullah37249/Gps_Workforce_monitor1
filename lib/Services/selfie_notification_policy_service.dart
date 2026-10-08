@@ -1467,8 +1467,8 @@ class SelfieNotificationPolicyService extends GetxService {
       } else {
         debugPrint('');
         debugPrint('❌ [$_TAG] [SELFIE POST] ===== FAILED — status ${response.statusCode} =====');
-        debugPrint('❌ [$_TAG] Check: Is the endpoint correct? Is Oracle ORDS running?');
-        debugPrint('❌ [$_TAG] Is field name "selfie_image" matching the ORDS handler parameter?');
+        debugPrint('❌ [$_TAG] Check: is the server reachable?');
+        debugPrint('❌ [$_TAG] Check the upload field names against the API contract.');
         debugPrint('');
         debugPrint('══════════════════════════════════════════════════════');
         debugPrint('📤 [$_TAG] [SELFIE POST] ===== END =====');
