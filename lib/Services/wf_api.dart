@@ -403,7 +403,11 @@ class WfApi {
 
   static Future<List<Map<String, dynamic>>> _mapLegacyEvent(
       String type, Map<String, dynamic> b, String seed) async {
+    // v10.10: the exact instant saved with the record wins over its local wall-clock text — a
+    // local time written before a time-zone change was read in the new zone (12.5 h off).
+    final savedAt = atUtcOf(b);
     DateTime? at(List<String> keys) {
+      if (savedAt != null) return savedAt;
       for (final k in keys) {
         final v = b[k];
         if (v != null && v.toString().trim().isNotEmpty) {
