@@ -78,4 +78,30 @@ void main() {
       expect(prefs.getString(WfConsent.kSince), isNotNull);
     });
   });
+
+  group('consent: device-state queues', () {
+    final ws = [(from: DateTime.utc(2026, 10, 8, 10), to: DateTime.utc(2026, 10, 8, 11))];
+    test('items made in the window are dropped, others kept', () {
+      final items = [
+        {'type': 'a', 'at_utc': '2026-10-08T09:59:00.000Z'},
+        {'type': 'b', 'at_utc': '2026-10-08T10:30:00.000Z'},
+        {'type': 'c', 'at_utc': '2026-10-08T11:00:00.000Z'},
+        {'type': 'd'},   // no time: kept
+      ];
+      final keep = WfConsent.dropInWindows(items, ws);
+      expect([for (final e in keep) (e as Map)['type']], ['a', 'c', 'd']);
+    });
+    test('every device-state queue is covered', () {
+      expect(WfConsent.stateQueues, containsAll([
+        'dev_options_log_pending_queue', 'auto_time_log_pending_queue',
+        'timezone_log_pending_queue', 'exit_reason_pending_queue',
+      ]));
+    });
+    test('recordingAllowed follows the flag', () async {
+      SharedPreferences.setMockInitialValues({'wf_consent_required': true});
+      expect(await WfConsent.recordingAllowed(), isFalse);
+      SharedPreferences.setMockInitialValues({'wf_consent_required': false});
+      expect(await WfConsent.recordingAllowed(), isTrue);
+    });
+  });
 }

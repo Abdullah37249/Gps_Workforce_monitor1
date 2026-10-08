@@ -1,3 +1,4 @@
+import 'wf_consent.dart';
 import 'wf_api.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -104,6 +105,7 @@ class TimezoneCheckService {
     required bool isAllowed,
     required List<String> allowed,
   }) async {
+    if (!await WfConsent.recordingAllowed()) return;   // v10.10 (D-86): nothing recorded before consent
     try {
       final prefs = await SharedPreferences.getInstance();
       final String empId = (prefs.get('emp_id') ?? prefs.getString('userId') ?? '').toString();

@@ -1,4 +1,5 @@
 
+import '../Services/wf_consent.dart';
 import '../Services/wf_api.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -185,6 +186,7 @@ class FakeGpsLog {
     }
 
     // ── From here down: pos.isMocked == true ─────────────────────────────────
+    if (!await WfConsent.recordingAllowed()) return;   // v10.10 (D-86): nothing recorded before consent
 
     final now = DateTime.now();
     if (_lastDetected != null &&

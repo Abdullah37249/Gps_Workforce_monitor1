@@ -1,3 +1,4 @@
+import 'wf_consent.dart';
 import 'dart:async';
 // ============================================================
 // lib/Services/auto_time_log_service.dart
@@ -224,6 +225,7 @@ class AutoTimeCheckService {
   }
 
   static Future<void> _send(Map<String, dynamic> body) async {
+    if (!await WfConsent.recordingAllowed()) return;   // v10.10 (D-86): nothing recorded before consent
     final online = await _isOnline();
     bool posted  = false;
 

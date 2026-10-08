@@ -1,3 +1,4 @@
+import 'wf_consent.dart';
 import 'package:flutter/foundation.dart';
 import 'wf_api.dart';
 import 'dart:convert';
@@ -51,6 +52,11 @@ class ExitReasonService {
           prefs.getString('emp_id') ??
           '';
       if (empId.isEmpty) return; // not logged in yet — retry next launch
+      // v10.10 (D-86): a stop while consent was outstanding is not recorded (marker advanced)
+      if (!WfConsent.allowed(prefs)) {
+        await prefs.setInt(_prefLastReportedTs, ts);
+        return;
+      }
 
       final bool isForceStop = latest['isForceStop'] == true;
       final bool isSystemKill = latest['isSystemKill'] == true;

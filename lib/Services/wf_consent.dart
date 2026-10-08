@@ -34,6 +34,16 @@ class WfConsent {
   /// allowed so an install from before this rule keeps tracking; sign-in sets the flag.
   static bool allowed(SharedPreferences prefs) => !(prefs.getBool(kRequired) ?? false);
 
+  /// [allowed], reading the stored flag (for producers without prefs at hand).
+  static Future<bool> recordingAllowed() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return allowed(prefs);
+    } catch (_) {
+      return true;
+    }
+  }
+
   /// Consent is (again) missing: stop recording from now on.
   static Future<void> markRequired([SharedPreferences? p]) async {
     final prefs = p ?? await SharedPreferences.getInstance();
@@ -85,6 +95,22 @@ class WfConsent {
     return ws.any((w) => !u.isBefore(w.from) && u.isBefore(w.to));
   }
 
+  /// Device-state queues (JSON lists in prefs) — developer options, auto time, time zone, app stops.
+  static const List<String> stateQueues = [
+    'dev_options_log_pending_queue',
+    'auto_time_log_pending_queue',
+    'timezone_log_pending_queue',
+    'exit_reason_pending_queue',
+  ];
+
+  /// Pure: [items] without those whose `at_utc` falls in [ws] (items without a time are kept).
+  static List<dynamic> dropInWindows(List<dynamic> items, List<({DateTime from, DateTime to})> ws) => [
+        for (final e in items)
+          if (!(e is Map && DateTime.tryParse('${e['at_utc'] ?? ''}') != null &&
+              inWindows(DateTime.parse('${e['at_utc']}'), ws)))
+            e,
+      ];
+
   /// Drops waiting location points and kept events recorded in [from, to).
   static Future<void> purge(DateTime from, DateTime to) async {
     final ws = [(from: from.toUtc(), to: to.toUtc())];
@@ -111,6 +137,35 @@ class WfConsent {
         keep.add(s);
       }
       if (events > 0) await prefs.setStringList(WfApi.kEventQueue, keep);
+    } catch (_) {}
+    // device-state queues kept as JSON lists in prefs (each item carries at_utc)
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final k in stateQueues) {
+        final raw = prefs.getString(k);
+        if (raw == null || raw.isEmpty) continue;
+        final list = jsonDecode(raw);
+        if (list is! List) continue;
+        final keep = dropInWindows(list, ws);
+        if (keep.length != list.length) {
+          events += list.length - keep.length;
+          await prefs.setString(k, jsonEncode(keep));
+        }
+      }
+    } catch (_) {}
+    // battery and fake-GPS records waiting in SQLite
+    try {
+      final db = await DBHelper().database;
+      final f = from.toUtc().toIso8601String(), t = to.toUtc().toIso8601String();
+      events += await db.delete(DBHelper.batteryEventsTable, where: 'synced = 0 AND at_utc >= ? AND at_utc < ?', whereArgs: [f, t]);
+      final fakes = await db.query(DBHelper.fakeGpsTable, columns: ['id', 'detected_at'], where: 'posted = 0');
+      final ids = [
+        for (final r in fakes)
+          if (DateTime.tryParse('${r['detected_at']}') != null && inWindows(DateTime.parse('${r['detected_at']}'), ws)) r['id'] as int,
+      ];
+      if (ids.isNotEmpty) {
+        events += await db.delete(DBHelper.fakeGpsTable, where: 'id IN (${ids.map((_) => '?').join(',')})', whereArgs: ids);
+      }
     } catch (_) {}
     if (points > 0) {
       await WfRefused.add(stream: 'Location', what: '$points point(s)', message: 'made before consent');

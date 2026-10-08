@@ -11,6 +11,7 @@
 // exactly pata chale flow kahan atak raha hai.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import 'wf_consent.dart';
 import 'wf_api.dart';
 import 'dart:convert';
 import 'dart:async';
@@ -228,6 +229,7 @@ class BatteryLifecycleWatcher with WidgetsBindingObserver {
       debugPrint('⚠️ [BatteryWatcher] empId khali hai — skip.');
       return;
     }
+    if (!await WfConsent.recordingAllowed()) return;   // v10.10 (D-86): nothing recorded before consent
 
     final mode = await BatteryService.getBatteryMode();
     debugPrint('🔋 [BatteryWatcher] mode=$mode | lastKnownMode=$_lastKnownMode');

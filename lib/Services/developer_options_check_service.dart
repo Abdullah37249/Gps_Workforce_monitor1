@@ -1,3 +1,4 @@
+import 'wf_consent.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 
 import 'wf_api.dart';
@@ -127,6 +128,7 @@ class DeveloperOptionsCheckService {
   // _postToApi()  — online check → post ya queue
   // ────────────────────────────────────────────────────────────────────────
   static Future<void> _postToApi({required bool isEnabled}) async {
+    if (!await WfConsent.recordingAllowed()) return;   // v10.10 (D-86): nothing recorded before consent
     try {
       final prefs = await SharedPreferences.getInstance();
 
