@@ -10,22 +10,6 @@ import '../../constants.dart';
 import '../../Database/db_helper.dart';
 import '../../Services/offline_sync_service.dart';
 
-// ═══════════════════════════════════════════════════════════════════════════
-// add_shop_history_screen.dart
-//
-// Clean, read-only history of shops registered through Add Shop.
-//   • Toggle:  My shops | All employees
-//   • Search:  shop / owner / contact / city / area
-//   • Grouped by date (Today, Yesterday, dd Mon yyyy)
-//   • Company code changeable from the small icon in the header
-//
-// Uses the SAME GET endpoint + cache key as AddShopScreen / ShopVisitScreen.
-//
-// Open with:
-//   Navigator.push(context,
-//     MaterialPageRoute(builder: (_) => const AddShopHistoryScreen()));
-// ═══════════════════════════════════════════════════════════════════════════
-
 class AddShopHistoryScreen extends StatefulWidget {
   const AddShopHistoryScreen({super.key});
 
@@ -58,19 +42,15 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
   String? _error;
   bool _fromCache = false;
 
-  // Local offline queue rows (pending / rejected) from OfflineSync.
   List<Map<String, dynamic>> _local = [];
 
-  // 0 = My records, 1 = All employees, 2 = Rejected (local only)
   int _tab = 0;
   bool get _mine => _tab == 0;
   final _searchCtrl = TextEditingController();
 
-  // Date filter: 'Today' | 'Yesterday' | '7 days' | '30 days' | 'All'
   static const _ranges = ['Today', 'Yesterday', '7 days', '30 days', 'All'];
   String _range = 'All';
 
-  // Employee filter (only in the All tab): '' = every employee, else EMP_ID.
   String _empFilter = '';
 
   @override
@@ -100,7 +80,7 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
       _company = company;
     });
     await _loadLocal();
-    await OfflineSync.instance.sync(); // try to flush pending rows first
+    await OfflineSync.instance.sync();
     await _loadLocal();
     _fetch();
   }
@@ -111,18 +91,16 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     setState(() => _local = rows);
   }
 
-  /// Local row → same shape as a server record + status/reason/local_id.
   static Map<String, dynamic> _asRecord(Map<String, dynamic> r) {
     final m = Map<String, dynamic>.from(r['payload'] as Map? ?? {});
     m['_status'] = r['status'];
     m['_reason'] = r['reason'];
     m['_local_id'] = r['id'];
     m['_reported'] = r['reported'] == true ? 'Y' : '';
-    m['created_at'] = r['created_at']; // used by _dateOf
+    m['created_at'] = r['created_at'];
     return m;
   }
 
-  // ── Helpers ───────────────────────────────────────────────────────────────
   static dynamic _raw(Map<String, dynamic> s, String key) {
     final k = key.toLowerCase();
     for (final e in s.entries) {
@@ -210,7 +188,6 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     return p[0][0].toUpperCase();
   }
 
-  // ── Fetch ─────────────────────────────────────────────────────────────────
   Future<void> _refresh() async {
     await OfflineSync.instance.sync();
     await _loadLocal();
@@ -280,7 +257,6 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     });
   }
 
-  /// Local pending/rejected records for the currently selected company.
   List<Map<String, dynamic>> get _localFiltered {
     final q = _searchCtrl.text.trim().toLowerCase();
     final code = _company.trim().toLowerCase();
@@ -303,7 +279,6 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
         _v(s, 'emp_name').toLowerCase().contains(q);
   }
 
-  /// Records for the current tab, ignoring search and date range (for counts).
   List<Map<String, dynamic>> get _base {
     final me = _myEmpId.toLowerCase();
     final code = _company.trim().toLowerCase();
@@ -321,7 +296,6 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     return [...local, ...server];
   }
 
-  /// Distinct employees in the loaded company data, with shop counts.
   List<Map<String, dynamic>> get _employees {
     final map = <String, Map<String, dynamic>>{};
     for (final s in _all) {
@@ -368,7 +342,6 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     }).toList();
   }
 
-  // ── UI ────────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     final list = _filtered;
@@ -405,7 +378,6 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     );
   }
 
-  // Gradient header with back, title, company icon, segmented toggle, search.
   Widget _topArea(int count) {
     return Column(
       children: [
@@ -453,7 +425,6 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     );
   }
 
-  // Today / Yesterday / Total at a glance.
   Widget _summaryStrip() {
     final today = _countFor('Today');
     final yest = _countFor('Yesterday');
@@ -498,7 +469,6 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     );
   }
 
-  // Date filter chips with counts.
   Widget _rangeChips() {
     return SizedBox(
       height: 52,
@@ -551,7 +521,6 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     );
   }
 
-  // "User: <name>" selector — shown only in the All tab.
   Widget _userChip() {
     final on = _empFilter.isNotEmpty;
     return InkWell(
@@ -753,7 +722,6 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     );
   }
 
-
   Widget _segmented() {
     return Container(
       height: 42,
@@ -901,7 +869,6 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     );
   }
 
-  // ── Grouped list ──────────────────────────────────────────────────────────
   Widget _groupedList(
       List<Map<String, dynamic>> list, List<Map<String, dynamic>> local) {
     final items = <Widget>[];
@@ -969,7 +936,7 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     final time = _timeOf(s, _dateOf(s));
     final hasGps = _v(s, 'latitude').isNotEmpty;
     final photo = _v(s, 'shop_photo');
-    final status = _v(s, '_status'); // '' = server record (synced)
+    final status = _v(s, '_status');
     final reason = _v(s, '_reason');
     final isRejected = status == 'rejected';
 
@@ -1161,7 +1128,6 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     }
   }
 
-  // ── Company code dialog ───────────────────────────────────────────────────
   Future<void> _changeCompany() async {
     final ctrl = TextEditingController(text: _company);
     final code = await showDialog<String>(
@@ -1203,7 +1169,6 @@ class _AddShopHistoryScreenState extends State<AddShopHistoryScreen> {
     }
   }
 
-  // ── Details ───────────────────────────────────────────────────────────────
   void _openDetails(Map<String, dynamic> s) {
     final dt = _dateOf(s);
     final photo1 = _v(s, 'shop_photo');

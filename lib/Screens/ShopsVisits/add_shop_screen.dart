@@ -18,31 +18,6 @@ import '../../constants.dart';
 import '../../Database/db_helper.dart';
 import 'add_shop_history_screen.dart';
 
-
-// ═══════════════════════════════════════════════════════════════════════════
-// add_shop_screen.dart
-//
-// Shown only when the company's SHOP_VISIT flag is 'Y'
-// (LoginViewModel.isShopVisitEnabled → navbar filter).
-//
-// Registers a new shop into the ADD_SHOP table via ORDS. Posts ALL columns:
-//   emp_id, emp_name, company_code        → auto-filled from the logged-in user
-//   shop_name, shop_type, owner_name,
-//   contact_number, city, address, notes  → form fields
-//   whatsapp_number, cnic, date_of_birth,
-//   area                                  → form fields
-//   latitude, longitude                   → GPS "Capture Location"
-//   shop_photo, shopkeeper_photo          → camera/gallery (base64 BLOB)
-//   shop_id                               → auto-generated
-//   created_date, created_time            → left to DB defaults (SYSDATE)
-//
-// ⚠️ REQUIRES in pubspec.yaml (add if not already present):
-//     image_picker: ^1.0.0
-//     geolocator:   ^10.0.0
-//
-// No existing app logic is touched by this screen.
-// ═══════════════════════════════════════════════════════════════════════════
-
 class AddShopScreen extends StatefulWidget {
   final int currentIndex;
   final int chatBadgeCount;
@@ -60,8 +35,6 @@ class AddShopScreen extends StatefulWidget {
 }
 
 class _AddShopScreenState extends State<AddShopScreen> {
-  // ── Brand tokens (matched to AppBottomNavBar) ──────────────────────────────
-  // ── Theme (mapped to AppColors — same palette as actions_screen) ───────────
   static const _brand      = AppColors.cyan;
   static const _brandDark  = AppColors.primaryDark;
   static const _ink        = AppColors.textPrimary;
@@ -70,11 +43,9 @@ class _AddShopScreenState extends State<AddShopScreen> {
   static const _divider    = AppColors.divider;
   static const _danger     = AppColors.error;
 
-  // ⚠️ SET THIS to your ORDS POST endpoint for the ADD_SHOP table.
   static const String _addShopPostUrl =
       'http://oracle.metaxperts.net/ords/gps_workforce/gpsaddshop/post';
 
-  // GET endpoint for the CITY list (SR_NO, CITY ordered by SR_NO).
   static const String _cityGetUrl =
       'http://oracle.metaxperts.net/ords/gps_workforce/city/get/';
   static const String _cityCacheKey = 'gps_cities_v1';
@@ -92,14 +63,12 @@ class _AddShopScreenState extends State<AddShopScreen> {
   final _formKey = GlobalKey<FormState>();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  // Shop
   final _shopNameCtrl = TextEditingController();
   final _ownerCtrl    = TextEditingController();
   final _contactCtrl  = TextEditingController();
   final _whatsappCtrl = TextEditingController();
   final _cnicCtrl     = TextEditingController();
   final _dobCtrl      = TextEditingController();
-  // Location
   final _cityCtrl     = TextEditingController();
   final _areaCtrl     = TextEditingController();
   final _addressCtrl  = TextEditingController();
@@ -107,22 +76,17 @@ class _AddShopScreenState extends State<AddShopScreen> {
 
   String _shopType = _shopTypes.first;
 
-  // Cities loaded from API (kept as plain strings; _cityCtrl still holds
-  // the chosen value so the Save logic is completely unchanged).
   List<String> _cities = [];
   bool _loadingCities = false;
 
-  // Auto-filled (read-only)
   String _empId = '';
   String _empName = '';
   String _companyCode = '';
 
-  // GPS
   double? _latitude;
   double? _longitude;
   bool _locating = false;
 
-  // Photos (base64)
   final ImagePicker _picker = ImagePicker();
   String? _shopPhotoB64;
   String? _shopkeeperPhotoB64;
@@ -133,8 +97,8 @@ class _AddShopScreenState extends State<AddShopScreen> {
   void initState() {
     super.initState();
     _loadUser();
-    _fetchCities(); // load city list (cache first, then network)
-    OfflineSync.instance.sync(); // flush any pending offline records
+    _fetchCities();
+    OfflineSync.instance.sync();
   }
 
   Future<void> _loadUser() async {
@@ -154,11 +118,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
     });
   }
 
-  // ── Fetch cities from API ──────────────────────────────────────────────────
-  // Loads the cached list first (instant / offline-friendly), then refreshes
-  // from the ORDS endpoint. Handles ORDS shapes: {items:[...]}, {data:[...]}
-  // or a plain list, and follows "next" pagination links so the full list
-  // (not just the first page) is loaded. Keys may be CITY/city.
   Future<void> _loadCachedCities() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -170,16 +129,14 @@ class _AddShopScreenState extends State<AddShopScreen> {
         if (!mounted) return;
         setState(() => _cities = cities);
       }
-    } catch (_) {/* ignore cache errors */}
+    } catch (_) { }
   }
 
   Future<void> _fetchCities() async {
-    // 1) Cached first.
     await _loadCachedCities();
 
     setState(() => _loadingCities = _cities.isEmpty);
 
-    // 2) Refresh from server; keep cache if offline.
     try {
       final seen = <String>{};
       final collected = <String>[];
@@ -214,7 +171,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
           }
         }
 
-        // Follow ORDS pagination ("next" link) if present.
         nextUrl = null;
         if (body is Map && body['links'] is List) {
           for (final l in (body['links'] as List)) {
@@ -238,12 +194,10 @@ class _AddShopScreenState extends State<AddShopScreen> {
         if (mounted) setState(() => _loadingCities = false);
       }
     } catch (_) {
-      // Offline / server error → keep whatever cache we already have.
       if (mounted) setState(() => _loadingCities = false);
     }
   }
 
-  // ── Professional searchable city picker (bottom sheet) ─────────────────────
   Future<void> _openCityPicker() async {
     if (_cities.isEmpty && _loadingCities) {
       _snack('Loading cities… please wait');
@@ -271,7 +225,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
             if (q.isEmpty) {
               filtered = _cities;
             } else {
-              // Rank: startsWith matches first, then contains — feels smarter.
               final starts = <String>[];
               final contains = <String>[];
               for (final c in _cities) {
@@ -328,7 +281,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
                           ],
                         ),
                       ),
-                      // Search box
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
                         child: TextField(
@@ -494,7 +446,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
   );
   }
 
-  // ── GPS ────────────────────────────────────────────────────────────────
   Future<void> _captureLocation() async {
     setState(() => _locating = true);
     try {
@@ -526,7 +477,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
     }
   }
 
-  // ── Photos ───────────────────────────────────────────────────────────────
   Future<void> _pickPhoto({required bool isShop}) async {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
@@ -585,7 +535,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
     }
   }
 
-  // ── Save (POST all columns) ────────────────────────────────────────────────
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) {
       _snack('Please fill all required fields.', error: true);
@@ -600,9 +549,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
     HapticFeedback.lightImpact();
     setState(() => _saving = true);
 
-    // ── Duplicate check (uses the same GET API as Shop Visit) ────────────────
-    // Blocks save when a shop with the SAME shop name + owner name + contact
-    // number already exists, OR when the SAME CNIC already exists.
     try {
       final dup = await _findDuplicateShop();
       if (dup != null) {
@@ -611,7 +557,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
         return;
       }
     } catch (e) {
-      // If the check itself fails unexpectedly, do not block the user.
       debugPrint('[AddShop] duplicate check failed: $e');
     }
 
@@ -659,8 +604,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
     }
   }
 
-  // ── Duplicate detection helpers ───────────────────────────────────────────
-  // Same GET endpoint and cache key used by ShopVisitScreen.
   static const String _shopsCacheKey = 'gps_shops_v1';
   static String _shopsGetUrl(String companyCode) =>
       'http://oracle.metaxperts.net/ords/gps_workforce/gpsaddshop/shops'
@@ -691,9 +634,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
         .cast<Map<String, dynamic>>();
   }
 
-  /// Fetches ALL existing shops (server first, following ORDS pagination;
-  /// cached list if offline) and returns an error message if the shop being
-  /// added already exists.
   Future<String?> _findDuplicateShop() async {
     var shops = <Map<String, dynamic>>[];
     final prefs = await SharedPreferences.getInstance();
@@ -726,7 +666,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
           await prefs.setString(_shopsCacheKey, jsonEncode(shops));
         }
       } catch (_) {
-        // offline → fall back to cache below
       }
     }
 
@@ -756,7 +695,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
       final sContact = _digits(_shopVal(s, 'contact_number'));
       final sCnic    = _digits(_shopVal(s, 'cnic'));
 
-      // Rule 1: same CNIC (only when a CNIC was entered).
       if (cnic.isNotEmpty && sCnic == cnic) {
         debugPrint('[AddShop] duplicate by CNIC → ${_shopVal(s, 'shop_id')}');
         return 'Duplicate CNIC ${_cnicCtrl.text.trim()} — already registered '
@@ -765,7 +703,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
             '${(_shopVal(s, 'city') ?? '—').toString()}). '
             'Use Shop Visit for this shop or enter a different CNIC.';
       }
-      // Rule 2: same contact number.
       if (contact.isNotEmpty && sContact == contact) {
         debugPrint('[AddShop] duplicate by contact → ${_shopVal(s, 'shop_id')}');
         return 'Duplicate contact ${_contactCtrl.text.trim()} — already used by '
@@ -774,7 +711,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
             '${(_shopVal(s, 'city') ?? '—').toString()}). '
             'Check the number or open that shop in Shop Visit.';
       }
-      // Rule 3: same shop name.
       if (name.isNotEmpty && sName == name) {
         debugPrint('[AddShop] duplicate by shop name → ${_shopVal(s, 'shop_id')}');
         return 'Duplicate shop name — "${_shopNameCtrl.text.trim()}" is already '
@@ -808,7 +744,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
     });
   }
 
-  // ── UI ─────────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -892,7 +827,7 @@ class _AddShopScreenState extends State<AddShopScreen> {
                           formatters: [_PhoneNumberFormatter()],
                           validatorOverride: (v) {
                             final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
-                            if (digits.isEmpty) return null; // optional
+                            if (digits.isEmpty) return null;
                             if (digits.length != 11) return 'Enter a valid 11-digit number';
                             return null;
                           },
@@ -906,7 +841,7 @@ class _AddShopScreenState extends State<AddShopScreen> {
                           formatters: [_CnicFormatter()],
                           validatorOverride: (v) {
                             final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
-                            if (digits.isEmpty) return null; // optional
+                            if (digits.isEmpty) return null;
                             if (digits.length != 13) return 'Enter a valid 13-digit CNIC';
                             return null;
                           },
@@ -1239,9 +1174,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
     );
   }
 
-  // Tappable, searchable City selector. Keeps required validation working
-  // through the form (same behaviour as the old text field) by wrapping the
-  // box in a FormField. The chosen value still lives in _cityCtrl.
   Widget _cityField() {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
@@ -1262,7 +1194,7 @@ class _AddShopScreenState extends State<AddShopScreen> {
                 onTap: () async {
                   FocusScope.of(context).unfocus();
                   await _openCityPicker();
-                  state.didChange(_cityCtrl.text); // clears error once picked
+                  state.didChange(_cityCtrl.text);
                 },
                 child: Container(
                   padding:
@@ -1542,8 +1474,6 @@ class _AddShopScreenState extends State<AddShopScreen> {
   }
 }
 
-// ── Input formatters ────────────────────────────────────────────────────────
-// Phone / Contact / WhatsApp: max 11 digits, auto-dash as 0300-1234567
 class _PhoneNumberFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
@@ -1552,7 +1482,7 @@ class _PhoneNumberFormatter extends TextInputFormatter {
     if (digits.length > 11) digits = digits.substring(0, 11);
     final buf = StringBuffer();
     for (int i = 0; i < digits.length; i++) {
-      if (i == 4) buf.write('-'); // after first 4 digits
+      if (i == 4) buf.write('-');
       buf.write(digits[i]);
     }
     final text = buf.toString();
@@ -1563,7 +1493,6 @@ class _PhoneNumberFormatter extends TextInputFormatter {
   }
 }
 
-// CNIC: max 13 digits, auto-dash as 34603-1234567-1
 class _CnicFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
@@ -1572,7 +1501,7 @@ class _CnicFormatter extends TextInputFormatter {
     if (digits.length > 13) digits = digits.substring(0, 13);
     final buf = StringBuffer();
     for (int i = 0; i < digits.length; i++) {
-      if (i == 5 || i == 12) buf.write('-'); // after 5th and 12th digit
+      if (i == 5 || i == 12) buf.write('-');
       buf.write(digits[i]);
     }
     final text = buf.toString();
