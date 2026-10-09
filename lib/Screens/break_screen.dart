@@ -765,7 +765,9 @@ class _ActionButton extends StatelessWidget {
         duration: const Duration(milliseconds: 200),
         opacity: 1.0,
         child: Container(
-          height: 52,
+          // v10.10: grows for large text instead of cutting the label
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           // Disabled: soft outlined pill (was a washed-out gradient that looked broken)
           decoration: BoxDecoration(
             gradient: enabled ? gradient : null,
@@ -795,6 +797,8 @@ class _ActionButton extends StatelessWidget {
                     fontSize:   13,
                     fontWeight: FontWeight.w700,
                   ),
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),

@@ -617,6 +617,8 @@ class WfApi {
             'message': (b['error_message'] ?? '').toString(),
             'stack': (b['stack_trace'] ?? '').toString(),
             'screen': (b['screen_name'] ?? '').toString(),
+            'appVersion': (b['app_version'] ?? '').toString(),
+            'build': (b['app_build'] ?? '').toString(),
           }, when: at(['crash_time']))
         ];
 
@@ -728,6 +730,14 @@ class WfApi {
               when: st, lat: b['start_lat'], lng: b['start_lng']),
           if ((b['end_time'] ?? '').toString().isNotEmpty && !(b['end_time'].toString().endsWith('00:00:00')))
             ev('BREAK_END', {'selfieFileId': null}, when: en, lat: b['end_lat'], lng: b['end_lng']),
+        ];
+      case 'APP_SESSION': // v10.10 (§9.2): one foreground stretch of our app ("Time on app")
+        return [
+          ev('APP_SESSION', {
+            'seconds': b['seconds'],
+            'startedAt': b['startedAt'],
+            'endedAt': b['endedAt'],
+          }, when: DateTime.tryParse('${b['endedAt'] ?? ''}'))
         ];
     }
     // Unknown types are stored and ignored by the server (§9.2).

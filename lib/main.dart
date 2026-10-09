@@ -1,4 +1,5 @@
 import 'dart:ui' show DartPluginRegistrant;
+import 'Services/wf_app_session.dart';
 import 'Services/wf_native_clockout.dart';
 import 'package:flutter/services.dart';
 //
@@ -223,6 +224,7 @@ void main() {
     await BootSplash.finish();
     debugPrint("Running the app...");
     runApp(const MyApp());
+    unawaited(WfAppSession.init());   // v10.10 (§9.2): APP_SESSION — "Time on app"
 
     // v10.10 (audit M12): network posts that used to hold the splash — run once the UI is up
     unawaited(PowerOffService.checkAndPostPowerOffEvent());

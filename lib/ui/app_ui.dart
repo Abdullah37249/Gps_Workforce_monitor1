@@ -135,8 +135,11 @@ class AppBanner extends StatelessWidget {
                     child: Row(
                       children: [
                         leading ?? const SizedBox(width: 44),
-                        const Spacer(),
-                        if (action != null) action!,
+                        // v10.10: the action may shrink (large text overflowed the sync pill)
+                        if (action != null)
+                          Expanded(child: Align(alignment: Alignment.centerRight, child: action!))
+                        else
+                          const Spacer(),
                       ],
                     ),
                   ),
@@ -149,7 +152,7 @@ class AppBanner extends StatelessWidget {
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.bottomLeft,
                         child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width - 36),
+                          constraints: BoxConstraints(maxWidth: math.max(0, MediaQuery.of(context).size.width - 36)),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.start,

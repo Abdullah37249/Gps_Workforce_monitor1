@@ -489,7 +489,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     ];
     if (buttons.isEmpty) return const SizedBox.shrink();
     return LayoutBuilder(builder: (ctx, c) {
-      final w = (c.maxWidth - 8) / 2;
+      final w = ((c.maxWidth - 8) / 2).clamp(0.0, double.infinity);   // never negative (crash reports)
       return Wrap(spacing: 8, runSpacing: 8, children: [for (final b in buttons) SizedBox(width: w, child: b)]);
     });
   }

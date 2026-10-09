@@ -153,7 +153,7 @@ class _NavbarState extends State<Navbar> {
     return Row(mainAxisSize: MainAxisSize.min, children: [
         const NotificationBell(),
         const SizedBox(width: 8),
-        Obx(() {
+        Flexible(child: Obx(() {
           final ok = Get.isRegistered<SyncController>();
           final lv = ok ? SyncController.to.lastVerifiedAt.value : '';
           return GestureDetector(
@@ -175,9 +175,14 @@ class _NavbarState extends State<Navbar> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  _isSyncing ? 'Syncing…' : (!_online ? 'Offline' : (lv.isEmpty ? 'Sync now' : 'Verified $lv')),
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                Flexible(
+                  child: Text(
+                    _isSyncing ? 'Syncing…' : (!_online ? 'Offline' : (lv.isEmpty ? 'Sync now' : 'Verified $lv')),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    softWrap: false,
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 _isSyncing
@@ -189,7 +194,7 @@ class _NavbarState extends State<Navbar> {
               ]),
             ),
           );
-        }),
+        })),
         ]);
   }
 
@@ -256,8 +261,8 @@ class _NavbarState extends State<Navbar> {
                           }
                         },
                       ),
-                      const Spacer(),
-                      _actions(),
+                      const SizedBox(width: 8),
+                      Expanded(child: Align(alignment: Alignment.centerRight, child: _actions())),
                     ]),
                   ),
                   const Spacer(),

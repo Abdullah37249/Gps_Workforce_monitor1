@@ -128,8 +128,10 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
   }
 
   void _onScroll() {
-    if (!_scrollController.hasClients) return;
+    // v10.10 (crash reports): maxScrollExtent is null until the bar is laid out
+    if (!mounted || !_scrollController.hasClients || _scrollController.positions.length != 1) return;
     final position = _scrollController.position;
+    if (!position.hasContentDimensions || !position.hasPixels) return;
     final maxScroll = position.maxScrollExtent;
     final pixels = position.pixels;
 
