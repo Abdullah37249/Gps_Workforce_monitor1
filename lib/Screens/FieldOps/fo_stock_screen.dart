@@ -69,8 +69,8 @@ class _FoStockScreenState extends State<FoStockScreen> {
     if (_receiving.contains(id)) return;
     setState(() => _receiving.add(id));
     try {
-      await WfFoStock.receive(id);
-      if (mounted) showDone(context, '${doc['code'] ?? 'Stock'} received');
+      final r = await WfFoStock.receive(id);
+      if (mounted) showDone(context, r.queued ? 'Saved on this phone — sent when you are online' : '${doc['code'] ?? 'Stock'} received');
       await _load();
     } catch (e) {
       if (mounted) showError(context, e);
@@ -79,7 +79,16 @@ class _FoStockScreenState extends State<FoStockScreen> {
     }
   }
 
-  List<FoUnit> _u(String productId) => _units[productId] ?? const [];
+  /// Packs from the balance row (units[{name,size}]), else the saved catalogue.
+  List<FoUnit> _u(String productId) {
+    for (final b in _stock == null ? const <Map<String, dynamic>>[] : WfFoStock.balances(_stock!)) {
+      if (WfFoStock.productId(b) == productId) {
+        final u = WfFoStock.unitsOfBalance(b);
+        if (u.isNotEmpty) return u;
+      }
+    }
+    return _units[productId] ?? const [];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -149,10 +158,11 @@ class _FoStockScreenState extends State<FoStockScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text('${d['code'] ?? 'Stock issue'}', style: AppUi.title)),
-          Text(niceDate(d['localDate'] ?? d['local_date'] ?? d['createdAt']), style: AppUi.caption),
+          Text(niceDate(d['date'] ?? d['createdAt']), style: AppUi.caption),
         ]),
         for (final l in lines)
-          Text('${WfFoStock.productName(l)} · ${foQty(l['qtyBase'] ?? l['qty_base'] ?? l['qty'], WfFoStock.baseUnit(l), _u(WfFoStock.productId(l)))}', style: AppUi.caption),
+          Text('${WfFoStock.productName(l)} · ${FoQty.text(FoQty.parse(l['qty']) ?? 0)} ${l['unitName'] ?? ''}', style: AppUi.caption),
+        if (d['from'] != null && '${d['from']}'.isNotEmpty) Text('From ${d['from']}', style: AppUi.caption),
         const SizedBox(height: 8),
         AppButton(label: 'Received', icon: Icons.inventory_rounded, height: 44, loading: _receiving.contains(id), onPressed: () => _receive(d)),
       ]),
@@ -166,8 +176,12 @@ class _FoStockScreenState extends State<FoStockScreen> {
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(children: [
         Expanded(child: Text(WfFoStock.productName(b), style: AppUi.body)),
-        Text(foQty(qty, WfFoStock.baseUnit(b), _u(pid)),
-            style: AppUi.body.copyWith(fontWeight: FontWeight.w700, color: qty < 0 ? AppColors.error : null)),
+        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(foQty(qty, WfFoStock.baseUnit(b), _u(pid)),
+              style: AppUi.body.copyWith(fontWeight: FontWeight.w700, color: qty < 0 ? AppColors.error : null)),
+          if ((FoQty.parse(b['inTransit']) ?? 0) > 0)
+            Text('+ ${foQty(b['inTransit'], WfFoStock.baseUnit(b), _u(pid))} on its way', style: AppUi.caption),
+        ]),
       ]),
     );
   }
@@ -176,8 +190,8 @@ class _FoStockScreenState extends State<FoStockScreen> {
     final unit = WfFoStock.baseUnit(p);
     final units = _u(WfFoStock.productId(p));
     String v(String k) => foQty(p[k] ?? 0, unit, units);
-    const keys = [('opening', 'Opening'), ('issued', 'Issued'), ('returned', 'Returned'), ('transfers', 'Transfers'),
-      ('adjusted', 'Adjusted'), ('delivered', 'Delivered'), ('closing', 'Closing')];
+    const keys = [('opening', 'Opening'), ('issued', 'Issued'), ('returned', 'Returned'), ('transferIn', 'Transfer in'),
+      ('transferOut', 'Transfer out'), ('adjusted', 'Adjusted'), ('delivered', 'Delivered'), ('closing', 'Closing')];
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: AppCard(
@@ -209,7 +223,7 @@ class _FoStockScreenState extends State<FoStockScreen> {
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${x['code'] ?? ''}', style: AppUi.title),
-                Text(niceDate(x['localDate'] ?? x['local_date'] ?? x['createdAt'] ?? x['created_at']), style: AppUi.caption),
+                Text(niceDate(x['date'] ?? x['createdAt']), style: AppUi.caption),
               ])),
               StatusChip(label: foDocStatus('${x['status'] ?? ''}'), tone: StatusChip.toneFor('${x['status'] ?? ''}')),
             ]),
@@ -248,7 +262,6 @@ class _FoStockDocScreenState extends State<FoStockDocScreen> {
   Map<String, dynamic>? _d;
   Object? _error;
   bool _busy = false, _changed = false;
-  Map<String, List<FoUnit>> _units = const {};
 
   @override
   void initState() {
@@ -259,8 +272,7 @@ class _FoStockDocScreenState extends State<FoStockDocScreen> {
   Future<void> _load() async {
     try {
       final d = await WfFoStock.doc(widget.id);
-      final u = await WfFoStock.savedUnitsAll();
-      if (mounted) setState(() { _d = d; _units = u; _error = null; });
+      if (mounted) setState(() { _d = d; _error = null; });
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -286,11 +298,15 @@ class _FoStockDocScreenState extends State<FoStockDocScreen> {
     final status = '${d?['status'] ?? ''}';
     final code = '${d?['code'] ?? ''}';
     final lines = [for (final l in (d?['lines'] as List? ?? const [])) if (l is Map) l];
+    final can = (d?['can'] as Map?) ?? const {};
     Widget? bar;
-    if (d != null && status == 'in_transit') {
+    if (d != null && can['receive'] == true) {
       bar = AppBottomBar(child: AppButton(label: 'Received', icon: Icons.inventory_rounded, loading: _busy,
-          onPressed: () => _act(() async { await WfFoStock.receive(widget.id); })));
-    } else if (d != null && status == 'requested' && code.startsWith('SR')) {
+          onPressed: () => _act(() async {
+            final r = await WfFoStock.receive(widget.id);
+            if (r.queued && mounted) showDone(context, 'Saved on this phone — sent when you are online');
+          })));
+    } else if (d != null && can['withdraw'] == true) {
       bar = AppBottomBar(child: AppButton(label: 'Withdraw return', icon: Icons.undo_rounded, kind: AppButtonKind.danger, loading: _busy,
           onPressed: () async {
             final reason = await confirmWithdraw(context, 'this return');
@@ -315,9 +331,13 @@ class _FoStockDocScreenState extends State<FoStockDocScreen> {
           else ...[
             AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               InfoRow('Status', foDocStatus(status)),
-              InfoRow('Date', niceDate(d['localDate'] ?? d['local_date'] ?? d['createdAt'] ?? d['created_at'])),
+              InfoRow('Date', niceDate(d['date'] ?? d['createdAt'])),
+              if (d['from'] != null && '${d['from']}'.isNotEmpty) InfoRow('From', '${d['from']}'),
+              if (d['toEmployee'] != null && '${d['toEmployee']}'.isNotEmpty) InfoRow('To', '${d['toEmployee']}'),
+              if (d['receivedAt'] != null) InfoRow('Received', niceDate(d['receivedAt'], withTime: true)),
               if (d['note'] != null && '${d['note']}'.isNotEmpty) InfoRow('Note', '${d['note']}'),
-              if (d['reason'] != null && '${d['reason']}'.isNotEmpty) InfoRow('Reason', '${d['reason']}'),
+              if (d['rejectReason'] != null && '${d['rejectReason']}'.isNotEmpty) InfoRow('Rejected', '${d['rejectReason']}', color: AppColors.error),
+              if (d['cancelReason'] != null && '${d['cancelReason']}'.isNotEmpty) InfoRow('Cancelled', '${d['cancelReason']}'),
             ])),
             SectionCard(title: 'Products', trailing: Text('${lines.length}', style: AppUi.caption), children: [
               for (final l in lines)
@@ -325,7 +345,8 @@ class _FoStockDocScreenState extends State<FoStockDocScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 5),
                   child: Row(children: [
                     Expanded(child: Text(WfFoStock.productName(l), style: AppUi.body)),
-                    Text(foQty(l['qtyBase'] ?? l['qty_base'] ?? l['qty'], WfFoStock.baseUnit(l), _units[WfFoStock.productId(l)] ?? const []),
+                    Text('${FoQty.text(FoQty.parse(l['qty']) ?? 0)} ${l['unitName'] ?? ''}'
+                        '${(FoQty.parse(l['unitSize']) ?? 1) != 1 ? ' (${FoQty.text(FoQty.parse(l['qtyBase']) ?? 0)})' : ''}',
                         style: AppUi.body.copyWith(fontWeight: FontWeight.w700)),
                   ]),
                 ),
@@ -379,6 +400,8 @@ class _FoReturnScreenState extends State<FoReturnScreen> {
         final (pid, bal) = WfFoStock.overBalanceOf(e);
         final name = _lines.where((l) => l.productId == pid).map((l) => l.productName).firstOrNull ?? 'A product';
         if (mounted) setState(() { _overProduct = pid; _error = '$name: you hold only ${FoQty.text(FoQty.parse(bal) ?? 0)}.'; });
+      } else if (e.code == 'AFTER_SIGN_OUT') {
+        if (mounted) setState(() => _error = e.message);
       } else if (mounted) {
         setState(() => _error = e.message);
       }

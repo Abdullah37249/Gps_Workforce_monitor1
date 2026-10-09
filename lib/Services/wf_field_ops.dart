@@ -453,6 +453,7 @@ class WfFieldOps {
         if (path == null) continue;
         if (WfOutbox.capturing && !WfOutbox.isCaptured(path)) continue;   // not a send-only route: stays here
         if (path.contains(refusedId)) {
+          await _droppedWithParent(item);
           await _remove(d, f, photos);   // its check-in was refused: nothing to check out of
           continue;
         }
@@ -462,6 +463,7 @@ class WfFieldOps {
         if (rb == null && !WfOutbox.capturing) continue;
         if (rb != null) {
           if (rb.values.contains(refusedId)) {
+            await _droppedWithParent(item);
             await _remove(d, f, photos);
             continue;
           }
@@ -539,6 +541,16 @@ class WfFieldOps {
       _syncing = false;
       await count();
     }
+  }
+
+  /// v10.10: an item that named a record the server refused (e.g. an order booked on a refused
+  /// visit) is dropped too — listed in Sync details so it does not vanish.
+  static Future<void> _droppedWithParent(Map<String, dynamic> item) async {
+    final k = '${item['kind']}';
+    await WfRefused.add(
+        stream: k.startsWith('hd') ? 'Help Desk' : k.startsWith('crm') ? 'CRM' : 'Field operations',
+        what: '${item['label'] ?? k}', status: 0, code: 'PARENT_REFUSED',
+        message: 'Not sent: the record it belongs to was not accepted.');
   }
 
   static Future<void> _remove(Directory d, File f, List<Map<String, dynamic>> photos) async {

@@ -98,7 +98,9 @@ class _CatalogSheetState extends State<_CatalogSheet> {
             }),
         if (c?['_cached'] == true) ...[
           const SizedBox(height: 8),
-          const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning, message: 'Saved copy — you are offline. New products and prices show when you are online.'),
+          AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning, message: c?['_pricesFrom'] != null
+              ? 'Saved copy — you are offline. Prices from ${niceDate(c!['_pricesFrom'])}.'
+              : 'Saved copy — you are offline. New products show when you are online.'),
         ],
         const SizedBox(height: 8),
         Expanded(child: _loading && c == null
@@ -223,7 +225,9 @@ class FoLineList extends StatelessWidget {
   final ValueChanged<int> onEdit;
   final ValueChanged<int> onRemove;
   final Map<String, double> shortfall;
-  const FoLineList({super.key, required this.lines, required this.onEdit, required this.onRemove, this.shortfall = const {}});
+  /// Show the list price of extra lines (catalogue showPrices); order lines use the order's price.
+  final bool showPrices;
+  const FoLineList({super.key, required this.lines, required this.onEdit, required this.onRemove, this.shortfall = const {}, this.showPrices = false});
 
   @override
   Widget build(BuildContext context) {
@@ -243,6 +247,8 @@ class FoLineList extends StatelessWidget {
                   '${FoQty.text(lines[i].qty)} ${lines[i].unit.name}',
                   if (lines[i].discountPct != null && lines[i].discountPct! > 0) '${FoQty.text(lines[i].discountPct!)}% off',
                   if (lines[i].orderLineId != null) 'fills an order',
+                  if (showPrices && lines[i].orderLineId == null && lines[i].unit.price != null)
+                    '≈ ${FoQty.text(lines[i].qty * lines[i].unit.price! * (1 - (lines[i].discountPct ?? 0) / 100))}',
                   if (shortfall.containsKey(lines[i].productId)) 'more than you hold',
                 ].join(' · '), style: AppUi.caption),
               ])),

@@ -45,6 +45,7 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
   bool _stockOn = false, _ordersOn = false, _delivery = false;
   List<Map<String, dynamic>> _openOrders = const [];
   final List<FoLine> _lines = [];
+  bool _showPrices = false;
   final _receiver = TextEditingController();
   final _dNote = TextEditingController();
   final _overReason = TextEditingController();
@@ -54,6 +55,7 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
   @override
   void initState() {
     super.initState();
+    _loadPrices();
     () async {
       final h = await WfFieldOps.cachedHome() ?? await WfFieldOps.home().catchError((_) => <String, dynamic>{});
       if (mounted) setState(() => _home = h);
@@ -80,6 +82,11 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
   Future<void> _recheck() async {
     final s = _delivery ? FoLedger.shortfall(await WfFoStock.offlineBalance(), _lines) : const <String, double>{};
     if (mounted) setState(() => _short = s);
+  }
+
+  Future<void> _loadPrices() async {
+    final v = await WfFoStock.savedShowPrices();
+    if (mounted) setState(() => _showPrices = v);
   }
 
   @override
@@ -314,6 +321,7 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
             icon: const Icon(Icons.add_rounded), label: const Text('Add')), children: [
           FoLineList(
             lines: _lines,
+            showPrices: _showPrices,
             shortfall: _short,
             onEdit: (i) async {
               final l = _lines[i];

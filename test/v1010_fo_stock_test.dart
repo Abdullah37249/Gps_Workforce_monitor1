@@ -125,9 +125,14 @@ void main() {
     test('409 OVER_BALANCE names the product and balance', () {
       const e = WfApiError(409, 'OVER_BALANCE', 'Not enough stock', data: {'code': 'OVER_BALANCE', 'productId': 'a', 'balance': '4.000'});
       expect(WfFoStock.overBalanceOf(e), ('a', '4.000'));
-      const e2 = WfApiError(409, 'OVER_BALANCE', 'x', data: {'details': {'productId': 'b', 'balance': '0'}});
+      const e2 = WfApiError(409, 'OVER_BALANCE', 'x', data: {'productId': 'b', 'balance': '0', 'field': 'lines.0.qty'});
       expect(WfFoStock.overBalanceOf(e2), ('b', '0'));
     });
+  });
+
+  test('balance units {name,size} largest first give the pack text', () {
+    final u = WfFoStock.unitsOfBalance({'units': [{'name': 'Carton', 'size': '24.000'}, {'name': 'Piece', 'size': '1.000'}]});
+    expect(FoQty.packs('58.000', 'Piece', u), '58 Piece (2 Carton + 10)');
   });
 
   test('catalogue units: base unit added and sorted by size', () {
@@ -139,5 +144,8 @@ void main() {
     expect(u.first.id, isNull);
     expect(u.last.size, 24);
     expect(u.last.price, 230);
+    // the server's own units[0] base unit (id null, size "1") is not duplicated
+    final v = WfFoStock.unitsOf({'units': [{'id': null, 'name': 'Piece', 'size': '1'}, {'id': 'c', 'name': 'Carton', 'size': '12'}]});
+    expect([for (final x in v) x.name], ['Piece', 'Carton']);
   });
 }

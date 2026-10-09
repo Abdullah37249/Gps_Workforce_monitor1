@@ -179,10 +179,10 @@ class WfFoStock {
   static List<Map<String, dynamic>> position(Map<String, dynamic> s) => _items(s, 'position');
   static List<Map<String, dynamic>> toReceive(Map<String, dynamic> s) => _items(s, 'toReceive');
 
-  static String productId(Map m) => '${m['productId'] ?? m['product_id'] ?? m['id'] ?? ''}';
-  static String productName(Map m) => '${m['productName'] ?? m['product_name'] ?? m['name'] ?? ''}';
+  static String productId(Map m) => '${m['productId'] ?? m['product_id'] ?? ''}';
+  static String productName(Map m) => '${m['productName'] ?? m['product_name'] ?? ''}';
   static String baseUnit(Map m) => '${m['baseUnit'] ?? m['base_unit'] ?? ''}';
-  static double balanceOf(Map m) => FoQty.parse(m['balance'] ?? m['qty'] ?? m['qtyBase'] ?? m['qty_base']) ?? 0;
+  static double balanceOf(Map m) => FoQty.parse(m['balance']) ?? 0;
 
   /// The ledger: snapshot balances minus deliveries still waiting on this phone.
   static Future<Map<String, double>> offlineBalance() async {
@@ -213,8 +213,10 @@ class WfFoStock {
     await prefs.setStringList(_kPending, l);
   }
 
-  static Future<Map<String, dynamic>> receive(String docId) async =>
-      _ok(await WfApi.post('/field-ops/stock/docs/$docId/receive', {'clientRef': WfApi.newRef()}));
+  /// Received (no body). Works offline through the queue; captured at a sign-out (§20.6).
+  static Future<FoResult> receive(String docId) => WfFieldOps.submitQueued(
+      'fo_receive', '/field-ops/stock/docs/$docId/receive', {'clientRef': 'receive-$docId'}, const [],
+      label: 'Stock received');
 
   static Future<List<Map<String, dynamic>>> docs(DateTime from, DateTime to) async =>
       _items(_ok(await WfApi.get('/field-ops/stock/docs?from=${WfFieldOps.day(from)}&to=${WfFieldOps.day(to)}')));
@@ -229,16 +231,31 @@ class WfFoStock {
           'lines': [for (final l in lines) l.toJson(withDiscount: false)]},
         const [], label: 'Stock return');
 
+  /// Units of a balance row: units[{name,size}] largest first (no ids).
+  static List<FoUnit> unitsOfBalance(Map b) =>
+      [for (final u in (b['units'] as List? ?? const [])) if (u is Map) FoUnit('${u['name']}', '${u['name']}', FoQty.parse(u['size']) ?? 1)];
+
   static Future<Map<String, dynamic>> withdrawDoc(String id, String reason) async =>
       _ok(await WfApi.post('/field-ops/stock/docs/$id/withdraw', {'reason': reason}));
 
   // ── catalogue (cached for offline) ────────────────────────────────────────
 
-  static Future<Map<String, dynamic>> catalog({String? q}) async {
+  /// Without [q] = every active product (cached, refreshed once a day: prices are for `day`).
+  static Future<Map<String, dynamic>> catalog({String? q, bool force = false}) async {
     final prefs = await SharedPreferences.getInstance();
+    final today = WfFieldOps.day(DateTime.now());
+    if ((q == null || q.isEmpty) && !force) {
+      final raw = prefs.getString(_kCatalog);
+      if (raw != null && prefs.getString('${_kCatalog}_day') == today) {
+        try { return Map<String, dynamic>.from(jsonDecode(raw) as Map); } catch (_) {}
+      }
+    }
     try {
       final j = _ok(await WfApi.get('/field-ops/catalog${q == null || q.isEmpty ? '' : '?q=${Uri.encodeQueryComponent(q)}'}'));
-      if (q == null || q.isEmpty) await prefs.setString(_kCatalog, jsonEncode(j));
+      if (q == null || q.isEmpty) {
+        await prefs.setString(_kCatalog, jsonEncode(j));
+        await prefs.setString('${_kCatalog}_day', today);
+      }
       return j;
     } catch (e) {
       final raw = prefs.getString(_kCatalog);
@@ -248,7 +265,8 @@ class WfFoStock {
       if (t.isNotEmpty) {
         j['items'] = [for (final i in _items(j)) if ('${i['name']} ${i['code'] ?? ''}'.toLowerCase().contains(t)) i];
       }
-      return {...j, '_cached': true};
+      final day = '${j['day'] ?? prefs.getString('${_kCatalog}_day') ?? ''}';
+      return {...j, '_cached': true, if (day.isNotEmpty && day != today) '_pricesFrom': day};
     }
   }
 
@@ -309,8 +327,10 @@ class WfFoStock {
   static Future<List<Map<String, dynamic>>> shopOrders(String shopId) async =>
       _items(_ok(await WfApi.get('/field-ops/shops/$shopId/orders')));
 
-  static Future<List<Map<String, dynamic>>> myOrders(DateTime from, DateTime to) async =>
-      _items(_ok(await WfApi.get('/field-ops/orders?from=${WfFieldOps.day(from)}&to=${WfFieldOps.day(to)}')));
+  /// {counts, items[]} (snake_case items).
+  static Future<Map<String, dynamic>> myOrders(DateTime from, DateTime to) async =>
+      _ok(await WfApi.get('/field-ops/orders?from=${WfFieldOps.day(from)}&to=${WfFieldOps.day(to)}'));
+  static List<Map<String, dynamic>> orderItems(Map<String, dynamic> j) => _items(j);
 
   static Future<Map<String, dynamic>> order(String id) async => _ok(await WfApi.get('/field-ops/orders/$id'));
 
@@ -351,8 +371,7 @@ class WfFoStock {
 
   /// 409 OVER_BALANCE {productId, balance} from an online refusal (top level or under details).
   static (String?, String?) overBalanceOf(WfApiError e) {
-    final d = e.data ?? const {};
-    final x = d['details'] is Map ? d['details'] as Map : d;
-    return (x['productId']?.toString(), x['balance']?.toString());
+    final d = e.data ?? const {};   // top level (§20.6)
+    return (d['productId']?.toString(), d['balance']?.toString());
   }
 }

@@ -79,6 +79,8 @@ class WfOutbox {
     // v10.10 (§20.6–20.8): orders and stock return requests made before the sign-out
     '/field-ops/orders', '/field-ops/stock/returns'};
   static final List<RegExp> _capturedPatterns = [
+    // v10.10 (§20.6): "Received" on stock issued to me, made before the sign-out
+    RegExp(r'^/field-ops/stock/docs/[0-9a-fA-F-]{36}/receive$'),
     RegExp(r'^/field-ops/shops/[0-9a-fA-F-]{36}/location$'),
     RegExp(r'^/crm/activities/[0-9a-fA-F-]{36}/complete$'),
     // v10.10 (§26): a Help Desk reply / note made before the sign-out

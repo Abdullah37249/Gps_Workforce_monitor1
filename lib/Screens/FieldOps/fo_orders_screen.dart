@@ -47,6 +47,7 @@ class FoOrderFormScreen extends StatefulWidget {
 
 class _FoOrderFormScreenState extends State<FoOrderFormScreen> {
   final List<FoLine> _lines = [];
+  bool _showPrices = false;
   final _note = TextEditingController();
   String _clientRef = WfApi.newRef();
   DateTime? _wanted;
@@ -57,11 +58,17 @@ class _FoOrderFormScreenState extends State<FoOrderFormScreen> {
   @override
   void initState() {
     super.initState();
+    _loadPrices();
     WfFoStock.shopOrders('${widget.shop['id']}').then((o) {
       if (mounted) setState(() => _open = o);
     }).catchError((_) {
       if (mounted) setState(() => _open = const []);
     });
+  }
+
+  Future<void> _loadPrices() async {
+    final v = await WfFoStock.savedShowPrices();
+    if (mounted) setState(() => _showPrices = v);
   }
 
   @override
@@ -129,7 +136,7 @@ class _FoOrderFormScreenState extends State<FoOrderFormScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(children: [
-                  Expanded(child: Text('${o['code'] ?? ''} · ${niceDate(o['localDate'] ?? o['local_date'] ?? o['createdAt'])}', style: AppUi.body)),
+                  Expanded(child: Text('${o['code'] ?? ''} · ${niceDate(o['local_date'])}', style: AppUi.body)),
                   StatusChip(label: foOrderStatus('${o['status'] ?? ''}'), tone: foOrderTone('${o['status'] ?? ''}')),
                 ]),
               ),
@@ -137,6 +144,7 @@ class _FoOrderFormScreenState extends State<FoOrderFormScreen> {
         SectionCard(number: 1, title: 'Products', trailing: TextButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('Add')), children: [
           FoLineList(
             lines: _lines,
+            showPrices: _showPrices,
             onEdit: (i) async {
               final l = _lines[i];
               final units = await WfFoStock.savedUnits(l.productId);
@@ -183,7 +191,7 @@ class _FoMyOrdersScreenState extends State<FoMyOrdersScreen> {
   Future<void> _load() async {
     try {
       final now = DateTime.now();
-      final o = await WfFoStock.myOrders(now.subtract(const Duration(days: 30)), now);
+      final o = WfFoStock.orderItems(await WfFoStock.myOrders(now.subtract(const Duration(days: 30)), now));
       if (mounted) setState(() { _orders = o; _error = null; });
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -217,8 +225,10 @@ class _FoMyOrdersScreenState extends State<FoMyOrdersScreen> {
                   const SizedBox(width: 12),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('${x['code'] ?? ''}', style: AppUi.title),
-                    Text([x['shop_name'] ?? x['shopName'], niceDate(x['localDate'] ?? x['local_date'] ?? x['createdAt'] ?? x['created_at'])]
+                    Text([x['shop_name'], niceDate(x['local_date']), if (x['line_count'] != null) '${x['line_count']} lines',
+                          if (x['total'] != null) money(x['total'], x['currency'])]
                         .where((e) => e != null && '$e'.isNotEmpty).join(' · '), style: AppUi.caption),
+                    if (x['is_late'] == true) Text('Late', style: AppUi.caption.copyWith(color: AppColors.warning)),
                   ])),
                   StatusChip(label: foOrderStatus('${x['status'] ?? ''}'), tone: foOrderTone('${x['status'] ?? ''}')),
                 ]),
@@ -280,7 +290,7 @@ class _FoOrderScreenState extends State<FoOrderScreen> {
     final o = _o;
     final status = '${o?['status'] ?? ''}';
     final lines = [for (final l in (o?['lines'] as List? ?? const [])) if (l is Map) l];
-    final fulfil = [for (final f in (o?['fulfilments'] as List? ?? const [])) if (f is Map) f];
+    final fulfil = [for (final f in (o?['fulfilments'] as List? ?? const [])) if (f is Map && f['cancelled_at'] == null) f];
     final canCancel = (o?['can'] as Map?)?['cancel'] == true;
     return PopScope(
       canPop: false,
@@ -301,14 +311,22 @@ class _FoOrderScreenState extends State<FoOrderScreen> {
           else ...[
             AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Expanded(child: Text('${o['shop_name'] ?? o['shopName'] ?? ''}', style: AppUi.title)),
+                Expanded(child: Text('${o['shop_name'] ?? ''}', style: AppUi.title)),
                 StatusChip(label: foOrderStatus(status), tone: foOrderTone(status)),
               ]),
-              InfoRow('Booked', niceDate(o['localDate'] ?? o['local_date'] ?? o['createdAt'] ?? o['created_at'])),
-              if (o['wantedDate'] != null || o['wanted_date'] != null) InfoRow('Wanted', niceDate(o['wantedDate'] ?? o['wanted_date'])),
-              if (o['total'] != null) InfoRow('Total', money(o['total'], o['currency'])),
+              InfoRow('Booked', niceDate(o['local_date'])),
+              if (o['wanted_date'] != null) InfoRow('Wanted', niceDate(o['wanted_date'])),
+              if (o['visit_code'] != null) InfoRow('Visit', '${o['visit_code']}'),
+              if (o['confirmed_at'] != null) InfoRow('Confirmed', '${niceDate(o['confirmed_at'])}${o['confirmed_by_label'] != null ? ' · ${o['confirmed_by_label']}' : ''}'),
+              if (o['total'] != null) ...[
+                if (o['discount'] != null && (FoQty.parse(o['discount']) ?? 0) > 0) InfoRow('Discount', money(o['discount'], o['currency'])),
+                if (o['tax'] != null && (FoQty.parse(o['tax']) ?? 0) > 0) InfoRow('Tax', money(o['tax'], o['currency'])),
+                InfoRow('Total', money(o['total'], o['currency'])),
+              ],
               if (o['note'] != null && '${o['note']}'.isNotEmpty) InfoRow('Note', '${o['note']}'),
-              if ((o['flags'] as List?)?.isNotEmpty == true) ...[const SizedBox(height: 6), FoFlagChips(o['flagLabels'] as List? ?? o['flags'] as List)],
+              if (o['reject_reason'] != null) InfoRow('Rejected', '${o['reject_reason']}', color: AppColors.error),
+              if (o['cancel_reason'] != null) InfoRow('Cancelled', '${o['cancel_reason']}'),
+              if ((o['flags'] as List?)?.isNotEmpty == true) ...[const SizedBox(height: 6), FoFlagChips(o['flags'] as List)],
             ])),
             SectionCard(title: 'Products', trailing: Text('${lines.length}', style: AppUi.caption), children: [
               for (final l in lines) _line(l),
@@ -317,8 +335,8 @@ class _FoOrderScreenState extends State<FoOrderScreen> {
               SectionCard(title: 'Deliveries', children: [
                 for (final f in fulfil)
                   Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(
-                      [f['code'] ?? f['deliveryCode'] ?? f['delivery_code'], niceDate(f['at'] ?? f['createdAt'] ?? f['created_at'])]
-                          .where((e) => e != null && '$e'.isNotEmpty).join(' · '), style: AppUi.body)),
+                      [f['delivery_code'] ?? 'Office', niceDate(f['delivered_on']), '${f['product_name'] ?? ''} ${foQty(f['qty_base'], '${f['base_unit'] ?? ''}', const [])}']
+                          .where((e) => '$e'.trim().isNotEmpty).join(' · '), style: AppUi.body)),
               ]),
           ],
           const SizedBox(height: 48),
@@ -331,14 +349,15 @@ class _FoOrderScreenState extends State<FoOrderScreen> {
     final pid = WfFoStock.productId(l);
     final unit = WfFoStock.baseUnit(l);
     final units = _units[pid] ?? const <FoUnit>[];
-    final ordered = l['qtyBase'] ?? l['qty_base'] ?? l['qty'];
-    final delivered = l['delivered_base'] ?? l['deliveredBase'];
+    final ordered = l['qty_base'];
+    final delivered = l['delivered_base'];
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(WfFoStock.productName(l), style: AppUi.body.copyWith(fontWeight: FontWeight.w600)),
         Text([
-          'Ordered ${foQty(ordered, unit, units)}',
+          'Ordered ${FoQty.text(FoQty.parse(l['qty']) ?? 0)} ${l['unit_name'] ?? unit}',
+          if (l['total'] != null) money(l['total'], _o?['currency']),
           if (delivered != null) 'delivered ${foQty(delivered, unit, units)}',
         ].join(' · '), style: AppUi.caption.copyWith(
             color: delivered != null && (FoQty.parse(delivered) ?? 0) >= (FoQty.parse(ordered) ?? 0) ? AppColors.success : null)),

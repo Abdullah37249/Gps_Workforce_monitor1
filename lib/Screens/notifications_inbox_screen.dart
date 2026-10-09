@@ -113,11 +113,8 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       'hd_ticket' => HdTicketScreen(id: id),               // v10.10 (D-109): Help Desk ticket
       'hd_job' => HdJobScreen(id: id),                     // v10.10 (HD 3): field job planned / late / done
       // v10.10 (§20.6–20.8): stock on its way / return confirmed or rejected; order notices
-      'fo_stock_doc' || 'fo_stock' => '${n['event']}' == 'fo_stock_issue' ? const FoStockScreen() : FoStockDocScreen(id: id),
+      'fo_stock_doc' => FoStockDocScreen(id: id),   // issue / transfer / return confirmed or rejected
       'fo_order' => FoOrderScreen(id: id),
-      _ when '${n['event']}' == 'fo_stock_issue' => const FoStockScreen(),
-      _ when '${n['event']}'.startsWith('fo_stock_return') => FoStockDocScreen(id: id),
-      _ when '${n['event']}'.startsWith('fo_order') => FoOrderScreen(id: id),
       _ => null,
     };
     if (screen != null && mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));

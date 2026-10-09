@@ -137,7 +137,7 @@ class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> {
                   badge: _n('stock_to_receive'), warn: true, onTap: () => _open(const FoStockScreen())),
             if (_ordersOn)
               _HubCard(icon: Icons.receipt_long_rounded, title: 'My orders', caption: 'Orders I booked',
-                  onTap: () => _open(const FoMyOrdersScreen())),
+                  badge: _n('orders_waiting'), onTap: () => _open(const FoMyOrdersScreen())),
             _HubCard(icon: Icons.insights_rounded, title: 'My summary', caption: 'This period vs before',
                 onTap: () => _open(const FoSummaryScreen())),
           ]),
