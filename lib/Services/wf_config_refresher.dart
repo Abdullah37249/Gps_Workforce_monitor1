@@ -17,6 +17,8 @@ import 'package:get/get.dart';
 import '../ViewModels/login_view_model.dart';
 import 'wf_api.dart';
 import 'wf_policy.dart';
+import 'wf_state_check.dart';
+import 'wf_ui_stuck.dart';
 
 class WfConfigRefresher {
   WfConfigRefresher._();
@@ -29,6 +31,7 @@ class WfConfigRefresher {
     if (_listener != null) return;
     _listener = AppLifecycleListener(onStateChange: (s) {
       if (s == AppLifecycleState.resumed) {
+        unawaited(WfStateCheck.run());   // v10.10 (week 2): a permission changed while away
         unawaited(refresh(maxAge: const Duration(seconds: 60)));
         _schedule();
       } else if (s == AppLifecycleState.paused || s == AppLifecycleState.hidden || s == AppLifecycleState.detached) {
@@ -53,6 +56,8 @@ class WfConfigRefresher {
       final before = WfPolicy.configRefreshSec;
       final cfg = await WfConfig.load(maxAge: maxAge);
       await WfPolicy.reload();
+      unawaited(WfStateCheck.run());
+      unawaited(WfUiStuck.reloadRules());
       if (cfg != null) _syncLoginModel(cfg);
       if (WfPolicy.configRefreshSec != before && _timer != null) _schedule();
     } catch (e) {

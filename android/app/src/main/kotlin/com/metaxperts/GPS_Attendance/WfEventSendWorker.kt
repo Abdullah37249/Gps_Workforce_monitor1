@@ -31,6 +31,7 @@ class WfEventSendWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, pa
     override fun doWork(): Result {
         val ctx = applicationContext
         WfNative.checkAutoTimeSettings(ctx)   // v10.10: a settings change with no broadcast is still recorded
+        WfNative.checkPermissionStates(ctx)   // v10.10 (week 2): permissions / notifications / exact alarms
         if (!WfNative.hasQueuedEvents(ctx) && !hasDartQueue(ctx)) return Result.success()
         WfNative.runHeadless(ctx, "nativeEventsEntry")
         Log.d(TAG, "send job ran")

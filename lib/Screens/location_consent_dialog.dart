@@ -2,6 +2,7 @@ import '../Services/wf_consent.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../Services/wf_ui_stuck.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -117,7 +118,14 @@ class LocationConsentDialog {
                 ],
               ),
               content: SingleChildScrollView(
-                child: Text(_text(notice), style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(_text(notice), style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary)),
+                  // v10.10 (owner point 11): shown while the company has the "UI stuck" report on
+                  if (WfUiStuck.enabled) ...[
+                    const SizedBox(height: 12),
+                    Text(WfUiStuck.consentNote, style: TextStyle(fontSize: 12.5, height: 1.45, color: AppColors.textSecondary)),
+                  ],
+                ]),
               ),
               actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               actions: [

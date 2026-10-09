@@ -309,6 +309,76 @@ object WfNative {
         }
     }
 
+    /**
+     * v10.10 (audit week 2, MOBILE_API §9.2): permission and setting states, recorded only when a
+     * value differs from the last one recorded (keys flutter.wf_state_<name>, shared by the app,
+     * the time-change receiver and the background sender, so a change is never recorded twice):
+     *   PERMISSION { name: location | background_location | camera | notifications | exact_alarm, granted }
+     *   NOTIFICATIONS_OFF { off }  ·  PRECISE_LOCATION_OFF { off }  ·  EXACT_ALARM_OFF { off }
+     * The first check only stores the current state (nothing to report yet).
+     */
+    fun checkPermissionStates(ctx: Context) {
+        try {
+            if (!consentAllowed(ctx)) return
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val s = permissionStates(ctx)
+            fun record(key: String, value: Boolean, send: () -> Unit) {
+                val k = "flutter.wf_state_$key"
+                val first = !prefs.contains(k)
+                if (!first && prefs.getBoolean(k, value) == value) return
+                prefs.edit().putBoolean(k, value).apply()
+                if (!first) send()
+            }
+            for (name in listOf("location", "background_location", "camera", "notifications", "exact_alarm")) {
+                val granted = s[name] ?: continue
+                record("perm_$name", granted) {
+                    enqueueEvent(ctx, "PERMISSION", JSONObject().apply { put("name", name); put("granted", granted) })
+                }
+            }
+            s["notifications"]?.let { on -> record("notifications_off", !on) { enqueueEvent(ctx, "NOTIFICATIONS_OFF", JSONObject().put("off", !on)) } }
+            s["precise_location"]?.let { on -> record("precise_off", !on) { enqueueEvent(ctx, "PRECISE_LOCATION_OFF", JSONObject().put("off", !on)) } }
+            s["exact_alarm"]?.let { on -> record("exact_alarm_off", !on) { enqueueEvent(ctx, "EXACT_ALARM_OFF", JSONObject().put("off", !on)) } }
+        } catch (e: Exception) {
+            Log.e(TAG, "permission state check failed: ${e.message}")
+        }
+    }
+
+    /** Current permission / setting states (true = granted / on). Missing key = not applicable. */
+    fun permissionStates(ctx: Context): Map<String, Boolean> {
+        val m = mutableMapOf<String, Boolean>()
+        fun has(p: String) = androidx.core.content.ContextCompat.checkSelfPermission(ctx, p) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        val fine = has(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        val coarse = has(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        m["location"] = fine || coarse
+        if (fine || coarse) m["precise_location"] = fine
+        if (android.os.Build.VERSION.SDK_INT >= 29) m["background_location"] = has(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        m["camera"] = has(android.Manifest.permission.CAMERA)
+        m["notifications"] = try {
+            androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+        } catch (_: Exception) { true }
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            m["exact_alarm"] = try {
+                (ctx.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager).canScheduleExactAlarms()
+            } catch (_: Exception) { true }
+        }
+        return m
+    }
+
+    /**
+     * v10.10 (audit week 2, trusted time): the phone's monotonic clock — elapsedMs
+     * (SystemClock.elapsedRealtime, never changed by the user) and a boot id
+     * (Settings.Global.BOOT_COUNT, + the boot instant to the second as a fallback).
+     */
+    fun clockEvidence(ctx: Context): Map<String, Any> {
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        val bootCount = try {
+            android.provider.Settings.Global.getInt(ctx.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
+        } catch (_: Exception) { -1 }
+        val bootAt = (System.currentTimeMillis() - elapsed) / 60000   // minute of boot (coarse; changes with clock edits)
+        return mapOf("elapsedMs" to elapsed, "bootId" to if (bootCount >= 0) "b$bootCount" else "t$bootAt")
+    }
+
     // ── v10.10: send an automatic clock-out NOW, even with no Flutter running ────────────────────
     // The native services make the clock-out (shift end, location off, overtime end …) but only Dart
     // can send it (token, clientRef, queue). If neither the app nor the shift service is running, a

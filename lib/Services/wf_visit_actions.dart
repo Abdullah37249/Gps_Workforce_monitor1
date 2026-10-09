@@ -27,6 +27,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_evidence.dart';
 import 'wf_refused.dart';
 import 'wf_outbox.dart';
 import 'wf_vault.dart';
@@ -64,6 +65,7 @@ class WfVisitActions {
     }
     await _enqueue({
       'id': id, 'type': type, 'visitId': visitId, 'name': name,
+      'evidence': await WfEvidence.capture(),   // v10.10 (week 2): trusted time at the tap
       'at': DateTime.now().toUtc().toIso8601String(),
       'lat': lat, 'lng': lng,
       if (type == 'complete') ...{
@@ -124,7 +126,7 @@ class WfVisitActions {
       final type = a['type'] == 'start' ? 'VISIT_START' : 'VISIT_COMPLETE';
       final r = await WfApi.sendEvents([{
         'type': type, 'at': at, 'lat': lat, 'lng': lng,
-        'seed': 'visit|${a['id']}|${a['type']}', 'data': {'visitId': visitId},
+        'seed': 'visit|${a['id']}|${a['type']}', 'data': {'visitId': visitId, if (a['evidence'] != null) 'evidence': a['evidence']},
       }]);
       if (_later(r.statusCode, WfApi.codeOf(r.body))) return null;
       if (r.statusCode >= 400) {

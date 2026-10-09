@@ -42,6 +42,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_evidence.dart';
 import 'wf_field_ops.dart';
 import 'wf_identity.dart';
 
@@ -149,31 +150,31 @@ class WfHelpDesk {
 
   // ── status moves and assignment (online only, §26) ────────────────────────
 
-  static Future<Map<String, dynamic>> take(String id) async => _json(await WfApi.post('$_base/tickets/$id/take', const {}));
+  static Future<Map<String, dynamic>> take(String id) async => _json(await WfApi.post('$_base/tickets/$id/take', await WfEvidence.attach({})));
 
   /// [action] accept | start | hold | resume | resolve. hold needs [reasonId] (holdReasons);
   /// resolve needs [reasonId] (resolutionReasons) and [text]; [rootCause] optional.
   static Future<Map<String, dynamic>> move(String id, String action,
       {String? reasonId, String? note, String? text, String? rootCause}) async =>
-      _json(await WfApi.post('$_base/tickets/$id/$action', {
+      _json(await WfApi.post('$_base/tickets/$id/$action', await WfEvidence.attach({
         if (reasonId != null) 'reasonId': reasonId,
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
         if (text != null && text.trim().isNotEmpty) 'text': text.trim(),
         if (rootCause != null && rootCause.trim().isNotEmpty) 'rootCause': rootCause.trim(),
-      }));
+      })));
 
   static Future<Map<String, dynamic>> assign(String id, String employeeId, {String? note}) async =>
-      _json(await WfApi.post('$_base/tickets/$id/assign', {
+      _json(await WfApi.post('$_base/tickets/$id/assign', await WfEvidence.attach({
         'employeeId': employeeId,
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
-      }));
+      })));
 
   /// To the team lead; [note] is required by the server.
   static Future<Map<String, dynamic>> escalate(String id, String note, {String? employeeId}) async =>
-      _json(await WfApi.post('$_base/tickets/$id/escalate', {
+      _json(await WfApi.post('$_base/tickets/$id/escalate', await WfEvidence.attach({
         if (employeeId != null) 'employeeId': employeeId,
         'note': note.trim(),
-      }));
+      })));
 
   /// v10.10 (HD 2, §26.6): save the ticket's custom fields { fieldId: value } (online only). A 400
   /// names the field as `custom` or `custom.<id>`.

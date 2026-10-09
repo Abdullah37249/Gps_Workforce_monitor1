@@ -23,6 +23,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_evidence.dart';
 import 'wf_field_ops.dart';
 import 'wf_identity.dart';
 
@@ -276,7 +277,8 @@ class WfTimekeeper {
   /// Pure: the request body and photo slots of one batch. With [groupPhoto] every mark carries the
   /// same photo (`photoFileId@*`); otherwise each mark gets its own (`photoFileId@i`).
   static (Map<String, dynamic>, List<(String, String, FoPhoto)>) batchBody(List<TkMark> marks,
-      {FoPhoto? groupPhoto, double? lat, double? lng, double? accuracyM, bool mock = false, String? siteId}) {
+      {FoPhoto? groupPhoto, double? lat, double? lng, double? accuracyM, bool mock = false, String? siteId,
+      Map<String, dynamic>? evidence}) {
     final rows = <Map<String, dynamic>>[];
     final photos = <(String, String, FoPhoto)>[];
     for (var i = 0; i < marks.length; i++) {
@@ -293,11 +295,12 @@ class WfTimekeeper {
         if (accuracyM != null) 'accuracyM': accuracyM,
         'mock': mock,
         if (siteId != null) 'siteId': siteId,
+        if (evidence != null) 'evidence': evidence,   // v10.10 (week 2): trusted time of the tap
       });
       if (m.photo != null) photos.add(('tk_photo', 'photoFileId@$i', m.photo!));
     }
     if (groupPhoto != null) photos.add(('tk_photo', 'photoFileId@*', groupPhoto));
-    return ({'clientRef': marks.first.clientRef, 'marks': rows}, photos);
+    return ({'clientRef': marks.first.clientRef, 'marks': rows, if (evidence != null) 'evidence': evidence}, photos);
   }
 
   /// Pure: the server's `results[]` mapped by clientRef.
@@ -343,9 +346,11 @@ class WfTimekeeper {
       {FoPhoto? groupPhoto, double? lat, double? lng, double? accuracyM, bool mock = false, String? siteId}) async {
     if (marks.isEmpty) return const [];
     await _rememberNames(marks);
+    final evidence = await WfEvidence.capture();   // v10.10 (week 2): when the marks were made
     final out = <TkResult>[];
     for (final b in batches(marks)) {
-      final (body, photos) = batchBody(b, groupPhoto: groupPhoto, lat: lat, lng: lng, accuracyM: accuracyM, mock: mock, siteId: siteId);
+      final (body, photos) = batchBody(b, groupPhoto: groupPhoto, lat: lat, lng: lng, accuracyM: accuracyM, mock: mock, siteId: siteId,
+          evidence: evidence);
       // a mark of a wager still on the phone waits behind its request (§27.3 requestRef)
       final r = await WfFieldOps.submitQueued('tk_marks', '/timekeeper/marks', body, photos,
           label: b.length == 1 ? 'Mark ${b.first.kind} for ${b.first.person.name}' : '${b.length} marks',

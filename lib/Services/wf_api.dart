@@ -40,7 +40,9 @@ import 'package:uuid/uuid.dart';
 import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'fcm_service.dart';
 import 'wf_auth.dart';
+import 'wf_evidence.dart';
 import 'wf_late_selfie.dart';
+import 'wf_ui_stuck.dart';
 import 'wf_consent.dart';
 import 'wf_refused.dart';
 import 'wf_auth_state.dart';
@@ -131,6 +133,7 @@ class WfApi {
       // v10.10 (audit week 1): a later success ends a freeze / an update demand the app saw
       // before (the flags used to stay set until the next sign-in)
       if (r.statusCode >= 200 && r.statusCode < 300) {
+        unawaited(WfEvidence.noteServerReply(r.headers['date']));   // v10.10 (week 2): trusted-time anchor
         try {
           final prefs = await SharedPreferences.getInstance();
           if (prefs.getBool(kFrozen) ?? false) await prefs.setBool(kFrozen, false);
@@ -502,6 +505,7 @@ class WfApi {
       if (r.statusCode >= 200 && r.statusCode < 300) return true;
       if (isHold(r.statusCode, codeOf(r.body))) return false;
       await WfRefused.add(stream: 'Phone events', what: type, status: r.statusCode, code: codeOf(r.body), message: messageOf(r.body));
+      if (type == 'UI_STUCK') unawaited(WfUiStuck.refusedForGood());   // stop until the config changes
       return true;
     } catch (_) {
       return false;   // no internet / timeout
@@ -787,6 +791,13 @@ class WfApi {
             'startedAt': b['startedAt'],
             'endedAt': b['endedAt'],
           }, when: DateTime.tryParse('${b['endedAt'] ?? ''}'))
+        ];
+      case 'UI_STUCK': // v10.10 (owner point 11): taps that got no answer (WfUiStuck)
+        return [
+          ev('UI_STUCK', {
+            for (final k in const ['screen', 'taps', 'seconds', 'lastAction', 'appVersion', 'online', 'screenshotFileId'])
+              if (b[k] != null) k: b[k],
+          }, when: atUtcOf(b))
         ];
     }
     // Unknown types are stored and ignored by the server (§9.2).

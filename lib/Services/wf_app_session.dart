@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
 import 'wf_config_refresher.dart';
+import 'wf_ui_stuck.dart';
 
 class WfAppSession {
   WfAppSession._();
@@ -76,6 +77,7 @@ class WfAppSession {
   static Future<void> init() async {
     if (_listener != null) return;
     WfConfigRefresher.start();   // v10.10 (week 2): /config on resume and every 5 min
+    WfUiStuck.start();           // v10.10 (owner point 11): off until /config.uiStuck.enabled
     try {
       final prefs = await SharedPreferences.getInstance();
       final left = fromSaved(prefs.getString(kOpen));

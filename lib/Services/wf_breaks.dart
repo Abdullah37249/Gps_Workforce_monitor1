@@ -22,6 +22,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_evidence.dart';
 import 'wf_refused.dart';
 import 'wf_vault.dart';
 
@@ -81,7 +82,7 @@ class WfBreaks {
       'plannedEnd': plannedEnd?.toUtc().toIso8601String()}));
     await prefs.setBool(kOnBreak, true);
     await _enqueue({'type': 'BREAK_START', 'at': now.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
-      'seed': 'break|$seed|start', 'data': {'breakType': type, 'name': name}});
+      'seed': 'break|$seed|start', 'data': {'breakType': type, 'name': name, ...await _evidence()}});
     unawaited(syncQueue());
     return true;
   }
@@ -103,7 +104,7 @@ class WfBreaks {
       selfiePath = f.path;
     }
     await _enqueue({'type': 'BREAK_END', 'at': t.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
-      'seed': 'break|${cur['seed']}|end', 'data': {'breakType': cur['type']}, 'selfie': selfiePath});
+      'seed': 'break|${cur['seed']}|end', 'data': {'breakType': cur['type'], ...await _evidence()}, 'selfie': selfiePath});
     unawaited(syncQueue());
   }
 
@@ -154,6 +155,12 @@ class WfBreaks {
     final d = Directory(p.join((await getApplicationDocumentsDirectory()).path, 'break_queue'));
     if (!await d.exists()) await d.create(recursive: true);
     return d;
+  }
+
+  /// v10.10 (week 2): trusted time for the break event ({} when not available).
+  static Future<Map<String, dynamic>> _evidence() async {
+    final e = await WfEvidence.capture();
+    return e == null ? const {} : {'evidence': e};
   }
 
   static Future<void> _enqueue(Map<String, dynamic> e) async {

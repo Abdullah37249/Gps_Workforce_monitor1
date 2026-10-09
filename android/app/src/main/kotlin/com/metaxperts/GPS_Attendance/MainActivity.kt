@@ -210,6 +210,15 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
                         }
                     }
 
+                    // v10.10 (week 2): trusted time — monotonic clock + boot id
+                    "clockEvidence" -> result.success(WfNative.clockEvidence(this))
+
+                    // v10.10 (week 2): record permission / setting changes (only on change)
+                    "checkPermissionStates" -> {
+                        WfNative.checkPermissionStates(this)
+                        result.success(WfNative.permissionStates(this))
+                    }
+
                     // v10.10: "automatic time zone" (Settings.Global.AUTO_TIME_ZONE)
                     "isAutoTimeZoneEnabled" -> {
                         try {

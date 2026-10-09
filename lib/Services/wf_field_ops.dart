@@ -43,6 +43,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_evidence.dart';
 import 'wf_refused.dart';
 import 'wf_vault.dart';
 import 'wf_identity.dart';
@@ -247,6 +248,7 @@ class WfFieldOps {
   /// goes into the queue behind it, never ahead of it.
   static Future<FoResult> submitQueued(String kind, String path, Map<String, dynamic> body, List<(String, String, FoPhoto)> photos,
       {String? label, bool afterQueued = false}) async {
+    body = await WfEvidence.attach(body);   // v10.10 (week 2): trusted time, captured when the record is made
     final clientRef = '${body['clientRef']}';
     if (afterQueued || await _resolve(path) == null || await _resolveBody(body) == null) {
       await _enqueue(kind, path, body, photos, label: label);
