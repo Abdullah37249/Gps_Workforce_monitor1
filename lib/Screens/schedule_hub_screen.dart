@@ -1,3 +1,4 @@
+import 'HomeScreenComponents/sidebar_drawer.dart';
 import 'dart:async';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
@@ -750,6 +751,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: AppColors.surface,
+      drawer: const AppDrawer(),   // v10.10: the menu button did nothing on this tab
       appBar: Navbar(
         title: 'Schedule',
         eyebrow: 'Field operations',

@@ -1,3 +1,4 @@
+import '../Services/wf_saved_login.dart';
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -169,6 +170,7 @@ class _CodeScreenState extends State<CodeScreen>
       final String companyName = company['name']?.toString() ?? 'Unknown';
       const String workspaceName = 'gps_workforce';
 
+      await WfSavedLogin.companyChosen(companyCode);   // v10.10: no sign-in carried over from another company
       await prefs.setString(prefCompanyCode, companyCode);
       await prefs.setString(prefCompanyName, companyName);
       await prefs.setString(prefWorkspaceName, workspaceName);

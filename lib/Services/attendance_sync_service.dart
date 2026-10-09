@@ -504,6 +504,7 @@ class AttendanceSyncService {
         debugPrint('🔎 [AttendanceVerify] refs=${chunk.length} found=${found.length}');
       }
       await prefs.setString(_prefLastVerify, DateTime.now().toIso8601String());
+      verifiedChanged.value++;   // v10.10: the header pill shows the same time at once
       debugPrint('🔎 [AttendanceVerify] verified=$verified requeued=$requeued');
       return (verified: verified, requeued: requeued, error: null);
     } catch (e) {
@@ -514,6 +515,9 @@ class AttendanceSyncService {
       return (verified: verified, requeued: requeued, error: friendly);
     }
   }
+
+  /// Bumped after every server verification, so every place showing "verified" refreshes.
+  static final ValueNotifier<int> verifiedChanged = ValueNotifier<int>(0);
 
   static Future<DateTime?> lastVerifiedAt() async {
     final prefs = await SharedPreferences.getInstance();

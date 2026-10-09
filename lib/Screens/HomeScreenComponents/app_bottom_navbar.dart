@@ -13,6 +13,8 @@ import '../company_screen.dart';
 import '../Crm/crm_hub_screen.dart';
 import '../HelpDesk/hd_hub_screen.dart';
 import '../../Services/wf_helpdesk.dart';
+import '../../Services/wf_api.dart' show WfFeatures;
+import '../FieldOps/field_ops_hub_screen.dart';
 
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -48,6 +50,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
   static const _activeLabel = Colors.white;
 
   bool _helpDeskOn = false;   // v10.10 (D-109)
+  bool _fieldOpsOn = false;   // v10.10: Field Operations was only reachable from the side menu
 
 
 
@@ -99,6 +102,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     super.initState();
     // v10.10 (D-109): the "More" sheet has a Help Desk tile when /config.features.helpdesk
     WfHelpDesk.enabled().then((on) { if (mounted && on != _helpDeskOn) setState(() => _helpDeskOn = on); }).catchError((_) {});
+    WfFeatures.on('fieldOps').then((on) { if (mounted && on != _fieldOpsOn) setState(() => _fieldOpsOn = on); }).catchError((_) {});
 
     _pressControllers = List.generate(
       _maxTabs,
@@ -529,6 +533,11 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
                     _moreTile(tabs[i], () {
                       Navigator.of(sheetCtx).pop();
                       _handleTap(i, tabs);
+                    }),
+                  if (_fieldOpsOn)
+                    _moreTile(const _NavTab(icon: Icons.storefront_outlined, activeIcon: Icons.storefront_rounded, label: 'Field Ops'), () {
+                      Navigator.of(sheetCtx).pop();
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FieldOpsHubScreen()));
                     }),
                   if (_helpDeskOn)
                     _moreTile(const _NavTab(icon: Icons.support_agent_outlined, activeIcon: Icons.support_agent_rounded, label: 'Help Desk'), () {

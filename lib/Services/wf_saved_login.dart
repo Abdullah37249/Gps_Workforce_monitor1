@@ -64,7 +64,33 @@ class WfSavedLogin {
   static final LocalAuthentication _auth = LocalAuthentication();
 
   static Future<String?> lastCode() async => (await SharedPreferences.getInstance()).getString(kLastCode);
-  static Future<void> setLastCode(String code) async => (await SharedPreferences.getInstance()).setString(kLastCode, code);
+  static Future<void> setLastCode(String code) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(kLastCode, code);
+    final company = prefs.getString('company_code') ?? prefs.getString('companyCode');
+    if (company != null && company.isNotEmpty) await prefs.setString(kLastCodeCompany, company.toUpperCase());
+  }
+
+  /// The company the remembered employee code belongs to.
+  static const kLastCodeCompany = 'wf_last_employee_company';
+
+  /// v10.10: a different company code was entered: the previous company's employee code,
+  /// remembered password and fingerprint sign-in must not carry over (EMP-0001 of NIGHT1 was
+  /// offered on the METAX1 sign-in).
+  static Future<void> companyChosen(String companyCode) async {
+    final prefs = await SharedPreferences.getInstance();
+    // older installs: the company the phone was set to before this choice
+    final was = prefs.getString(kLastCodeCompany) ?? prefs.getString('companyCode');
+    if (shouldForget(was, companyCode)) {
+      await prefs.remove(kLastCode);
+      await prefs.remove(kLastCodeCompany);
+      await forget();
+    }
+  }
+
+  /// Pure: forget the remembered sign-in when the company changes (unknown → keep, for old installs).
+  static bool shouldForget(String? rememberedFor, String chosen) =>
+      rememberedFor != null && rememberedFor.isNotEmpty && rememberedFor.toUpperCase() != chosen.trim().toUpperCase();
 
   /// The remembered password for [code] (null when none, or remembered for another code).
   static Future<String?> passwordFor(String code) async {

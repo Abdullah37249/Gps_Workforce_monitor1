@@ -12,6 +12,7 @@ import 'package:get/get.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_fo_stock.dart';
+import '../../ui/app_toast.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_stock_widgets.dart';
@@ -100,10 +101,12 @@ class _FoOrderFormScreenState extends State<FoOrderFormScreen> {
       if (!mounted) return;
       _clientRef = WfApi.newRef();
       final a = r.answer ?? const {};
-      showDone(context, r.queued
-          ? 'Order saved on this phone — sent when you are online'
-          : 'Order ${a['code'] ?? ''} ${foOrderStatus('${a['status'] ?? 'booked'}').toLowerCase()}');
+      final msg = r.queued
+          ? 'Order saved on the phone, sends when online'
+          : 'Order ${a['code'] ?? ''} ${foOrderStatus('${a['status'] ?? 'booked'}').toLowerCase()}';
+      // close the screen first: a toast shown before the pop was closed with it
       Navigator.pop(context, true);
+      AppToast.show(msg, tone: ToastTone.success);
     } on WfApiError catch (e) {
       if (mounted) {
         setState(() => _error = e.field == 'visitId'
@@ -225,7 +228,7 @@ class _FoMyOrdersScreenState extends State<FoMyOrdersScreen> {
                   const SizedBox(width: 12),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('${x['code'] ?? ''}', style: AppUi.title),
-                    Text([x['shop_name'], niceDate(x['local_date']), if (x['line_count'] != null) '${x['line_count']} lines',
+                    Text([x['shop_name'], niceDate(x['local_date']), if (x['line_count'] != null) foCount(x['line_count'], 'line'),
                           if (x['total'] != null) money(x['total'], x['currency'])]
                         .where((e) => e != null && '$e'.isNotEmpty).join(' · '), style: AppUi.caption),
                     if (x['is_late'] == true) Text('Late', style: AppUi.caption.copyWith(color: AppColors.warning)),

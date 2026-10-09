@@ -48,7 +48,7 @@ class WfWipe {
 
   /// Kept across a wipe (not the employee's data).
   static const keepKeys = {'install_id', prefCompanyCode, 'company_code', prefCompanyName, prefWorkspaceName,
-    WfSavedLogin.kLastCode, WfSignInPolicy.kPolicy,
+    WfSavedLogin.kLastCode, WfSavedLogin.kLastCodeCompany, WfSignInPolicy.kPolicy,
     DBHelper.pointSeqLastPref};   // v10.2: point seq numbers continue on this install (never reused)   // v9.6: the last employee code + the company's sign-in choices
 
   /// The local databases of the app (every table, unsent records included).

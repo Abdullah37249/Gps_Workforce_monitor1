@@ -121,6 +121,8 @@ class _CatalogSheetState extends State<_CatalogSheet> {
                             subtitle: Text([
                               if (it['code'] != null) '${it['code']}',
                               units.map((u) => u.id == null ? u.name : '${u.name} (${FoQty.text(u.size)})').join(' · '),
+                              if (c != null && WfFoStock.showPrices(c) && units.isNotEmpty && units.first.price != null)
+                                '${FoQty.text(units.first.price!)} per ${units.first.name}',
                             ].join(' · '), style: AppUi.caption),
                             trailing: const Icon(Icons.chevron_right_rounded),
                             onTap: () => Navigator.pop(context, {...it,
@@ -258,4 +260,21 @@ class FoLineList extends StatelessWidget {
         ),
     ]);
   }
+}
+
+/// "1 line", "3 lines" (a count with its noun, singular or plural).
+String foCount(Object? n, String noun, [String? plural]) {
+  final v = int.tryParse('$n') ?? num.tryParse('$n')?.round() ?? 0;
+  return '$v ${v == 1 ? noun : (plural ?? '${noun}s')}';
+}
+
+/// Return request: products whose line asks for more than the last stock count (base units),
+/// plus [refused] (the product the server refused last time). Value = the balance held.
+Map<String, double> foReturnShortfall(List<FoLine> lines, Map<String, double> balances, {String? refused}) {
+  final out = <String, double>{};
+  for (final l in lines) {
+    final held = balances[l.productId] ?? 0;
+    if (l.base > held + 1e-9 || l.productId == refused) out[l.productId] = held;
+  }
+  return out;
 }

@@ -95,6 +95,7 @@ class SyncController extends GetxController {
   void onClose() {
     _connSub?.cancel();
     _pendingTimer?.cancel();
+    AttendanceSyncService.verifiedChanged.removeListener(_refreshPending);
     super.onClose();
   }
 
@@ -128,6 +129,9 @@ class SyncController extends GetxController {
   // Customer/Visit/Followup ViewModels SharedPreferences use karte hain.
   void _startPendingCheck() {
     _refreshPending();
+    // v10.10: the header pill and the Sync dialog showed different "verified" times; refresh
+    // as soon as a verification is saved instead of on the next 30-s tick.
+    AttendanceSyncService.verifiedChanged.addListener(_refreshPending);
     _pendingTimer = Timer.periodic(const Duration(seconds: 30), (_) => _refreshPending());
   }
 

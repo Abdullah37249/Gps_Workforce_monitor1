@@ -11,6 +11,7 @@ import '../../Services/wf_field_ops.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_shop_detail_screen.dart';
+import 'fo_stock_widgets.dart';
 import 'fo_widgets.dart';
 
 class FoMyVisitsScreen extends StatefulWidget {
@@ -65,7 +66,7 @@ class _FoMyVisitsScreenState extends State<FoMyVisitsScreen> {
             AppCard(child: Row(children: [
               IconTile(icon: Icons.schedule_send_rounded, color: AppColors.tealLight, background: AppColors.tealDarkLt, size: 36),
               const SizedBox(width: 10),
-              Expanded(child: Text('Visit made ${foWhen((q['body'] as Map?)?['at'])} · ${(q['photos'] as List?)?.length ?? 0} photo(s)', style: AppUi.body.copyWith(fontSize: 13))),
+              Expanded(child: Text('Visit made ${foWhen((q['body'] as Map?)?['at'])} · ${foCount((q['photos'] as List?)?.length ?? 0, 'photo')}', style: AppUi.body.copyWith(fontSize: 13))),
             ])),
         ],
         if (_error != null && _r == null)

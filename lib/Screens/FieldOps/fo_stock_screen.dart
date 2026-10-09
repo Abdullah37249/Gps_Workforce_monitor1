@@ -12,6 +12,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_fo_stock.dart';
+import '../../ui/app_toast.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_stock_widgets.dart';
@@ -381,9 +382,19 @@ class _FoReturnScreenState extends State<FoReturnScreen> {
 
   Set<String> get _held => {for (final b in WfFoStock.balances(widget.stock)) if (WfFoStock.balanceOf(b) > 0) WfFoStock.productId(b)};
 
+  /// Balance per product from the last stock snapshot (base units).
+  Map<String, double> get _balances => {for (final b in WfFoStock.balances(widget.stock)) WfFoStock.productId(b): WfFoStock.balanceOf(b)};
+
+  /// Lines above the snapshot balance (local warning; the server decides), plus the product the
+  /// server refused last time. Value = the balance held.
+  Map<String, double> get _shortfall => foReturnShortfall(_lines, _balances, refused: _overProduct);
+
+  /// A line changed: the server's last refusal no longer applies to it.
+  void _changed() { _overProduct = null; _error = null; }
+
   Future<void> _add() async {
     final l = await foPickLine(context, onlyProducts: _held, allowDiscount: false);
-    if (l != null) setState(() { _lines.removeWhere((x) => x.productId == l.productId); _lines.add(l); _error = null; });
+    if (l != null) setState(() { _lines.removeWhere((x) => x.productId == l.productId); _lines.add(l); _changed(); });
   }
 
   Future<void> _save() async {
@@ -393,8 +404,9 @@ class _FoReturnScreenState extends State<FoReturnScreen> {
     try {
       final r = await WfFoStock.requestReturn(_lines, note: _note.text);
       if (!mounted) return;
-      showDone(context, r.queued ? 'Saved on this phone — sent when you are online' : 'Return requested ${r.answer?['code'] ?? ''}');
+      final msg = r.queued ? 'Saved on the phone, sends when online' : 'Return ${r.answer?['code'] ?? ''} sent to the office';
       Navigator.pop(context, true);
+      AppToast.show(msg, tone: ToastTone.success);
     } on WfApiError catch (e) {
       if (e.code == 'OVER_BALANCE') {
         final (pid, bal) = WfFoStock.overBalanceOf(e);
@@ -421,17 +433,24 @@ class _FoReturnScreenState extends State<FoReturnScreen> {
         SectionCard(number: 1, title: 'Products', trailing: TextButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('Add')), children: [
           FoLineList(
             lines: _lines,
-            shortfall: _overProduct == null ? const {} : {_overProduct!: -1},
+            shortfall: _shortfall,
             onEdit: (i) async {
               final l = _lines[i];
               final units = await WfFoStock.savedUnits(l.productId);
               if (!context.mounted) return;
               final n = await foEditLine(context, productId: l.productId, productName: l.productName,
                   units: units.isEmpty ? [l.unit] : units, current: l);
-              if (n != null) setState(() => _lines[i] = n);
+              if (n != null) setState(() { _lines[i] = n; _changed(); });
             },
-            onRemove: (i) => setState(() => _lines.removeAt(i)),
+            onRemove: (i) => setState(() { _lines.removeAt(i); _changed(); }),
           ),
+          for (final l in _lines)
+            if (_shortfall.containsKey(l.productId) && l.productId != _overProduct)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('${l.productName}: you hold ${FoQty.text(_shortfall[l.productId]!)} on the last stock count. The office checks it.',
+                    style: AppUi.caption.copyWith(color: AppColors.warning)),
+              ),
         ]),
         SectionCard(number: 2, title: 'Note', children: [
           TextField(controller: _note, maxLength: 500, minLines: 2, maxLines: 4, decoration: fieldDecoration('Note (optional)', hint: 'e.g. damaged cartons')),
