@@ -13,6 +13,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../AppColors.dart';
+import 'app_feedback.dart';
 
 // ── Tokens ──────────────────────────────────────────────────────────────────
 class AppUi {
@@ -546,7 +547,8 @@ class StatusChip extends StatelessWidget {
       case ChipTone.neutral:
         bg = AppColors.neutralBg; fg = AppColors.textSecondary; break;
     }
-    return Container(
+    final chip = Container(
+      key: ValueKey('$label|$tone'),
       height: 24,
       padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
@@ -555,7 +557,84 @@ class StatusChip extends StatelessWidget {
         Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
       ]),
     );
+    // v10.10 (feel): a status change cross-fades (none when the phone asks for no animations)
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return chip;
+    return AnimatedSwitcher(duration: const Duration(milliseconds: 220), child: chip);
   }
+}
+
+/// v10.10 (feel): an animated check mark for success sheets ("Visit saved", "Order booked").
+/// Draws itself once in ~450 ms; shows the finished mark when animations are off.
+class AnimatedCheck extends StatefulWidget {
+  final double size;
+  final Color? color;
+  const AnimatedCheck({super.key, this.size = 56, this.color});
+  @override
+  State<AnimatedCheck> createState() => _AnimatedCheckState();
+}
+
+class _AnimatedCheckState extends State<AnimatedCheck> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _c.value = 1;
+    } else if (!_c.isAnimating && _c.value == 0) {
+      _c.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.color ?? AppColors.success;
+    return Semantics(
+      label: 'Done',
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (_, __) => CustomPaint(
+          size: Size.square(widget.size),
+          painter: _CheckPainter(Curves.easeOutCubic.transform(_c.value), color),
+        ),
+      ),
+    );
+  }
+}
+
+class _CheckPainter extends CustomPainter {
+  final double t;
+  final Color color;
+  _CheckPainter(this.t, this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.width / 2;
+    final c = Offset(r, r);
+    canvas.drawCircle(c, r * (0.6 + 0.4 * t.clamp(0, 1)), Paint()..color = color.withValues(alpha: 0.16 * t));
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.width * 0.08
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final path = Path()
+      ..moveTo(size.width * 0.28, size.height * 0.52)
+      ..lineTo(size.width * 0.44, size.height * 0.67)
+      ..lineTo(size.width * 0.73, size.height * 0.36);
+    for (final m in path.computeMetrics()) {
+      canvas.drawPath(m.extractPath(0, m.length * t), stroke);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CheckPainter o) => o.t != t || o.color != color;
 }
 
 /// Rounded tinted icon tile.
@@ -640,7 +719,7 @@ class _AppButtonState extends State<AppButton> {
           onTapDown: enabled ? (_) => setState(() => _down = true) : null,
           onTapUp: enabled ? (_) => setState(() => _down = false) : null,
           onTapCancel: () => setState(() => _down = false),
-          onTap: enabled ? widget.onPressed : null,
+          onTap: enabled ? () { AppFeedback.play(FeedbackKind.tap); widget.onPressed!(); } : null,
           child: Container(
             height: widget.height,
             alignment: Alignment.center,
@@ -725,7 +804,7 @@ class AppTabs extends StatelessWidget {
           for (var i = 0; i < labels.length; i++)
             Expanded(
               child: GestureDetector(
-                onTap: () => onChanged(i),
+                onTap: () { if (i != index) AppFeedback.play(FeedbackKind.selection); onChanged(i); },
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,

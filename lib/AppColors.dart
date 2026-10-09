@@ -187,6 +187,12 @@ class AppColors {
       brightness: isDark ? Brightness.dark : Brightness.light,
     ),
     scaffoldBackgroundColor: surface,
+    // v10.10 (feel): a quiet fade-through between screens; none when the phone asks for no
+    // animations (Settings → Accessibility → Remove animations).
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: CalmPageTransitionsBuilder(),
+      TargetPlatform.iOS: CalmPageTransitionsBuilder(),
+    }),
     appBarTheme: const AppBarTheme(
       backgroundColor: bannerMid,
       foregroundColor: textOnDark,
@@ -359,4 +365,17 @@ class AppColors {
     progressIndicatorTheme: ProgressIndicatorThemeData(color: tealLight),
     dividerColor: divider,
   );
+}
+
+/// v10.10 (feel): fade-forwards page transition that respects MediaQuery.disableAnimations.
+class CalmPageTransitionsBuilder extends PageTransitionsBuilder {
+  const CalmPageTransitionsBuilder();
+  static const _inner = FadeForwardsPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation,
+      Animation<double> secondaryAnimation, Widget child) {
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return child;
+    return _inner.buildTransitions(route, context, animation, secondaryAnimation, child);
+  }
 }

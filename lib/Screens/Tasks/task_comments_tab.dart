@@ -127,6 +127,7 @@ class _TaskCommentsTabState extends State<TaskCommentsTab> {
   }
 
   Future<void> _send() async {
+    if (_sending) return;   // v10.10: a fast double tap posted the comment twice
     final body = _text.text.trim();
     if (body.isEmpty && _files.isEmpty) return;
     setState(() => _sending = true);
@@ -254,7 +255,7 @@ class _TaskCommentsTabState extends State<TaskCommentsTab> {
           color: AppColors.cardBg,
           padding: const EdgeInsets.all(6),
           child: Row(children: [
-            IconButton(icon: Badge(isLabelVisible: _files.isNotEmpty, label: Text('${_files.length}'), child: const Icon(Icons.attach_file_rounded)),
+            IconButton(tooltip: 'Attach a file', icon: Badge(isLabelVisible: _files.isNotEmpty, label: Text('${_files.length}'), child: const Icon(Icons.attach_file_rounded)),
                 onPressed: _sending ? null : _attach),
             Expanded(
               child: TextField(
@@ -276,11 +277,11 @@ class _TaskCommentsTabState extends State<TaskCommentsTab> {
             ),
             const SizedBox(width: 6),
             CircleAvatar(
-              radius: 22,
+              radius: 24,   // 48 dp tap target
               backgroundColor: AppColors.tealLight,
               child: _sending
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : IconButton(icon: const Icon(Icons.send_rounded, color: Colors.white), onPressed: _send),
+                  : IconButton(tooltip: 'Send', icon: const Icon(Icons.send_rounded, color: Colors.white), onPressed: _send),
             ),
           ]),
         ),

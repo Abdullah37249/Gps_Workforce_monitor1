@@ -17,6 +17,7 @@ import 'leave_report_get_screen.dart';
 import 'complaint_screen.dart';
 import '../Services/wf_api.dart';
 import 'suggestion_screen.dart';
+import '../ui/app_feedback.dart';
 
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -266,7 +267,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
                           label: 'Request',
                           isActive: _selectedTab == 0,
                           onTap: () {
-                            HapticFeedback.lightImpact();
+                            AppFeedback.play(FeedbackKind.selection);
                             setState(() => _selectedTab = 0);
                           },
                         ),
@@ -275,7 +276,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
                           label: 'Expense',
                           isActive: _selectedTab == 1,
                           onTap: () {
-                            HapticFeedback.lightImpact();
+                            AppFeedback.play(FeedbackKind.selection);
                             setState(() => _selectedTab = 1);
                           },
                         ),
@@ -284,7 +285,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
                           label: 'Others',
                           isActive: _selectedTab == 2,
                           onTap: () {
-                            HapticFeedback.lightImpact();
+                            AppFeedback.play(FeedbackKind.selection);
                             setState(() => _selectedTab = 2);
                           },
                         ),
@@ -577,7 +578,7 @@ class _ActionCardWidgetState extends State<_ActionCardWidget> {
                 flex: 6,
                 child: GestureDetector(
                   onTapDown: (_) {
-                    HapticFeedback.lightImpact();
+                    AppFeedback.play(FeedbackKind.selection);
                     setState(() => _newPressed = true);
                   },
                   onTapUp: (_) => setState(() => _newPressed = false),
@@ -652,7 +653,7 @@ class _ActionCardWidgetState extends State<_ActionCardWidget> {
                 flex: 4,
                 child: GestureDetector(
                   onTapDown: (_) {
-                    HapticFeedback.lightImpact();
+                    AppFeedback.play(FeedbackKind.selection);
                     setState(() => _historyPressed = true);
                   },
                   onTapUp: (_) => setState(() => _historyPressed = false),

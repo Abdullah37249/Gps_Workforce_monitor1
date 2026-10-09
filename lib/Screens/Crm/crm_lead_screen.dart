@@ -140,7 +140,7 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
           if ((l['duplicates'] as List?)?.isNotEmpty == true)
             AppInfoBanner(icon: Icons.content_copy_rounded, tone: InfoTone.warning,
                 message: 'Looks like: ${[for (final d in (l['duplicates'] as List).take(3)) '${(d as Map)['code']} ${d['name']}'].join(', ')}. Your office can merge them.'),
-          SectionCard(title: 'Details', trailing: open ? IconButton(icon: const Icon(Icons.edit_rounded), onPressed: () async {
+          SectionCard(title: 'Details', trailing: open ? IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_rounded), onPressed: () async {
             if (await Get.to(() => CrmLeadFormScreen(lead: l), preventDuplicates: false) == true) _load();
           }) : null, children: [
             for (final (k, label) in const [('phone', 'Phone'), ('whatsapp', 'WhatsApp'), ('email', 'E-mail'), ('title', 'Job title'), ('city', 'City'),

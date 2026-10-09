@@ -33,6 +33,7 @@ import '../../Services/wf_helpdesk.dart';
 
 import '../../ui/app_toast.dart';
 import '../settings_screen.dart';
+import '../../ui/nav_guard.dart';
 class AppDrawer extends StatefulWidget {
   const AppDrawer({super.key});
 
@@ -151,86 +152,86 @@ class _AppDrawerState extends State<AppDrawer>
       _NavItem(
         icon:  Icons.person_rounded,
         label: 'Profile',
-        onTap: () => Get.to(() => const EmployeeProfileScreen()),
+        onTap: () => NavGuard.to(() => const EmployeeProfileScreen()),
       ),
       _NavItem(
         icon:  Icons.access_time_rounded,
         label: 'Attendance',
-        onTap: () => Get.to(() => const AttendanceReportScreen()),
+        onTap: () => NavGuard.to(() => const AttendanceReportScreen()),
       ),
       // v10.0 (D-98): ONE entry for the whole module; its screens open as cards inside it
       if (_fFieldOps)
         _NavItem(
           icon:  Icons.storefront_rounded,
           label: 'Field Operations',
-          onTap: () => Get.to(() => const FieldOpsHubScreen()),
+          onTap: () => NavGuard.to(() => const FieldOpsHubScreen()),
         ),
       // v10.8 (D-104): ONE entry for CRM; leads, pipeline, activities, visits and contacts open inside it
       if (_fCrm)
         _NavItem(
           icon:  Icons.handshake_rounded,
           label: 'CRM',
-          onTap: () => Get.to(() => const CrmHubScreen()),
+          onTap: () => NavGuard.to(() => const CrmHubScreen()),
         ),
       // v10.10 (D-109): ONE entry for Help Desk; tickets, queue and customers open inside it
       if (_fHelpDesk)
         _NavItem(
           icon:  Icons.support_agent_rounded,
           label: 'Help Desk',
-          onTap: () => Get.to(() => const HdHubScreen()),
+          onTap: () => NavGuard.to(() => const HdHubScreen()),
         ),
       // v10.10 (D-117, §27): ONE entry for Timekeeper; crew, marks, wagers open inside it
       if (_fTimekeeper)
         _NavItem(
           icon:  Icons.groups_rounded,
           label: 'Timekeeper',
-          onTap: () => Get.to(() => const TkHubScreen()),
+          onTap: () => NavGuard.to(() => const TkHubScreen()),
         ),
       if (_fPayslip)
         _NavItem(
           icon:  Icons.payment,
           label: 'Salary Slip',
-          onTap: () => Get.to(() => const SalarySlipScreen()),
+          onTap: () => NavGuard.to(() => const SalarySlipScreen()),
         ),
       if (_fTeam)
         _NavItem(
           icon:  Icons.groups_rounded,
           label: 'My Team',
-          onTap: () => Get.to(() => const TeamScreen()),
+          onTap: () => NavGuard.to(() => const TeamScreen()),
         ),
       _NavItem(
         icon:  Icons.lock_reset_rounded,
         label: 'Change Password',
-        onTap: () => Get.to(() => const ChangePasswordScreen()),
+        onTap: () => NavGuard.to(() => const ChangePasswordScreen()),
       ),
       if (_fTasks)
         _NavItem(
           icon:  Icons.insights_rounded,
           label: 'My Performance',
-          onTap: () => Get.to(() => const TaskPerformanceScreen()),
+          onTap: () => NavGuard.to(() => const TaskPerformanceScreen()),
         ),
       if (_fTasks)
         _NavItem(
           icon:  Icons.notifications_active_rounded,
           label: 'Task Notifications',
-          onTap: () => Get.to(() => const TaskNotificationSettingsScreen()),
+          onTap: () => NavGuard.to(() => const TaskNotificationSettingsScreen()),
         ),
       if (_fTimesheet)
         _NavItem(
           icon:  Icons.schedule_rounded,
           label: 'My Timesheet',
-          onTap: () => Get.to(() => const TimesheetScreen()),
+          onTap: () => NavGuard.to(() => const TimesheetScreen()),
         ),
       if (_fAnnouncements)
         _NavItem(
           icon:  Icons.campaign_rounded,
           label: 'News & Policies',
-          onTap: () => Get.to(() => const AnnouncementsListScreen()),
+          onTap: () => NavGuard.to(() => const AnnouncementsListScreen()),
         ),
       _NavItem(
         icon:  Icons.settings_rounded,
         label: 'Settings',
-        onTap: () => Get.to(() => const SettingsScreen()),
+        onTap: () => NavGuard.to(() => const SettingsScreen()),
       ),
 
       // _NavItem(
@@ -344,7 +345,7 @@ class _AppDrawerState extends State<AppDrawer>
       behavior: HitTestBehavior.opaque,
       onTap: () {
         Get.back();
-        Get.to(() => const EmployeeProfileScreen());
+        NavGuard.to(() => const EmployeeProfileScreen());
       },
       child: Padding(
         padding: EdgeInsets.fromLTRB(22, top + 26, 18, 18),
@@ -877,6 +878,7 @@ class _AppDrawerState extends State<AppDrawer>
       return;
     }
 
+    if (Get.isDialogOpen ?? false) return;   // v10.10: a double tap stacked two dialogs
     Get.defaultDialog(
       title: 'Logout',
       titleStyle: TextStyle(

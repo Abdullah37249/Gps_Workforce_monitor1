@@ -254,7 +254,7 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
     final summary = AttendanceSyncService.summary(_sessions);
     final bool allOk = _pending == 0;
     AppToast.getSnackbar(
-      allOk ? '✅ Attendance Synced' : '⚠️ Attendance Sync',
+      allOk ? 'Attendance synced' : 'Attendance still waiting',
       summary,
       snackPosition: SnackPosition.TOP,
       backgroundColor: allOk ? _green : _amber,

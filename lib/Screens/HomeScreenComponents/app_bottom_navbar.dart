@@ -15,6 +15,8 @@ import '../HelpDesk/hd_hub_screen.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../Services/wf_api.dart' show WfFeatures;
 import '../FieldOps/field_ops_hub_screen.dart';
+import '../../ui/nav_guard.dart';
+import '../../ui/app_feedback.dart';
 
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -196,7 +198,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     final tab = tabs[visibleIndex];
     final allTabIndex = _allTabs.indexOf(tab);
 
-    HapticFeedback.lightImpact();
+    AppFeedback.play(FeedbackKind.selection);
     _pressControllers[allTabIndex].forward().then((_) {
       _pressControllers[allTabIndex].reverse();
     });
@@ -505,7 +507,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
   }
 
   void _openMoreSheet(List<_NavTab> tabs) {
-    HapticFeedback.lightImpact();
+    AppFeedback.play(FeedbackKind.selection);
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF083C32),
@@ -537,12 +539,12 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
                   if (_fieldOpsOn)
                     _moreTile(const _NavTab(icon: Icons.storefront_outlined, activeIcon: Icons.storefront_rounded, label: 'Field Ops'), () {
                       Navigator.of(sheetCtx).pop();
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FieldOpsHubScreen()));
+                      NavGuard.push(context, (_) => const FieldOpsHubScreen());
                     }),
                   if (_helpDeskOn)
                     _moreTile(const _NavTab(icon: Icons.support_agent_outlined, activeIcon: Icons.support_agent_rounded, label: 'Help Desk'), () {
                       Navigator.of(sheetCtx).pop();
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HdHubScreen()));
+                      NavGuard.push(context, (_) => const HdHubScreen());
                     }),
                 ],
               ),

@@ -200,6 +200,16 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
             .setMethodCallHandler { call, result ->
                 when (call.method) {
 
+                    // v10.10 (feel): 2 = normal, 1 = vibrate, 0 = silent — AppFeedback plays sounds only on 2
+                    "ringerMode" -> {
+                        try {
+                            val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+                            result.success(am.ringerMode)
+                        } catch (e: Exception) {
+                            result.success(null)
+                        }
+                    }
+
                     // v10.10: "automatic time zone" (Settings.Global.AUTO_TIME_ZONE)
                     "isAutoTimeZoneEnabled" -> {
                         try {

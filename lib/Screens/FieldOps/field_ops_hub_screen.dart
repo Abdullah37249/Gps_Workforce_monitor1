@@ -10,7 +10,6 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
@@ -28,6 +27,7 @@ import 'fo_shops_map_screen.dart';
 import 'fo_stock_screen.dart';
 import 'fo_summary_screen.dart';
 import 'fo_widgets.dart';
+import '../../ui/nav_guard.dart';
 
 class FieldOpsHubScreen extends StatefulWidget {
   const FieldOpsHubScreen({super.key});
@@ -66,7 +66,9 @@ class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> {
   }
 
   Future<void> _open(Widget screen) async {
-    await Get.to(() => screen, preventDuplicates: false);
+    final r = NavGuard.to(() => screen, key: screen.runtimeType.toString());
+    if (r == null) return;   // double tap: already opening
+    await r;
     _load();
   }
 

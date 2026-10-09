@@ -9,11 +9,11 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:intl/intl.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/app_date_fmt.dart';
 
 /// The name of a list item / shop in the app's language (Arabic name when there is one).
 String foName(Map? m) {
@@ -29,11 +29,9 @@ String foDistance(dynamic m) {
   return d >= 1000 ? '${(d / 1000).toStringAsFixed(1)} km' : '${d.round()} m';
 }
 
-String foDay(DateTime d) => DateFormat('d MMM yyyy').format(d);
-String foWhen(dynamic iso) {
-  final d = DateTime.tryParse('${iso ?? ''}');
-  return d == null ? '' : DateFormat('d MMM, h:mm a').format(d.toLocal());
-}
+// v10.10: the app-wide formats (AppDateFmt) — Field Ops, Help Desk and Timekeeper all use these
+String foDay(DateTime d) => AppDateFmt.date(d);
+String foWhen(dynamic iso) => AppDateFmt.fromIso(iso);
 
 /// A GPS fix for a shop or a visit: high accuracy, mock flag, at most ~20 s.
 class FoFix {

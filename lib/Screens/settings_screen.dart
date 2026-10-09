@@ -17,6 +17,7 @@ import '../AppColors.dart';
 import '../Database/util.dart' show emp_id;
 import '../Services/theme_controller.dart';
 import '../constants.dart';
+import '../ui/app_feedback.dart';
 import '../ui/app_toast.dart';
 import '../ui/app_ui.dart';
 import '../ui/keep_running_guide.dart'; // v10.10 (spec X2)
@@ -38,6 +39,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   PermissionStatus? _location;
   PermissionStatus? _notifications;
   PermissionStatus? _battery;
+  bool _vibration = AppFeedback.vibration;
+  bool _sounds = AppFeedback.sounds;
 
   @override
   void initState() {
@@ -59,6 +62,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   }
 
   Future<void> _load() async {
+    await AppFeedback.load();
+    if (mounted) setState(() { _vibration = AppFeedback.vibration; _sounds = AppFeedback.sounds; });
     try {
       final info = await PackageInfo.fromPlatform();
       final prefs = await SharedPreferences.getInstance();
@@ -141,6 +146,31 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 ]),
               ),
             ]),
+          ),
+        ]),
+
+        // ── Feedback (v10.10, audit weeks 3–4) ─────────────────────────────
+        _section('Feedback', Icons.vibration_rounded, [
+          _switchTile(
+            icon: Icons.vibration_rounded,
+            title: 'Vibration',
+            status: 'A short vibration on taps, success and errors',
+            value: _vibration,
+            onChanged: (v) async {
+              await AppFeedback.setVibration(v);
+              if (mounted) setState(() => _vibration = v);
+            },
+          ),
+          _divider(),
+          _switchTile(
+            icon: Icons.music_note_rounded,
+            title: 'Sounds',
+            status: 'Soft tones for success, warnings and errors. Silent when the phone is on silent or vibrate.',
+            value: _sounds,
+            onChanged: (v) async {
+              await AppFeedback.setSounds(v);
+              if (mounted) setState(() => _sounds = v);
+            },
           ),
         ]),
 
@@ -444,6 +474,37 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             ),
           ),
       ]),
+    );
+  }
+
+  Widget _switchTile({
+    required IconData icon,
+    required String title,
+    required String status,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(color: AppColors.tealSurface, borderRadius: BorderRadius.circular(12)),
+            child: Icon(icon, size: 19, color: AppColors.tealLight),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+              const SizedBox(height: 2),
+              Text(status, style: TextStyle(fontSize: 11.5, height: 1.3, color: AppColors.textSecondary)),
+            ]),
+          ),
+          Switch(value: value, onChanged: onChanged, activeColor: AppColors.tealLight),
+        ]),
+      ),
     );
   }
 

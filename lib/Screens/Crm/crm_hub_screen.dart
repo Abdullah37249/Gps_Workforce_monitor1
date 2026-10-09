@@ -11,7 +11,6 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
@@ -31,6 +30,7 @@ import 'crm_visit_screen.dart';
 import 'crm_widgets.dart';
 
 import '../HomeScreenComponents/app_bottom_navbar.dart';
+import '../../ui/nav_guard.dart';
 class CrmHubScreen extends StatefulWidget {
   const CrmHubScreen({super.key});
   @override
@@ -70,7 +70,9 @@ class _CrmHubScreenState extends State<CrmHubScreen> {
   }
 
   Future<void> _open(Widget screen) async {
-    await Get.to(() => screen, preventDuplicates: false);
+    final r = NavGuard.to(() => screen, key: screen.runtimeType.toString());
+    if (r == null) return;   // double tap: already opening
+    await r;
     _load();
   }
 

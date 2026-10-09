@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../AppColors.dart';
 import '../ui/app_ui.dart' show AppButton, AppButtonKind;
+import '../ui/app_strings.dart';
 
 /// Result of one validation step.
 enum CheckStatus { pass, warn, fail }
@@ -121,7 +122,8 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
         o = await c.run().timeout(c.timeout,
             onTimeout: () => const CheckOutcome.fail('Timed out', 'Please try again'));
       } catch (e) {
-        o = CheckOutcome.fail('Error', e.toString());
+        debugPrint('pre-check ${c.id}: $e');
+        o = CheckOutcome.fail('Could not check', AppErrors.friendly(e));
       }
       if (!mounted || gen != _generation) return;
 

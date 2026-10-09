@@ -14,6 +14,8 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import 'app_feedback.dart';
+
 enum ToastTone { success, error, warning, info }
 
 class AppToast {
@@ -83,6 +85,13 @@ class AppToast {
   }) {
     final t = tone ?? toneFrom(text: '${title ?? ''} $message');
     final accent = _accent(t);
+    // v10.10 (feel): the matching vibration / soft sound (Settings → Vibration, Sounds)
+    switch (t) {
+      case ToastTone.success: AppFeedback.play(FeedbackKind.success); break;
+      case ToastTone.warning: AppFeedback.play(FeedbackKind.warning); break;
+      case ToastTone.error: AppFeedback.play(FeedbackKind.error); break;
+      case ToastTone.info: break;
+    }
     final hasTitle = title != null && title.trim().isNotEmpty;
 
     if (Get.isSnackbarOpen) Get.closeCurrentSnackbar();
