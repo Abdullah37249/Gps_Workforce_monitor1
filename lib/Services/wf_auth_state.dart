@@ -54,10 +54,12 @@ class WfAuthState {
 
   static Future<void> onResponse(http.Response r, String path, String code) async {
     if (path.startsWith('/auth/sign-in') || path == '/consent') return;
-    if (r.statusCode == 401 && sessionEnded.contains(code)) {
+    // v10.10 (§27, D-117): 401 APP_ACCESS_OFF (HR made a timekeeper record my attendance) works like
+    // DEVICE_REVOKED: what is waiting goes through the send-only pass, then the phone is wiped
+    if (r.statusCode == 401 && (sessionEnded.contains(code) || code == 'APP_ACCESS_OFF')) {
       if (_signingOut || await WfAuth.token() == null) return;
       _signingOut = true;
-      final msg = _message(r, code == 'SIGNED_IN_ELSEWHERE'
+      final msg = code == 'APP_ACCESS_OFF' ? WfAuth.timekeeperMessage : _message(r, code == 'SIGNED_IN_ELSEWHERE'
           ? 'You signed in on another phone, so this phone was signed out.'
           : code == 'DEVICE_REVOKED'
               ? 'This phone is no longer authorized for your account. Please contact your administrator.'

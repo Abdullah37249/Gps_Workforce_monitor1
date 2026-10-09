@@ -9,6 +9,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
 
+import 'Timekeeper/tk_crew_screen.dart';
+import 'Timekeeper/tk_wager_screen.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
@@ -96,6 +98,14 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
         if (mounted) setState(() => n['readAt'] = DateTime.now().toUtc().toIso8601String());
       }).catchError((_) {});
     }
+    // v10.10 (D-117, §27.6): Timekeeper notices go by event (refType employee / leave_request
+    // here means a person in MY crew, not my own record)
+    final ev = '${n['event']}';
+    if (ev.startsWith('tk_')) {
+      final Widget tk = ev.startsWith('tk_wager') ? const TkRequestsScreen() : const TkCrewScreen();
+      if (mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => tk));
+      return;
+    }
     final id = n['refId']?.toString();
     if (id == null) return;
     final Widget? screen = switch ('${n['refType']}') {
@@ -127,6 +137,8 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
         _ when '${n['event']}' == 'hd_job_late' => Icons.alarm_rounded,
         _ when '${n['event']}'.startsWith('fo_stock') => Icons.inventory_2_rounded,
         _ when '${n['event']}'.startsWith('fo_order') => Icons.receipt_long_rounded,
+        _ when '${n['event']}'.startsWith('tk_wager') => Icons.person_add_alt_1_rounded,   // §27.6
+        _ when '${n['event']}'.startsWith('tk_') => Icons.groups_rounded,
         'leave' => Icons.beach_access_rounded,
         'loan' => Icons.account_balance_rounded,
         'expense' => Icons.receipt_long_rounded,
@@ -156,6 +168,9 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
         'fo_stock_return_confirmed' || 'fo_order_confirmed' || 'fo_order_delivered' => AppColors.success,   // §20.6–20.8
         'fo_stock_return_rejected' || 'fo_order_rejected' => AppColors.error,
         'fo_order_cancelled' || 'fo_order_changed' => AppColors.warning,
+        'tk_wager_approved' => AppColors.success,   // §27.6
+        'tk_wager_rejected' || 'tk_terminated' || 'tk_removed' => AppColors.error,
+        'tk_crew_not_marked' => AppColors.warning,
         _ => AppColors.tealLight,
       };
 

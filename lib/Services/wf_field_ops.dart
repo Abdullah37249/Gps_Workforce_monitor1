@@ -261,11 +261,7 @@ class WfFieldOps {
         // v10.5 (audit 13): each picture has its own ref (a retaken photo never reuses the old one)
         final id = await WfApi.uploadFile(ph.bytes, kind: fileKind, seed: '$clientRef|$i|${ph.at.microsecondsSinceEpoch}', at: ph.at, lat: ph.lat, lng: ph.lng);
         if (id == null) throw const WfApiError(409, 'STORAGE_FULL', 'Your company’s storage is full. Please tell your HR.');
-        if (isListField(field)) {
-          ((out[field] ??= <String>[]) as List).add(id);
-        } else {
-          out[field] = id;
-        }
+        putFileId(out, field, id);
       }
       final r = await WfApi.post(path, out);
       final answer = decode(r, module: kind.startsWith('crm') ? 'CRM' : 'Field Operations');
@@ -319,6 +315,52 @@ class WfFieldOps {
 
   /// Body fields that hold a LIST of file ids (v10.10 HD 3: a job's photos go as `fileIds`).
   static bool isListField(String field) => field == 'photoFileIds' || field == 'fileIds';
+
+  /// Pure: puts an uploaded file id into [body] at [field]. A list field gets it appended; a field
+  /// `name@i` (§27.3 Timekeeper marks) goes into `body['marks'][i][name]`, and `name@*` into every
+  /// mark (one batch photo when rules.groupPhoto).
+  static void putFileId(Map<String, dynamic> body, String field, String id) {
+    final at = field.indexOf('@');
+    if (at > 0) {
+      final name = field.substring(0, at), which = field.substring(at + 1);
+      final marks = body['marks'];
+      if (marks is! List) return;
+      for (var i = 0; i < marks.length; i++) {
+        if (which == '*' || which == '$i') {
+          final m = Map<String, dynamic>.from(marks[i] as Map)..[name] = id;
+          marks[i] = m;
+        }
+      }
+      return;
+    }
+    if (isListField(field)) {
+      ((body[field] ??= <String>[]) as List).add(id);
+    } else {
+      body[field] = id;
+    }
+  }
+
+  /// Pure: the Sync details stream a queue item belongs to.
+  static String streamOf(String kind) => kind.startsWith('hd') ? 'Help Desk' : kind.startsWith('crm') ? 'CRM'
+      : kind.startsWith('tk') ? 'Timekeeper' : 'Field operations';
+
+  /// §27.3: marks the server answered with ok: false (sent later from the queue) go to the
+  /// "Not accepted" list, each with its person.
+  static Future<void> _tkRefusedMarks(String responseBody, Map<String, dynamic> body) async {
+    try {
+      final j = jsonDecode(responseBody);
+      final results = j is Map && j['results'] is List ? j['results'] as List : const [];
+      // the person's name per mark clientRef, kept on the phone by WfTimekeeper (never sent)
+      Map names = const {};
+      try { names = jsonDecode((await SharedPreferences.getInstance()).getString('wf_tk_mark_names') ?? '{}') as Map; } catch (_) {}
+      for (final r in results) {
+        if (r is! Map || r['ok'] == true) continue;
+        final e = r['error'] is Map ? r['error'] as Map : const {};
+        await WfRefused.add(stream: 'Timekeeper', what: 'Mark for ${names['${r['clientRef']}'] ?? 'a person'}',
+            status: 400, code: '${e['code'] ?? ''}', message: '${e['message'] ?? 'Not accepted'}');
+      }
+    } catch (_) {}
+  }
 
   /// Pure: the `{ref:…}` placeholder for a record not sent yet (tests).
   static String refPath(String clientRef) => '{ref:$clientRef}';
@@ -484,13 +526,14 @@ class WfFieldOps {
           }
           // 2. the request, with the file ids; a visit made offline is sent as offline
           for (final ph in photos) {
-            if (isListField('${ph['field']}')) {
-              ((body['${ph['field']}'] ??= <String>[]) as List).add(ph['fileId']);
-            } else {
-              body['${ph['field']}'] = ph['fileId'];
-            }
+            putFileId(body, '${ph['field']}', '${ph['fileId']}');
           }
           if (item['kind'] == 'visit' || item['kind'] == 'crm_visit' || item['kind'] == 'fo_order') body['offline'] = true;   // §20.8: an order booked offline
+          // §27.3: Timekeeper marks kept on the phone are sent as offline (never refused for the
+          // person's state; the server flags state_conflict)
+          if (item['kind'] == 'tk_marks') {
+            body['marks'] = [for (final m in (body['marks'] as List? ?? const [])) {...Map<String, dynamic>.from(m as Map), 'offline': true}];
+          }
           final r = await WfApi.post(path, body);
           // v10.5 (audit 13): later = auth, frozen, update, rate limit, server errors, consent not yet
           // accepted, module switched off for now; only a validation refusal deletes the item
@@ -503,13 +546,11 @@ class WfFieldOps {
             final prefs = await SharedPreferences.getInstance();
             final l = prefs.getStringList(_kRefused) ?? <String>[];
             final what = '${item['label'] ?? (item['kind'] == 'visit' ? 'Visit' : item['kind'] == 'shop' ? 'Shop "${body['name']}"' : 'Location fix')}';
+            final k0 = '${item['kind']}';
             l.add('$what: $msg');
             await prefs.setStringList(_kRefused, l);
             // v10.10 (audit week 1): also in the app-wide list shown in Sync details
-            final k = '${item['kind']}';
-            await WfRefused.add(
-                stream: k.startsWith('hd') ? 'Help Desk' : k.startsWith('crm') ? 'CRM' : 'Field operations',
-                what: what, status: r.statusCode, code: code, message: msg);
+            await WfRefused.add(stream: streamOf(k0), what: what, status: r.statusCode, code: code, message: msg);
             // v10.10 (HD 3): a refused field job step (e.g. 400 recordedAt) is also shown on its job
             final jm = item['kind'] == 'hd_job' ? RegExp(r'^/helpdesk/jobs/([^/]+)/').firstMatch(path) : null;
             if (jm != null) {
@@ -520,6 +561,8 @@ class WfFieldOps {
             await _remember(ref, {'id': refusedId});
           } else {
             try { await _remember(ref, Map<String, dynamic>.from(jsonDecode(r.body) as Map)); } catch (_) {}
+            // §27.3: one result per mark (never all-or-nothing) — the refused ones are listed
+            if (item['kind'] == 'tk_marks') await _tkRefusedMarks(r.body, body);
           }
           await _remove(d, f, photos);
         } on SocketException {
@@ -548,7 +591,7 @@ class WfFieldOps {
   static Future<void> _droppedWithParent(Map<String, dynamic> item) async {
     final k = '${item['kind']}';
     await WfRefused.add(
-        stream: k.startsWith('hd') ? 'Help Desk' : k.startsWith('crm') ? 'CRM' : 'Field operations',
+        stream: streamOf(k),
         what: '${item['label'] ?? k}', status: 0, code: 'PARENT_REFUSED',
         message: 'Not sent: the record it belongs to was not accepted.');
   }

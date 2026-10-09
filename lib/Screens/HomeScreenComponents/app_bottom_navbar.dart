@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../Timekeeper/tk_hub_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../actions_screen.dart';
@@ -8,7 +9,6 @@ import '../../ViewModels/login_view_model.dart';
 import '../task_screen.dart';
 import '../Tasks/chats_screen.dart';
 import '../../Services/wf_tasks.dart';
-import '../../Services/wf_modules.dart';
 import '../company_screen.dart';
 import '../Crm/crm_hub_screen.dart';
 import '../HelpDesk/hd_hub_screen.dart';
@@ -391,7 +391,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
       _openTab(
         context,
         PageRouteBuilder(
-          pageBuilder: (context, animation, secondaryAnimation) => const ModuleNotEnabledScreen(title: 'TimeKeeper'),   // v8.1: hidden until built on our server
+          pageBuilder: (context, animation, secondaryAnimation) => const TkHubScreen(),   // v10.10 (D-117, §27): built on our server
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             final fade = CurvedAnimation(parent: animation, curve: Curves.easeOut);
             final slide = Tween<Offset>(begin: const Offset(0.0, 0.018), end: Offset.zero)

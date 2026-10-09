@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Database/db_helper.dart';
 import '../Services/wf_api.dart';
+import '../Services/wf_field_ops.dart';
 import '../Services/wf_outbox.dart';
 
 class SyncStream {
@@ -175,8 +176,7 @@ class SyncStreams {
   }
 
   /// Pure: which stream a field-ops queue item belongs to.
-  static String streamOfKind(String kind) =>
-      kind.startsWith('hd') ? 'Help Desk' : kind.startsWith('crm') ? 'CRM' : 'Field operations';
+  static String streamOfKind(String kind) => WfFieldOps.streamOf(kind);
 
   static Future<int> _unsentSelfies() async {
     try {

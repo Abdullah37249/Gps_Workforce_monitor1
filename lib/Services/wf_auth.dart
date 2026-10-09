@@ -36,6 +36,9 @@ class WfSignInResult {
 /// Token + auth for the new server.
 /// Token lives only in flutter_secure_storage (Mobile API v1 §4.2, §14).
 class WfAuth {
+  /// v10.10 (§27): what a person whose attendance a timekeeper records sees (401 APP_ACCESS_OFF).
+  static const String timekeeperMessage = 'Your attendance is recorded by your timekeeper. This app is not used for your account.';
+
   static const String baseUrl = WfServer.mobile;
   static const _storage = FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
@@ -195,6 +198,9 @@ class WfAuth {
         final until = DateTime.tryParse('${data is Map ? data['lockedUntil'] ?? '' : ''}');
         final at = until == null ? '' : ' (until ${DateFormat('hh:mm a').format(until.toLocal())})';
         return WfSignInResult(r.statusCode, code, '${serverMsg ?? 'Too many wrong passwords. Try again later.'}$at');
+      // v10.10 (§27, D-117): attendance recorded by a timekeeper — no app access
+      case 'APP_ACCESS_OFF':
+        return WfSignInResult(r.statusCode, code, timekeeperMessage);
       case 'APP_UPDATE_REQUIRED':
         return WfSignInResult(r.statusCode, code, serverMsg ?? 'Please update the app to continue.');
     }

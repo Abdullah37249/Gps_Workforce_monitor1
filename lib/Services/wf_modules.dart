@@ -7,10 +7,9 @@
 //   • Shown ONLY when /config.features.shops / .crm / .timekeeper is true.
 //     Nothing else (old company flags, the old employee "timekeeper" column)
 //     switches them on any more.
-//   • TimeKeeper has no server yet: even when its flag is true the
-//     screens show "This module is not enabled for your company yet" and make
-//     no network call. Their old URLs point at [noServer], a scheme the HTTP
-//     client refuses on the phone, so nothing can leave the phone for them.
+//   • v10.10 (D-117): TimeKeeper is built on our server (MOBILE_API §27,
+//     Screens/Timekeeper); features.timekeeper = the company has the module AND
+//     this employee is a timekeeper today.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';

@@ -1,6 +1,8 @@
 import 'package:package_info_plus/package_info_plus.dart';
 
 
+import '../../Services/wf_timekeeper.dart';
+import '../Timekeeper/tk_hub_screen.dart';
 import 'package:flutter/material.dart';
 import '../../ui/app_ui.dart';
 import 'package:get/get.dart';
@@ -67,7 +69,8 @@ class _AppDrawerState extends State<AppDrawer>
       final fo = await WfFeatures.on('fieldOps');   // v10.0 (D-98)
       final crm = await WfFeatures.on('crm');        // v10.8 (D-104)
       final hd = await WfHelpDesk.enabled();          // v10.10 (D-109)
-      if (mounted) setState(() { _fPayslip = p; _fTeam = t; _fAnnouncements = a; _fTimesheet = ts; _fTasks = tk; _fFieldOps = fo; _fCrm = crm; _fHelpDesk = hd; });
+      final tkp = await WfTimekeeper.enabled();        // v10.10 (D-117)
+      if (mounted) setState(() { _fPayslip = p; _fTeam = t; _fAnnouncements = a; _fTimesheet = ts; _fTasks = tk; _fFieldOps = fo; _fCrm = crm; _fHelpDesk = hd; _fTimekeeper = tkp; });
     }();
     _ctrl = AnimationController(
       vsync:    this,
@@ -133,7 +136,7 @@ class _AppDrawerState extends State<AppDrawer>
   }
 
   // ── Nav sections ──────────────────────────────────────────────────────────
-  bool _fPayslip = false, _fTeam = false, _fAnnouncements = false, _fTimesheet = false, _fTasks = false, _fFieldOps = false, _fCrm = false, _fHelpDesk = false;   // v9: Task notifications
+  bool _fPayslip = false, _fTeam = false, _fAnnouncements = false, _fTimesheet = false, _fTasks = false, _fFieldOps = false, _fCrm = false, _fHelpDesk = false, _fTimekeeper = false;   // v9: Task notifications; v10.10: Timekeeper
 
   List<_NavSection> get _sections => [
     _NavSection(header: 'MAIN', items: [
@@ -175,6 +178,13 @@ class _AppDrawerState extends State<AppDrawer>
           icon:  Icons.support_agent_rounded,
           label: 'Help Desk',
           onTap: () => Get.to(() => const HdHubScreen()),
+        ),
+      // v10.10 (D-117, §27): ONE entry for Timekeeper; crew, marks, wagers open inside it
+      if (_fTimekeeper)
+        _NavItem(
+          icon:  Icons.groups_rounded,
+          label: 'Timekeeper',
+          onTap: () => Get.to(() => const TkHubScreen()),
         ),
       if (_fPayslip)
         _NavItem(

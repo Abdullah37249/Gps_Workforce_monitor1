@@ -1,0 +1,304 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// WfTimekeeper — attendance of wagers and crews by a timekeeper (v10.10, D-117, MOBILE_API §27)
+//
+//   • enabled()            /config.features.timekeeper (company module AND I am a timekeeper today)
+//   • home()               GET  /timekeeper/home     counts, my sites, rules, lists (saved for offline)
+//   • crew(day, q)         GET  /timekeeper/crew     people assigned to me (saved copy for today)
+//   • mark(…)              POST /timekeeper/marks    1–200 marks per call, one result per mark
+//   • addWager(…)          POST /timekeeper/wagers   pending until HR approves
+//   • requests()           GET  /timekeeper/wagers/requests
+//   • leaveInfo / leave()  GET / POST /timekeeper/leave
+//   • terminate()          POST /timekeeper/terminations
+//
+// Writes go through the Field Operations queue (clientRef + recordedAt, camera photos first as
+// POST /files kind tk_photo): sent now, or kept on the phone and sent later in order. Marks kept on
+// the phone are sent with offline: true (never refused for the person's state, flagged
+// state_conflict). A mark's photo goes into its own mark (`photoFileId@i`), or one batch photo into
+// every mark (`photoFileId@*`) when rules.groupPhoto.
+// ═════════════════════════════════════════════════════════════════════════════
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'wf_api.dart';
+import 'wf_field_ops.dart';
+import 'wf_identity.dart';
+
+/// The `timekeeper_rules` policy in force (§27.1). Defaults: photo at clock-in required.
+class TkRules {
+  final bool photoAtIn, photoAtOut, groupPhoto, markAllPresent;
+  final String siteCheck;
+  final int maxBackdateHours;
+  const TkRules({this.photoAtIn = true, this.photoAtOut = false, this.groupPhoto = false, this.siteCheck = 'flag',
+      this.maxBackdateHours = 12, this.markAllPresent = true});
+
+  factory TkRules.fromJson(dynamic j) {
+    if (j is! Map) return const TkRules();
+    bool b(String k, bool d) => j[k] is bool ? j[k] as bool : d;
+    return TkRules(
+      photoAtIn: b('photoAtIn', true),
+      photoAtOut: b('photoAtOut', false),
+      groupPhoto: b('groupPhoto', false),
+      markAllPresent: b('markAllPresent', true),
+      siteCheck: '${j['siteCheck'] ?? 'flag'}',
+      maxBackdateHours: (j['maxBackdateHours'] as num?)?.toInt() ?? 12,
+    );
+  }
+
+  /// Pure: does a mark of [kind] ('in' | 'out') need a photo?
+  bool photoFor(String kind) => kind == 'in' ? photoAtIn : photoAtOut;
+}
+
+/// One person to mark (from the crew list).
+class TkPerson {
+  final String id, name, code;
+  final bool pending;   // a wager request not yet approved: [id] is the request id
+  const TkPerson(this.id, this.name, this.code, {this.pending = false});
+  factory TkPerson.of(Map m) => TkPerson('${m['id']}', '${m['full_name'] ?? ''}', '${m['code'] ?? ''}', pending: m['pending'] == true);
+}
+
+/// One mark before it is sent.
+class TkMark {
+  final TkPerson person;
+  final String kind;   // in | out
+  final String clientRef;
+  final DateTime recordedAt;
+  final FoPhoto? photo;   // its own photo (null: none, or the batch photo)
+  const TkMark(this.person, this.kind, this.clientRef, this.recordedAt, {this.photo});
+}
+
+/// The answer for one mark (§27.3).
+class TkResult {
+  final String clientRef;
+  final bool ok, duplicate, queued;
+  final List<String> flags;
+  final String? code, message;
+  const TkResult(this.clientRef, {this.ok = false, this.duplicate = false, this.queued = false, this.flags = const [], this.code, this.message});
+}
+
+class WfTimekeeper {
+  WfTimekeeper._();
+
+  static const String _kHome = 'wf_tk_home', _kCrew = 'wf_tk_crew', _kNames = 'wf_tk_mark_names';
+  static const int maxBatch = 200;
+
+  static Future<bool> enabled() => WfFeatures.on('timekeeper');
+
+  static String day(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+
+  // ── reads ────────────────────────────────────────────────────────────────
+
+  static Future<Map<String, dynamic>> home() async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final j = WfFieldOps.decode(await WfApi.get('/timekeeper/home'), module: 'Timekeeper');
+      await prefs.setString(_kHome, jsonEncode(j));
+      final lists = j['lists'];
+      if (lists is Map) await WfIdentity.apply(lists['identity']);
+      return j;
+    } on SocketException {
+      final raw = prefs.getString(_kHome);
+      if (raw != null) return Map<String, dynamic>.from(jsonDecode(raw) as Map)..['_cached'] = true;
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> cachedHome() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_kHome);
+    return raw == null ? null : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  }
+
+  static TkRules rulesOf(Map? home) => TkRules.fromJson(home?['rules']);
+
+  /// The crew for [d] (today by default, at most 7 days back). Today's full list is saved for
+  /// offline use; marks still waiting on the phone are shown on top of it ("waiting to send").
+  static Future<Map<String, dynamic>> crew({DateTime? d, String q = ''}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final dd = d == null ? null : day(d);
+    final isToday = dd == null || dd == day(DateTime.now());
+    Map<String, dynamic> j;
+    try {
+      final qs = [if (q.isNotEmpty) 'q=${Uri.encodeQueryComponent(q)}', if (dd != null) 'day=$dd'];
+      j = WfFieldOps.decode(await WfApi.get('/timekeeper/crew${qs.isEmpty ? '' : '?${qs.join('&')}'}'), module: 'Timekeeper');
+      if (isToday && q.isEmpty) await prefs.setString(_kCrew, jsonEncode(j));
+    } on SocketException {
+      final raw = prefs.getString(_kCrew);
+      if (raw == null || !isToday) rethrow;
+      j = Map<String, dynamic>.from(jsonDecode(raw) as Map)..['_cached'] = true;
+      if (j['day'] != null && j['day'] != day(DateTime.now())) rethrow;   // yesterday's copy is not today's crew
+      if (q.isNotEmpty) j['items'] = filter(items(j), q);
+    }
+    if (isToday) j['items'] = withWaiting(items(j), await waitingMarks());
+    return j;
+  }
+
+  static List<Map<String, dynamic>> items(Map j) =>
+      [for (final e in (j['items'] as List? ?? const [])) if (e is Map) Map<String, dynamic>.from(e)];
+
+  /// Pure: offline search by name / code / department.
+  static List<Map<String, dynamic>> filter(List<Map<String, dynamic>> rows, String q) {
+    final s = q.trim().toLowerCase();
+    if (s.isEmpty) return rows;
+    return rows.where((r) => '${r['full_name']} ${r['code']} ${r['department'] ?? ''}'.toLowerCase().contains(s)).toList();
+  }
+
+  /// Marks kept on the phone: personId/requestId → the latest kind ('in' | 'out').
+  static Future<Map<String, String>> waitingMarks() async {
+    final out = <String, String>{};
+    for (final item in await WfFieldOps.queuedItems()) {
+      if (item['kind'] != 'tk_marks') continue;
+      final body = item['body'];
+      if (body is! Map) continue;
+      for (final m in (body['marks'] as List? ?? const [])) {
+        if (m is! Map) continue;
+        final id = '${m['personId'] ?? m['requestId']}';
+        out.putIfAbsent(id, () => '${m['kind']}');   // queuedItems is newest first
+      }
+    }
+    return out;
+  }
+
+  /// Pure: the crew with marks still on the phone shown as their new state, marked `_waiting`.
+  static List<Map<String, dynamic>> withWaiting(List<Map<String, dynamic>> rows, Map<String, String> waiting) => [
+        for (final r in rows)
+          if (waiting.containsKey('${r['id']}'))
+            {...r, 'state': waiting['${r['id']}'] == 'out' ? 'out' : 'in', '_waiting': true}
+          else
+            r,
+      ];
+
+  /// Pure: who "Mark all present" marks in — people not marked yet (pending wagers too).
+  static List<Map<String, dynamic>> notMarked(List<Map<String, dynamic>> rows) =>
+      rows.where((r) => r['state'] == 'not_marked' && r['_waiting'] != true).toList();
+
+  /// Pure: the actions allowed for a person in [state].
+  static bool canMarkIn(String state) => state == 'not_marked' || state == 'out';
+  static bool canMarkOut(String state) => state == 'in';
+
+  // ── marks ────────────────────────────────────────────────────────────────
+
+  /// Pure: [list] cut into pieces of at most [size].
+  static List<List<T>> batches<T>(List<T> list, [int size = maxBatch]) =>
+      [for (var i = 0; i < list.length; i += size) list.sublist(i, i + size > list.length ? list.length : i + size)];
+
+  /// Pure: the request body and photo slots of one batch. With [groupPhoto] every mark carries the
+  /// same photo (`photoFileId@*`); otherwise each mark gets its own (`photoFileId@i`).
+  static (Map<String, dynamic>, List<(String, String, FoPhoto)>) batchBody(List<TkMark> marks,
+      {FoPhoto? groupPhoto, double? lat, double? lng, double? accuracyM, bool mock = false, String? siteId}) {
+    final rows = <Map<String, dynamic>>[];
+    final photos = <(String, String, FoPhoto)>[];
+    for (var i = 0; i < marks.length; i++) {
+      final m = marks[i];
+      rows.add({
+        'clientRef': m.clientRef,
+        'recordedAt': WfApi.utcIso(m.recordedAt),
+        if (m.person.pending) 'requestId': m.person.id else 'personId': m.person.id,
+        'kind': m.kind,
+        if (lat != null && lng != null) 'lat': lat,
+        if (lat != null && lng != null) 'lng': lng,
+        if (accuracyM != null) 'accuracyM': accuracyM,
+        'mock': mock,
+        if (siteId != null) 'siteId': siteId,
+      });
+      if (m.photo != null) photos.add(('tk_photo', 'photoFileId@$i', m.photo!));
+    }
+    if (groupPhoto != null) photos.add(('tk_photo', 'photoFileId@*', groupPhoto));
+    return ({'clientRef': marks.first.clientRef, 'marks': rows}, photos);
+  }
+
+  /// Pure: the server's `results[]` mapped by clientRef.
+  static Map<String, TkResult> mapResults(Map<String, dynamic>? answer) {
+    final out = <String, TkResult>{};
+    for (final r in (answer?['results'] as List? ?? const [])) {
+      if (r is! Map) continue;
+      final e = r['error'] is Map ? r['error'] as Map : null;
+      out['${r['clientRef']}'] = TkResult('${r['clientRef']}',
+          ok: r['ok'] == true, duplicate: r['duplicate'] == true,
+          flags: [for (final f in (r['flags'] as List? ?? const [])) '$f'],
+          code: e?['code']?.toString(), message: e?['message']?.toString());
+    }
+    return out;
+  }
+
+  /// Plain words for the per-mark errors (§27.3).
+  static String errorWords(String? code, String? message) => switch (code) {
+        'PHOTO_REQUIRED' => 'A photo is required',
+        'NOT_YOUR_CREW' => 'Not in your crew on that day',
+        'SELF' => 'You cannot mark yourself',
+        'NOT_FOUND' => 'Person not found',
+        'ALREADY_IN' => 'Already marked in',
+        'NOT_IN' => 'Not marked in yet',
+        'ON_LEAVE' => 'On leave today',
+        _ => message ?? 'Not accepted',
+      };
+
+  /// Plain words for the stored flags.
+  static String flagWords(String f) => switch (f) {
+        'outside_site' => 'Outside the site',
+        'mock' => 'Fake GPS',
+        'offline' => 'Made offline',
+        'photo_reused' => 'Photo used before',
+        'backdated' => 'Backdated',
+        'future_time' => 'Time in the future',
+        'state_conflict' => 'HR to check',
+        _ => f,
+      };
+
+  /// Sends [marks] (in batches ≤ 200) or keeps them on the phone. One result per mark.
+  static Future<List<TkResult>> mark(List<TkMark> marks,
+      {FoPhoto? groupPhoto, double? lat, double? lng, double? accuracyM, bool mock = false, String? siteId}) async {
+    if (marks.isEmpty) return const [];
+    await _rememberNames(marks);
+    final out = <TkResult>[];
+    for (final b in batches(marks)) {
+      final (body, photos) = batchBody(b, groupPhoto: groupPhoto, lat: lat, lng: lng, accuracyM: accuracyM, mock: mock, siteId: siteId);
+      final r = await WfFieldOps.submitQueued('tk_marks', '/timekeeper/marks', body, photos,
+          label: b.length == 1 ? 'Mark ${b.first.kind} for ${b.first.person.name}' : '${b.length} marks');
+      if (r.queued) {
+        out.addAll([for (final m in b) TkResult(m.clientRef, ok: true, queued: true)]);
+      } else {
+        final res = mapResults(r.answer);
+        out.addAll([for (final m in b) res[m.clientRef] ?? TkResult(m.clientRef, message: 'No answer for this mark')]);
+      }
+    }
+    return out;
+  }
+
+  static Future<void> _rememberNames(List<TkMark> marks) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final m = Map<String, dynamic>.from(jsonDecode(prefs.getString(_kNames) ?? '{}') as Map);
+      for (final x in marks) { m[x.clientRef] = x.person.name; }
+      while (m.length > 1000) { m.remove(m.keys.first); }
+      await prefs.setString(_kNames, jsonEncode(m));
+    } catch (_) {}
+  }
+
+  // ── wagers, leave, termination ───────────────────────────────────────────
+
+  /// §27.4: a new wager, pending until HR approves. Online refusals (409 DUPLICATE_ID with
+  /// `existing`, 409 WAGER_LIMIT, 400 with a field) are thrown as WfApiError.
+  static Future<FoResult> addWager(Map<String, dynamic> body, {required FoPhoto photo, FoPhoto? idFront, FoPhoto? idBack}) =>
+      WfFieldOps.submitQueued('tk_wager', '/timekeeper/wagers', body, [
+        ('tk_photo', 'photoFileId', photo),
+        if (idFront != null) ('tk_photo', 'cnicFrontFileId', idFront),
+        if (idBack != null) ('tk_photo', 'cnicBackFileId', idBack),
+      ], label: 'New wager ${body['fullName']}');
+
+  static Future<List<Map<String, dynamic>>> requests({String? status}) async {
+    final j = WfFieldOps.decode(await WfApi.get('/timekeeper/wagers/requests${status == null ? '' : '?status=$status'}'), module: 'Timekeeper');
+    return [for (final e in (j['items'] as List? ?? const [])) if (e is Map) Map<String, dynamic>.from(e)];
+  }
+
+  /// {types[{id, name, balance, halfDayAllowed}], items[…]} for one person.
+  static Future<Map<String, dynamic>> leaveInfo(String personId) async =>
+      WfFieldOps.decode(await WfApi.get('/timekeeper/leave?personId=${Uri.encodeQueryComponent(personId)}'), module: 'Timekeeper');
+
+  static Future<FoResult> leave(Map<String, dynamic> body, String personName) =>
+      WfFieldOps.submitQueued('tk_leave', '/timekeeper/leave', body, const [], label: 'Leave for $personName');
+
+  static Future<FoResult> terminate(Map<String, dynamic> body, String personName) =>
+      WfFieldOps.submitQueued('tk_term', '/timekeeper/terminations', body, const [], label: 'Termination of $personName');
+}

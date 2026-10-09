@@ -1,0 +1,276 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// tk_wager_screen.dart — Add wager and My requests (v10.10, D-117, MOBILE_API §27.4)
+//   A new daily-wage worker: short form, ID in the country's format, camera photo (required),
+//   ID card photos (optional), pay basis daily | monthly + rate. Waits for HR approval; works offline.
+//   409 DUPLICATE_ID shows who already has that ID; 409 WAGER_LIMIT; field errors under the field.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_identity.dart';
+import '../../Services/wf_timekeeper.dart';
+import '../../ui/app_toast.dart';
+import '../../ui/app_ui.dart';
+import '../../ui/wf_identity_fields.dart';
+import '../FieldOps/fo_widgets.dart';
+import '../SelfService/self_service_ui.dart';
+
+class TkWagerFormScreen extends StatefulWidget {
+  const TkWagerFormScreen({super.key});
+  @override
+  State<TkWagerFormScreen> createState() => _TkWagerFormScreenState();
+}
+
+class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
+  Map<String, dynamic>? _home;
+  IdentityRules _id = WfIdentity.rules;
+  final _name = TextEditingController(), _cnic = TextEditingController(), _phone = TextEditingController(),
+      _rate = TextEditingController(), _note = TextEditingController();
+  String? _gender, _deptId, _jobId, _siteId, _payBasis;
+  DateTime? _dob;
+  DateTime _joining = DateTime.now();
+  final List<FoPhoto> _photo = [], _front = [], _back = [];
+  final Map<String, String> _errors = {};
+  String? _topError;
+  bool _sending = false;
+  String _ref = WfApi.newRef();
+  String _refKey = '';
+
+  @override
+  void initState() {
+    super.initState();
+    WfIdentity.load().then((r) { if (mounted) setState(() => _id = r); });
+    WfTimekeeper.cachedHome().then((h) {
+      if (mounted && h != null) setState(() { _home = h; _payBasis ??= '${(h['lists'] is Map ? (h['lists'] as Map)['defaultPayBasis'] : null) ?? 'daily'}'; });
+    });
+    WfTimekeeper.home().then((h) {
+      if (mounted) setState(() { _home = h; _payBasis ??= '${(h['lists'] is Map ? (h['lists'] as Map)['defaultPayBasis'] : null) ?? 'daily'}'; });
+    }).catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_name, _cnic, _phone, _rate, _note]) { c.dispose(); }
+    super.dispose();
+  }
+
+  Map get _lists => _home?['lists'] is Map ? _home!['lists'] as Map : const {};
+  List<Map> _l(String k) => [for (final e in (_lists[k] as List? ?? const [])) if (e is Map) e];
+  List<Map> get _sites {
+    final s = _l('sites');
+    if (s.isNotEmpty) return s;
+    final tk = _home?['timekeeper'];
+    return tk is Map ? [for (final e in (tk['sites'] as List? ?? const [])) if (e is Map) e] : const [];
+  }
+
+  Widget _drop(String label, List<Map> items, String? value, String Function(Map) text, void Function(String?) on) =>
+      DropdownButtonFormField<String>(
+        value: items.any((e) => '${e['id']}' == value) ? value : null,
+        isExpanded: true,
+        decoration: fieldDecoration(label),
+        items: [for (final e in items) DropdownMenuItem(value: '${e['id']}', child: Text(text(e), overflow: TextOverflow.ellipsis))],
+        onChanged: on,
+      );
+
+  Future<void> _send() async {
+    if (_sending) return;
+    _errors.clear();
+    _topError = null;
+    if (_name.text.trim().length < 2) _errors['fullName'] = 'Write the full name';
+    if (_gender == null) _errors['gender'] = 'Choose';
+    final (idErr, idNorm) = idCheck(_cnic.text, _id);
+    if (_cnic.text.trim().isEmpty) {
+      _errors['cnic'] = 'Required';
+    } else if (idErr != null) {
+      _errors['cnic'] = idErr;
+    }
+    final (phErr, phNorm) = phoneCheck(_phone.text, _id);
+    if (phErr != null && _phone.text.trim().isNotEmpty) _errors['phone'] = phErr;
+    final rate = double.tryParse(_rate.text.trim());
+    if (rate == null || rate <= 0) _errors['rate'] = 'Enter the ${_payBasis == 'monthly' ? 'monthly salary' : 'daily rate'}';
+    if (_photo.isEmpty) _topError = 'Take a photo of the person.';
+    if (_errors.isNotEmpty || _topError != null) {
+      setState(() {});
+      return;
+    }
+    // a changed form is a new request (a retry of the same form keeps its clientRef)
+    final key = [_name.text.trim(), idNorm, _rate.text.trim(), _payBasis].join('|');
+    if (_refKey.isNotEmpty && _refKey != key) _ref = WfApi.newRef();
+    _refKey = key;
+    setState(() => _sending = true);
+    try {
+      final r = await WfTimekeeper.addWager({
+        'clientRef': _ref,
+        'recordedAt': WfApi.utcIso(DateTime.now()),
+        'fullName': _name.text.trim(),
+        'gender': _gender,
+        'cnic': idNorm,
+        if (phNorm.isNotEmpty) 'phone': phNorm,
+        if (_dob != null) 'dateOfBirth': WfTimekeeper.day(_dob!),
+        'joiningDate': WfTimekeeper.day(_joining),
+        if (_deptId != null) 'departmentId': _deptId,
+        if (_jobId != null) 'jobId': _jobId,
+        if (_siteId != null) 'siteId': _siteId,
+        'payBasis': _payBasis ?? 'daily',
+        'rate': _rate.text.trim(),
+        if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
+      }, photo: _photo.first, idFront: _front.firstOrNull, idBack: _back.firstOrNull);
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+      AppToast.show(r.queued ? 'Saved on the phone, sends when online' : 'Request ${r.answer?['code'] ?? ''} sent to HR', tone: ToastTone.success);
+    } on WfApiError catch (e) {
+      if (!mounted) return;
+      if (e.code == 'DUPLICATE_ID') {
+        final ex = e.data?['existing'] is Map ? e.data!['existing'] as Map : const {};
+        setState(() => _errors['cnic'] = 'Already belongs to ${ex['name'] ?? 'someone'}${ex['code'] == null ? '' : ' (${ex['code']})'}${ex['status'] == null ? '' : ', ${ex['status']}'}');
+      } else if (e.code == 'WAGER_LIMIT') {
+        setState(() => _topError = e.message.isEmpty ? 'Your company has reached its wager limit.' : e.message);
+      } else if (e.field != null) {
+        setState(() => _errors[e.field!] = e.message);
+      } else {
+        setState(() => _topError = e.message);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _topError = errorText(e));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pay = [for (final p in (_lists['payBasis'] as List? ?? const ['daily', 'monthly'])) '$p'];
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Add wager', subtitle: 'Waits for HR approval'),
+      bottomBar: AppBottomBar(child: AppButton(label: 'Send to HR', icon: Icons.send_rounded, loading: _sending, onPressed: _sending ? null : _send)),
+      children: [
+        if (_topError != null) AppInfoBanner(icon: Icons.error_outline_rounded, message: _topError!, tone: InfoTone.danger),
+        SectionCard(number: 1, title: 'Person', children: [
+          TextField(controller: _name, maxLength: 120, textCapitalization: TextCapitalization.words,
+              onChanged: (_) { if (_errors.remove('fullName') != null) setState(() {}); },
+              decoration: fieldDecoration('Full name *').copyWith(errorText: _errors['fullName'])),
+          Wrap(spacing: 8, children: [
+            for (final g in const [('male', 'Male'), ('female', 'Female'), ('other', 'Other')])
+              ChoiceChip(label: Text(g.$2), selected: _gender == g.$1, onSelected: (_) => setState(() { _gender = g.$1; _errors.remove('gender'); })),
+          ]),
+          if (_errors['gender'] != null) Text('Choose the gender', style: TextStyle(color: AppColors.error, fontSize: 12)),
+          TextField(controller: _cnic,
+              maxLength: _id.nationalIds.map((t) => t.mask?.length ?? 30).reduce((a, b) => a > b ? a : b),
+              keyboardType: _id.nationalIds.every((t) => t.mask != null) ? TextInputType.number : TextInputType.text,
+              inputFormatters: [IdMaskFormatter(_id.nationalIds)],
+              onChanged: (_) { if (_errors.remove('cnic') != null) setState(() {}); },
+              decoration: fieldDecoration('${idLabel(_id)} *', hint: idHint(_id)).copyWith(errorText: _errors['cnic'])),
+          TextField(controller: _phone, maxLength: 20, keyboardType: TextInputType.phone, inputFormatters: [PhoneFormatter(_id.country)],
+              onChanged: (_) { if (_errors.remove('phone') != null) setState(() {}); },
+              decoration: fieldDecoration('Phone', hint: phoneHint(_id)).copyWith(errorText: _errors['phone'])),
+          OutlinedButton.icon(icon: const Icon(Icons.cake_rounded), label: Text(_dob == null ? 'Date of birth (optional)' : 'Born ${foDay(_dob!)}'),
+              onPressed: () async {
+                final d = await showDatePicker(context: context, initialDate: _dob ?? DateTime(1990), firstDate: DateTime(1940), lastDate: DateTime.now());
+                if (d != null) setState(() => _dob = d);
+              }),
+          Text('Photo of the person *', style: AppUi.caption),
+          FoPhotoStrip(photos: _photo, max: 1, label: 'Photo', onChanged: () => setState(() => _topError = null)),
+        ]),
+        SectionCard(number: 2, title: 'Work', children: [
+          OutlinedButton.icon(icon: const Icon(Icons.event_available_rounded), label: Text('Joining date: ${foDay(_joining)}'),
+              onPressed: () async {
+                final now = DateTime.now();
+                final d = await showDatePicker(context: context, initialDate: _joining, firstDate: now.subtract(const Duration(days: 60)), lastDate: now.add(const Duration(days: 60)));
+                if (d != null) setState(() => _joining = d);
+              }),
+          if (_l('departments').isNotEmpty) _drop('Department', _l('departments'), _deptId, (e) => '${e['name']}', (v) => setState(() => _deptId = v)),
+          if (_l('jobs').isNotEmpty) _drop('Job', _l('jobs'), _jobId, (e) => '${e['title'] ?? e['name']}', (v) => setState(() => _jobId = v)),
+          if (_sites.isNotEmpty) _drop('Site', _sites, _siteId, (e) => '${e['name']}', (v) => setState(() => _siteId = v)),
+          Wrap(spacing: 8, children: [
+            for (final p in pay)
+              ChoiceChip(label: Text(p == 'monthly' ? 'Monthly salary' : p == 'daily' ? 'Daily wage' : p), selected: _payBasis == p,
+                  onSelected: (_) => setState(() => _payBasis = p)),
+          ]),
+          TextField(controller: _rate, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) { if (_errors.remove('rate') != null) setState(() {}); },
+              decoration: fieldDecoration(_payBasis == 'monthly' ? 'Monthly salary *' : 'Daily rate *').copyWith(errorText: _errors['rate'])),
+        ]),
+        SectionCard(number: 3, title: 'ID card (optional)', children: [
+          Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Front', style: AppUi.caption),
+              FoPhotoStrip(photos: _front, max: 1, label: 'Front', onChanged: () => setState(() {})),
+            ])),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Back', style: AppUi.caption),
+              FoPhotoStrip(photos: _back, max: 1, label: 'Back', onChanged: () => setState(() {})),
+            ])),
+          ]),
+          TextField(controller: _note, maxLines: 2, maxLength: 500, decoration: fieldDecoration('Note for HR')),
+        ]),
+        const SizedBox(height: 48),
+      ],
+    );
+  }
+}
+
+class TkRequestsScreen extends StatefulWidget {
+  const TkRequestsScreen({super.key});
+  @override
+  State<TkRequestsScreen> createState() => _TkRequestsScreenState();
+}
+
+class _TkRequestsScreenState extends State<TkRequestsScreen> {
+  List<Map<String, dynamic>>? _items;
+  Object? _error;
+  List<Map<String, dynamic>> _waiting = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    await WfFieldOps.syncQueue();
+    final q = await WfFieldOps.queuedItems();
+    final w = [for (final i in q) if (i['kind'] == 'tk_wager') Map<String, dynamic>.from(i['body'] as Map)];
+    try {
+      final r = await WfTimekeeper.requests();
+      if (mounted) setState(() { _items = r; _waiting = w; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() { _error = e; _waiting = w; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'My requests', subtitle: 'New wagers'),
+      onRefresh: _load,
+      children: [
+        for (final w in _waiting)
+          AppCard(child: Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${w['fullName'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
+              Text('${w['cnic'] ?? ''}', style: AppUi.caption),
+            ])),
+            const StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded),
+          ])),
+        if (_items == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+        if (_items == null && _error != null)
+          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load),
+        if (_items != null && _items!.isEmpty && _waiting.isEmpty)
+          const AppEmptyState(icon: Icons.assignment_rounded, title: 'No requests yet', message: 'Wagers you add show here until HR decides.'),
+        for (final r in _items ?? const <Map<String, dynamic>>[])
+          AppCard(child: Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${r['fullName'] ?? r['full_name'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
+              Text([r['code'], if (r['employeeCode'] != null) 'Employee ${r['employeeCode']}', niceDate(r['createdAt'] ?? r['created_at'])]
+                  .where((e) => e != null && '$e'.isNotEmpty).join(' · '), style: AppUi.caption),
+              if (r['status'] == 'rejected' && '${r['reason'] ?? ''}'.isNotEmpty) Text('Reason: ${r['reason']}', style: AppUi.caption.copyWith(color: AppColors.error)),
+            ])),
+            stateChip('${r['status']}'),
+          ])),
+        const SizedBox(height: 48),
+      ],
+    );
+  }
+}

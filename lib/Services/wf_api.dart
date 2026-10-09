@@ -151,7 +151,10 @@ class WfApi {
         await prefs.setBool(kAuthExpired, true);
         final code = errorCode(r);
         // v9.6 (D-96): a revoked phone or "Reset device" removes the remembered password at once
-        if (code == 'DEVICE_REVOKED' || code == 'TOKEN_REVOKED') await WfSavedLogin.forget();
+        if (code == 'DEVICE_REVOKED' || code == 'TOKEN_REVOKED' || code == 'APP_ACCESS_OFF') await WfSavedLogin.forget();
+        if (code == 'APP_ACCESS_OFF') {   // v10.10 (§27): shown on the sign-in screen
+          await prefs.setString(kDeviceSignedOut, jsonEncode({'code': code, 'message': WfAuth.timekeeperMessage}));
+        }
         if (code == 'SIGNED_IN_ELSEWHERE' || code == 'DEVICE_REVOKED') {
           String msg = code == 'SIGNED_IN_ELSEWHERE'
               ? 'You signed in on another phone, so this phone was signed out.'

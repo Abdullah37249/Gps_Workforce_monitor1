@@ -1,0 +1,237 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// tk_person_screen.dart — leave and termination for a person in my crew (v10.10, D-117, §27.5)
+//   Both are requests: HR decides in the portal, the decision comes to my inbox.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_timekeeper.dart';
+import '../../ui/app_toast.dart';
+import '../../ui/app_ui.dart';
+import '../FieldOps/fo_widgets.dart';
+import '../SelfService/self_service_ui.dart';
+
+class TkLeaveScreen extends StatefulWidget {
+  final TkPerson person;
+  const TkLeaveScreen({super.key, required this.person});
+  @override
+  State<TkLeaveScreen> createState() => _TkLeaveScreenState();
+}
+
+class _TkLeaveScreenState extends State<TkLeaveScreen> {
+  Map<String, dynamic>? _info;
+  Object? _error;
+  String? _typeId;
+  DateTime? _from, _to;
+  String? _half;   // null | first | second
+  final _reason = TextEditingController();
+  final _ref = WfApi.newRef();
+  bool _sending = false;
+  String? _fieldError;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final i = await WfTimekeeper.leaveInfo(widget.person.id);
+      if (mounted) setState(() { _info = i; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  List<Map> get _types => [for (final t in (_info?['types'] as List? ?? const [])) if (t is Map) t];
+  Map? get _type => _types.where((t) => '${t['id']}' == _typeId).firstOrNull;
+  bool get _oneDay => _from != null && _to != null && WfTimekeeper.day(_from!) == WfTimekeeper.day(_to!);
+
+  Future<void> _pick(bool from) async {
+    final now = DateTime.now();
+    final d = await showDatePicker(context: context,
+        initialDate: (from ? _from : _to) ?? _from ?? now,
+        firstDate: DateTime(now.year - 1), lastDate: DateTime(now.year + 1, 12, 31));
+    if (d == null) return;
+    setState(() {
+      if (from) { _from = d; if (_to == null || _to!.isBefore(d)) _to = d; } else { _to = d; }
+      if (!_oneDay) _half = null;
+    });
+  }
+
+  Future<void> _send() async {
+    if (_sending) return;
+    if (_typeId == null || _from == null || _to == null || _reason.text.trim().isEmpty) {
+      setState(() => _fieldError = 'Choose the leave type and dates, and write the reason.');
+      return;
+    }
+    if (_to!.isBefore(_from!)) {
+      setState(() => _fieldError = 'The last day cannot be before the first day.');
+      return;
+    }
+    setState(() { _sending = true; _fieldError = null; });
+    try {
+      final r = await WfTimekeeper.leave({
+        'clientRef': _ref,
+        'recordedAt': WfApi.utcIso(DateTime.now()),
+        'personId': widget.person.id,
+        'leaveTypeId': _typeId,
+        'from': WfTimekeeper.day(_from!),
+        'to': WfTimekeeper.day(_to!),
+        if (_half != null) 'halfDay': _half,
+        'reason': _reason.text.trim(),
+      }, widget.person.name);
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+      AppToast.show(r.queued ? 'Saved on the phone, sends when online' : 'Leave for ${widget.person.name} sent to HR (${r.answer?['code'] ?? ''})', tone: ToastTone.success);
+    } catch (e) {
+      if (mounted) setState(() => _fieldError = errorText(e));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = [for (final i in (_info?['items'] as List? ?? const [])) if (i is Map) i];
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Leave', subtitle: widget.person.name),
+      onRefresh: _load,
+      bottomBar: _info == null ? null : AppBottomBar(child: AppButton(label: 'Send to HR', icon: Icons.send_rounded, loading: _sending, onPressed: _sending ? null : _send)),
+      children: [
+        if (_info == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+        if (_info == null && _error != null)
+          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: '${errorText(_error!)}\nLeave types need the internet.', actionLabel: 'Try again', onAction: _load),
+        if (_info != null) ...[
+          SectionCard(number: 1, title: 'Leave', children: [
+            DropdownButtonFormField<String>(
+              value: _typeId,
+              isExpanded: true,
+              decoration: fieldDecoration('Leave type *'),
+              items: [
+                for (final t in _types)
+                  DropdownMenuItem(value: '${t['id']}', child: Text('${t['name']}${t['balance'] == null ? '' : ' · ${t['balance']} left'}')),
+              ],
+              onChanged: (v) => setState(() { _typeId = v; if (_type?['halfDayAllowed'] != true) _half = null; }),
+            ),
+            Row(children: [
+              Expanded(child: OutlinedButton.icon(onPressed: () => _pick(true), icon: const Icon(Icons.event_rounded),
+                  label: Text(_from == null ? 'From *' : foDay(_from!)))),
+              const SizedBox(width: 10),
+              Expanded(child: OutlinedButton.icon(onPressed: () => _pick(false), icon: const Icon(Icons.event_rounded),
+                  label: Text(_to == null ? 'To *' : foDay(_to!)))),
+            ]),
+            if (_oneDay && _type?['halfDayAllowed'] == true)
+              Wrap(spacing: 8, children: [
+                for (final h in const [(null, 'Full day'), ('first', 'First half'), ('second', 'Second half')])
+                  ChoiceChip(label: Text(h.$2), selected: _half == h.$1, onSelected: (_) => setState(() => _half = h.$1)),
+              ]),
+            TextField(controller: _reason, maxLines: 3, maxLength: 500, decoration: fieldDecoration('Reason *')),
+            if (_fieldError != null) Text(_fieldError!, style: TextStyle(color: AppColors.error)),
+          ]),
+          if (items.isNotEmpty)
+            SectionCard(title: 'Earlier requests', children: [
+              for (final i in items)
+                Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(children: [
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${i['code'] ?? ''} · ${niceDate(i['from'])} – ${niceDate(i['to'])}', style: AppUi.body),
+                    if ('${i['reason'] ?? ''}'.isNotEmpty) Text('${i['reason']}', style: AppUi.caption),
+                    if ('${i['decision_note'] ?? ''}'.isNotEmpty) Text('HR: ${i['decision_note']}', style: AppUi.caption),
+                  ])),
+                  stateChip('${i['status']}'),
+                ])),
+            ]),
+        ],
+        const SizedBox(height: 48),
+      ],
+    );
+  }
+}
+
+class TkTerminationScreen extends StatefulWidget {
+  final TkPerson person;
+  const TkTerminationScreen({super.key, required this.person});
+  @override
+  State<TkTerminationScreen> createState() => _TkTerminationScreenState();
+}
+
+class _TkTerminationScreenState extends State<TkTerminationScreen> {
+  DateTime _last = DateTime.now();
+  final _reason = TextEditingController();
+  final _ref = WfApi.newRef();
+  bool _sending = false;
+  String? _err;
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    if (_sending) return;
+    if (_reason.text.trim().isEmpty) {
+      setState(() => _err = 'Write the reason.');
+      return;
+    }
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Request termination?'),
+      content: Text('${widget.person.name}, last working day ${foDay(_last)}. HR confirms or rejects it.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Send request', style: TextStyle(color: AppColors.error))),
+      ],
+    ));
+    if (ok != true || !mounted) return;
+    setState(() { _sending = true; _err = null; });
+    try {
+      final r = await WfTimekeeper.terminate({
+        'clientRef': _ref,
+        'recordedAt': WfApi.utcIso(DateTime.now()),
+        'personId': widget.person.id,
+        'lastWorkingDay': WfTimekeeper.day(_last),
+        'reason': _reason.text.trim(),
+      }, widget.person.name);
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+      AppToast.show(r.queued ? 'Saved on the phone, sends when online' : 'Termination request ${r.answer?['code'] ?? ''} sent to HR', tone: ToastTone.success);
+    } catch (e) {
+      if (mounted) setState(() => _err = errorText(e));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Termination request', subtitle: widget.person.name),
+      bottomBar: AppBottomBar(child: AppButton(label: 'Send request', icon: Icons.person_off_rounded, kind: AppButtonKind.danger,
+          loading: _sending, onPressed: _sending ? null : _send)),
+      children: [
+        const AppInfoBanner(icon: Icons.info_outline_rounded, message: 'Nothing changes until HR confirms. Their decision comes to your inbox.'),
+        SectionCard(title: 'Request', children: [
+          OutlinedButton.icon(
+            icon: const Icon(Icons.event_rounded),
+            label: Text('Last working day: ${foDay(_last)}'),
+            onPressed: () async {
+              final now = DateTime.now();
+              final d = await showDatePicker(context: context, initialDate: _last, firstDate: now.subtract(const Duration(days: 60)), lastDate: now.add(const Duration(days: 60)));
+              if (d != null) setState(() => _last = d);
+            },
+          ),
+          TextField(controller: _reason, maxLines: 3, maxLength: 500, decoration: fieldDecoration('Reason *')),
+          if (_err != null) Text(_err!, style: TextStyle(color: AppColors.error)),
+        ]),
+      ],
+    );
+  }
+}

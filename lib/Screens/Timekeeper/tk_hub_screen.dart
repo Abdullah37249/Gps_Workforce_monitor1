@@ -1,0 +1,133 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// tk_hub_screen.dart — Timekeeper home (v10.10, D-117, MOBILE_API §27.1)
+//   Today's counts for my crew, my sites, the rules in force, and the way into My crew,
+//   Add wager and My requests. Offline: the saved copy with a banner.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_timekeeper.dart';
+import '../../ui/app_ui.dart';
+import '../SelfService/self_service_ui.dart';
+import '../FieldOps/fo_widgets.dart';
+import 'tk_crew_screen.dart';
+import 'tk_wager_screen.dart';
+
+class TkHubScreen extends StatefulWidget {
+  const TkHubScreen({super.key});
+  @override
+  State<TkHubScreen> createState() => _TkHubScreenState();
+}
+
+class _TkHubScreenState extends State<TkHubScreen> {
+  Map<String, dynamic>? _home;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    await WfFieldOps.syncQueue();
+    try {
+      final h = await WfTimekeeper.home();
+      if (mounted) setState(() { _home = h; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  Future<void> _open(Widget screen) async {
+    await Get.to(() => screen, preventDuplicates: true);
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final h = _home;
+    final c = h?['counts'] is Map ? h!['counts'] as Map : const {};
+    final rules = WfTimekeeper.rulesOf(h);
+    final sites = h?['timekeeper'] is Map ? (h!['timekeeper'] as Map)['sites'] as List? ?? const [] : const [];
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'My crew today',
+          subtitle: h == null ? null : 'Today · ${foDay(DateTime.tryParse('${h['today'] ?? ''}') ?? DateTime.now())}'),
+      onRefresh: _load,
+      children: [
+        if (h == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+        if (h == null && _error != null)
+          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load),
+        if (h != null) ...[
+          if (h['_cached'] == true)
+            const AppInfoBanner(icon: Icons.cloud_off_rounded, message: 'Saved copy — you are offline. Marks you make are kept on this phone and sent when you are online.', tone: InfoTone.warning),
+          ValueListenableBuilder<int>(
+            valueListenable: WfFieldOps.queued,
+            builder: (_, n, __) => n == 0 ? const SizedBox.shrink()
+                : AppInfoBanner(icon: Icons.schedule_send_rounded, message: '$n item${n == 1 ? '' : 's'} waiting on this phone — sent when you are online.'),
+          ),
+          AppCard(child: Wrap(spacing: 10, runSpacing: 10, children: [
+            _count('Crew', c['crew'], AppColors.tealLight),
+            _count('Not marked', c['notMarked'], AppColors.warning),
+            _count('In', c['in'], AppColors.success),
+            _count('Out', c['out'], AppColors.textSecondary),
+            _count('On leave', c['onLeave'], AppColors.info),
+            _count('Requests', c['pendingRequests'], AppColors.textSecondary),
+          ])),
+          _tile(Icons.groups_rounded, 'My crew', 'Mark in and out, leave, termination', () => _open(const TkCrewScreen())),
+          _tile(Icons.person_add_alt_1_rounded, 'Add wager', 'Waits for HR approval', () => _open(const TkWagerFormScreen())),
+          _tile(Icons.assignment_rounded, 'My requests', 'New wagers you asked for', () => _open(const TkRequestsScreen())),
+          if (sites.isNotEmpty)
+            SectionCard(title: 'My sites', children: [
+              for (final s in sites) if (s is Map)
+                Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [
+                  Icon(Icons.location_on_rounded, size: 18, color: AppColors.tealLight),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('${s['name'] ?? ''}', style: AppUi.body)),
+                  if ((s['type'] ?? '').toString().isNotEmpty) StatusChip(label: '${s['type']}'),
+                ])),
+            ]),
+          SectionCard(title: 'Rules', children: [
+            _rule(rules.photoAtIn ? 'A photo of the person is required when marking in' : 'No photo needed when marking in'),
+            _rule(rules.photoAtOut ? 'A photo is required when marking out' : 'No photo needed when marking out'),
+            if (rules.groupPhoto) _rule('One group photo is allowed for "Mark all present"'),
+            _rule(rules.siteCheck == 'off' ? 'Your position is not checked against the site' : 'Marks away from the site are flagged'),
+          ]),
+        ],
+        const SizedBox(height: 48),
+      ],
+    );
+  }
+
+  Widget _count(String label, dynamic v, Color color) => SizedBox(
+        width: 92,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${v ?? 0}', style: AppUi.title.copyWith(fontSize: 22, color: color, fontFeatures: const [FontFeature.tabularFigures()])),
+          Text(label, style: AppUi.caption),
+        ]),
+      );
+
+  Widget _tile(IconData icon, String title, String sub, VoidCallback onTap) => AppCard(
+        onTap: onTap,
+        child: Row(children: [
+          Icon(icon, color: AppColors.tealLight, size: 28),
+          const SizedBox(width: 14),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: AppUi.title),
+            Text(sub, style: AppUi.caption),
+          ])),
+          Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+        ]),
+      );
+
+  Widget _rule(String t) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.check_circle_outline_rounded, size: 16, color: AppColors.tealLight),
+          const SizedBox(width: 8),
+          Expanded(child: Text(t, style: AppUi.caption)),
+        ]),
+      );
+}

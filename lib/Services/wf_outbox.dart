@@ -77,7 +77,9 @@ class WfOutbox {
     // v10.10 (D-109, §26): Help Desk tickets and customers made before the sign-out
     '/helpdesk/tickets', '/helpdesk/customers',
     // v10.10 (§20.6–20.8): orders and stock return requests made before the sign-out
-    '/field-ops/orders', '/field-ops/stock/returns'};
+    '/field-ops/orders', '/field-ops/stock/returns',
+    // v10.10 (§27, D-117): Timekeeper marks and requests made before the sign-out
+    '/timekeeper/marks', '/timekeeper/wagers', '/timekeeper/leave', '/timekeeper/terminations'};
   static final List<RegExp> _capturedPatterns = [
     // v10.10 (§20.6): "Received" on stock issued to me, made before the sign-out
     RegExp(r'^/field-ops/stock/docs/[0-9a-fA-F-]{36}/receive$'),
