@@ -218,9 +218,10 @@ class TkRequestsScreen extends StatefulWidget {
 }
 
 class _TkRequestsScreenState extends State<TkRequestsScreen> {
-  List<Map<String, dynamic>>? _items;
+  Map<String, dynamic>? _data;
   Object? _error;
-  List<Map<String, dynamic>> _waiting = const [];
+  List<Map<String, dynamic>> _local = const [];
+  String? _status;   // null = all
 
   @override
   void initState() {
@@ -231,41 +232,61 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
   Future<void> _load() async {
     await WfFieldOps.syncQueue();
     final q = await WfFieldOps.queuedItems();
-    final w = [for (final i in q) if (i['kind'] == 'tk_wager') Map<String, dynamic>.from(i['body'] as Map)];
+    final local = [for (final i in q) if (i['kind'] == 'tk_wager') Map<String, dynamic>.from(i['body'] as Map)];
     try {
       final r = await WfTimekeeper.requests();
-      if (mounted) setState(() { _items = r; _waiting = w; _error = null; });
+      if (mounted) setState(() { _data = r; _local = local; _error = null; });
     } catch (e) {
-      if (mounted) setState(() { _error = e; _waiting = w; });
+      if (mounted) setState(() { _error = e; _local = local; });
     }
   }
 
+  List<Map<String, dynamic>> get _items => [for (final e in (_data?['items'] as List? ?? const [])) if (e is Map) Map<String, dynamic>.from(e)];
+
   @override
   Widget build(BuildContext context) {
+    final items = _items;
+    final waiting = WfTimekeeper.unsentRequests(_local, items);
+    final c = _data?['counts'] is Map ? _data!['counts'] as Map : const {};
+    final shown = _status == null ? items : items.where((i) => i['status'] == _status).toList();
     return BannerScaffold(
-      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'My requests', subtitle: 'New wagers'),
+      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'My requests', subtitle: 'New wagers · last 90 days'),
       onRefresh: _load,
       children: [
-        for (final w in _waiting)
-          AppCard(child: Row(children: [
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${w['fullName'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
-              Text('${w['cnic'] ?? ''}', style: AppUi.caption),
+        if (_data != null)
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            ChoiceChip(label: Text('All ${items.length}'), selected: _status == null, onSelected: (_) => setState(() => _status = null)),
+            for (final s in const [('pending', 'Pending'), ('approved', 'Approved'), ('rejected', 'Rejected')])
+              ChoiceChip(label: Text('${s.$2} ${c[s.$1] ?? 0}'), selected: _status == s.$1, onSelected: (_) => setState(() => _status = s.$1)),
+          ]),
+        if (_status == null || _status == 'pending')
+          for (final w in waiting)
+            AppCard(child: Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${w['fullName'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
+                Text('${w['cnic'] ?? ''}', style: AppUi.caption),
+              ])),
+              const StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded),
             ])),
-            const StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded),
-          ])),
-        if (_items == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
-        if (_items == null && _error != null)
+        if (_data == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+        if (_data == null && _error != null)
           AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load),
-        if (_items != null && _items!.isEmpty && _waiting.isEmpty)
-          const AppEmptyState(icon: Icons.assignment_rounded, title: 'No requests yet', message: 'Wagers you add show here until HR decides.'),
-        for (final r in _items ?? const <Map<String, dynamic>>[])
+        if (_data != null && shown.isEmpty && waiting.isEmpty)
+          const AppEmptyState(icon: Icons.assignment_rounded, title: 'No requests', message: 'Wagers you add show here until HR decides.'),
+        for (final r in shown)
           AppCard(child: Row(children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${r['fullName'] ?? r['full_name'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
-              Text([r['code'], if (r['employeeCode'] != null) 'Employee ${r['employeeCode']}', niceDate(r['createdAt'] ?? r['created_at'])]
-                  .where((e) => e != null && '$e'.isNotEmpty).join(' · '), style: AppUi.caption),
-              if (r['status'] == 'rejected' && '${r['reason'] ?? ''}'.isNotEmpty) Text('Reason: ${r['reason']}', style: AppUi.caption.copyWith(color: AppColors.error)),
+              Text('${r['full_name'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
+              Text([
+                r['code'],
+                if (r['employee_code'] != null) 'Employee ${r['employee_code']}',
+                if (r['pay_basis'] != null) '${r['pay_basis'] == 'monthly' ? 'Monthly' : 'Daily'} ${r['rate'] ?? ''}',
+                niceDate(r['created_at']),
+              ].where((e) => e != null && '$e'.trim().isNotEmpty).join(' · '), style: AppUi.caption),
+              if (r['decided_at'] != null)
+                Text('${r['status'] == 'approved' ? 'Approved' : 'Decided'} ${niceDate(r['decided_at'])}${r['decided_by_label'] == null ? '' : ' by ${r['decided_by_label']}'}', style: AppUi.caption),
+              if (r['status'] == 'rejected' && '${r['reason'] ?? ''}'.isNotEmpty)
+                Text('Reason: ${r['reason']}', style: AppUi.caption.copyWith(color: AppColors.error)),
             ])),
             stateChip('${r['status']}'),
           ])),

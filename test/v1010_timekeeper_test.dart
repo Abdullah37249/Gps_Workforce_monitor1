@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_api.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_field_ops.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_timekeeper.dart';
 
@@ -123,5 +124,49 @@ void main() {
     expect(WfFieldOps.streamOf('tk_marks'), 'Timekeeper');
     expect(WfFieldOps.streamOf('tk_wager'), 'Timekeeper');
     expect(WfFieldOps.streamOf('visit'), 'Field operations');
+  });
+
+  group('contract answers', () {
+    test('an unsent wager is marked by requestRef (plain clientRef, no {ref})', () {
+      final m = TkMark(const TkPerson('cr-9', 'New', '', pending: true, requestRef: 'cr-9'), 'in', 'm1', DateTime.utc(2026, 10, 9));
+      final (body, _) = WfTimekeeper.batchBody([m]);
+      final row = (body['marks'] as List).single as Map;
+      expect(row['requestRef'], 'cr-9');
+      expect(row.containsKey('requestId'), isFalse);
+      expect(row.containsKey('personId'), isFalse);
+    });
+    test('unsent wagers show in the crew, oldest first', () {
+      final rows = WfTimekeeper.unsentWagers([
+        {'kind': 'tk_wager', 'body': {'clientRef': 'b', 'fullName': 'Second'}},
+        {'kind': 'tk_marks', 'body': {}},
+        {'kind': 'tk_wager', 'body': {'clientRef': 'a', 'fullName': 'First'}},
+      ]);
+      expect(rows.map((r) => r['id']).toList(), ['a', 'b']);
+      expect(rows.first['pending'], isTrue);
+      expect(TkPerson.of(rows.first).requestRef, 'a');
+      expect(WfTimekeeper.notMarked(rows).length, 2);
+    });
+    test('local requests already on the server are not shown twice', () {
+      final left = WfTimekeeper.unsentRequests([{'clientRef': 'a'}, {'clientRef': 'b'}], [{'client_ref': 'a'}]);
+      expect(left.map((e) => e['clientRef']).toList(), ['b']);
+    });
+    test('REQUEST_NOT_FOUND marks stay queued, photo slots renumbered', () {
+      final keep = WfFieldOps.tkKeep('{"results":[{"clientRef":"m0","ok":true},{"clientRef":"m1","ok":false,"error":{"code":"REQUEST_NOT_FOUND"}},{"clientRef":"m2","ok":false,"error":{"code":"NOT_TIMEKEEPER"}}]}');
+      expect(keep, {'m1'});
+      final item = WfFieldOps.tkKeepItem({
+        'kind': 'tk_marks',
+        'body': {'clientRef': 'm0', 'marks': [{'clientRef': 'm0'}, {'clientRef': 'm1'}, {'clientRef': 'm2'}]},
+        'photos': [{'field': 'photoFileId@0', 'fileId': 'F0'}, {'field': 'photoFileId@1', 'fileId': 'F1'}, {'field': 'photoFileId@*', 'fileId': 'G'}],
+      }, keep);
+      final b = item['body'] as Map;
+      expect([for (final m in b['marks'] as List) m['clientRef']], ['m1']);
+      expect(b['clientRef'], 'm1');
+      expect([for (final p in item['photos'] as List) p['field']], ['photoFileId@0', 'photoFileId@*']);
+      expect((item['photos'] as List).first['fileId'], 'F1');
+    });
+    test('role ended is recognised from a 403 NOT_TIMEKEEPER', () {
+      expect(WfTimekeeper.isRoleEnded(const WfApiError(403, 'NOT_TIMEKEEPER', 'x')), isTrue);
+      expect(WfTimekeeper.isRoleEnded(const WfApiError(403, 'MODULE_DISABLED', 'x')), isFalse);
+    });
   });
 }

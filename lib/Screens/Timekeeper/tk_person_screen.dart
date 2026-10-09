@@ -109,8 +109,10 @@ class _TkLeaveScreenState extends State<TkLeaveScreen> {
       children: [
         if (_info == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
         if (_info == null && _error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: '${errorText(_error!)}\nLeave types need the internet.', actionLabel: 'Try again', onAction: _load),
+          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: '${errorText(_error!)}\nOpen this once online; after that it works offline.', actionLabel: 'Try again', onAction: _load),
         if (_info != null) ...[
+          if (_info!['_cached'] == true)
+            const AppInfoBanner(icon: Icons.cloud_off_rounded, message: 'Saved copy — you are offline. Balances may have changed; the request is sent when you are online.', tone: InfoTone.warning),
           SectionCard(number: 1, title: 'Leave', children: [
             DropdownButtonFormField<String>(
               value: _typeId,

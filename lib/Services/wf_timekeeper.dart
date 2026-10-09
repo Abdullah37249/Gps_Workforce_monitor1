@@ -55,8 +55,12 @@ class TkRules {
 class TkPerson {
   final String id, name, code;
   final bool pending;   // a wager request not yet approved: [id] is the request id
-  const TkPerson(this.id, this.name, this.code, {this.pending = false});
-  factory TkPerson.of(Map m) => TkPerson('${m['id']}', '${m['full_name'] ?? ''}', '${m['code'] ?? ''}', pending: m['pending'] == true);
+  /// A wager added on this phone and not sent yet: the clientRef of its POST /timekeeper/wagers
+  /// (sent as `requestRef`; the server resolves it).
+  final String? requestRef;
+  const TkPerson(this.id, this.name, this.code, {this.pending = false, this.requestRef});
+  factory TkPerson.of(Map m) => TkPerson('${m['id']}', '${m['full_name'] ?? ''}', '${m['code'] ?? ''}',
+      pending: m['pending'] == true, requestRef: m['_requestRef']?.toString());
 }
 
 /// One mark before it is sent.
@@ -84,7 +88,29 @@ class WfTimekeeper {
   static const String _kHome = 'wf_tk_home', _kCrew = 'wf_tk_crew', _kNames = 'wf_tk_mark_names';
   static const int maxBatch = 200;
 
-  static Future<bool> enabled() => WfFeatures.on('timekeeper');
+  static const String _kOff = 'wf_tk_off';
+
+  /// /config.features.timekeeper, and not answered 403 NOT_TIMEKEEPER since (§27: the role ended;
+  /// what is waiting on the phone is still sent for 7 days).
+  static Future<bool> enabled() async {
+    if (!await WfFeatures.on('timekeeper')) return false;
+    return !((await SharedPreferences.getInstance()).getBool(_kOff) ?? false);
+  }
+
+  /// A GET answered 403 NOT_TIMEKEEPER: the screens are hidden (the queue is kept).
+  static bool isRoleEnded(Object e) => e is WfApiError && e.code == 'NOT_TIMEKEEPER';
+
+  static Future<T> _read<T>(Future<T> Function() f) async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final v = await f();
+      if (prefs.getBool(_kOff) ?? false) await prefs.remove(_kOff);
+      return v;
+    } on WfApiError catch (e) {
+      if (isRoleEnded(e)) await prefs.setBool(_kOff, true);
+      rethrow;
+    }
+  }
 
   static String day(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 
@@ -93,7 +119,7 @@ class WfTimekeeper {
   static Future<Map<String, dynamic>> home() async {
     final prefs = await SharedPreferences.getInstance();
     try {
-      final j = WfFieldOps.decode(await WfApi.get('/timekeeper/home'), module: 'Timekeeper');
+      final j = await _read(() async => WfFieldOps.decode(await WfApi.get('/timekeeper/home'), module: 'Timekeeper'));
       await prefs.setString(_kHome, jsonEncode(j));
       final lists = j['lists'];
       if (lists is Map) await WfIdentity.apply(lists['identity']);
@@ -121,7 +147,7 @@ class WfTimekeeper {
     Map<String, dynamic> j;
     try {
       final qs = [if (q.isNotEmpty) 'q=${Uri.encodeQueryComponent(q)}', if (dd != null) 'day=$dd'];
-      j = WfFieldOps.decode(await WfApi.get('/timekeeper/crew${qs.isEmpty ? '' : '?${qs.join('&')}'}'), module: 'Timekeeper');
+      j = await _read(() async => WfFieldOps.decode(await WfApi.get('/timekeeper/crew${qs.isEmpty ? '' : '?${qs.join('&')}'}'), module: 'Timekeeper'));
       if (isToday && q.isEmpty) await prefs.setString(_kCrew, jsonEncode(j));
     } on SocketException {
       final raw = prefs.getString(_kCrew);
@@ -130,9 +156,28 @@ class WfTimekeeper {
       if (j['day'] != null && j['day'] != day(DateTime.now())) rethrow;   // yesterday's copy is not today's crew
       if (q.isNotEmpty) j['items'] = filter(items(j), q);
     }
-    if (isToday) j['items'] = withWaiting(items(j), await waitingMarks());
+    if (isToday) {
+      final local = filter(unsentWagers(await WfFieldOps.queuedItems()), q);
+      j['items'] = withWaiting([...items(j), ...local], await waitingMarks());
+    }
     return j;
   }
+
+  /// Pure: wagers added on this phone and not sent yet, as crew rows that can be marked
+  /// (`_requestRef` = the request's clientRef). Oldest first.
+  static List<Map<String, dynamic>> unsentWagers(List<Map<String, dynamic>> queued) => [
+        for (final i in queued.reversed)
+          if (i['kind'] == 'tk_wager' && i['body'] is Map)
+            {
+              'id': '${(i['body'] as Map)['clientRef']}',
+              'full_name': '${(i['body'] as Map)['fullName'] ?? ''}',
+              'code': '',
+              'state': 'not_marked',
+              'pending': true,
+              '_requestRef': '${(i['body'] as Map)['clientRef']}',
+              '_unsentWager': true,
+            }
+      ];
 
   static List<Map<String, dynamic>> items(Map j) =>
       [for (final e in (j['items'] as List? ?? const [])) if (e is Map) Map<String, dynamic>.from(e)];
@@ -153,7 +198,7 @@ class WfTimekeeper {
       if (body is! Map) continue;
       for (final m in (body['marks'] as List? ?? const [])) {
         if (m is! Map) continue;
-        final id = '${m['personId'] ?? m['requestId']}';
+        final id = '${m['personId'] ?? m['requestId'] ?? m['requestRef']}';
         out.putIfAbsent(id, () => '${m['kind']}');   // queuedItems is newest first
       }
     }
@@ -194,7 +239,9 @@ class WfTimekeeper {
       rows.add({
         'clientRef': m.clientRef,
         'recordedAt': WfApi.utcIso(m.recordedAt),
-        if (m.person.pending) 'requestId': m.person.id else 'personId': m.person.id,
+        if (m.person.requestRef != null) 'requestRef': m.person.requestRef
+        else if (m.person.pending) 'requestId': m.person.id
+        else 'personId': m.person.id,
         'kind': m.kind,
         if (lat != null && lng != null) 'lat': lat,
         if (lat != null && lng != null) 'lng': lng,
@@ -254,8 +301,10 @@ class WfTimekeeper {
     final out = <TkResult>[];
     for (final b in batches(marks)) {
       final (body, photos) = batchBody(b, groupPhoto: groupPhoto, lat: lat, lng: lng, accuracyM: accuracyM, mock: mock, siteId: siteId);
+      // a mark of a wager still on the phone waits behind its request (§27.3 requestRef)
       final r = await WfFieldOps.submitQueued('tk_marks', '/timekeeper/marks', body, photos,
-          label: b.length == 1 ? 'Mark ${b.first.kind} for ${b.first.person.name}' : '${b.length} marks');
+          label: b.length == 1 ? 'Mark ${b.first.kind} for ${b.first.person.name}' : '${b.length} marks',
+          afterQueued: b.any((m) => m.person.requestRef != null));
       if (r.queued) {
         out.addAll([for (final m in b) TkResult(m.clientRef, ok: true, queued: true)]);
       } else {
@@ -287,14 +336,34 @@ class WfTimekeeper {
         if (idBack != null) ('tk_photo', 'cnicBackFileId', idBack),
       ], label: 'New wager ${body['fullName']}');
 
-  static Future<List<Map<String, dynamic>>> requests({String? status}) async {
-    final j = WfFieldOps.decode(await WfApi.get('/timekeeper/wagers/requests${status == null ? '' : '?status=$status'}'), module: 'Timekeeper');
-    return [for (final e in (j['items'] as List? ?? const [])) if (e is Map) Map<String, dynamic>.from(e)];
+  /// §27.4: {counts{pending, approved, rejected}, items[{id, code, client_ref, full_name, cnic, phone,
+  /// pay_basis, rate, status, employee_code, reason, decided_at, decided_by_label, recorded_at,
+  /// created_at, photo_url}]} — newest first, last 90 days.
+  static Future<Map<String, dynamic>> requests({String? status}) async => _read(() async =>
+      WfFieldOps.decode(await WfApi.get('/timekeeper/wagers/requests${status == null ? '' : '?status=$status'}'), module: 'Timekeeper'));
+
+  /// Pure: local unsent requests not already on the server (matched by client_ref).
+  static List<Map<String, dynamic>> unsentRequests(List<Map<String, dynamic>> local, List<Map<String, dynamic>> server) {
+    final onServer = {for (final s in server) '${s['client_ref']}'};
+    return local.where((l) => !onServer.contains('${l['clientRef']}')).toList();
   }
 
-  /// {types[{id, name, balance, halfDayAllowed}], items[…]} for one person.
-  static Future<Map<String, dynamic>> leaveInfo(String personId) async =>
-      WfFieldOps.decode(await WfApi.get('/timekeeper/leave?personId=${Uri.encodeQueryComponent(personId)}'), module: 'Timekeeper');
+  /// {types[{id, name, balance, halfDayAllowed}], items[…]} for one person; the last answer is
+  /// kept per person so the leave form works offline.
+  static Future<Map<String, dynamic>> leaveInfo(String personId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final k = 'wf_tk_leave_$personId';
+    try {
+      final j = await _read(() async =>
+          WfFieldOps.decode(await WfApi.get('/timekeeper/leave?personId=${Uri.encodeQueryComponent(personId)}'), module: 'Timekeeper'));
+      await prefs.setString(k, jsonEncode(j));
+      return j;
+    } on SocketException {
+      final raw = prefs.getString(k);
+      if (raw == null) rethrow;
+      return Map<String, dynamic>.from(jsonDecode(raw) as Map)..['_cached'] = true;
+    }
+  }
 
   static Future<FoResult> leave(Map<String, dynamic> body, String personName) =>
       WfFieldOps.submitQueued('tk_leave', '/timekeeper/leave', body, const [], label: 'Leave for $personName');

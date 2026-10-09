@@ -340,6 +340,63 @@ class WfFieldOps {
     }
   }
 
+  /// Pure: clientRefs of marks the server answered REQUEST_NOT_FOUND (kept and resent later).
+  static Set<String> tkKeep(String responseBody) {
+    try {
+      final j = jsonDecode(responseBody);
+      return {
+        for (final r in (j is Map ? j['results'] as List? ?? const [] : const []))
+          if (r is Map && r['ok'] != true && r['error'] is Map && (r['error'] as Map)['code'] == 'REQUEST_NOT_FOUND') '${r['clientRef']}'
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// Pure: the queue item cut down to the marks in [keep] — their photo slots renumbered
+  /// (`@i` → new index, `@*` kept; uploaded file ids are kept so nothing uploads twice).
+  static Map<String, dynamic> tkKeepItem(Map<String, dynamic> item, Set<String> keep) {
+    final body = Map<String, dynamic>.from(item['body'] as Map);
+    final marks = [for (final m in (body['marks'] as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
+    final newIndex = <int, int>{};
+    final kept = <Map<String, dynamic>>[];
+    for (var i = 0; i < marks.length; i++) {
+      if (keep.contains('${marks[i]['clientRef']}')) { newIndex[i] = kept.length; kept.add(marks[i]); }
+    }
+    final photos = <Map<String, dynamic>>[];
+    for (final ph in (item['photos'] as List? ?? const [])) {
+      final p0 = Map<String, dynamic>.from(ph as Map);
+      final f = '${p0['field']}';
+      final at = f.indexOf('@');
+      if (at > 0 && f.substring(at + 1) != '*') {
+        final ni = newIndex[int.tryParse(f.substring(at + 1)) ?? -1];
+        if (ni == null) continue;
+        p0['field'] = '${f.substring(0, at)}@$ni';
+      }
+      photos.add(p0);
+    }
+    return {...item, 'body': {...body, 'marks': kept, if (kept.isNotEmpty) 'clientRef': kept.first['clientRef']}, 'photos': photos};
+  }
+
+  /// Rewrites the queue file with only the kept marks (a mark of a refused wager is dropped).
+  static Future<bool> _tkRequeue(File f, Map<String, dynamic> item, Set<String> keep) async {
+    final next = tkKeepItem(item, keep);
+    final marks = [for (final m in (next['body'] as Map)['marks'] as List) m as Map];
+    final alive = <Map>[];
+    for (final m in marks) {
+      final rr = m['requestRef'];
+      if (rr != null && await idOf('$rr') == refusedId) {
+        await WfRefused.add(stream: 'Timekeeper', what: 'Mark', status: 0, code: 'PARENT_REFUSED', message: 'Not sent: the wager request was not accepted.');
+      } else {
+        alive.add(m);
+      }
+    }
+    if (alive.isEmpty) return false;
+    final out = tkKeepItem(next, {for (final m in alive) '${m['clientRef']}'});
+    await f.writeAsString(jsonEncode(out), flush: true);
+    return true;
+  }
+
   /// Pure: the Sync details stream a queue item belongs to.
   static String streamOf(String kind) => kind.startsWith('hd') ? 'Help Desk' : kind.startsWith('crm') ? 'CRM'
       : kind.startsWith('tk') ? 'Timekeeper' : 'Field operations';
@@ -355,6 +412,7 @@ class WfFieldOps {
       try { names = jsonDecode((await SharedPreferences.getInstance()).getString('wf_tk_mark_names') ?? '{}') as Map; } catch (_) {}
       for (final r in results) {
         if (r is! Map || r['ok'] == true) continue;
+        if (r['error'] is Map && (r['error'] as Map)['code'] == 'REQUEST_NOT_FOUND') continue;   // stays queued
         final e = r['error'] is Map ? r['error'] as Map : const {};
         await WfRefused.add(stream: 'Timekeeper', what: 'Mark for ${names['${r['clientRef']}'] ?? 'a person'}',
             status: 400, code: '${e['code'] ?? ''}', message: '${e['message'] ?? 'Not accepted'}');
@@ -539,7 +597,8 @@ class WfFieldOps {
           // accepted, module switched off for now; only a validation refusal deletes the item
           final code = WfApi.errorCode(r);
           if (WfApi.isLater(r.statusCode) ||
-              code == 'CONSENT_REQUIRED' || code == 'MODULE_DISABLED' || r.statusCode == 403) break;
+              code == 'CONSENT_REQUIRED' || code == 'MODULE_DISABLED' || (r.statusCode == 403 && code != 'NOT_TIMEKEEPER')) break;
+          // §27: NOT_TIMEKEEPER on a write = made after the role ended → refused (dropped below)
           if (r.statusCode >= 400) {
             String msg = 'Refused';
             try { msg = ((jsonDecode(r.body) as Map)['message'] ?? msg).toString(); } catch (_) {}
@@ -561,8 +620,13 @@ class WfFieldOps {
             await _remember(ref, {'id': refusedId});
           } else {
             try { await _remember(ref, Map<String, dynamic>.from(jsonDecode(r.body) as Map)); } catch (_) {}
-            // §27.3: one result per mark (never all-or-nothing) — the refused ones are listed
-            if (item['kind'] == 'tk_marks') await _tkRefusedMarks(r.body, body);
+            // §27.3: one result per mark (never all-or-nothing) — the refused ones are listed;
+            // REQUEST_NOT_FOUND (its wager request not on the server yet) stays queued
+            if (item['kind'] == 'tk_marks') {
+              await _tkRefusedMarks(r.body, body);
+              final keep = tkKeep(r.body);
+              if (keep.isNotEmpty && await _tkRequeue(f, item, keep)) continue;
+            }
           }
           await _remove(d, f, photos);
         } on SocketException {

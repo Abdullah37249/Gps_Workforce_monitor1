@@ -312,7 +312,9 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
         if (!_isToday)
           const AppInfoBanner(icon: Icons.history_rounded, message: 'An earlier day — marks can only be made for today.'),
         if (_crew == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
-        if (_crew == null && _error != null)
+        if (_crew == null && _error != null && WfTimekeeper.isRoleEnded(_error!))
+          AppEmptyState(icon: Icons.group_off_rounded, title: 'No longer a timekeeper', message: 'Your company ended your timekeeper role. Marks already on this phone are still sent.'),
+        if (_crew == null && _error != null && !WfTimekeeper.isRoleEnded(_error!))
           AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load),
         if (_crew != null && rows.isEmpty)
           const AppEmptyState(icon: Icons.groups_rounded, title: 'Nobody here', message: 'No one is assigned to you for this day.'),
@@ -349,7 +351,9 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
         const SizedBox(width: 8),
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
           StatusChip(label: tkStateLabel(state), tone: tkStateTone(state)),
-          if (r['pending'] == true) const Padding(padding: EdgeInsets.only(top: 4), child: StatusChip(label: 'Pending HR', tone: ChipTone.info)),
+          if (r['_unsentWager'] == true)
+            const Padding(padding: EdgeInsets.only(top: 4), child: StatusChip(label: 'Request not sent yet', tone: ChipTone.info, icon: Icons.schedule_send_rounded))
+          else if (r['pending'] == true) const Padding(padding: EdgeInsets.only(top: 4), child: StatusChip(label: 'Pending HR', tone: ChipTone.info)),
           if (r['_waiting'] == true) const Padding(padding: EdgeInsets.only(top: 4), child: StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded)),
         ]),
       ]),
