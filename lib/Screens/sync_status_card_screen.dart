@@ -8,10 +8,10 @@ import '../AppColors.dart';
 
 import 'dart:async';
 import 'dart:convert';
+import '../ui/app_date_fmt.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Database/db_helper.dart';
@@ -192,9 +192,9 @@ class SyncController extends GetxController {
         attPending.value  = attTotal.value - attVerified.value;
         attFailed.value   = sessions.where((x) => x.status == RecordSync.failed).length;
         final lv = await AttendanceSyncService.lastVerifiedAt();
-        lastVerifiedAt.value = lv == null ? '' : DateFormat('dd MMM, hh:mm a').format(lv);
+        lastVerifiedAt.value = lv == null ? '' : AppDateFmt.dateTime(lv);
         final ls = await AttendanceSyncService.lastSyncAt();
-        if (ls != null) lastSyncAt.value = DateFormat('dd MMM, hh:mm a').format(ls);
+        if (ls != null) lastSyncAt.value = AppDateFmt.dateTime(ls);
         statsLoaded.value = true;
       } catch (_) {}
     } catch (_) {}

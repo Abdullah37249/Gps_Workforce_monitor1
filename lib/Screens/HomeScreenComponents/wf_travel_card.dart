@@ -10,11 +10,11 @@
 // with a Start Travel button.
 // Replaces the old TravelSessionCard (which clocked out and in again — not D-100).
 // ═══════════════════════════════════════════════════════════════════════════
+import '../../ui/app_date_fmt.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../AppColors.dart';
@@ -202,8 +202,8 @@ class _WfTravelCardState extends State<WfTravelCard> {
           IconTile(icon: Icons.directions_car_filled_rounded, size: 42, color: AppColors.warning, background: AppColors.cardBg),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(trT('Travelling since ${since == null ? '' : DateFormat('HH:mm').format(since)} · ${cur['reason'] ?? ''}',
-                'مسافر منذ ${since == null ? '' : DateFormat('HH:mm').format(since)} · ${cur['reason'] ?? ''}'), style: AppUi.title),
+            Text(trT('Travelling since ${since == null ? '' : AppDateFmt.time(since)} · ${cur['reason'] ?? ''}',
+                'مسافر منذ ${since == null ? '' : AppDateFmt.time(since)} · ${cur['reason'] ?? ''}'), style: AppUi.title),
             if (dest.isNotEmpty) Text(trT('To: $dest', 'إلى: $dest'), style: AppUi.caption),
             Text([
               if (mins != null) trT('$mins min', '$mins دقيقة'),

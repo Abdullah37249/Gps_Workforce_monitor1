@@ -2,9 +2,10 @@
 // wf_ui_stuck.dart — v10.10 (owner point 11): taps that get no answer are reported as "UI stuck".
 //
 // Only when /config.uiStuck.enabled is true (off until the server sends it):
-//   uiStuck { enabled, taps (default 4), withinSec (default 2), spinnerSec (default 8; not used yet) }
+//   uiStuck { enabled, taps (default 4), withinSec (default 2), spinnerSec (default 8) }
 //   • Detection: a global pointer route counts taps; [taps] taps within [withinSec] on the same
-//     spot (≤ 32 px apart) while the screen (route) stays the same = stuck.
+//     spot (≤ 32 px apart) while the screen (route) stays the same = stuck; or a loading
+//     indicator (AppBusyMarker) on screen for longer than [spinnerSec] (MOBILE_API §28).
 //   • Screenshot: the app's own top screen only (the route's RepaintBoundary), never other apps.
 //     No screenshot on sign-in, password, selfie / face / camera and permission screens.
 //   • Sent: POST /files kind ui_stuck (PNG ≤ 1 MB, only when online), then the event
@@ -26,6 +27,7 @@ import 'package:get/get.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ui/app_busy.dart';
 import 'wf_api.dart';
 
 /// The /config.uiStuck rules (defaults: off).
@@ -82,7 +84,6 @@ class WfUiStuck {
 
   static const String _kLastByScreen = 'wf_ui_stuck_last';
   static const String _kOffVersion = 'wf_ui_stuck_off_version';
-  static const String _kNoShot = 'wf_ui_stuck_no_shot';
   static const Duration perScreen = Duration(minutes: 5);
 
   static UiStuckRules _rules = const UiStuckRules();
@@ -91,6 +92,8 @@ class WfUiStuck {
   static bool _reporting = false;
   static String _lastAction = '';
   static String? _configVersion;
+  static Timer? _spinnerTimer;
+  static DateTime? _spinnerReportedFor;
 
   /// True while the company has the report switched on.
   static bool get enabled => _rules.enabled;
@@ -133,6 +136,8 @@ class WfUiStuck {
       if (offFor != null && offFor == _configVersion) r = const UiStuckRules();   // refused: wait for a new config
       _rules = r;
       _detector = r.enabled ? UiStuckDetector(r) : null;
+      _spinnerTimer?.cancel();
+      _spinnerTimer = r.enabled ? Timer.periodic(const Duration(seconds: 2), (_) => _checkSpinner()) : null;
     } catch (_) {}
   }
 
@@ -150,7 +155,17 @@ class WfUiStuck {
     if (d.tap(DateTime.now(), e.position, screen)) unawaited(_report(screen));
   }
 
-  static Future<void> _report(String screen) async {
+  /// A loading indicator on screen for longer than spinnerSec counts as stuck (once per spinner).
+  static void _checkSpinner() {
+    if (_reporting || _detector == null) return;
+    final since = AppBusy.longestSince();
+    if (since == null || since == _spinnerReportedFor) return;
+    if (!AppBusy.stuckFor(since, Duration(seconds: _rules.spinnerSec), DateTime.now())) return;
+    _spinnerReportedFor = since;
+    unawaited(_report(_screen(), spinnerSeconds: DateTime.now().difference(since).inSeconds));
+  }
+
+  static Future<void> _report(String screen, {int? spinnerSeconds}) async {
     _reporting = true;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -169,13 +184,18 @@ class WfUiStuck {
 
       String? fileId;
       var online = true;
-      if (screenshotAllowed(screen) && !(prefs.getBool(_kNoShot) ?? false)) {
+      if (screenshotAllowed(screen)) {
         final png = await _screenshot();
         if (png != null) {
           try {
             fileId = await WfApi.uploadFile(png, kind: 'ui_stuck', seed: 'ui_stuck|$screen|${now.millisecondsSinceEpoch}', at: now);
           } on WfApiError catch (e) {
-            if (!WfApi.isHold(e.status, e.code)) await prefs.setBool(_kNoShot, true);   // kind not accepted
+            // §28: 409 UI_STUCK_OFF = the company switched it off → stop (the event would be refused
+            // too); 400 = too big / wrong type → this report goes without a picture.
+            if (e.code == 'UI_STUCK_OFF') {
+              await refusedForGood();
+              return;
+            }
           } catch (_) {
             online = false;   // no internet: the report goes without a picture
           }
@@ -183,9 +203,9 @@ class WfUiStuck {
       }
       await WfApi.eventPostQueued('UI_STUCK', {
         'screen': screen,
-        'taps': _rules.taps,
-        'seconds': _rules.withinSec,
-        'lastAction': _lastAction,
+        'taps': spinnerSeconds == null ? _rules.taps : 0,
+        'seconds': spinnerSeconds ?? _rules.withinSec,
+        'lastAction': spinnerSeconds == null ? _lastAction : 'loading for ${spinnerSeconds}s after: $_lastAction',
         'appVersion': version,
         'online': online,
         if (fileId != null) 'screenshotFileId': fileId,

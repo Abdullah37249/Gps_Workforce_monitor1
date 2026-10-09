@@ -14,6 +14,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../AppColors.dart';
 import 'app_feedback.dart';
+import 'app_busy.dart';
 
 // ── Tokens ──────────────────────────────────────────────────────────────────
 class AppUi {
@@ -737,7 +738,7 @@ class _AppButtonState extends State<AppButton> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (widget.loading)
-                  SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: fg))
+                  AppBusyMarker(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: fg)))
                 else if (widget.icon != null)
                   Icon(widget.icon, color: fg, size: 19),
                 if (widget.loading || widget.icon != null) const SizedBox(width: 8),
@@ -960,7 +961,7 @@ class _AppLoadingListState extends State<AppLoadingList> with SingleTickerProvid
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return AppBusyMarker(child: Column(
       children: [
         for (var i = 0; i < widget.count; i++) ...[
           AppCard(
@@ -972,7 +973,7 @@ class _AppLoadingListState extends State<AppLoadingList> with SingleTickerProvid
         ],
         if (widget.message != null) Text(widget.message!, style: AppUi.caption),
       ],
-    );
+    ));
   }
 }
 

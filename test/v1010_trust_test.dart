@@ -9,7 +9,7 @@ void main() {
     final now = {'bootId': 'b42', 'elapsedMs': 100000};
     test('anchor of the same boot is kept', () {
       final e = WfEvidence.build(now, {'bootId': 'b42', 'elapsedMs': 90000, 'serverTime': '2026-10-09T10:00:00.000Z'});
-      expect(e['anchor'], {'serverTime': '2026-10-09T10:00:00.000Z', 'elapsedMs': 90000});
+      expect(e['anchor'], {'serverTime': '2026-10-09T10:00:00.000Z', 'elapsedMs': 90000, 'bootId': 'b42'});   // §28
       expect(e['bootId'], 'b42');
       expect(e['elapsedMs'], 100000);
     });

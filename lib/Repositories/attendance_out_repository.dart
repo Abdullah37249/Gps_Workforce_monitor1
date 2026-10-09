@@ -1,4 +1,5 @@
 import '../Services/wf_api.dart';
+import '../Services/wf_evidence.dart';
 import '../Services/wf_outbox.dart';
 import '../Services/wf_vault.dart';
 import 'dart:async';
@@ -106,6 +107,7 @@ class AttendanceOutRepository {
   Future<int> add(AttendanceOutModel model) async {
     model.attendance_out_id ??= const Uuid().v4();
     model.reason ??= 'manual';
+    await WfEvidence.remember('out|${model.attendance_out_id}');   // §28: trusted time of the clock-out
 
     // Company code fallback: a NULL company_code row is invisible to
     // getUnposted() forever, so never let it be null.

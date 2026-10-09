@@ -7,10 +7,10 @@
 // Badges from GET /helpdesk/home (counts); items made offline are sent from here first.
 // A 403 means Help Desk is not in the company's package.
 // ═══════════════════════════════════════════════════════════════════════════
+import '../../ui/nav_guard.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_field_ops.dart';
@@ -59,7 +59,9 @@ class _HdHubScreenState extends State<HdHubScreen> {
   }
 
   Future<void> _open(Widget screen) async {
-    await Get.to(() => screen, preventDuplicates: false);
+    final opened = NavGuard.to(() => screen, key: screen.runtimeType.toString());   // a double tap opens it once
+    if (opened == null) return;
+    await opened;
     _load();
   }
 

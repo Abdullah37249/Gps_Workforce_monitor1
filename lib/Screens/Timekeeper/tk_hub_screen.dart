@@ -3,8 +3,8 @@
 //   Today's counts for my crew, my sites, the rules in force, and the way into My crew,
 //   Add wager and My requests. Offline: the saved copy with a banner.
 // ═══════════════════════════════════════════════════════════════════════════
+import '../../ui/nav_guard.dart';
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_field_ops.dart';
@@ -42,7 +42,9 @@ class _TkHubScreenState extends State<TkHubScreen> {
   }
 
   Future<void> _open(Widget screen) async {
-    await Get.to(() => screen, preventDuplicates: true);
+    final opened = NavGuard.to(() => screen, key: screen.runtimeType.toString());   // a double tap opens it once
+    if (opened == null) return;
+    await opened;
     _load();
   }
 

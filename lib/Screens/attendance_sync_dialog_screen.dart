@@ -1,8 +1,8 @@
+import '../ui/app_date_fmt.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:intl/intl.dart';
 
 import '../Services/attendance_sync_service.dart';
 import '../ViewModels/attendance_out_view_model.dart';
@@ -418,7 +418,7 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
   }
 
   /// Same format as navbar + Sync Status card: "20 Sep, 01:53 PM".
-  static String _fmt(DateTime? d) => d == null ? 'Sync now' : DateFormat('dd MMM, hh:mm a').format(d);
+  static String _fmt(DateTime? d) => d == null ? 'Sync now' : AppDateFmt.dateTime(d);
 
   Widget _progressBar() {
     final p = _progress!;

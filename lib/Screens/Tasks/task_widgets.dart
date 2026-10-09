@@ -1,6 +1,6 @@
 // Task Manager (v8): shared bits — task card, status / priority chips, dates.
+import '../../ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_tasks.dart';
@@ -39,7 +39,7 @@ Color priorityColor(String p) => switch (p) {
 String dueText(dynamic local) {
   final s = '${local ?? ''}';
   final d = DateTime.tryParse(s.length >= 16 ? s.substring(0, 16) : s);
-  return d == null ? '' : DateFormat('d MMM, h:mm a').format(d);
+  return d == null ? '' : AppDateFmt.dateTime(d);
 }
 
 class TaskCard extends StatelessWidget {

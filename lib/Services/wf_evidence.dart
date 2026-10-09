@@ -66,9 +66,63 @@ class WfEvidence {
         anchor['elapsedMs'] is num &&
         (anchor['elapsedMs'] as num) <= (now['elapsedMs'] as num) &&
         anchor['serverTime'] is String) {
-      out['anchor'] = {'serverTime': anchor['serverTime'], 'elapsedMs': (anchor['elapsedMs'] as num).toInt()};
+      // §28: anchor.bootId lets the server see a reboot between anchor and record (no_anchor)
+      out['anchor'] = {'serverTime': anchor['serverTime'], 'elapsedMs': (anchor['elapsedMs'] as num).toInt(), 'bootId': anchor['bootId']};
     }
     return out;
+  }
+
+  // ── Clock-in / clock-out (§28): captured when the row is saved, sent later as `timeEvidence` ──
+  static const String kByRecord = 'wf_evidence_by_record';
+  static const int _byRecordCap = 200;
+
+  /// Keeps the evidence of a record made now under [key] (e.g. 'in|<attendance_in_id>').
+  static Future<void> remember(String key) async {
+    try {
+      final e = await capture();
+      if (e == null) return;
+      final prefs = await SharedPreferences.getInstance();
+      final m = _byRecord(prefs)..[key] = e;
+      while (m.length > _byRecordCap) {
+        m.remove(m.keys.first);
+      }
+      await prefs.setString(kByRecord, jsonEncode(m));
+    } catch (_) {}
+  }
+
+  /// The evidence kept for [key]; for a record sent at once (none kept), a fresh capture.
+  static Future<Map<String, dynamic>?> recall(String key, {required bool madeJustNow}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final e = _byRecord(prefs)[key];
+      if (e is Map) return Map<String, dynamic>.from(e);
+    } catch (_) {}
+    return madeJustNow ? capture() : null;   // an old record without kept evidence goes without
+  }
+
+  /// The record reached the server: its kept evidence is no longer needed.
+  static Future<void> forget(String key) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final m = _byRecord(prefs);
+      if (m.remove(key) != null) await prefs.setString(kByRecord, jsonEncode(m));
+    } catch (_) {}
+  }
+
+  static Map<String, dynamic> _byRecord(SharedPreferences prefs) {
+    try {
+      return Map<String, dynamic>.from(jsonDecode(prefs.getString(kByRecord) ?? '{}') as Map);
+    } catch (_) {
+      return <String, dynamic>{};
+    }
+  }
+
+  /// Pure (§28): an event item with the trusted-time object moved from `data.evidence` to the item.
+  static Map<String, dynamic> liftToItem(Map<String, dynamic> item) {
+    final d = item['data'];
+    if (d is! Map || d['evidence'] is! Map) return item;
+    final data = Map<String, dynamic>.from(d)..remove('evidence');
+    return {...item, 'data': data, 'evidence': d['evidence']};
   }
 
   /// A successful server reply: its Date header becomes the anchor (at most every 30 s).

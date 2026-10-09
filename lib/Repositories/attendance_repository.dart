@@ -1,4 +1,5 @@
 import '../Services/wf_api.dart';
+import '../Services/wf_evidence.dart';
 import '../Services/wf_outbox.dart';
 import '../Services/wf_vault.dart';
 import 'dart:convert';
@@ -255,6 +256,7 @@ class AttendanceRepository {
   // ─────────────────────────────────────────────
   Future<int> add(AttendanceModel model) async {
     model.attendance_in_id ??= const Uuid().v4();
+    await WfEvidence.remember('in|${model.attendance_in_id}');   // §28: trusted time of the clock-in
     final map = model.toMap();
     map['profile'] = await WfVault.sealText(map['profile'] as String?);   // v10.6 (audit 3): encrypted while waiting
     return await _dbHelper.insert(DBHelper.attendanceTable, map);

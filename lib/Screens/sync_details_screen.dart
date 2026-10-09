@@ -1,6 +1,6 @@
 // v10.10 (spec V1): per-stream sync view — what waits, since when, what was refused and why.
+import '../ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../AppColors.dart';
 import '../ui/app_ui.dart';
@@ -34,7 +34,7 @@ class _SyncDetailsScreenState extends State<SyncDetailsScreen> {
     final l = d.toLocal();
     final n = DateTime.now();
     final same = l.year == n.year && l.month == n.month && l.day == n.day;
-    return DateFormat(same ? "'today' HH:mm" : 'd MMM, HH:mm').format(l);
+    return same ? 'today ${AppDateFmt.time(l)}' : AppDateFmt.dateTime(l);
   }
 
   @override

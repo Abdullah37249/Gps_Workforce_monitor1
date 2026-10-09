@@ -433,6 +433,11 @@ class WfApi {
         'tz': z,
         'data': e['data'] ?? <String, dynamic>{},
       };
+      // §28: trusted time goes on the event item (breaks, visits … put it in data)
+      final lifted = WfEvidence.liftToItem(m);
+      m
+        ..clear()
+        ..addAll(lifted);
       final lat = _d(e['lat']), lng = _d(e['lng']);
       if (lat != null && lng != null && !(lat == 0 && lng == 0)) {
         m['lat'] = lat;
@@ -502,7 +507,10 @@ class WfApi {
   static Future<bool> _sendQueuedEvent(String type, Map<String, dynamic> b) async {
     try {
       final r = await eventPost(type, Uri.parse('$base/events'), body: jsonEncode(b)).timeout(const Duration(seconds: 15));
-      if (r.statusCode >= 200 && r.statusCode < 300) return true;
+      if (r.statusCode >= 200 && r.statusCode < 300) {
+        if (type == 'UI_STUCK') await _uiStuckResult(r.body);
+        return true;
+      }
       if (isHold(r.statusCode, codeOf(r.body))) return false;
       await WfRefused.add(stream: 'Phone events', what: type, status: r.statusCode, code: codeOf(r.body), message: messageOf(r.body));
       if (type == 'UI_STUCK') unawaited(WfUiStuck.refusedForGood());   // stop until the config changes
@@ -510,6 +518,32 @@ class WfApi {
     } catch (_) {
       return false;   // no internet / timeout
     }
+  }
+
+  /// §28: the per-event answer to UI_STUCK. UI_STUCK_OFF → stop until the config changes;
+  /// TOO_SOON → dropped quietly (one per screen every 5 min); SCREEN_REQUIRED → our bug, listed.
+  static Future<void> _uiStuckResult(String body) async {
+    final code = uiStuckResultCode(body);
+    if (code == 'UI_STUCK_OFF') {
+      await WfUiStuck.refusedForGood();
+    } else if (code == 'SCREEN_REQUIRED') {
+      debugPrint('⚠️ [UiStuck] server says SCREEN_REQUIRED');
+      await WfRefused.add(stream: 'Phone events', what: 'UI_STUCK', status: 200, code: code, message: 'screen missing');
+    }
+  }
+
+  /// Pure: the code of the first refused result in a /events answer ('' when all ok).
+  static String uiStuckResultCode(String body) {
+    try {
+      final j = jsonDecode(body);
+      final results = j is Map ? j['results'] : null;
+      if (results is List) {
+        for (final x in results) {
+          if (x is Map && x['ok'] == false) return '${x['code'] ?? (x['error'] is Map ? (x['error'] as Map)['code'] : '') ?? ''}';
+        }
+      }
+    } catch (_) {}
+    return '';
   }
 
   static Future<void> _keepEvent(String type, Map<String, dynamic> b) async {
@@ -1018,7 +1052,12 @@ class WfApi {
       'offline': offline,
       'checks': await lastChecks(when),
     };
+    // §28: trusted time as `timeEvidence` (`evidence` is the signed punch text), kept from when the
+    // clock-in was saved
+    final te = await WfEvidence.recall('in|$id', madeJustNow: fresh);
+    if (te != null) body['timeEvidence'] = te;
     var r = await post('/attendance/clock-in', body);
+    if (r.statusCode == 200) unawaited(WfEvidence.forget('in|$id'));
     if (r.statusCode == 200 && body['selfieTaken'] == true) {
       await WfLateSelfie.add(clientRef: '${body['clientRef']}', kind: 'selfie_in', seed: seed,
           bytes: base64Decode(b64), at: when);
@@ -1172,7 +1211,10 @@ class WfApi {
       'offline': offline,
       'distanceKm': _d(p['total_distance']),
     };
+    final te = await WfEvidence.recall('out|$id', madeJustNow: DateTime.now().difference(when).inMinutes.abs() <= 2);   // §28
+    if (te != null) body['timeEvidence'] = te;
     var r = await post('/attendance/clock-out', body);
+    if (r.statusCode == 200) unawaited(WfEvidence.forget('out|$id'));
     if (r.statusCode == 200 && body['selfieTaken'] == true) {
       await WfLateSelfie.add(clientRef: '${body['clientRef']}', kind: 'selfie_out', seed: 'out|$id',
           bytes: base64Decode(b64), at: when);

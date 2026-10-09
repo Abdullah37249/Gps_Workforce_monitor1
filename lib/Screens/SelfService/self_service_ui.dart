@@ -3,6 +3,7 @@
 // (Mobile API stage 2, D-87): state chips, summary strip, approval history,
 // error messages, document picker and viewer.
 // ═══════════════════════════════════════════════════════════════════════════
+import '../../ui/app_date_fmt.dart';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -68,7 +69,7 @@ String niceDate(dynamic iso, {bool withTime = false}) {
   final d = DateTime.tryParse('${iso ?? ''}');
   if (d == null) return '${iso ?? ''}';
   final l = d.isUtc || '$iso'.contains('T') ? d.toLocal() : d;
-  return DateFormat(withTime ? 'd MMM yyyy, h:mm a' : 'd MMM yyyy').format(l);
+  return withTime ? AppDateFmt.dateTime(l) : AppDateFmt.date(l);
 }
 
 String niceMonth(dynamic ym) {
