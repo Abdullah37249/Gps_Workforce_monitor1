@@ -2,9 +2,13 @@
 // tk_wager_screen.dart — Add wager and My requests (v10.10, D-117, MOBILE_API §27.4)
 //   A new daily-wage worker: short form, ID in the country's format, camera photo (required),
 //   ID card photos (optional), pay basis daily | monthly + rate. Waits for HR approval; works offline.
-//   409 DUPLICATE_ID shows who already has that ID; 409 WAGER_LIMIT; field errors under the field.
+//   409 DUPLICATE_ID shows who already has that ID; 409 SEAT_LIMIT (was WAGER_LIMIT); field errors
+//   under the field. Leaving a filled form asks first and can keep a draft (v10.10, phone test).
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
@@ -39,10 +43,14 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
   bool _sending = false;
   String _ref = WfApi.newRef();
   String _refKey = '';
+  bool _draftRestored = false;
+  bool _sentOk = false;
+  static const String kDraft = 'wf_tk_wager_draft';
 
   @override
   void initState() {
     super.initState();
+    _restoreDraft();
     WfIdentity.load().then((r) { if (mounted) setState(() => _id = r); });
     WfTimekeeper.cachedHome().then((h) {
       if (mounted && h != null) setState(() { _home = h; _payBasis ??= '${(h['lists'] is Map ? (h['lists'] as Map)['defaultPayBasis'] : null) ?? 'daily'}'; });
@@ -56,6 +64,63 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
   void dispose() {
     for (final c in [_name, _cnic, _phone, _rate, _note]) { c.dispose(); }
     super.dispose();
+  }
+
+  /// The typed part of the form (photos are not kept in a draft).
+  Map<String, dynamic> _draft() => tkWagerDraft(
+        name: _name.text, cnic: _cnic.text, phone: _phone.text, rate: _rate.text, note: _note.text,
+        gender: _gender, deptId: _deptId, jobId: _jobId, siteId: _siteId, payBasis: _payBasis, dob: _dob, joining: _joining);
+
+  bool get _filled => tkWagerFilled(_draft()) || _photo.isNotEmpty || _front.isNotEmpty || _back.isNotEmpty;
+
+  Future<void> _restoreDraft() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(kDraft);
+      if (raw == null || !mounted) return;
+      final d = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      setState(() {
+        _name.text = '${d['name'] ?? ''}';
+        _cnic.text = '${d['cnic'] ?? ''}';
+        _phone.text = '${d['phone'] ?? ''}';
+        _rate.text = '${d['rate'] ?? ''}';
+        _note.text = '${d['note'] ?? ''}';
+        _gender = d['gender'] as String?;
+        _deptId = d['deptId'] as String?;
+        _jobId = d['jobId'] as String?;
+        _siteId = d['siteId'] as String?;
+        _payBasis = d['payBasis'] as String? ?? _payBasis;
+        _dob = DateTime.tryParse('${d['dob'] ?? ''}');
+        _joining = DateTime.tryParse('${d['joining'] ?? ''}') ?? _joining;
+        _draftRestored = true;
+      });
+    } catch (_) {}
+  }
+
+  static Future<void> _clearDraft() async {
+    try { await (await SharedPreferences.getInstance()).remove(kDraft); } catch (_) {}
+  }
+
+  /// Back on a filled form: keep a draft, discard it, or stay.
+  Future<void> _confirmLeave() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Leave this form?'),
+        content: const Text('What you typed can be kept as a draft. Photos are not kept.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, 'stay'), child: const Text('Stay')),
+          TextButton(onPressed: () => Navigator.pop(c, 'discard'), child: const Text('Discard')),
+          TextButton(onPressed: () => Navigator.pop(c, 'keep'), child: const Text('Keep draft')),
+        ],
+      ),
+    );
+    if (!mounted || choice == null || choice == 'stay') return;
+    if (choice == 'keep') {
+      try { await (await SharedPreferences.getInstance()).setString(kDraft, jsonEncode(_draft())); } catch (_) {}
+    } else {
+      await _clearDraft();
+    }
+    if (mounted) Navigator.of(context).pop();
   }
 
   Map get _lists => _home?['lists'] is Map ? _home!['lists'] as Map : const {};
@@ -119,7 +184,9 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
         'rate': _rate.text.trim(),
         if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
       }, photo: _photo.first, idFront: _front.firstOrNull, idBack: _back.firstOrNull);
+      await _clearDraft();
       if (!mounted) return;
+      _sentOk = true;
       Navigator.of(context).pop(true);
       AppToast.show(r.queued ? 'Saved on the phone, sends when online' : 'Request ${r.answer?['code'] ?? ''} sent to HR', tone: ToastTone.success);
     } on WfApiError catch (e) {
@@ -127,8 +194,8 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
       if (e.code == 'DUPLICATE_ID') {
         final ex = e.data?['existing'] is Map ? e.data!['existing'] as Map : const {};
         setState(() => _errors['cnic'] = 'Already belongs to ${ex['name'] ?? 'someone'}${ex['code'] == null ? '' : ' (${ex['code']})'}${ex['status'] == null ? '' : ', ${ex['status']}'}');
-      } else if (e.code == 'WAGER_LIMIT') {
-        setState(() => _topError = e.message.isEmpty ? 'Your company has reached its wager limit.' : e.message);
+      } else if (e.code == 'SEAT_LIMIT' || e.code == 'WAGER_LIMIT') {
+        setState(() => _topError = e.message.isEmpty ? "No free employee seat in the company's package. Ask HR." : e.message);
       } else if (e.field != null) {
         setState(() => _errors[e.field!] = e.message);
       } else {
@@ -144,10 +211,35 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
   @override
   Widget build(BuildContext context) {
     final pay = [for (final p in (_lists['payBasis'] as List? ?? const ['daily', 'monthly'])) '$p'];
-    return BannerScaffold(
+    return PopScope(
+      // canPop false: a typed field does not rebuild the screen, so the check runs at the moment of
+      // leaving (Navigator.pop after sending is not held back by PopScope)
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_sentOk || !_filled) {
+          Navigator.of(context).pop();
+        } else {
+          _confirmLeave();
+        }
+      },
+      child: BannerScaffold(
       banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Add wager', subtitle: 'Waits for HR approval'),
       bottomBar: AppBottomBar(child: AppButton(label: 'Send to HR', icon: Icons.send_rounded, loading: _sending, onPressed: _sending ? null : _send)),
       children: [
+        if (_draftRestored)
+          AppInfoBanner(icon: Icons.restore_rounded, tone: InfoTone.info, message: 'Your draft is back. Take the photos again.',
+              actionLabel: 'Start over', onAction: () async {
+                await _clearDraft();
+                if (!mounted) return;
+                setState(() {
+                  for (final c in [_name, _cnic, _phone, _rate, _note]) { c.clear(); }
+                  _gender = _deptId = _jobId = _siteId = null;
+                  _dob = null;
+                  _joining = DateTime.now();
+                  _draftRestored = false;
+                });
+              }),
         if (_topError != null) AppInfoBanner(icon: Icons.error_outline_rounded, message: _topError!, tone: InfoTone.danger),
         SectionCard(number: 1, title: 'Person', children: [
           TextField(controller: _name, maxLength: 120, textCapitalization: TextCapitalization.words,
@@ -209,6 +301,7 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
         ]),
         const SizedBox(height: 48),
       ],
+    ),
     );
   }
 }
@@ -301,3 +394,22 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
     );
   }
 }
+
+/// Pure: the typed part of the wager form as a draft.
+Map<String, dynamic> tkWagerDraft({String name = '', String cnic = '', String phone = '', String rate = '', String note = '',
+    String? gender, String? deptId, String? jobId, String? siteId, String? payBasis, DateTime? dob, DateTime? joining}) => {
+      'name': name.trim(), 'cnic': cnic.trim(), 'phone': phone.trim(), 'rate': rate.trim(), 'note': note.trim(),
+      if (gender != null) 'gender': gender,
+      if (deptId != null) 'deptId': deptId,
+      if (jobId != null) 'jobId': jobId,
+      if (siteId != null) 'siteId': siteId,
+      if (payBasis != null) 'payBasis': payBasis,
+      if (dob != null) 'dob': dob.toIso8601String(),
+      if (joining != null) 'joining': joining.toIso8601String(),
+    };
+
+/// Pure: true when the person typed or chose anything worth asking about (the pay basis and the
+/// joining date are filled in by default, so they don't count).
+bool tkWagerFilled(Map<String, dynamic> d) =>
+    ['name', 'cnic', 'phone', 'rate', 'note'].any((k) => '${d[k] ?? ''}'.isNotEmpty) ||
+    ['gender', 'deptId', 'jobId', 'siteId', 'dob'].any((k) => d[k] != null);

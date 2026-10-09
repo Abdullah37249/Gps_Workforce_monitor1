@@ -43,7 +43,9 @@ class HdJobsScreen extends StatefulWidget {
 class _HdJobsScreenState extends State<HdJobsScreen> {
   static const _tabs = ['open', 'done', 'not_done'];
   int _tab = 0;
-  late DateTime _from = foToday(), _to = foToday();
+  /// null = the tab's default: Open = every open job up to today (overdue ones too), Done / Not
+  /// done = today. A picked range only narrows the list.
+  DateTimeRange? _range;
   bool _map = false;
   Map<String, dynamic>? _data;
   Object? _error;
@@ -61,7 +63,8 @@ class _HdJobsScreenState extends State<HdJobsScreen> {
     await WfFieldOps.syncQueue();
     final tab = _tab;
     try {
-      final j = await WfHelpDesk.jobs(from: _d(_from), to: _d(_to), status: _tabs[tab]);
+      final r = hdJobsRange(_tabs[tab], _range, foToday());
+      final j = await WfHelpDesk.jobs(from: _d(r.start), to: _d(r.end), status: _tabs[tab]);
       if (mounted && tab == _tab) setState(() { _data = j; _error = null; });
     } catch (e) {
       if (mounted && tab == _tab) setState(() => _error = e);
@@ -79,10 +82,10 @@ class _HdJobsScreenState extends State<HdJobsScreen> {
       context: context,
       firstDate: DateTime(today.year - 1),
       lastDate: today.add(const Duration(days: 60)),   // planned jobs may be ahead
-      initialDateRange: DateTimeRange(start: _from, end: _to),
+      initialDateRange: _range ?? DateTimeRange(start: today, end: today),
     );
     if (r == null) return;
-    setState(() { _from = r.start; _to = r.end; _data = null; });
+    setState(() { _range = r; _data = null; });
     _load();
   }
 
@@ -95,7 +98,10 @@ class _HdJobsScreenState extends State<HdJobsScreen> {
   Widget build(BuildContext context) {
     final rows = WfHelpDesk.items(_data ?? const {});
     final today = foToday();
-    final range = _from == _to ? (_from == today ? 'Today' : foDay(_from)) : '${foDay(_from)} – ${foDay(_to)}';
+    final r = _range;
+    final range = r == null
+        ? (_tab == 0 ? 'All open, up to today' : 'Today')
+        : r.start == r.end ? (r.start == today ? 'Today' : foDay(r.start)) : '${foDay(r.start)} – ${foDay(r.end)}';
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'HELP DESK', title: 'Field jobs', subtitle: 'Visits at customers · works offline',
           action: IconButton(
@@ -118,8 +124,8 @@ class _HdJobsScreenState extends State<HdJobsScreen> {
             Icon(Icons.calendar_today_rounded, size: 16, color: AppColors.tealLight),
             const SizedBox(width: 8),
             Expanded(child: Text(range, style: AppUi.title.copyWith(fontSize: 13.5))),
-            if (_from != today || _to != today)
-              TextButton(onPressed: () { setState(() { _from = today; _to = today; _data = null; }); _load(); }, child: const Text('Today')),
+            if (_range != null)
+              TextButton(onPressed: () { setState(() { _range = null; _data = null; }); _load(); }, child: const Text('Clear')),
             const Icon(Icons.expand_more_rounded),
           ]),
         ),
@@ -259,4 +265,12 @@ class _HdJobsScreenState extends State<HdJobsScreen> {
                 style: AppUi.caption, textAlign: TextAlign.center)),
     ]);
   }
+}
+
+/// Pure: the date range sent for [status] when [picked] is null — Open shows every open job up to
+/// [today] (90 days back, so an overdue job is never hidden); the other tabs show today.
+DateTimeRange hdJobsRange(String status, DateTimeRange? picked, DateTime today) {
+  if (picked != null) return picked;
+  if (status == 'open') return DateTimeRange(start: today.subtract(const Duration(days: 90)), end: today);
+  return DateTimeRange(start: today, end: today);
 }

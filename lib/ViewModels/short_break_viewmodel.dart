@@ -16,6 +16,7 @@ import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
 
 import '../ui/app_toast.dart';
+import '../Services/wf_policy.dart';
 class ShortBreakViewModel extends GetxController {
   // ── Repository ─────────────────────────────────────────────────────────────
   final _repo = ShortBreakRepository();
@@ -56,7 +57,7 @@ class ShortBreakViewModel extends GetxController {
   bool   _geofenceEnabled = false;
   double _fenceLat        = 0;
   double _fenceLng        = 0;
-  double _fenceRadius     = 100; // metres
+  double _fenceRadius     = WfPolicy.shortBreakRadiusM.toDouble(); // metres (/config shortBreak.radiusM, else 100)
 
   // ── SharedPrefs keys for active session persistence ────────────────────────
   // These keys survive app kill/background so the timer can resume correctly.
@@ -187,7 +188,7 @@ class ShortBreakViewModel extends GetxController {
       if (lat != null && lng != null && lat != 0 && lng != 0) {
         _fenceLat        = lat;
         _fenceLng        = lng;
-        _fenceRadius     = radius ?? 100;
+        _fenceRadius     = radius ?? WfPolicy.shortBreakRadiusM.toDouble();   // the site's radius, else /config, else 100
         _geofenceEnabled =
             geofenceFlag == 'yes' || geofenceFlag == 'true' || geofenceFlag == '1';
         debugPrint('📍 [SB-VM] GeoFence: enabled=$_geofenceEnabled '
@@ -695,7 +696,7 @@ class ShortBreakViewModel extends GetxController {
     debugPrint('🗺️ [SB-VM] Starting geo-fence watch '
         '(center=$_fenceLat,$_fenceLng  radius=$_fenceRadius m)');
 
-    _geofenceTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
+    _geofenceTimer = Timer.periodic(Duration(seconds: WfPolicy.shortBreakCheckSec), (_) async {   // v10.10: /config shortBreak.checkSec, else 30
       if (!isOnShortBreak.value) return;
       final pos = await _getCurrentPosition();
       if (pos == null) return;

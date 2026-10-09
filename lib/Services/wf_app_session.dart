@@ -21,6 +21,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_config_refresher.dart';
 
 class WfAppSession {
   WfAppSession._();
@@ -74,6 +75,7 @@ class WfAppSession {
   /// Call once after runApp. Closes a stretch left by a killed app, then starts the current one.
   static Future<void> init() async {
     if (_listener != null) return;
+    WfConfigRefresher.start();   // v10.10 (week 2): /config on resume and every 5 min
     try {
       final prefs = await SharedPreferences.getInstance();
       final left = fromSaved(prefs.getString(kOpen));

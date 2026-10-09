@@ -127,7 +127,11 @@ class WfTimekeeper {
     if (url.startsWith('http://') || url.startsWith('https://')) return url;
     final b = Uri.parse(apiBase);
     if (!url.startsWith('/')) return '${apiBase.endsWith('/') ? apiBase : '$apiBase/'}$url';
-    return '${b.scheme}://${b.authority}$url';
+    if (url.startsWith('/api/')) return '${b.scheme}://${b.authority}$url';
+    // v10.10 (phone test): a path "under /api/v1" such as "/mobile/…" lost the /api/v1 part (404,
+    // so My requests showed the initial instead of the photo)
+    final root = RegExp(r'^/api/v\d+').firstMatch(b.path)?.group(0) ?? '';
+    return '${b.scheme}://${b.authority}$root$url';
   }
 
   /// Pure: leave words for a crew row's `leave` {type, half, part}.
@@ -369,7 +373,7 @@ class WfTimekeeper {
   // ── wagers, leave, termination ───────────────────────────────────────────
 
   /// §27.4: a new wager, pending until HR approves. Online refusals (409 DUPLICATE_ID with
-  /// `existing`, 409 WAGER_LIMIT, 400 with a field) are thrown as WfApiError.
+  /// `existing`, 409 SEAT_LIMIT (was WAGER_LIMIT), 400 with a field) are thrown as WfApiError.
   static Future<FoResult> addWager(Map<String, dynamic> body, {required FoPhoto photo, FoPhoto? idFront, FoPhoto? idBack}) =>
       WfFieldOps.submitQueued('tk_wager', '/timekeeper/wagers', body, [
         ('tk_photo', 'photoFileId', photo),

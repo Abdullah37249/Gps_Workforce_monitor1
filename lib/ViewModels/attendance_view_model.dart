@@ -25,6 +25,7 @@ import 'location_view_model.dart';
 import '../Services/background_tracker.dart';
 
 import '../ui/app_toast.dart';
+import '../Services/wf_policy.dart';
 class AttendanceViewModel extends GetxController {
   final AttendanceRepository _repo = AttendanceRepository();
   final LocationViewModel _locationVM = Get.put(LocationViewModel());
@@ -96,7 +97,7 @@ class AttendanceViewModel extends GetxController {
   // ─────────────────────────────────────────────────────────────────────────
   void _startPeriodicInSyncTimer() {
     _periodicInSyncTimer?.cancel();
-    _periodicInSyncTimer = Timer.periodic(const Duration(minutes: 2), (_) { // v10.10 (spec §19): 5 → 2 min
+    _periodicInSyncTimer = Timer.periodic(Duration(seconds: WfPolicy.syncIntervalSec), (_) { // v10.10: /config sync.intervalSec, else 2 min
       _safeSyncUnpostedIn('periodic-5min');
     });
     debugPrint('⏱️ [VM] Attendance-IN periodic sync timer started (5 min)');
@@ -394,6 +395,12 @@ class AttendanceViewModel extends GetxController {
     if (!await _isLocationServiceOn()) {
       return 'Please turn on device location';
     }
+
+    // v10.10 (week 2): /config gpsRules.mockLocation = refuse → no clock-in on a mocked fix
+    // (flag = today's behaviour: the server flags it).
+    await WfPolicy.reload();
+    final mockRefusal = WfPolicy.mockRefusal(WfPolicy.snapshot, mocked: WfFreshFix.recent()?.isMocked == true, clockIn: true);
+    if (mockRefusal != null) return mockRefusal;
 
     String attendanceId = _buildAttendanceId(empId: empId);
 
@@ -904,7 +911,7 @@ class AttendanceViewModel extends GetxController {
   /// 0,0, which the online clock-in refuses ("No GPS position yet") and an offline one sends
   /// as "no location" (§3.5).
   Future<Map<String, double>> _getValidGPS() async {
-    final pos = await WfFreshFix.get(wait: const Duration(seconds: 15));
+    final pos = await WfFreshFix.get(wait: Duration(seconds: WfPolicy.clockInFixWaitSec));   // /config clockIn.freshFixWaitSec, else 15
     if (pos != null) {
       debugPrint('✅ [GPS] Fresh: ${pos.latitude}, ${pos.longitude} ±${pos.accuracy.toStringAsFixed(0)} m');
       return {'lat': pos.latitude, 'lng': pos.longitude};

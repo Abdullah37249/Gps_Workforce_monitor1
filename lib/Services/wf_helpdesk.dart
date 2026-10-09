@@ -36,6 +36,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -300,6 +301,14 @@ class WfHelpDesk {
     await WfFieldOps.syncQueue();
     return (await _pendingSteps(jobId, any: true)).isNotEmpty;
   }
+
+  /// v10.10: true while any step of job [id] waits on the phone (the job screen re-reads the job
+  /// when they have gone).
+  static Future<bool> jobHasWaiting(String id) async => (await _pendingSteps(id, any: true)).isNotEmpty;
+
+  /// v10.10: photos of job [id] still waiting on the phone, for "waiting" thumbnails.
+  static Future<List<Uint8List>> waitingJobPhotos(String id) =>
+      WfFieldOps.queuedPhotos((path) => path == '$_base/jobs/$id/photos');
 
   /// Steps of job [id] still in the queue: (step, body).
   static Future<List<(String, Map<String, dynamic>)>> _pendingSteps(String id, {bool any = false}) async {

@@ -7,6 +7,7 @@
 // a reason). Every step works offline: it is kept with its clientRef + recordedAt and the screen
 // shows where the job stands until the server has it.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -57,23 +58,49 @@ class _HdJobScreenState extends State<HdJobScreen> {
   String? _checkInNote;          // what the server said at check-in (distance + flags)
   final List<String> _refused = [];   // steps the server refused for good (e.g. 400 recordedAt)
   List<String> _checkInFlags = const [];
+  List<Uint8List> _waitingPhotos = const [];   // v10.10: photos still on the phone (thumbnails)
+  Timer? _poll;
+  bool _wasWaiting = false;
 
   @override
   void initState() {
     super.initState();
     WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
     _load();
+    // v10.10 (phone test): steps saved offline are sent by the queue; while any waits, try every
+    // 15 s and re-read the job once they have gone, so the screen shows the server's state by itself.
+    _poll = Timer.periodic(const Duration(seconds: 15), (_) => _tick());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  bool _ticking = false;
+  Future<void> _tick() async {
+    if (_ticking || _busy || !mounted) return;
+    _ticking = true;
+    try {
+      final waiting = await WfHelpDesk.jobHasWaiting(widget.id);
+      if (waiting || _wasWaiting) await _load();
+    } finally {
+      _ticking = false;
+    }
   }
 
   Future<void> _load() async {
     await WfFieldOps.syncQueue();
     final refused = await WfHelpDesk.takeJobRefusals(widget.id);
     if (refused.isNotEmpty && mounted) setState(() => _refused.addAll(refused));
+    _wasWaiting = await WfHelpDesk.jobHasWaiting(widget.id);
+    final waitingPhotos = _wasWaiting ? await WfHelpDesk.waitingJobPhotos(widget.id) : const <Uint8List>[];
     try {
       final j = await WfHelpDesk.job(widget.id);
-      if (mounted) setState(() { _j = j; _error = null; });
+      if (mounted) setState(() { _j = j; _error = null; _waitingPhotos = waitingPhotos; });
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted) setState(() { _error = e; _waitingPhotos = waitingPhotos; });
     }
   }
 
@@ -355,10 +382,13 @@ class _HdJobScreenState extends State<HdJobScreen> {
         title: 'Photos (${j['photo_count'] ?? photos.length})',
         trailing: _can('work') ? TextButton.icon(onPressed: _busy ? null : _photo, icon: const Icon(Icons.photo_camera_rounded, size: 18), label: const Text('Take')) : null,
         children: [
-          if (photos.isEmpty)
+          if (photos.isEmpty && _waitingPhotos.isEmpty)
             Text(_can('work') ? 'Take photos of the work (camera only).' : 'No photos.', style: AppUi.caption)
           else
-            Wrap(spacing: 8, runSpacing: 8, children: [for (final p in photos) _photoTile(p)]),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final p in photos) _photoTile(p),
+              for (final b in _waitingPhotos) _waitingTile(b),
+            ]),
           if ((int.tryParse('${j['photo_count'] ?? 0}') ?? 0) > photos.length)
             Padding(padding: const EdgeInsets.only(top: 6),
                 child: Text('Photos saved on this phone are sent when you are online.', style: AppUi.caption.copyWith(color: AppColors.warning))),
@@ -422,6 +452,22 @@ class _HdJobScreenState extends State<HdJobScreen> {
     ]);
   }
 
+  /// v10.10: a photo still on the phone, with a "waiting" badge.
+  Widget _waitingTile(Uint8List bytes) => SizedBox(
+        width: 72, height: 72,
+        child: Stack(children: [
+          Positioned.fill(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(bytes, fit: BoxFit.cover, cacheWidth: 160))),
+          Positioned(
+            left: 4, bottom: 4,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+              decoration: BoxDecoration(color: AppColors.warning, borderRadius: BorderRadius.circular(6)),
+              child: const Text('waiting', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600)),
+            ),
+          ),
+        ]),
+      );
+
   Widget _photoTile(Map p) {
     final url = WfHelpDesk.jobImageUrl(widget.id, url: p['url']?.toString(), fileId: p['file_id']?.toString());
     final reused = WfHelpDesk.photoReused(p);
@@ -473,6 +519,17 @@ class _CheckOutScreenState extends State<_CheckOutScreen> {
     super.initState();
     final n = widget.job['customer_name'];
     if (n != null) _signer.text = '$n';
+    _sig.addListener(_recheck);
+    _signer.addListener(_recheck);
+    _reason.addListener(_recheck);
+  }
+
+  /// v10.10 (phone test): a shown error ("Ask the customer to sign") goes as soon as it no longer applies.
+  void _recheck() {
+    if (_error == null || !mounted) return;
+    final err = WfHelpDesk.checkOutError(outcome: _outcome, reason: _reason.text, signatureNeeded: widget.signatureNeeded,
+        hasSignature: _sig.hasSignature(), signerName: _signer.text);
+    if (err != _error) setState(() => _error = err);
   }
 
   @override
@@ -480,6 +537,7 @@ class _CheckOutScreenState extends State<_CheckOutScreen> {
     _note.dispose();
     _reason.dispose();
     _signer.dispose();
+    _sig.removeListener(_recheck);
     _sig.dispose();
     super.dispose();
   }

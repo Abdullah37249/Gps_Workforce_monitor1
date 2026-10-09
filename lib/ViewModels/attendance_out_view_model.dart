@@ -20,6 +20,7 @@ import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
 import '../Services/wf_fresh_fix.dart';
 import '../Services/wf_outbox.dart';
+import '../Services/wf_policy.dart';
 
 class AttendanceOutViewModel extends GetxController {
   // ── Dependencies ──────────────────────────────────────────────────────────
@@ -287,7 +288,7 @@ class AttendanceOutViewModel extends GetxController {
     double currentLng = WfFreshFix.recent()?.longitude ?? 0.0;
     if (humanAddress.isEmpty) {
       try {
-        final currentPosition = await WfFreshFix.get(wait: const Duration(seconds: 10));
+        final currentPosition = await WfFreshFix.get(wait: Duration(seconds: WfPolicy.clockOutFixWaitSec));
         if (currentPosition == null) throw TimeoutException('no fresh GPS fix');
         currentLat = currentPosition.latitude;
         currentLng = currentPosition.longitude;
@@ -505,7 +506,7 @@ class AttendanceOutViewModel extends GetxController {
 
     if (customAddress == null) {
       try {
-        final pos = await WfFreshFix.get(wait: const Duration(seconds: 10));
+        final pos = await WfFreshFix.get(wait: Duration(seconds: WfPolicy.clockOutFixWaitSec));
         if (pos == null) throw TimeoutException('no fresh GPS fix');
         latOut = pos.latitude;
         lngOut = pos.longitude;
@@ -836,7 +837,7 @@ class AttendanceOutViewModel extends GetxController {
   // ─────────────────────────────────────────────────────────────────────────
 
   void _startPeriodicSyncTimer() {
-    _periodicSyncTimer = Timer.periodic(const Duration(minutes: 2), (_) async { // v10.10 (spec §19): 5 → 2 min
+    _periodicSyncTimer = Timer.periodic(Duration(seconds: WfPolicy.syncIntervalSec), (_) async { // v10.10: /config sync.intervalSec, else 2 min
       try {
         final unposted = await _repo.getUnposted();
         if (unposted.isEmpty) return;

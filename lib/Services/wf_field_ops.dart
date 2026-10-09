@@ -515,6 +515,24 @@ class WfFieldOps {
     return out;
   }
 
+  /// v10.10: the photos of queued items whose path matches [pathTest], decrypted for showing
+  /// ("waiting" thumbnails); photos already uploaded (fileId set) are skipped.
+  static Future<List<Uint8List>> queuedPhotos(bool Function(String path) pathTest) async {
+    final out = <Uint8List>[];
+    try {
+      final d = await _dir();
+      for (final q in (await queuedItems()).reversed) {
+        if (!pathTest('${q['path'] ?? ''}')) continue;
+        for (final ph in ((q['photos'] as List?) ?? const [])) {
+          if (ph is! Map || ph['fileId'] != null) continue;
+          final f = File(p.join(d.path, '${ph['file']}'));
+          if (await f.exists()) out.add(await WfVault.readFile(f));
+        }
+      }
+    } catch (_) {}
+    return out;
+  }
+
   /// Messages of queued items the server refused for good (shown once on the hub, then cleared).
   static Future<List<String>> takeRefused() async {
     final prefs = await SharedPreferences.getInstance();
