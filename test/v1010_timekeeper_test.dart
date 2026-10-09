@@ -169,4 +169,18 @@ void main() {
       expect(WfTimekeeper.isRoleEnded(const WfApiError(403, 'MODULE_DISABLED', 'x')), isFalse);
     });
   });
+
+  group('live-server corrections', () {
+    test('photo url joined with the host, no doubled prefix', () {
+      expect(WfTimekeeper.absoluteUrl('/api/v1/mobile/timekeeper/people/7/photo', 'https://h.example/api/v1/mobile'),
+          'https://h.example/api/v1/mobile/timekeeper/people/7/photo');
+      expect(WfTimekeeper.absoluteUrl('https://x/y.jpg', 'https://h/api/v1/mobile'), 'https://x/y.jpg');
+      expect(WfTimekeeper.photoUrl({'id': '1', '_unsentWager': true}), isNull);
+    });
+    test('leave words', () {
+      expect(WfTimekeeper.leaveWords({'type': 'Sick', 'half': 'first'}), 'Sick (first half)');
+      expect(WfTimekeeper.leaveWords({'type': 'Annual'}), 'Annual');
+      expect(WfTimekeeper.leaveWords(null), '');
+    });
+  });
 }

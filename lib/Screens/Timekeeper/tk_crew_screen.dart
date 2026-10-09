@@ -11,6 +11,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_auth.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_timekeeper.dart';
 import '../../ui/app_ui.dart';
@@ -36,9 +37,12 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
   TkRules get _rules => WfTimekeeper.rulesOf(_home);
   List<Map> get _sites => _home?['timekeeper'] is Map ? [for (final s in ((_home!['timekeeper'] as Map)['sites'] as List? ?? const [])) if (s is Map) s] : const [];
 
+  Map<String, String>? _headers;
+
   @override
   void initState() {
     super.initState();
+    WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
     WfTimekeeper.cachedHome().then((h) { if (mounted && h != null) setState(() => _home = h); });
     _load();
   }
@@ -331,19 +335,21 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
     return AppCard(
       onTap: _busy ? null : () => _actions(r),
       child: Row(children: [
-        CircleAvatar(
-          backgroundColor: AppColors.tealSurface,
-          child: Text(('${r['full_name'] ?? '?'}'.trim().isEmpty ? '?' : '${r['full_name']}'.trim()[0]).toUpperCase(),
-              style: TextStyle(color: AppColors.tealLight, fontWeight: FontWeight.w800)),
-        ),
+        TkAvatar(row: r, headers: _headers),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${r['full_name'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
           Text([
             if ('${r['code'] ?? ''}'.isNotEmpty) r['code'],
             if ('${r['department'] ?? ''}'.isNotEmpty) r['department'],
+            if ('${r['site_name'] ?? ''}'.isNotEmpty) r['site_name'],
             if (shift != null) '${shift['start'] ?? ''}–${shift['end'] ?? ''}',
           ].join(' · '), style: AppUi.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
+          if ('${r['wage_basis'] ?? ''}'.isNotEmpty || r['leave'] is Map)
+            Text([
+              if ('${r['wage_basis'] ?? ''}'.isNotEmpty) r['wage_basis'] == 'monthly' ? 'Monthly salary' : r['wage_basis'] == 'daily' ? 'Daily wage' : '${r['wage_basis']}',
+              if (r['leave'] is Map) WfTimekeeper.leaveWords(r['leave']),
+            ].join(' · '), style: AppUi.caption),
           if (r['in_at'] != null || r['out_at'] != null)
             Text([if (r['in_at'] != null) 'In ${foWhen(r['in_at'])}', if (r['out_at'] != null) 'Out ${foWhen(r['out_at'])}'].join(' · '), style: AppUi.caption),
           if (flags.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: FoFlagChips(flags)),
@@ -366,8 +372,6 @@ String tkStateLabel(String s) => switch (s) {
       'in' => 'In',
       'out' => 'Out',
       'on_leave' => 'On leave',
-      'holiday' => 'Holiday',
-      'weekly_off' => 'Weekly off',
       _ => s,
     };
 
@@ -377,3 +381,23 @@ ChipTone tkStateTone(String s) => switch (s) {
       'on_leave' => ChipTone.info,
       _ => ChipTone.neutral,
     };
+
+/// The person's photo (§27.2, loaded with the token) or the first letter of the name.
+class TkAvatar extends StatelessWidget {
+  final Map row;
+  final Map<String, String>? headers;
+  final bool request;
+  const TkAvatar({super.key, required this.row, required this.headers, this.request = false});
+  @override
+  Widget build(BuildContext context) {
+    final name = '${row['full_name'] ?? row['fullName'] ?? ''}'.trim();
+    final letter = Text(name.isEmpty ? '?' : name[0].toUpperCase(), style: TextStyle(color: AppColors.tealLight, fontWeight: FontWeight.w800));
+    final url = headers == null ? null : WfTimekeeper.photoUrl(row, request: request);
+    return CircleAvatar(
+      radius: 22,
+      backgroundColor: AppColors.tealSurface,
+      child: url == null ? letter : ClipOval(child: Image.network(url, headers: headers, width: 44, height: 44, fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => letter)),
+    );
+  }
+}

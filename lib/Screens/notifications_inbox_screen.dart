@@ -1,3 +1,4 @@
+import 'dart:async';
 // ═══════════════════════════════════════════════════════════════════════════
 // notifications_inbox_screen.dart — the employee's inbox (D-87)
 //
@@ -9,6 +10,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
 
+import 'Timekeeper/tk_hub_screen.dart';
+import '../Services/wf_timekeeper.dart';
 import 'Timekeeper/tk_crew_screen.dart';
 import 'Timekeeper/tk_wager_screen.dart';
 import '../AppColors.dart';
@@ -61,6 +64,7 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       final beforeId = next && _items.isNotEmpty ? '${_items.last['id']}' : null;
       final j = await WfSelf.notifications(unreadOnly: _unreadOnly, before: before, beforeId: beforeId, limit: _page);
       final got = (j['items'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      if (!next) unawaited(WfTimekeeper.applyRoleEvents([for (final n in got) '${n['event']}']));   // §27.6
       if (!mounted) return;
       setState(() {
         if (!next) _items.clear();
@@ -101,6 +105,11 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
     // v10.10 (D-117, §27.6): Timekeeper notices go by event (refType employee / leave_request
     // here means a person in MY crew, not my own record)
     final ev = '${n['event']}';
+    if (ev == 'tk_role' || ev == 'tk_role_ended') {
+      await WfTimekeeper.applyRoleEvents([ev]);
+      if (ev == 'tk_role' && mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => const TkHubScreen()));
+      return;
+    }
     if (ev.startsWith('tk_')) {
       final Widget tk = ev.startsWith('tk_wager') ? const TkRequestsScreen() : const TkCrewScreen();
       if (mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => tk));

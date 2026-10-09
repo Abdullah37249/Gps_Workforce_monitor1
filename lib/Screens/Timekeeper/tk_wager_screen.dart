@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_auth.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_identity.dart';
 import '../../Services/wf_timekeeper.dart';
@@ -16,6 +17,7 @@ import '../../ui/app_ui.dart';
 import '../../ui/wf_identity_fields.dart';
 import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
+import 'tk_crew_screen.dart' show TkAvatar;
 
 class TkWagerFormScreen extends StatefulWidget {
   const TkWagerFormScreen({super.key});
@@ -222,10 +224,12 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
   Object? _error;
   List<Map<String, dynamic>> _local = const [];
   String? _status;   // null = all
+  Map<String, String>? _headers;
 
   @override
   void initState() {
     super.initState();
+    WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
     _load();
   }
 
@@ -275,6 +279,8 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
           const AppEmptyState(icon: Icons.assignment_rounded, title: 'No requests', message: 'Wagers you add show here until HR decides.'),
         for (final r in shown)
           AppCard(child: Row(children: [
+            TkAvatar(row: r, headers: _headers, request: true),
+            const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${r['full_name'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
               Text([

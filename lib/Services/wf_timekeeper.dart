@@ -97,6 +97,47 @@ class WfTimekeeper {
     return !((await SharedPreferences.getInstance()).getBool(_kOff) ?? false);
   }
 
+  /// §27.6: tk_role (I became a timekeeper) → reload /config and show the screens; tk_role_ended →
+  /// hide them (the queue is kept). [events] newest first; the newest role event wins.
+  static Future<void> applyRoleEvents(Iterable<String> events) async {
+    final ev = events.firstWhere((e) => e == 'tk_role' || e == 'tk_role_ended', orElse: () => '');
+    if (ev.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (ev == 'tk_role_ended') {
+      await prefs.setBool(_kOff, true);
+    } else {
+      await prefs.remove(_kOff);
+      try { await WfConfig.load(force: true); } catch (_) {}
+    }
+  }
+
+  /// §27.2: a person's / request's photo (`photo_url`, a path under /api/v1, or null) on the API
+  /// host, loaded with the bearer token; else the photo route by id.
+  static String? photoUrl(Map row, {bool request = false}) {
+    final u = row['photo_url']?.toString();
+    if (u != null && u.isNotEmpty) return absoluteUrl(u, WfApi.base);
+    if (row['_unsentWager'] == true || row['id'] == null) return null;
+    return request ? '${WfApi.base}/timekeeper/wagers/requests/${row['id']}/photo'
+        : row['pending'] == true ? '${WfApi.base}/timekeeper/wagers/requests/${row['id']}/photo'
+        : '${WfApi.base}/timekeeper/people/${row['id']}/photo';
+  }
+
+  /// Pure: [url] on the API host ("/api/v1/…" is not prefixed twice; full urls kept).
+  static String absoluteUrl(String url, String apiBase) {
+    if (url.startsWith('http://') || url.startsWith('https://')) return url;
+    final b = Uri.parse(apiBase);
+    if (!url.startsWith('/')) return '${apiBase.endsWith('/') ? apiBase : '$apiBase/'}$url';
+    return '${b.scheme}://${b.authority}$url';
+  }
+
+  /// Pure: leave words for a crew row's `leave` {type, half, part}.
+  static String leaveWords(dynamic leave) {
+    if (leave is! Map) return '';
+    final half = '${leave['half'] ?? leave['part'] ?? ''}';
+    final part = half == 'first' ? ' (first half)' : half == 'second' ? ' (second half)' : '';
+    return '${leave['type'] ?? 'Leave'}$part';
+  }
+
   /// A GET answered 403 NOT_TIMEKEEPER: the screens are hidden (the queue is kept).
   static bool isRoleEnded(Object e) => e is WfApiError && e.code == 'NOT_TIMEKEEPER';
 
