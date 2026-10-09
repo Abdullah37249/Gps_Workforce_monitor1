@@ -246,6 +246,9 @@ object WfNative {
                 if (type == "TIMEZONE_CHANGED") {
                     put("tz", newTz)
                     if (oldTz != null && oldTz != newTz) put("oldTz", oldTz)
+                    // v10.10 (Work-Force, §9.2): the alert is raised only when allowed == false
+                    put("offsetMin", TimeZone.getTimeZone(newTz).getOffset(System.currentTimeMillis()) / 60000)
+                    tzAllowed(prefs, newTz)?.let { put("allowed", it) }
                 }
             })
             if (type == "TIMEZONE_CHANGED") prefs.edit().putString("flutter.wf_last_tz", newTz).apply()
@@ -255,6 +258,21 @@ object WfNative {
             true
         }
     }
+
+    /** Is [tz] one of the company's zones (/config company.timezone + allowedTimezones, cached by
+     *  the app)? Null when no /config is cached yet. */
+    fun tzAllowed(prefs: android.content.SharedPreferences, tz: String): Boolean? = try {
+        val raw = prefs.getString("flutter.wf_config", null)
+        if (raw.isNullOrEmpty()) null else {
+            val company = JSONObject(raw).optJSONObject("company")
+            if (company == null) null else {
+                val zones = mutableSetOf<String>()
+                company.optString("timezone").takeIf { it.isNotEmpty() }?.let { zones.add(it) }
+                company.optJSONArray("allowedTimezones")?.let { a -> for (i in 0 until a.length()) zones.add(a.optString(i)) }
+                if (zones.isEmpty()) null else tz in zones
+            }
+        }
+    } catch (_: Exception) { null }
 
     /** Pure: the wall clock ("yyyy-MM-dd HH:mm:ss") in [zoneId] at the UTC instant [isoUtc] (now if blank). */
     fun oldTimeLocal(isoUtc: String?, zoneId: String): String? = try {
