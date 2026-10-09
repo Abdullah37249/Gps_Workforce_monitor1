@@ -106,6 +106,9 @@ object ExitReasonPlugin {
         ApplicationExitInfo.REASON_EXIT_SELF              -> "EXIT_SELF (graceful)"
         ApplicationExitInfo.REASON_OTHER                  -> "OTHER"
         ApplicationExitInfo.REASON_UNKNOWN                -> "UNKNOWN"
+        14                                                -> "FREEZER"               // REASON_FREEZER (API 33)
+        15                                                -> "PACKAGE_STATE_CHANGE"  // REASON_PACKAGE_STATE_CHANGE (API 33)
+        16                                                -> "PACKAGE_UPDATED"       // REASON_PACKAGE_UPDATED (API 33)
         else                                              -> "CODE_$reason"
     }
 }

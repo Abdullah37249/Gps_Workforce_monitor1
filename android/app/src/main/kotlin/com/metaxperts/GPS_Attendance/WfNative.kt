@@ -234,7 +234,11 @@ object WfNative {
             enqueueEvent(ctx, if (type == "TIMEZONE_CHANGED") "TIMEZONE" else "TIME_CHANGED", JSONObject().apply {
                 put("kind", if (type == "TIMEZONE_CHANGED") "timezone" else "time")
                 put("changeType", type)
-                put("oldTime", p.optString("old_time"))
+                // v10.10 (Work-Force): the clock in the OLD zone at the same instant, with the date
+                // (old_time was the new zone's clock and had no date)
+                if (oldTz != null && type == "TIMEZONE_CHANGED") {
+                    oldTimeLocal(p.optString("detected_at_utc"), oldTz)?.let { put("oldTimeLocal", it) }
+                }
                 put("newTime", nowUtc)
                 put("newTimeLocal", "${p.optString("new_date")} ${p.optString("new_time")}")
                 put("detectedAt", p.optString("detected_at_utc").ifEmpty { nowUtc })
@@ -249,6 +253,41 @@ object WfNative {
         } catch (e: Exception) {
             Log.e(TAG, "queueTimeChange failed: ${e.message}")
             true
+        }
+    }
+
+    /** Pure: the wall clock ("yyyy-MM-dd HH:mm:ss") in [zoneId] at the UTC instant [isoUtc] (now if blank). */
+    fun oldTimeLocal(isoUtc: String?, zoneId: String): String? = try {
+        val instant = if (isoUtc.isNullOrBlank()) java.time.Instant.now() else java.time.Instant.parse(isoUtc)
+        java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
+            .format(instant.atZone(java.time.ZoneId.of(zoneId)))
+    } catch (_: Exception) { null }
+
+    /**
+     * v10.10 (Work-Force): AUTO_TIME {enabled, kind} when "automatic time" or "automatic time zone"
+     * changes, checked natively (time-change broadcasts, the background sender) so it is recorded
+     * even when the app is not opened. Recorded only when the value differs from the last one
+     * recorded; the zone key (flutter.wf_auto_zone_recorded) is shared with Dart's
+     * AutoTimeLogService.checkAutoZone, so the two never record the same change twice.
+     */
+    fun checkAutoTimeSettings(ctx: Context) {
+        try {
+            if (!consentAllowed(ctx)) return
+            val cr = ctx.contentResolver
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            fun check(setting: String, key: String, kind: String) {
+                val on = android.provider.Settings.Global.getInt(cr, setting, 1) == 1
+                if (prefs.contains(key) && prefs.getBoolean(key, !on) == on) return
+                prefs.edit().putBoolean(key, on).apply()
+                enqueueEvent(ctx, "AUTO_TIME", JSONObject().apply {
+                    put("enabled", on)
+                    put("kind", kind)
+                })
+            }
+            check(android.provider.Settings.Global.AUTO_TIME_ZONE, "flutter.wf_auto_zone_recorded", "zone")
+            check(android.provider.Settings.Global.AUTO_TIME, "flutter.wf_auto_time_recorded", "time")
+        } catch (e: Exception) {
+            Log.e(TAG, "auto time check failed: ${e.message}")
         }
     }
 

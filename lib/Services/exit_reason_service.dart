@@ -63,13 +63,11 @@ class ExitReasonService {
       final bool isAppFault = latest['isAppFault'] == true;
       final String reasonText = (latest['reasonText'] ?? 'UNKNOWN').toString();
 
-      final String classification = isForceStop
-          ? 'FORCE_STOP'
-          : isAppFault
-          ? 'APP_FAULT'
-          : isSystemKill
-          ? 'SYSTEM_KILL'
-          : 'OTHER';
+      // v10.10 (Work-Force): every ApplicationExitInfo reason has a classification and a plain reason
+      final mapped = classifyExitReason((latest['reason'] as num?)?.toInt());
+      final String classification = mapped?.classification ??
+          (isForceStop ? 'FORCE_STOP' : isAppFault ? 'APP_FAULT' : isSystemKill ? 'SYSTEM_KILL' : 'OTHER');
+      final String plainReason = mapped?.reason ?? reasonText;
 
       // String-typed map (matches the ORDS handler that works in Postman).
       final Map<String, dynamic> event = {
@@ -78,7 +76,7 @@ class ExitReasonService {
         'company_code': prefs.getString('company_code') ?? '',
         'event_type': 'process_exit',
         'classification': classification,
-        'reason_text': reasonText,
+        'reason_text': plainReason,
         'died_at_epoch_ms': ts.toString(),
         'is_force_stop': isForceStop ? '1' : '0',
         'is_system_kill': isSystemKill ? '1' : '0',
@@ -167,5 +165,30 @@ class ExitReasonService {
     if (!exists) queue.add(event);
 
     await prefs.setString(_prefPendingQueue, jsonEncode(queue));
+  }
+}
+
+/// v10.10 (Work-Force): Android ApplicationExitInfo.reason → (classification, plain reason).
+/// Null for an unknown code (the caller keeps its own fallback).
+({String classification, String reason})? classifyExitReason(int? code) {
+  switch (code) {
+    case 1: return (classification: 'EXIT_SELF', reason: 'App closed itself');
+    case 2: return (classification: 'SYSTEM_KILL', reason: 'Stopped by the system (signal)');
+    case 3: return (classification: 'SYSTEM_KILL', reason: 'Stopped by the system (low memory)');
+    case 4: return (classification: 'APP_FAULT', reason: 'App crashed');
+    case 5: return (classification: 'APP_FAULT', reason: 'App crashed (native)');
+    case 6: return (classification: 'APP_FAULT', reason: 'App not responding');
+    case 7: return (classification: 'APP_FAULT', reason: 'App failed to start');
+    case 8: return (classification: 'PERMISSION_CHANGE', reason: 'Permission changed');
+    case 9: return (classification: 'SYSTEM_KILL', reason: 'Stopped by the system (too much battery or memory)');
+    case 10: return (classification: 'FORCE_STOP', reason: 'Force stopped by the user');
+    case 11: return (classification: 'USER_STOPPED', reason: 'Stopped by the user');
+    case 12: return (classification: 'SYSTEM_KILL', reason: 'Stopped because a service it needs stopped');
+    case 13: return (classification: 'OTHER', reason: 'Stopped by the system (other)');
+    case 14: return (classification: 'FREEZER', reason: 'Frozen by the system');
+    case 15: return (classification: 'PACKAGE_STATE_CHANGE', reason: 'App disabled or enabled');
+    case 16: return (classification: 'PACKAGE_UPDATED', reason: 'App updated');
+    case 0: return (classification: 'OTHER', reason: 'Unknown');
+    default: return null;
   }
 }

@@ -192,6 +192,7 @@ class AutoTimeCheckService {
       final bool? on = await _autoTimeChannel.invokeMethod<bool>('isAutoTimeZoneEnabled');
       if (on == null) return;
       final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();   // the native side records zone changes under the same key
       final last = prefs.getBool('wf_auto_zone_recorded');
       if (last == on) return;
       await prefs.setBool('wf_auto_zone_recorded', on);

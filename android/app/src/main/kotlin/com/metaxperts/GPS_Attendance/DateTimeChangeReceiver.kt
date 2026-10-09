@@ -369,6 +369,7 @@ class DateTimeChangeReceiver : BroadcastReceiver() {
         // an earlier version are moved over first. No network work happens here.
         movePendingPayloads(context, changeType)
         WfNative.queueTimeChange(context, payload)
+        WfNative.checkAutoTimeSettings(context)   // v10.10: AUTO_TIME {enabled, kind} on a change
     }
 
     /** Moves payloads saved by older versions (offline queue) into the native outbox. */
