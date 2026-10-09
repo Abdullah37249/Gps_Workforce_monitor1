@@ -3,7 +3,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // ⚠️  Adjust this import path to match your project structure
@@ -155,7 +154,8 @@ class SyncReportService {
         'emp_id':       empId,
         'emp_name':     empName,
         'company_code': companyCode,
-        'sync_time':    DateFormat('yyyy-MM-dd HH:mm:ss').format(syncTime),
+        // v10.10 (Work-Force): UTC with Z — a local text was read in a stale zone after a zone change
+        'sync_time':    syncTime.toUtc().toIso8601String(),
         'sync_type':    syncType,
         'total_synced': totalSynced,
         'clock_in':     clockIn,

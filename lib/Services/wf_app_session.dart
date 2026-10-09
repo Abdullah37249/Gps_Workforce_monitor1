@@ -33,6 +33,16 @@ class WfAppSession {
   static Stopwatch? _sw;
   static DateTime? _startedAt;
   static Timer? _checkpoint;
+  // v10.10 (Work-Force): the first stretch starts when the user launched the app (main()), so the
+  // splash and start-up time count too — not when Home appears.
+  static Stopwatch? _launchSw;
+  static DateTime? _launchAt;
+
+  /// Call first thing in main() (UI launch only; background entry points don't call it).
+  static void markLaunch() {
+    _launchSw ??= Stopwatch()..start();
+    _launchAt ??= DateTime.now().toUtc();
+  }
 
   /// Pure: the event body for a stretch, or null when it is too short to send.
   static Map<String, dynamic>? body(DateTime startedAt, int seconds) {
@@ -87,13 +97,25 @@ class WfAppSession {
     if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed ||
         WidgetsBinding.instance.lifecycleState == null) {
       _start();
+    } else {
+      // left before start-up finished: the launch time must not stretch over time in the background
+      _launchSw = null;
+      _launchAt = null;
     }
   }
 
   static void _start() {
     if (_sw != null) return;   // already running (resume after inactive)
-    _sw = Stopwatch()..start();
-    _startedAt = DateTime.now().toUtc();
+    final launchSw = _launchSw, launchAt = _launchAt;
+    _launchSw = null;
+    _launchAt = null;
+    if (launchSw != null && launchAt != null) {
+      _sw = launchSw;          // first stretch: from the launch, splash included
+      _startedAt = launchAt;
+    } else {
+      _sw = Stopwatch()..start();
+      _startedAt = DateTime.now().toUtc();
+    }
     _checkpoint?.cancel();
     _checkpoint = Timer.periodic(checkpointEvery, (_) => unawaited(_save()));
     unawaited(_save());

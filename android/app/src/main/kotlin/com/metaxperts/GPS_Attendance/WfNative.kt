@@ -224,15 +224,27 @@ object WfNative {
             val p = JSONObject(payloadJson)
             val type = p.optString("change_type")
             if (type == "DATE_CHANGED") return true
+            // v10.10 (Work-Force): times as UTC with Z, and the zone before the change (oldTz)
+            val utc = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
+                .apply { timeZone = TimeZone.getTimeZone("UTC") }
+            val nowUtc = utc.format(java.util.Date(System.currentTimeMillis()))
+            val prefs = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            val newTz = p.optString("tz_id").ifEmpty { TimeZone.getDefault().id }
+            val oldTz = prefs.getString("flutter.wf_last_tz", null)
             enqueueEvent(ctx, if (type == "TIMEZONE_CHANGED") "TIMEZONE" else "TIME_CHANGED", JSONObject().apply {
                 put("kind", if (type == "TIMEZONE_CHANGED") "timezone" else "time")
                 put("changeType", type)
                 put("oldTime", p.optString("old_time"))
-                put("newTime", "${p.optString("new_date")} ${p.optString("new_time")}")
-                put("detectedAt", p.optString("detected_at"))
+                put("newTime", nowUtc)
+                put("newTimeLocal", "${p.optString("new_date")} ${p.optString("new_time")}")
+                put("detectedAt", p.optString("detected_at_utc").ifEmpty { nowUtc })
                 if (p.has("battery_percent")) put("battery", p.optInt("battery_percent"))
-                if (type == "TIMEZONE_CHANGED") put("tz", TimeZone.getDefault().id)
+                if (type == "TIMEZONE_CHANGED") {
+                    put("tz", newTz)
+                    if (oldTz != null && oldTz != newTz) put("oldTz", oldTz)
+                }
             })
+            if (type == "TIMEZONE_CHANGED") prefs.edit().putString("flutter.wf_last_tz", newTz).apply()
             true
         } catch (e: Exception) {
             Log.e(TAG, "queueTimeChange failed: ${e.message}")

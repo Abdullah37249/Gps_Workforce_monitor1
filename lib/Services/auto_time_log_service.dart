@@ -143,6 +143,7 @@ class AutoTimeCheckService {
   // ── PUBLIC: Pending offline records sync karo (online hone par call karo) ─
   // timer_card.dart mein connectivity listener se yeh call karo — koi aur change nahi.
   static Future<void> syncPendingQueue() async {
+    unawaited(checkAutoZone());
     final prefs = await SharedPreferences.getInstance();
     final raw   = prefs.getString(_kPendingQueueKey);
     if (raw == null) return;
@@ -183,6 +184,27 @@ class AutoTimeCheckService {
     }
   }
 
+  /// v10.10 (Work-Force): AUTO_TIME {enabled, kind:'zone'} when "automatic time zone" is turned
+  /// off or back on. Recorded only on a change (the last recorded value is kept on the phone).
+  static Future<void> checkAutoZone() async {
+    try {
+      if (!await WfConsent.recordingAllowed()) return;
+      final bool? on = await _autoTimeChannel.invokeMethod<bool>('isAutoTimeZoneEnabled');
+      if (on == null) return;
+      final prefs = await SharedPreferences.getInstance();
+      final last = prefs.getBool('wf_auto_zone_recorded');
+      if (last == on) return;
+      await prefs.setBool('wf_auto_zone_recorded', on);
+      await WfApi.eventPostQueued('AUTO_TIME', {
+        'kind': 'zone',
+        'auto_time_enabled': on ? 'YES' : 'NO',
+        'phone_time': DateTime.now().toUtc().toIso8601String(),
+      });
+    } catch (e) {
+      debugPrint('⚠️ [AutoTime] zone check: $e');
+    }
+  }
+
   // ── PUBLIC: Clock In button press par yeh call karo (unchanged signature) ─
   static Future<AutoTimeCheckResult> checkAndPost() async {
     final prefs = await SharedPreferences.getInstance();
@@ -206,6 +228,7 @@ class AutoTimeCheckService {
 
     // ── 1. Native Android check (unchanged) ──
     final bool autoTimeOn = await _isAutoTimeEnabled();
+    unawaited(checkAutoZone());   // v10.10: automatic time ZONE, sent only when it changes
 
     // ── 2. Body banao ──
     final body = _buildBody(

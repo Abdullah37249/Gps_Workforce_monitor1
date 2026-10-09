@@ -3625,6 +3625,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (isClockedIn && _cardOtEnd != null && now.isBefore(_cardOtEnd!)) {
         thirdLabel = 'Overtime left';
         thirdValue = _cardDuration(_cardOtEnd!.difference(now));
+      } else if (shift.start != null && now.isBefore(shift.start!)) {
+        // v10.10: before the shift starts, "Shift left 20 h 40" read as if it were running
+        thirdLabel = 'Starts in';
+        thirdValue = _cardDuration(shift.start!.difference(now));
       } else if (shift.end != null && now.isBefore(shift.end!)) {
         thirdValue = _cardDuration(shift.end!.difference(now));
       } else if (shift.end != null) {

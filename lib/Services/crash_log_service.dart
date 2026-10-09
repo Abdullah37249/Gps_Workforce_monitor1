@@ -14,6 +14,7 @@ class CrashLogService {
     required String stack,
     required String errorType,  // 'flutter_error' | 'async_error' | 'non_fatal'
     String screenName = '',
+    String details = '',   // v10.10: FlutterErrorDetails.toString() — names the error-causing widget
   }) async {
     try {
       final prefs       = await SharedPreferences.getInstance();
@@ -36,10 +37,8 @@ class CrashLogService {
       _lastSent[sig] = now;
       if (_lastSent.length > 50) _lastSent.remove(_lastSent.keys.first);
 
-      // Stack trace ko 4000 char tak limit karo (Oracle VARCHAR2 limit)
-      final String shortStack  = stack.length > 3900
-          ? stack.substring(0, 3900)
-          : stack;
+      // v10.10 (Work-Force): framework frames collapsed, every app frame kept; whole event ≤ ~12 KB
+      final String shortStack = clip(collapseStack(stack), maxStack);
 
       final body = {
         'emp_id'       : empId,
@@ -50,8 +49,9 @@ class CrashLogService {
         'device_model' : deviceModel,
         'os_version'   : osVersion,
         'error_type'   : errorType,
-        'error_message': error.length > 3900 ? error.substring(0, 3900) : error,
+        'error_message': clip(error, maxMessage),
         'stack_trace'  : shortStack,
+        if (details.isNotEmpty) 'details': clip(details, maxDetails),
         // v10.10: the screen the employee was on (Work-Force could not tell where an overflow was)
         'screen_name'  : screenName.isNotEmpty ? screenName : _currentScreen(),
         'crash_time'   : crashTime,
@@ -68,6 +68,45 @@ class CrashLogService {
       // Silent fail — crash reporting should never cause another crash
       debugPrint('⚠️ [CrashLog] Crash report not sent (silent): $e');
     }
+  }
+
+  // Sizes keep one CRASH event's data under ~12 KB (the server's body limit is ~100 KB per POST).
+  static const int maxMessage = 1000;
+  static const int maxDetails = 6500;
+  static const int maxStack = 3500;
+  static const int keepFirstFrames = 10;
+  static const String appPackage = 'package:GPS_Workforce_Monitor/';
+
+  /// Pure: keeps the first [keepFirstFrames] frames and every frame of our own code; runs of other
+  /// (framework) frames after that become one "(N framework frames hidden)" line.
+  static String collapseStack(String stack) {
+    final lines = stack.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    final out = <String>[];
+    var hidden = 0;
+    void flush() {
+      if (hidden > 0) out.add('($hidden framework frame${hidden == 1 ? '' : 's'} hidden)');
+      hidden = 0;
+    }
+    for (var i = 0; i < lines.length; i++) {
+      if (i < keepFirstFrames || lines[i].contains(appPackage)) {
+        flush();
+        out.add(lines[i]);
+      } else {
+        hidden++;
+      }
+    }
+    flush();
+    return out.join('\n');
+  }
+
+  /// Pure: [s] cut to [max] characters, keeping the start and the end (the "relevant
+  /// error-causing widget" line sits near the end of FlutterErrorDetails text).
+  static String clip(String s, int max) {
+    if (s.length <= max) return s;
+    const mark = '\n…[cut]…\n';
+    final head = (max * 0.6).floor();
+    final tail = max - head - mark.length;
+    return s.substring(0, head) + mark + s.substring(s.length - tail);
   }
 
   /// The route on top (GetX), plus the widget that reported the error when Flutter names one.

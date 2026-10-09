@@ -183,11 +183,15 @@ class LocationMonitorService : Service() {
     private val FAKE_GPS_COOLDOWN_MS = 30_000L
 
     // ── Dead Zone Detection ─────────────────────────────────────────────────
-    private val DEAD_ZONE_THRESHOLD_MS       = 60_000L        // no usable fix for 60s → dead zone
-    private val DEAD_ZONE_REPORT_COOLDOWN_MS = 5 * 60_000L    // re-report every 5min while it persists
+    // v10.10 (Work-Force): a dead zone is a stretch with NO usable fix from any source — this
+    // service's own LocationManager fixes OR the Dart tracker's last good fix (flutter.wf_last_fix,
+    // fused, the tracking accuracy limit). One "start" event when it begins, one "end" event with the
+    // total seconds when a fix returns; no repeats every 5 min (one phone sent 44 in a day while its
+    // tracker kept recording good points).
+    private val DEAD_ZONE_THRESHOLD_MS       = 120_000L       // no usable fix for 2 min → dead zone
+    private val DZ_EPISODE_KEY               = "wf_dead_zone_episode"   // {id, startMs} while one is open
     private val DEAD_ZONE_OFFLINE_FILE       = "dead_zone_offline.json"
     private var lastGoodFixTime: Long        = System.currentTimeMillis()
-    private var lastDeadZoneReportTime: Long = 0
     private var isDeadZone: Boolean          = false
 
     // ── GPS Fraud Detection — Satellite Count (CHECK 1) ───────────────────
@@ -716,11 +720,13 @@ class LocationMonitorService : Service() {
 
         // ── Dead Zone Detection: no usable GPS fix for a sustained duration ──
         if (isClockedIn && currentLocationEnabled && currentPermissionGranted) {
-            val sinceGoodFix = System.currentTimeMillis() - lastGoodFixTime
+            val lastUsable = maxOf(lastGoodFixTime, trackerLastFixMs(prefs))
+            val sinceGoodFix = System.currentTimeMillis() - lastUsable
             isDeadZone = sinceGoodFix > DEAD_ZONE_THRESHOLD_MS
-            if (isDeadZone) checkAndReportDeadZone(sinceGoodFix)
+            updateDeadZoneEpisode(isDeadZone, lastUsable)
         } else {
             isDeadZone = false
+            updateDeadZoneEpisode(false, System.currentTimeMillis())
         }
 
         // v10.3 (§22.4): the ONE notification text comes from Dart (WfStatus):
@@ -1062,7 +1068,14 @@ class LocationMonitorService : Service() {
                     lastIsMock   = loc.isFromMockProvider
                     lastHeartbeatTime = System.currentTimeMillis()
                     // ✅ Dead zone tracking — only usable (within accuracy threshold) fixes reset the clock
-                    if (loc.accuracy in 0f..MIN_ACCURACY_METERS) lastGoodFixTime = lastHeartbeatTime
+                    // v10.10: "usable" = within the tracking accuracy limit from /config (default 100 m)
+                    // (Flutter stores a double as text with a fixed prefix)
+                    val limit = try {
+                        (getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                            .getString("flutter.wf_max_accuracy_m", null) ?: "")
+                            .removePrefix("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu").toFloatOrNull() ?: 100f
+                    } catch (_: Exception) { 100f }
+                    if (loc.accuracy > 0f && loc.accuracy <= maxOf(MIN_ACCURACY_METERS, limit)) lastGoodFixTime = lastHeartbeatTime
                     if (loc.isFromMockProvider) checkAndReportFakeGps(loc)
                 }
                 @Deprecated("Deprecated")
@@ -1156,21 +1169,37 @@ class LocationMonitorService : Service() {
         }, loc.latitude, loc.longitude)
     }
 
+    /** The Dart tracker's last good fix time (flutter.wf_last_fix {atMs}), 0 when unknown. */
+    private fun trackerLastFixMs(prefs: android.content.SharedPreferences): Long = try {
+        JSONObject(prefs.getString("flutter.wf_last_fix", null) ?: "{}").optLong("atMs", 0L)
+    } catch (_: Exception) { 0L }
+
     /**
-     * Records a sustained GPS dead zone (DEAD_ZONE event in the native outbox). Cooldown-gated:
-     * once on entry, then every DEAD_ZONE_REPORT_COOLDOWN_MS while it lasts.
+     * One DEAD_ZONE episode = one "start" event (when no usable fix has arrived for the threshold)
+     * and one "end" event with the total seconds (when a usable fix returns, or tracking stops).
+     * The open episode is kept in prefs so a service restart doesn't start a second one.
      */
-    private fun checkAndReportDeadZone(durationMs: Long) {
-        val now = System.currentTimeMillis()
-        if (now - lastDeadZoneReportTime < DEAD_ZONE_REPORT_COOLDOWN_MS) return
-        lastDeadZoneReportTime = now
-
-        android.util.Log.w("LocationMonitor",
-            "⚠️ [DEAD ZONE] No usable GPS fix for ${durationMs / 1000}s — reporting to server")
-
-        WfNative.enqueueEvent(applicationContext, "DEAD_ZONE", JSONObject().apply {
-            put("seconds", durationMs / 1000); put("lastLat", lastLat); put("lastLng", lastLon)
-        }, lastLat, lastLon)
+    private fun updateDeadZoneEpisode(dead: Boolean, lastUsableMs: Long) {
+        val p = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val open = try { p.getString(DZ_EPISODE_KEY, null)?.let { JSONObject(it) } } catch (_: Exception) { null }
+        if (dead && open == null) {
+            val id = java.util.UUID.randomUUID().toString()
+            p.edit().putString(DZ_EPISODE_KEY, JSONObject().apply { put("id", id); put("startMs", lastUsableMs) }.toString()).apply()
+            android.util.Log.w("LocationMonitor", "⚠️ [DEAD ZONE] start — no usable fix since $lastUsableMs")
+            WfNative.enqueueEvent(applicationContext, "DEAD_ZONE", JSONObject().apply {
+                put("phase", "start"); put("episodeId", id)
+                put("lastLat", lastLat); put("lastLng", lastLon)
+            }, lastLat, lastLon)
+        } else if (!dead && open != null) {
+            p.edit().remove(DZ_EPISODE_KEY).apply()
+            val startMs = open.optLong("startMs", lastUsableMs)
+            val endMs = if (lastUsableMs > startMs) lastUsableMs else System.currentTimeMillis()
+            val seconds = ((endMs - startMs) / 1000).coerceAtLeast(0)
+            android.util.Log.i("LocationMonitor", "✅ [DEAD ZONE] end — ${seconds}s")
+            WfNative.enqueueEvent(applicationContext, "DEAD_ZONE", JSONObject().apply {
+                put("phase", "end"); put("episodeId", open.optString("id")); put("seconds", seconds)
+            }, lastLat, lastLon)
+        }
     }
 
     /** Dead-zone events saved on disk by an older version move into the outbox, once. */

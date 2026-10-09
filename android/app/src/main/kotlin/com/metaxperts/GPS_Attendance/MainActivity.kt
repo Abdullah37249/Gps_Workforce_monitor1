@@ -200,6 +200,15 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
             .setMethodCallHandler { call, result ->
                 when (call.method) {
 
+                    // v10.10: "automatic time zone" (Settings.Global.AUTO_TIME_ZONE)
+                    "isAutoTimeZoneEnabled" -> {
+                        try {
+                            result.success(Settings.Global.getInt(contentResolver, Settings.Global.AUTO_TIME_ZONE, 1) == 1)
+                        } catch (e: Exception) {
+                            result.success(null)
+                        }
+                    }
+
                     "isAutoTimeEnabled" -> {
                         try {
                             val autoTime = Settings.Global.getInt(

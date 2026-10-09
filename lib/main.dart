@@ -58,6 +58,7 @@ void main() {
   runZonedGuarded(() async {
 
     WidgetsFlutterBinding.ensureInitialized();
+    WfAppSession.markLaunch();   // v10.10: "Time on app" counts from the launch, splash included
     // Portrait only: the screens and pop-ups are designed for a phone held upright
     // (landscape squeezed dialogs such as "Before you start").
     await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]);
@@ -81,6 +82,7 @@ void main() {
         error: errorDetails.exception.toString(),
         stack: errorDetails.stack.toString(),
         errorType: 'flutter_error',
+        details: _errorDetailsText(errorDetails),
         // v10.10: where it happened — route + the widget Flutter names (e.g. "while laying out Row")
         screenName: '${Get.currentRoute}${errorDetails.context != null ? ' · ${errorDetails.context}' : ''}'
             '${errorDetails.library != null ? ' · ${errorDetails.library}' : ''}',
@@ -401,5 +403,24 @@ Future<void> nativeClockOutEntry() async {
     await WfApi.drainNativeOutbox();
   } catch (e) {
     debugPrint('⚠️ [NativeClockOut] headless send: $e');
+  }
+}
+
+/// v10.10 (Work-Force): the full Flutter error text ("The relevant error-causing widget was: …").
+/// Falls back to the short form + context + collected information when toString() fails.
+String _errorDetailsText(FlutterErrorDetails d) {
+  try {
+    return d.toString();
+  } catch (_) {
+    try {
+      final b = StringBuffer(d.toStringShort());
+      if (d.context != null) b.write('\n${d.context}');
+      for (final n in d.informationCollector?.call() ?? const <DiagnosticsNode>[]) {
+        b.write('\n$n');
+      }
+      return b.toString();
+    } catch (_) {
+      return '';
+    }
   }
 }

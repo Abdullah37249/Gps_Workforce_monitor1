@@ -184,14 +184,24 @@ class WfApi {
   // ── time helpers (Mobile API §3.3) ───────────────────────────────────────
 
   static String? _tzCache;
+  static DateTime? _tzCachedAt;
 
   /// IANA zone of the phone, e.g. "Asia/Karachi".
   static Future<String> tz() async {
-    if (_tzCache != null) return _tzCache!;
+    // v10.10: the zone is re-read every 30 s — a cached zone was sent for hours after the phone
+    // moved from Karachi to Dubai
+    final c = _tzCache, at = _tzCachedAt;
+    if (c != null && at != null && DateTime.now().difference(at).abs() < const Duration(seconds: 30)) return c;
     try {
       final dynamic r = await FlutterTimezone.getLocalTimezone();
       final String s = r is String ? r : (r as dynamic).identifier.toString();
       _tzCache = s;
+      _tzCachedAt = DateTime.now();
+      // the last zone the app saw: the native TIMEZONE event sends it as oldTz
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (prefs.getString('wf_last_tz') == null) await prefs.setString('wf_last_tz', s);
+      } catch (_) {}
       return s;
     } catch (_) {
       return 'UTC';
@@ -377,6 +387,27 @@ class WfApi {
   // EVENTS  (POST /events, §9)
   // ═══════════════════════════════════════════════════════════════════════════
 
+  /// Pure: splits [items] into batches of at most [maxCount] items and about [maxBytes] of JSON
+  /// (an item larger than [maxBytes] goes alone). Order is kept.
+  static List<List<Map<String, dynamic>>> splitBySize(List<Map<String, dynamic>> items,
+      {int maxCount = 200, int maxBytes = 80000}) {
+    final out = <List<Map<String, dynamic>>>[];
+    var cur = <Map<String, dynamic>>[];
+    var size = 0;
+    for (final e in items) {
+      final n = utf8.encode(jsonEncode(e)).length + 1;
+      if (cur.isNotEmpty && (cur.length >= maxCount || size + n > maxBytes)) {
+        out.add(cur);
+        cur = <Map<String, dynamic>>[];
+        size = 0;
+      }
+      cur.add(e);
+      size += n;
+    }
+    if (cur.isNotEmpty) out.add(cur);
+    return out;
+  }
+
   /// Sends events in the new shape. [events] items: {type, at?(local DateTime),
   /// lat?, lng?, data, seed}.
   static Future<http.Response> sendEvents(List<Map<String, dynamic>> events) async {
@@ -422,7 +453,7 @@ class WfApi {
     final changed = <Map<String, dynamic>>[];
     for (final e in events) {
       final t = '${e['type']}';
-      if (_stateTypes.contains(t) && prefsS.getString('wf_last_state_$t') == jsonEncode(e['data'])) continue;
+      if (_stateTypes.contains(t) && prefsS.getString(_stateKey(e)) == jsonEncode(e['data'])) continue;
       changed.add(e);
     }
     if (changed.isEmpty) return _ok({'results': []});
@@ -438,7 +469,7 @@ class WfApi {
     if (r.statusCode == 200) {
       for (final e in events) {
         final t = '${e['type']}';
-        if (_stateTypes.contains(t)) await prefsS.setString('wf_last_state_$t', jsonEncode(e['data']));
+        if (_stateTypes.contains(t)) await prefsS.setString(_stateKey(e), jsonEncode(e['data']));
       }
     }
     return r;
@@ -508,6 +539,13 @@ class WfApi {
   /// Event types that describe a state (sent on change only, §9.2).
   static const Set<String> _stateTypes = {'DEV_OPTIONS', 'BATTERY_MODE', 'AUTO_TIME', 'TIMEZONE'};
 
+  /// The "last state sent" key: per type, and per kind for AUTO_TIME (time vs zone are two states).
+  static String _stateKey(Map<String, dynamic> e) {
+    final d = e['data'];
+    final kind = d is Map && d['kind'] != null ? '_${d['kind']}' : '';
+    return 'wf_last_state_${e['type']}$kind';
+  }
+
   static Future<List<Map<String, dynamic>>> _mapLegacyEvent(
       String type, Map<String, dynamic> b, String seed) async {
     // v10.10: the exact instant saved with the record wins over its local wall-clock text — a
@@ -552,6 +590,13 @@ class WfApi {
 
       case 'AUTO_TIME':
         final pt = at(['phone_time']) ?? DateTime.now();
+        // v10.10 (Work-Force): automatic time ZONE as its own state {enabled, kind:'zone'}
+        if (b['kind'] == 'zone') {
+          return [ev('AUTO_TIME', {
+            'enabled': (b['auto_time_enabled'] ?? '').toString().toUpperCase() == 'YES',
+            'kind': 'zone',
+          }, when: pt)];
+        }
         return [
           ev('AUTO_TIME', {
             'enabled': (b['auto_time_enabled'] ?? '').toString().toUpperCase() == 'YES',
@@ -616,6 +661,7 @@ class WfApi {
             'kind': (b['error_type'] ?? '').toString(),
             'message': (b['error_message'] ?? '').toString(),
             'stack': (b['stack_trace'] ?? '').toString(),
+            if ((b['details'] ?? '').toString().isNotEmpty) 'details': b['details'].toString(),
             'screen': (b['screen_name'] ?? '').toString(),
             'appVersion': (b['app_version'] ?? '').toString(),
             'build': (b['app_build'] ?? '').toString(),
@@ -1356,8 +1402,9 @@ class WfApi {
           if (n > 0) await WfRefused.add(stream: 'Phone events', what: '$n event(s)', message: 'made before consent');
         }
         var ok = true;
-        for (var i = 0; i < all.length; i += 200) {
-          final batch = all.sublist(i, i + 200 > all.length ? all.length : i + 200);
+        // v10.10: ≤ 200 events and ≤ ~80 KB per POST (the server's body limit is ~100 KB; crash
+        // events alone can be 12 KB each)
+        for (final batch in splitBySize(all)) {
           final r = await sendEvents(batch.map((e) => <String, dynamic>{
                 'type': e['type'],
                 'at': DateTime.tryParse(e['at']?.toString() ?? '') ?? DateTime.now(),

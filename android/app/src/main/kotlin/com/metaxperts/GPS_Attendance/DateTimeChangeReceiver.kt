@@ -347,6 +347,12 @@ class DateTimeChangeReceiver : BroadcastReceiver() {
             put("dep_id",          depId)
             put("change_type",     changeType)
             put("detected_at",     detectedAt)
+            // v10.10 (Work-Force): the true instant as UTC with Z (elapsed-based, so a manual clock
+            // change can't move it), and the new zone id from the broadcast itself
+            put("detected_at_utc", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+                .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                .format(java.util.Date(preChangeWallMs ?: System.currentTimeMillis())))
+            intent?.getStringExtra("time-zone")?.let { put("tz_id", it) }
             put("old_time",        oldTime)
             put("new_date",        newDate)
             put("new_time",        newTime)
