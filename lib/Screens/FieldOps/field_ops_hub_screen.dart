@@ -15,14 +15,17 @@ import 'package:get/get.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_fo_stock.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_add_shop_screen.dart';
 import 'fo_my_shops_screen.dart';
 import 'fo_my_visits_screen.dart';
+import 'fo_orders_screen.dart';
 import 'fo_plan_screen.dart';
 import 'fo_shop_picker_screen.dart';
 import 'fo_shops_map_screen.dart';
+import 'fo_stock_screen.dart';
 import 'fo_summary_screen.dart';
 import 'fo_widgets.dart';
 
@@ -36,6 +39,7 @@ class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> {
   Map<String, dynamic>? _home;
   Object? _error;
   List<String> _refused = const [];
+  bool _stockOn = false, _ordersOn = false;   // v10.10 (§20.6–20.8)
 
   @override
   void initState() {
@@ -49,9 +53,14 @@ class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> {
     final refused = await WfFieldOps.takeRefused();
     try {
       final h = await WfFieldOps.home();
-      if (mounted) setState(() { _home = h; _error = null; if (refused.isNotEmpty) _refused = refused; });
+      final st = await WfFoStock.stockOn();
+      final or = await WfFoStock.ordersOn();
+      if (mounted) setState(() { _home = h; _stockOn = st; _ordersOn = or; _error = null; if (refused.isNotEmpty) _refused = refused; });
     } catch (e) {
       final cached = await WfFieldOps.cachedHome();
+      final st = await WfFoStock.stockOn();
+      final or = await WfFoStock.ordersOn();
+      if (mounted) setState(() { _stockOn = st; _ordersOn = or; });
       if (mounted) setState(() { _home = cached; _error = cached == null ? e : null; if (refused.isNotEmpty) _refused = refused; });
     }
   }
@@ -123,6 +132,12 @@ class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> {
                 onTap: () => _open(const FoShopsMapScreen())),
             _HubCard(icon: Icons.storefront_rounded, title: 'My shops', caption: 'Shops I added, approvals',
                 badge: _n('my_pending'), warn: true, onTap: () => _open(const FoMyShopsScreen())),
+            if (_stockOn)
+              _HubCard(icon: Icons.inventory_2_rounded, title: 'My stock', caption: 'What I hold, stock on its way',
+                  badge: _n('stock_to_receive'), warn: true, onTap: () => _open(const FoStockScreen())),
+            if (_ordersOn)
+              _HubCard(icon: Icons.receipt_long_rounded, title: 'My orders', caption: 'Orders I booked',
+                  onTap: () => _open(const FoMyOrdersScreen())),
             _HubCard(icon: Icons.insights_rounded, title: 'My summary', caption: 'This period vs before',
                 onTap: () => _open(const FoSummaryScreen())),
           ]),

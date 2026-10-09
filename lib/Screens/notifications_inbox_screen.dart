@@ -23,6 +23,8 @@ import 'Tasks/chat_thread_screen.dart';
 import 'Tasks/timesheet_screen.dart';
 import 'FieldOps/fo_shop_detail_screen.dart';
 import 'HelpDesk/hd_job_screen.dart';
+import 'FieldOps/fo_orders_screen.dart';
+import 'FieldOps/fo_stock_screen.dart';
 import 'HelpDesk/hd_ticket_screen.dart';
 
 class NotificationsInboxScreen extends StatefulWidget {
@@ -110,6 +112,12 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       'fo_shop' => FoShopDetailScreen(shopId: id),         // v10.5: shop approved / rejected / merged
       'hd_ticket' => HdTicketScreen(id: id),               // v10.10 (D-109): Help Desk ticket
       'hd_job' => HdJobScreen(id: id),                     // v10.10 (HD 3): field job planned / late / done
+      // v10.10 (§20.6–20.8): stock on its way / return confirmed or rejected; order notices
+      'fo_stock_doc' || 'fo_stock' => '${n['event']}' == 'fo_stock_issue' ? const FoStockScreen() : FoStockDocScreen(id: id),
+      'fo_order' => FoOrderScreen(id: id),
+      _ when '${n['event']}' == 'fo_stock_issue' => const FoStockScreen(),
+      _ when '${n['event']}'.startsWith('fo_stock_return') => FoStockDocScreen(id: id),
+      _ when '${n['event']}'.startsWith('fo_order') => FoOrderScreen(id: id),
       _ => null,
     };
     if (screen != null && mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
@@ -120,6 +128,8 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
         _ when '${n['event']}' == 'hd_sla_breached' => Icons.error_rounded,
         _ when '${n['event']}' == 'hd_sla_warning' => Icons.warning_amber_rounded,
         _ when '${n['event']}' == 'hd_job_late' => Icons.alarm_rounded,
+        _ when '${n['event']}'.startsWith('fo_stock') => Icons.inventory_2_rounded,
+        _ when '${n['event']}'.startsWith('fo_order') => Icons.receipt_long_rounded,
         'leave' => Icons.beach_access_rounded,
         'loan' => Icons.account_balance_rounded,
         'expense' => Icons.receipt_long_rounded,
@@ -146,6 +156,9 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
         'hd_sla_warning' => AppColors.warning,
         'hd_job_late' => AppColors.warning,       // v10.10 (HD 3, §26.8)
         'hd_job_done' => AppColors.success,
+        'fo_stock_return_confirmed' || 'fo_order_confirmed' || 'fo_order_delivered' => AppColors.success,   // §20.6–20.8
+        'fo_stock_return_rejected' || 'fo_order_rejected' => AppColors.error,
+        'fo_order_cancelled' || 'fo_order_changed' => AppColors.warning,
         _ => AppColors.tealLight,
       };
 

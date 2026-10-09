@@ -488,7 +488,7 @@ class WfFieldOps {
               body['${ph['field']}'] = ph['fileId'];
             }
           }
-          if (item['kind'] == 'visit' || item['kind'] == 'crm_visit') body['offline'] = true;
+          if (item['kind'] == 'visit' || item['kind'] == 'crm_visit' || item['kind'] == 'fo_order') body['offline'] = true;   // §20.8: an order booked offline
           final r = await WfApi.post(path, body);
           // v10.5 (audit 13): later = auth, frozen, update, rate limit, server errors, consent not yet
           // accepted, module switched off for now; only a validation refusal deletes the item

@@ -1,0 +1,420 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// fo_stock_screen.dart — My stock (v10.10, D-115/D-116, MOBILE_API.md §20.6)
+//   Stock tab: stock on its way (Received button — issued stock is not mine until received),
+//   what I hold ("58 Piece (2 Carton + 10)") and today's position; Request return.
+//   Documents tab: SI / SR / ST / SA documents; a return can be withdrawn while requested.
+//   Offline: the saved copy with a banner (balances there do not include unsent deliveries).
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_fo_stock.dart';
+import '../../ui/app_ui.dart';
+import '../SelfService/self_service_ui.dart';
+import 'fo_stock_widgets.dart';
+import 'fo_widgets.dart';
+
+class FoStockScreen extends StatefulWidget {
+  final int initialTab;
+  const FoStockScreen({super.key, this.initialTab = 0});
+  @override
+  State<FoStockScreen> createState() => _FoStockScreenState();
+}
+
+class _FoStockScreenState extends State<FoStockScreen> {
+  late int _tab = widget.initialTab;
+  Map<String, dynamic>? _stock;
+  List<Map<String, dynamic>>? _docs;
+  Map<String, List<FoUnit>> _units = const {};
+  Map<String, double> _offline = const {};
+  Object? _error;
+  final Set<String> _receiving = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    await WfFieldOps.syncQueue();
+    try {
+      final s = await WfFoStock.stock();
+      try { await WfFoStock.catalog(); } catch (_) {}   // keeps the units for "2 Carton + 10"
+      final u = await WfFoStock.savedUnitsAll();
+      final off = await WfFoStock.offlineBalance();
+      if (mounted) setState(() { _stock = s; _units = u; _offline = off; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+    if (_tab == 1) _loadDocs();
+  }
+
+  Future<void> _loadDocs() async {
+    try {
+      final now = DateTime.now();
+      final d = await WfFoStock.docs(now.subtract(const Duration(days: 30)), now);
+      if (mounted) setState(() => _docs = d);
+    } catch (e) {
+      if (mounted) setState(() => _docs = const []);
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _receive(Map<String, dynamic> doc) async {
+    final id = '${doc['id']}';
+    if (_receiving.contains(id)) return;
+    setState(() => _receiving.add(id));
+    try {
+      await WfFoStock.receive(id);
+      if (mounted) showDone(context, '${doc['code'] ?? 'Stock'} received');
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _receiving.remove(id));
+    }
+  }
+
+  List<FoUnit> _u(String productId) => _units[productId] ?? const [];
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _stock;
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'FIELD OPERATIONS', title: 'My stock',
+          subtitle: s == null ? null : 'Today · ${foDay(DateTime.tryParse('${s['today'] ?? ''}') ?? foToday())}'),
+      onRefresh: _load,
+      bottomBar: _tab == 0 && s != null && s['_cached'] != true
+          ? AppBottomBar(child: AppButton(label: 'Request return', icon: Icons.assignment_return_rounded, kind: AppButtonKind.secondary,
+              onPressed: () async {
+                final ok = await Get.to(() => FoReturnScreen(stock: s), preventDuplicates: false);
+                if (ok == true) _load();
+              }))
+          : null,
+      children: [
+        AppTabs(labels: const ['Stock', 'Documents'], index: _tab, onChanged: (i) {
+          setState(() => _tab = i);
+          if (i == 1 && _docs == null) _loadDocs();
+        }),
+        if (_tab == 0) ..._stockTab(s) else ..._docsTab(),
+        const SizedBox(height: 48),
+      ],
+    );
+  }
+
+  List<Widget> _stockTab(Map<String, dynamic>? s) {
+    if (s == null) {
+      return [
+        if (_error != null)
+          AppEmptyState(icon: Icons.inventory_2_outlined, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        else
+          const AppLoadingList(count: 3),
+      ];
+    }
+    final bal = WfFoStock.balances(s);
+    final pos = WfFoStock.position(s);
+    final rec = WfFoStock.toReceive(s);
+    return [
+      if (s['_cached'] == true)
+        const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning,
+            message: 'Saved copy — you are offline. Deliveries waiting on this phone are taken off below.'),
+      if (s['negative'] == true)
+        const AppInfoBanner(icon: Icons.warning_amber_rounded, tone: InfoTone.warning,
+            message: 'Some products show less than zero. Tell your office so they can check it.'),
+      if (rec.isNotEmpty)
+        SectionCard(title: 'On its way to you', trailing: Text('${rec.length}', style: AppUi.caption), children: [
+          Text('This stock is yours only after you tap Received.', style: AppUi.caption),
+          for (final d in rec) _receiveCard(d),
+        ]),
+      SectionCard(title: 'Stock I hold', trailing: Text('${bal.length}', style: AppUi.caption), children: [
+        if (bal.isEmpty) Text('You hold no stock.', style: AppUi.caption),
+        for (final b in bal) _balanceRow(b, s['_cached'] == true),
+      ]),
+      if (pos.isNotEmpty)
+        SectionCard(title: "Today's position", children: [
+          for (final p in pos) _positionCard(p),
+        ]),
+    ];
+  }
+
+  Widget _receiveCard(Map<String, dynamic> d) {
+    final lines = [for (final l in (d['lines'] as List? ?? const [])) if (l is Map) l];
+    final id = '${d['id']}';
+    return AppCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text('${d['code'] ?? 'Stock issue'}', style: AppUi.title)),
+          Text(niceDate(d['localDate'] ?? d['local_date'] ?? d['createdAt']), style: AppUi.caption),
+        ]),
+        for (final l in lines)
+          Text('${WfFoStock.productName(l)} · ${foQty(l['qtyBase'] ?? l['qty_base'] ?? l['qty'], WfFoStock.baseUnit(l), _u(WfFoStock.productId(l)))}', style: AppUi.caption),
+        const SizedBox(height: 8),
+        AppButton(label: 'Received', icon: Icons.inventory_rounded, height: 44, loading: _receiving.contains(id), onPressed: () => _receive(d)),
+      ]),
+    );
+  }
+
+  Widget _balanceRow(Map<String, dynamic> b, bool cached) {
+    final pid = WfFoStock.productId(b);
+    final qty = cached ? (_offline[pid] ?? WfFoStock.balanceOf(b)) : WfFoStock.balanceOf(b);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(children: [
+        Expanded(child: Text(WfFoStock.productName(b), style: AppUi.body)),
+        Text(foQty(qty, WfFoStock.baseUnit(b), _u(pid)),
+            style: AppUi.body.copyWith(fontWeight: FontWeight.w700, color: qty < 0 ? AppColors.error : null)),
+      ]),
+    );
+  }
+
+  Widget _positionCard(Map<String, dynamic> p) {
+    final unit = WfFoStock.baseUnit(p);
+    final units = _u(WfFoStock.productId(p));
+    String v(String k) => foQty(p[k] ?? 0, unit, units);
+    const keys = [('opening', 'Opening'), ('issued', 'Issued'), ('returned', 'Returned'), ('transfers', 'Transfers'),
+      ('adjusted', 'Adjusted'), ('delivered', 'Delivered'), ('closing', 'Closing')];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: AppCard(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(WfFoStock.productName(p), style: AppUi.title),
+          for (final (k, label) in keys)
+            if (p.containsKey(k)) InfoRow(label, v(k)),
+        ]),
+      ),
+    );
+  }
+
+  List<Widget> _docsTab() {
+    final d = _docs;
+    if (d == null) return [const AppLoadingList(count: 3)];
+    if (d.isEmpty) return [const AppEmptyState(icon: Icons.description_outlined, title: 'No documents', message: 'Stock issued to you, returns and transfers of the last 30 days show here.')];
+    return [
+      for (final x in d)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: AppCard(
+            onTap: () async {
+              final changed = await Get.to(() => FoStockDocScreen(id: '${x['id']}'), preventDuplicates: false);
+              if (changed == true) { _loadDocs(); _load(); }
+            },
+            child: Row(children: [
+              IconTile(icon: _docIcon('${x['code'] ?? ''}')),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${x['code'] ?? ''}', style: AppUi.title),
+                Text(niceDate(x['localDate'] ?? x['local_date'] ?? x['createdAt'] ?? x['created_at']), style: AppUi.caption),
+              ])),
+              StatusChip(label: foDocStatus('${x['status'] ?? ''}'), tone: StatusChip.toneFor('${x['status'] ?? ''}')),
+            ]),
+          ),
+        ),
+    ];
+  }
+}
+
+IconData _docIcon(String code) => code.startsWith('SI') ? Icons.move_to_inbox_rounded
+    : code.startsWith('SR') ? Icons.assignment_return_rounded
+    : code.startsWith('ST') ? Icons.swap_horiz_rounded
+    : Icons.tune_rounded;
+
+String foDocStatus(String s) => switch (s) {
+      'in_transit' => 'On its way',
+      'received' => 'Received',
+      'requested' => 'Requested',
+      'confirmed' => 'Confirmed',
+      'rejected' => 'Rejected',
+      'withdrawn' => 'Withdrawn',
+      'cancelled' => 'Cancelled',
+      'posted' => 'Done',
+      _ => s.isEmpty ? '' : s[0].toUpperCase() + s.substring(1).replaceAll('_', ' '),
+    };
+
+/// One stock document: lines, status; Received (issue in transit) or Withdraw (return requested).
+class FoStockDocScreen extends StatefulWidget {
+  final String id;
+  const FoStockDocScreen({super.key, required this.id});
+  @override
+  State<FoStockDocScreen> createState() => _FoStockDocScreenState();
+}
+
+class _FoStockDocScreenState extends State<FoStockDocScreen> {
+  Map<String, dynamic>? _d;
+  Object? _error;
+  bool _busy = false, _changed = false;
+  Map<String, List<FoUnit>> _units = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final d = await WfFoStock.doc(widget.id);
+      final u = await WfFoStock.savedUnitsAll();
+      if (mounted) setState(() { _d = d; _units = u; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  Future<void> _act(Future<void> Function() f) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await f();
+      _changed = true;
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    final status = '${d?['status'] ?? ''}';
+    final code = '${d?['code'] ?? ''}';
+    final lines = [for (final l in (d?['lines'] as List? ?? const [])) if (l is Map) l];
+    Widget? bar;
+    if (d != null && status == 'in_transit') {
+      bar = AppBottomBar(child: AppButton(label: 'Received', icon: Icons.inventory_rounded, loading: _busy,
+          onPressed: () => _act(() async { await WfFoStock.receive(widget.id); })));
+    } else if (d != null && status == 'requested' && code.startsWith('SR')) {
+      bar = AppBottomBar(child: AppButton(label: 'Withdraw return', icon: Icons.undo_rounded, kind: AppButtonKind.danger, loading: _busy,
+          onPressed: () async {
+            final reason = await confirmWithdraw(context, 'this return');
+            if (reason == null) return;
+            await _act(() async { await WfFoStock.withdrawDoc(widget.id, reason.isEmpty ? 'Withdrawn by the employee' : reason); });
+          }));
+    }
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) { if (!didPop) Navigator.pop(context, _changed); },
+      child: BannerScaffold(
+        banner: AppBanner(eyebrow: 'STOCK DOCUMENT', title: d == null ? 'Document' : code,
+            subtitle: d == null ? null : foDocStatus(status),
+            leading: BannerBackButton(onTap: () => Navigator.pop(context, _changed))),
+        onRefresh: _load,
+        bottomBar: bar,
+        children: [
+          if (d == null)
+            _error != null
+                ? AppEmptyState(icon: Icons.description_outlined, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+                : const AppLoadingList(count: 2)
+          else ...[
+            AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              InfoRow('Status', foDocStatus(status)),
+              InfoRow('Date', niceDate(d['localDate'] ?? d['local_date'] ?? d['createdAt'] ?? d['created_at'])),
+              if (d['note'] != null && '${d['note']}'.isNotEmpty) InfoRow('Note', '${d['note']}'),
+              if (d['reason'] != null && '${d['reason']}'.isNotEmpty) InfoRow('Reason', '${d['reason']}'),
+            ])),
+            SectionCard(title: 'Products', trailing: Text('${lines.length}', style: AppUi.caption), children: [
+              for (final l in lines)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(children: [
+                    Expanded(child: Text(WfFoStock.productName(l), style: AppUi.body)),
+                    Text(foQty(l['qtyBase'] ?? l['qty_base'] ?? l['qty'], WfFoStock.baseUnit(l), _units[WfFoStock.productId(l)] ?? const []),
+                        style: AppUi.body.copyWith(fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+            ]),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Return request: products I hold, quantities, note. 409 OVER_BALANCE marks the line.
+class FoReturnScreen extends StatefulWidget {
+  final Map<String, dynamic> stock;
+  const FoReturnScreen({super.key, required this.stock});
+  @override
+  State<FoReturnScreen> createState() => _FoReturnScreenState();
+}
+
+class _FoReturnScreenState extends State<FoReturnScreen> {
+  final List<FoLine> _lines = [];
+  final _note = TextEditingController();
+  bool _saving = false;
+  String? _error;
+  String? _overProduct;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Set<String> get _held => {for (final b in WfFoStock.balances(widget.stock)) if (WfFoStock.balanceOf(b) > 0) WfFoStock.productId(b)};
+
+  Future<void> _add() async {
+    final l = await foPickLine(context, onlyProducts: _held, allowDiscount: false);
+    if (l != null) setState(() { _lines.removeWhere((x) => x.productId == l.productId); _lines.add(l); _error = null; });
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    if (_lines.isEmpty) { setState(() => _error = 'Add at least one product'); return; }
+    setState(() { _saving = true; _error = null; _overProduct = null; });
+    try {
+      final r = await WfFoStock.requestReturn(_lines, note: _note.text);
+      if (!mounted) return;
+      showDone(context, r.queued ? 'Saved on this phone — sent when you are online' : 'Return requested ${r.answer?['code'] ?? ''}');
+      Navigator.pop(context, true);
+    } on WfApiError catch (e) {
+      if (e.code == 'OVER_BALANCE') {
+        final (pid, bal) = WfFoStock.overBalanceOf(e);
+        final name = _lines.where((l) => l.productId == pid).map((l) => l.productName).firstOrNull ?? 'A product';
+        if (mounted) setState(() { _overProduct = pid; _error = '$name: you hold only ${FoQty.text(FoQty.parse(bal) ?? 0)}.'; });
+      } else if (mounted) {
+        setState(() => _error = e.message);
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'MY STOCK', title: 'Request return', subtitle: 'The office confirms or rejects it'),
+      bottomBar: AppBottomBar(child: AppButton(label: 'Send request', icon: Icons.send_rounded, loading: _saving, onPressed: _save)),
+      children: [
+        SectionCard(number: 1, title: 'Products', trailing: TextButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('Add')), children: [
+          FoLineList(
+            lines: _lines,
+            shortfall: _overProduct == null ? const {} : {_overProduct!: -1},
+            onEdit: (i) async {
+              final l = _lines[i];
+              final units = await WfFoStock.savedUnits(l.productId);
+              if (!context.mounted) return;
+              final n = await foEditLine(context, productId: l.productId, productName: l.productName,
+                  units: units.isEmpty ? [l.unit] : units, current: l);
+              if (n != null) setState(() => _lines[i] = n);
+            },
+            onRemove: (i) => setState(() => _lines.removeAt(i)),
+          ),
+        ]),
+        SectionCard(number: 2, title: 'Note', children: [
+          TextField(controller: _note, maxLength: 500, minLines: 2, maxLines: 4, decoration: fieldDecoration('Note (optional)', hint: 'e.g. damaged cartons')),
+        ]),
+        if (_error != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _error!),
+      ],
+    );
+  }
+}

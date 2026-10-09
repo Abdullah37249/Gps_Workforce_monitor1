@@ -75,7 +75,9 @@ class WfOutbox {
     // v10.9 (CRM 2): a draft quotation made before the sign-out
     '/crm/quotations',
     // v10.10 (D-109, §26): Help Desk tickets and customers made before the sign-out
-    '/helpdesk/tickets', '/helpdesk/customers'};
+    '/helpdesk/tickets', '/helpdesk/customers',
+    // v10.10 (§20.6–20.8): orders and stock return requests made before the sign-out
+    '/field-ops/orders', '/field-ops/stock/returns'};
   static final List<RegExp> _capturedPatterns = [
     RegExp(r'^/field-ops/shops/[0-9a-fA-F-]{36}/location$'),
     RegExp(r'^/crm/activities/[0-9a-fA-F-]{36}/complete$'),

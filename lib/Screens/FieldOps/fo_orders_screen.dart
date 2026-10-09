@@ -1,0 +1,348 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// fo_orders_screen.dart — Order booking (v10.10, D-115, MOBILE_API.md §20.8)
+//   FoOrderFormScreen  book an order during a visit: the shop's open orders first, then
+//                      lines, wanted date (not before today), note. Needs the visit (visitId,
+//                      or {ref:<visit clientRef>} when the visit is still waiting on this phone).
+//   FoMyOrdersScreen   my orders (default 30 days) · FoOrderScreen: lines with delivered,
+//                      fulfilments; Withdraw while booked (can.cancel).
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_fo_stock.dart';
+import '../../ui/app_ui.dart';
+import '../SelfService/self_service_ui.dart';
+import 'fo_stock_widgets.dart';
+import 'fo_widgets.dart';
+
+String foOrderStatus(String s) => switch (s) {
+      'booked' => 'Booked',
+      'confirmed' => 'Confirmed',
+      'partly_delivered' => 'Partly delivered',
+      'delivered' => 'Delivered',
+      'rejected' => 'Rejected',
+      'cancelled' => 'Cancelled',
+      'withdrawn' => 'Withdrawn',
+      _ => s.isEmpty ? '' : s[0].toUpperCase() + s.substring(1).replaceAll('_', ' '),
+    };
+
+ChipTone foOrderTone(String s) => switch (s) {
+      'delivered' => ChipTone.success,
+      'confirmed' || 'partly_delivered' => ChipTone.info,
+      'booked' => ChipTone.warning,
+      'rejected' || 'cancelled' || 'withdrawn' => ChipTone.danger,
+      _ => ChipTone.neutral,
+    };
+
+class FoOrderFormScreen extends StatefulWidget {
+  final Map<String, dynamic> shop;
+  /// The visit's server id, or `{ref:<clientRef>}` when it was saved offline.
+  final String? visitId;
+  const FoOrderFormScreen({super.key, required this.shop, this.visitId});
+  @override
+  State<FoOrderFormScreen> createState() => _FoOrderFormScreenState();
+}
+
+class _FoOrderFormScreenState extends State<FoOrderFormScreen> {
+  final List<FoLine> _lines = [];
+  final _note = TextEditingController();
+  String _clientRef = WfApi.newRef();
+  DateTime? _wanted;
+  List<Map<String, dynamic>>? _open;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WfFoStock.shopOrders('${widget.shop['id']}').then((o) {
+      if (mounted) setState(() => _open = o);
+    }).catchError((_) {
+      if (mounted) setState(() => _open = const []);
+    });
+  }
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add() async {
+    final l = await foPickLine(context);
+    if (l != null) setState(() { _lines.add(l); _error = null; });
+  }
+
+  Future<void> _pickDate() async {
+    final today = foToday();
+    final d = await showDatePicker(context: context, firstDate: today, lastDate: today.add(const Duration(days: 90)),
+        initialDate: _wanted ?? today);
+    if (d != null) setState(() => _wanted = d);
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    if (_lines.isEmpty) { setState(() => _error = 'Add at least one product'); return; }
+    setState(() { _saving = true; _error = null; });
+    try {
+      final body = WfFoStock.orderBody(clientRef: _clientRef, shopId: '${widget.shop['id']}', visitId: widget.visitId,
+          wantedDate: _wanted, note: _note.text, lines: _lines);
+      final r = await WfFoStock.bookOrder(body);
+      if (!mounted) return;
+      _clientRef = WfApi.newRef();
+      final a = r.answer ?? const {};
+      showDone(context, r.queued
+          ? 'Order saved on this phone — sent when you are online'
+          : 'Order ${a['code'] ?? ''} ${foOrderStatus('${a['status'] ?? 'booked'}').toLowerCase()}');
+      Navigator.pop(context, true);
+    } on WfApiError catch (e) {
+      if (mounted) {
+        setState(() => _error = e.field == 'visitId'
+            ? 'An order needs your visit to this shop. Log the visit first.'
+            : e.field == 'wantedDate' ? 'The wanted date cannot be before today.' : e.message);
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final open = _open;
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'BOOK ORDER', title: foName(widget.shop),
+          subtitle: [widget.shop['code'], widget.shop['area_name']].where((e) => e != null).join(' · ')),
+      bottomBar: AppBottomBar(child: AppButton(label: 'Book order', icon: Icons.check_rounded, loading: _saving, onPressed: _save)),
+      children: [
+        if (widget.visitId == null)
+          const AppInfoBanner(icon: Icons.info_outline_rounded, tone: InfoTone.warning,
+              message: 'No visit is linked. If your company needs one, the order will be refused — log the visit first.'),
+        if (open == null)
+          const AppLoadingList(count: 1)
+        else if (open.isNotEmpty)
+          SectionCard(title: 'Open orders of this shop', trailing: Text('${open.length}', style: AppUi.caption), children: [
+            for (final o in open)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(children: [
+                  Expanded(child: Text('${o['code'] ?? ''} · ${niceDate(o['localDate'] ?? o['local_date'] ?? o['createdAt'])}', style: AppUi.body)),
+                  StatusChip(label: foOrderStatus('${o['status'] ?? ''}'), tone: foOrderTone('${o['status'] ?? ''}')),
+                ]),
+              ),
+          ]),
+        SectionCard(number: 1, title: 'Products', trailing: TextButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('Add')), children: [
+          FoLineList(
+            lines: _lines,
+            onEdit: (i) async {
+              final l = _lines[i];
+              final units = await WfFoStock.savedUnits(l.productId);
+              final maxD = await WfFoStock.savedMaxDiscount();
+              final prices = await WfFoStock.savedShowPrices();
+              if (!context.mounted) return;
+              final n = await foEditLine(context, productId: l.productId, productName: l.productName,
+                  units: units.isEmpty ? [l.unit] : units, current: l, maxDiscount: maxD, showPrices: prices);
+              if (n != null) setState(() => _lines[i] = n);
+            },
+            onRemove: (i) => setState(() => _lines.removeAt(i)),
+          ),
+        ]),
+        SectionCard(number: 2, title: 'Delivery', children: [
+          InkWell(
+            onTap: _pickDate,
+            child: InputDecorator(decoration: fieldDecoration('Wanted date (optional)', suffix: const Icon(Icons.event_rounded)),
+                child: Text(_wanted == null ? 'Any day' : foDay(_wanted!), style: _wanted == null ? AppUi.caption : AppUi.body)),
+          ),
+          TextField(controller: _note, maxLength: 500, minLines: 2, maxLines: 4, decoration: fieldDecoration('Note (optional)')),
+        ]),
+        if (_error != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _error!),
+      ],
+    );
+  }
+}
+
+class FoMyOrdersScreen extends StatefulWidget {
+  const FoMyOrdersScreen({super.key});
+  @override
+  State<FoMyOrdersScreen> createState() => _FoMyOrdersScreenState();
+}
+
+class _FoMyOrdersScreenState extends State<FoMyOrdersScreen> {
+  List<Map<String, dynamic>>? _orders;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final now = DateTime.now();
+      final o = await WfFoStock.myOrders(now.subtract(const Duration(days: 30)), now);
+      if (mounted) setState(() { _orders = o; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final o = _orders;
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'FIELD OPERATIONS', title: 'My orders', subtitle: 'Last 30 days'),
+      onRefresh: _load,
+      children: [
+        if (o == null)
+          _error != null
+              ? AppEmptyState(icon: Icons.receipt_long_outlined, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+              : const AppLoadingList(count: 3)
+        else if (o.isEmpty)
+          const AppEmptyState(icon: Icons.receipt_long_outlined, title: 'No orders', message: 'Orders you book during visits show here.')
+        else
+          for (final x in o)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: AppCard(
+                onTap: () async {
+                  final changed = await Get.to(() => FoOrderScreen(id: '${x['id']}'), preventDuplicates: false);
+                  if (changed == true) _load();
+                },
+                child: Row(children: [
+                  const IconTile(icon: Icons.receipt_long_rounded),
+                  const SizedBox(width: 12),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${x['code'] ?? ''}', style: AppUi.title),
+                    Text([x['shop_name'] ?? x['shopName'], niceDate(x['localDate'] ?? x['local_date'] ?? x['createdAt'] ?? x['created_at'])]
+                        .where((e) => e != null && '$e'.isNotEmpty).join(' · '), style: AppUi.caption),
+                  ])),
+                  StatusChip(label: foOrderStatus('${x['status'] ?? ''}'), tone: foOrderTone('${x['status'] ?? ''}')),
+                ]),
+              ),
+            ),
+        const SizedBox(height: 48),
+      ],
+    );
+  }
+}
+
+class FoOrderScreen extends StatefulWidget {
+  final String id;
+  const FoOrderScreen({super.key, required this.id});
+  @override
+  State<FoOrderScreen> createState() => _FoOrderScreenState();
+}
+
+class _FoOrderScreenState extends State<FoOrderScreen> {
+  Map<String, dynamic>? _o;
+  Object? _error;
+  bool _busy = false, _changed = false;
+  Map<String, List<FoUnit>> _units = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final o = await WfFoStock.order(widget.id);
+      final u = await WfFoStock.savedUnitsAll();
+      if (mounted) setState(() { _o = o; _units = u; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  Future<void> _withdraw() async {
+    if (_busy) return;
+    final reason = await confirmWithdraw(context, 'this order');
+    if (reason == null) return;
+    setState(() => _busy = true);
+    try {
+      await WfFoStock.withdrawOrder(widget.id, reason.isEmpty ? 'Withdrawn by the employee' : reason);
+      _changed = true;
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final o = _o;
+    final status = '${o?['status'] ?? ''}';
+    final lines = [for (final l in (o?['lines'] as List? ?? const [])) if (l is Map) l];
+    final fulfil = [for (final f in (o?['fulfilments'] as List? ?? const [])) if (f is Map) f];
+    final canCancel = (o?['can'] as Map?)?['cancel'] == true;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) { if (!didPop) Navigator.pop(context, _changed); },
+      child: BannerScaffold(
+        banner: AppBanner(eyebrow: 'ORDER', title: o == null ? 'Order' : '${o['code'] ?? ''}',
+            subtitle: o == null ? null : foOrderStatus(status),
+            leading: BannerBackButton(onTap: () => Navigator.pop(context, _changed))),
+        onRefresh: _load,
+        bottomBar: canCancel
+            ? AppBottomBar(child: AppButton(label: 'Withdraw order', icon: Icons.undo_rounded, kind: AppButtonKind.danger, loading: _busy, onPressed: _withdraw))
+            : null,
+        children: [
+          if (o == null)
+            _error != null
+                ? AppEmptyState(icon: Icons.receipt_long_outlined, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+                : const AppLoadingList(count: 2)
+          else ...[
+            AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(child: Text('${o['shop_name'] ?? o['shopName'] ?? ''}', style: AppUi.title)),
+                StatusChip(label: foOrderStatus(status), tone: foOrderTone(status)),
+              ]),
+              InfoRow('Booked', niceDate(o['localDate'] ?? o['local_date'] ?? o['createdAt'] ?? o['created_at'])),
+              if (o['wantedDate'] != null || o['wanted_date'] != null) InfoRow('Wanted', niceDate(o['wantedDate'] ?? o['wanted_date'])),
+              if (o['total'] != null) InfoRow('Total', money(o['total'], o['currency'])),
+              if (o['note'] != null && '${o['note']}'.isNotEmpty) InfoRow('Note', '${o['note']}'),
+              if ((o['flags'] as List?)?.isNotEmpty == true) ...[const SizedBox(height: 6), FoFlagChips(o['flagLabels'] as List? ?? o['flags'] as List)],
+            ])),
+            SectionCard(title: 'Products', trailing: Text('${lines.length}', style: AppUi.caption), children: [
+              for (final l in lines) _line(l),
+            ]),
+            if (fulfil.isNotEmpty)
+              SectionCard(title: 'Deliveries', children: [
+                for (final f in fulfil)
+                  Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(
+                      [f['code'] ?? f['deliveryCode'] ?? f['delivery_code'], niceDate(f['at'] ?? f['createdAt'] ?? f['created_at'])]
+                          .where((e) => e != null && '$e'.isNotEmpty).join(' · '), style: AppUi.body)),
+              ]),
+          ],
+          const SizedBox(height: 48),
+        ],
+      ),
+    );
+  }
+
+  Widget _line(Map l) {
+    final pid = WfFoStock.productId(l);
+    final unit = WfFoStock.baseUnit(l);
+    final units = _units[pid] ?? const <FoUnit>[];
+    final ordered = l['qtyBase'] ?? l['qty_base'] ?? l['qty'];
+    final delivered = l['delivered_base'] ?? l['deliveredBase'];
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(WfFoStock.productName(l), style: AppUi.body.copyWith(fontWeight: FontWeight.w600)),
+        Text([
+          'Ordered ${foQty(ordered, unit, units)}',
+          if (delivered != null) 'delivered ${foQty(delivered, unit, units)}',
+        ].join(' · '), style: AppUi.caption.copyWith(
+            color: delivered != null && (FoQty.parse(delivered) ?? 0) >= (FoQty.parse(ordered) ?? 0) ? AppColors.success : null)),
+      ]),
+    );
+  }
+}

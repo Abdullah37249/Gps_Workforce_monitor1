@@ -5,15 +5,23 @@
 // decides), purpose, remarks and the company's min…max CAMERA photos (no gallery).
 // Online refusal 409 OUTSIDE_SHOP_RADIUS → "Move closer" / "Fix shop location".
 // Offline → kept on the phone, sent later as offline (never refused, only flagged).
+// v10.10 (§20.7–20.9, D-115): "Only visit" or "Stock delivery" (only with the stock feature).
+// A delivery first fills the shop's confirmed open orders (orderLineId, at most what is open),
+// then extras. Online above the stock held → 409 OVER_BALANCE (the whole visit is not stored);
+// offline above the phone's ledger → a reason is required. After the visit: Book order (orders).
 // ═══════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_fo_stock.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_add_shop_screen.dart';
+import 'fo_orders_screen.dart';
+import 'fo_stock_widgets.dart';
 import 'fo_shop_detail_screen.dart';
 import 'fo_widgets.dart';
 
@@ -33,6 +41,15 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
   FoFix? _fix;
   bool _locating = false, _saving = false;
   String? _error;
+  // v10.10 stock delivery / orders
+  bool _stockOn = false, _ordersOn = false, _delivery = false;
+  List<Map<String, dynamic>> _openOrders = const [];
+  final List<FoLine> _lines = [];
+  final _receiver = TextEditingController();
+  final _dNote = TextEditingController();
+  final _overReason = TextEditingController();
+  Map<String, double> _short = const {};
+  Map<String, List<FoUnit>> _units = const {};
 
   @override
   void initState() {
@@ -42,10 +59,34 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
       if (mounted) setState(() => _home = h);
     }();
     _locate();
+    _loadStock();
+  }
+
+  Future<void> _loadStock() async {
+    final st = await WfFoStock.stockOn();
+    final or = await WfFoStock.ordersOn();
+    if (mounted) setState(() { _stockOn = st; _ordersOn = or; });
+    if (!st) return;
+    try { await WfFoStock.stock(); } catch (_) {}      // a fresh snapshot for the over-balance check
+    try { await WfFoStock.catalog(); } catch (_) {}
+    final u = await WfFoStock.savedUnitsAll();
+    List<Map<String, dynamic>> open = const [];
+    if (or) {
+      try { open = await WfFoStock.openOrderLines('${widget.shop['id']}'); } catch (_) {}
+    }
+    if (mounted) setState(() { _units = u; _openOrders = open; });
+  }
+
+  Future<void> _recheck() async {
+    final s = _delivery ? FoLedger.shortfall(await WfFoStock.offlineBalance(), _lines) : const <String, double>{};
+    if (mounted) setState(() => _short = s);
   }
 
   @override
   void dispose() {
+    _receiver.dispose();
+    _dNote.dispose();
+    _overReason.dispose();
     _remarks.dispose();
     super.dispose();
   }
@@ -77,19 +118,46 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
     if (_saving) return;
     if (_fix == null) { setState(() => _error = 'Capture your location first'); return; }
     if (_photos.length < _min) { setState(() => _error = _min == 1 ? 'Take a photo of the visit' : 'Take at least $_min photos'); return; }
+    if (_delivery && _lines.isEmpty) { setState(() => _error = 'Add the products you delivered'); return; }
+    if (_delivery) {
+      await _recheck();
+      if (_short.isNotEmpty && _overReason.text.trim().isEmpty) {
+        setState(() => _error = 'You are delivering more than the stock on record. Write the reason.');
+        return;
+      }
+    }
     setState(() { _saving = true; _error = null; });
     try {
+      final ref = _clientRef;
       final r = await WfFieldOps.logVisit({
-        'clientRef': _clientRef, 'shopId': widget.shop['id'], 'at': WfApi.utcIso(_fix!.at),
+        'clientRef': ref, 'shopId': widget.shop['id'], 'at': WfApi.utcIso(_fix!.at),
         'lat': _fix!.lat, 'lng': _fix!.lng, 'accuracy': _fix!.accuracy, 'mock': _fix!.mock,
         'purposeId': _purposeId, 'remarks': _remarks.text.trim().isEmpty ? null : _remarks.text.trim(),
+        // never a `kind` without the stock feature (403 FEATURE_NOT_ENTITLED)
+        if (_stockOn) ...WfFoStock.deliveryFields(delivery: _delivery, receiverName: _receiver.text, note: _dNote.text,
+            overBalanceReason: _short.isEmpty ? null : _overReason.text, lines: _lines),
       }, _photos);
       if (!mounted) return;
+      if (r.queued && _delivery) await WfFoStock.rememberQueuedDelivery(ref, _lines);
       _clientRef = WfApi.newRef();
-      await _result(r);
+      final book = await _result(r, ref);
+      if (!mounted) return;
+      if (book) {
+        final visitId = r.queued ? WfFieldOps.refPath(ref) : r.answer?['id']?.toString();
+        await Get.to(() => FoOrderFormScreen(shop: widget.shop, visitId: visitId), preventDuplicates: false);
+      }
       if (mounted) Navigator.pop(context, true);
     } on WfApiError catch (e) {
-      if (e.code == 'OUTSIDE_SHOP_RADIUS') {
+      if (e.code == 'OVER_BALANCE') {
+        final (pid, bal) = WfFoStock.overBalanceOf(e);
+        final name = _lines.where((l) => l.productId == pid).map((l) => l.productName).firstOrNull ?? 'A product';
+        if (mounted) {
+          setState(() {
+            _short = {if (pid != null) pid: -1};
+            _error = '$name: you hold only ${FoQty.text(FoQty.parse(bal) ?? 0)}. Nothing was saved — change the quantity.';
+          });
+        }
+      } else if (e.code == 'OUTSIDE_SHOP_RADIUS') {
         await _outside(e.message);
       } else {
         if (!mounted) return;   // v10.5: the screen may be closed by now
@@ -102,10 +170,13 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
     }
   }
 
-  Future<void> _result(FoResult r) async {
+  /// The result sheet; true = the employee wants to book an order now.
+  Future<bool> _result(FoResult r, String ref) async {
     final a = r.answer ?? const {};
     final flags = (a['flagLabels'] as List?) ?? const [];
-    await showModalBottomSheet<void>(
+    final dl = a['delivery'] is Map ? a['delivery'] as Map : null;
+    final filled = [for (final o in (dl?['orders'] as List? ?? const [])) if (o is Map) o];
+    final book = await showModalBottomSheet<bool>(
       context: context,
       builder: (_) => SafeArea(child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
@@ -124,12 +195,26 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
             const SizedBox(height: 12),
             Text('${foDistance(a['distance_m'])} from the shop · allowed ${foDistance(a['allowed_m'])}', style: AppUi.body),
             if (flags.isNotEmpty) ...[const SizedBox(height: 10), FoFlagChips(flags)],
+            if (dl != null) ...[
+              const SizedBox(height: 10),
+              Text('Delivery ${dl['code'] ?? ''}${dl['total'] != null ? ' · total ${money(dl['total'], dl['currency'])}' : ''}',
+                  style: AppUi.body.copyWith(fontWeight: FontWeight.w700)),
+              if (dl['overBalance'] == true)
+                Text('Delivered more than the stock held — flagged for the office.', style: AppUi.caption.copyWith(color: AppColors.warning)),
+              for (final o in filled) Text('${o['code'] ?? ''}: ${foOrderStatus('${o['status'] ?? ''}')}', style: AppUi.caption),
+            ],
           ],
           const SizedBox(height: 16),
-          AppButton(label: 'Done', onPressed: () => Navigator.pop(context)),
+          if (_ordersOn) ...[
+            AppButton(label: 'Book an order', icon: Icons.receipt_long_rounded, kind: AppButtonKind.secondary,
+                onPressed: () => Navigator.pop(context, true)),
+            const SizedBox(height: 8),
+          ],
+          AppButton(label: 'Done', onPressed: () => Navigator.pop(context, false)),
         ]),
       )),
     );
+    return book == true;
   }
 
   Future<void> _outside(String message) async {
@@ -201,8 +286,87 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
           TextField(controller: _remarks, maxLength: 2000, minLines: 2, maxLines: 5,
               decoration: fieldDecoration('Remarks (optional)', hint: 'e.g. stock checked, display arranged')),
         ]),
+        if (_stockOn) ..._deliveryUi(),
         if (_error != null && _fix != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _error!),
       ],
+    );
+  }
+
+  List<Widget> _deliveryUi() {
+    final orderLines = [
+      for (final o in _openOrders)
+        for (final l in (o['lines'] as List? ?? const [])) if (l is Map) (o, l),
+    ];
+    return [
+      AppTabs(labels: const ['Only visit', 'Stock delivery'], index: _delivery ? 1 : 0,
+          onChanged: (i) { setState(() => _delivery = i == 1); _recheck(); }),
+      if (_delivery) ...[
+        if (orderLines.isNotEmpty)
+          SectionCard(title: 'Open orders of this shop', trailing: Text('${_openOrders.length}', style: AppUi.caption), children: [
+            Text('Fill these first. The order price is used.', style: AppUi.caption),
+            for (final (o, l) in orderLines) _orderLineRow(o, l),
+          ]),
+        SectionCard(title: 'Products delivered', trailing: TextButton.icon(
+            onPressed: () async {
+              final l = await foPickLine(context);
+              if (l != null) { setState(() => _lines.add(l)); _recheck(); }
+            },
+            icon: const Icon(Icons.add_rounded), label: const Text('Add')), children: [
+          FoLineList(
+            lines: _lines,
+            shortfall: _short,
+            onEdit: (i) async {
+              final l = _lines[i];
+              final units = _units[l.productId] ?? await WfFoStock.savedUnits(l.productId);
+              final maxD = await WfFoStock.savedMaxDiscount();
+              if (!mounted) return;
+              final n = await foEditLine(context, productId: l.productId, productName: l.productName,
+                  units: units.isEmpty ? [l.unit] : units, current: l, maxDiscount: maxD,
+                  orderLineId: l.orderLineId, openBase: l.openBase);
+              if (n != null) { setState(() => _lines[i] = n); _recheck(); }
+            },
+            onRemove: (i) { setState(() => _lines.removeAt(i)); _recheck(); },
+          ),
+          TextField(controller: _receiver, maxLength: 120, decoration: fieldDecoration('Received by (optional)')),
+          TextField(controller: _dNote, maxLength: 500, minLines: 1, maxLines: 3, decoration: fieldDecoration('Delivery note (optional)')),
+          if (_short.isNotEmpty) ...[
+            const AppInfoBanner(icon: Icons.warning_amber_rounded, tone: InfoTone.warning,
+                message: 'This is more than the stock on record for you. It will be flagged for the office.'),
+            const SizedBox(height: 8),
+            TextField(controller: _overReason, maxLength: 300, minLines: 1, maxLines: 3,
+                decoration: fieldDecoration('Reason (required)', hint: 'e.g. stock received today, not yet on the phone')),
+          ],
+        ]),
+      ],
+    ];
+  }
+
+  Widget _orderLineRow(Map o, Map l) {
+    final olId = '${l['orderLineId']}';
+    final pid = '${l['productId']}';
+    final units = _units[pid] ?? [FoUnit(null, '${l['baseUnit'] ?? ''}', 1),
+      if (l['unitId'] != null) FoUnit('${l['unitId']}', '${l['unitName'] ?? ''}', FoQty.parse(l['unitSize']) ?? 1)];
+    final open = FoQty.parse(l['openBase']) ?? 0;
+    final picked = _lines.where((x) => x.orderLineId == olId).firstOrNull;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${l['productName'] ?? ''}', style: AppUi.body.copyWith(fontWeight: FontWeight.w600)),
+          Text('${o['code'] ?? ''} · open ${foQty(open, '${l['baseUnit'] ?? ''}', units)}'
+              '${picked == null ? '' : ' · filling ${FoQty.text(picked.qty)} ${picked.unit.name}'}', style: AppUi.caption),
+        ])),
+        TextButton(
+          onPressed: () async {
+            final n = await foEditLine(context, productId: pid, productName: '${l['productName'] ?? ''}', units: units,
+                current: picked, orderLineId: olId, openBase: open);
+            if (n == null) return;
+            setState(() { _lines.removeWhere((x) => x.orderLineId == olId); _lines.add(n); });
+            _recheck();
+          },
+          child: Text(picked == null ? 'Fill' : 'Change'),
+        ),
+      ]),
     );
   }
 }
