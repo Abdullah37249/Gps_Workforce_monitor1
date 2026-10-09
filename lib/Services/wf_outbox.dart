@@ -45,6 +45,7 @@ import 'interval_selfie_service.dart';
 import 'power_off_service.dart';
 import 'selfie_notification_policy_service.dart';
 import 'wf_api.dart';
+import 'wf_sync_scheduler.dart';
 import 'wf_refused.dart';
 import 'logout_api_service.dart';
 import 'wf_auth.dart';
@@ -262,12 +263,12 @@ class WfOutbox {
 
   // ── background sender ─────────────────────────────────────────────────────
 
-  static Timer? _timer;
   static StreamSubscription? _net;
   static bool _sending = false;
 
   static void startSender() {
-    _timer ??= Timer.periodic(const Duration(minutes: 2), (_) => unawaited(sendStores()));
+    // v10.10 (audit week 3): the shared scheduler replaces the 2-min timer
+    WfSyncScheduler.register('outbox', WfSyncOrder.outbox, sendStores);
     _net ??= Connectivity().onConnectivityChanged.listen((r) {
       if (r.any((x) => x != ConnectivityResult.none)) unawaited(sendStores());
     });

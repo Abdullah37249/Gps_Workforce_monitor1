@@ -1,9 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// Shows live GPS accuracy while clocked in.
+/// Shows GPS accuracy while clocked in.
 /// Returns [SizedBox.shrink] when not clocked in — zero overhead.
+///
+/// v10.10 (audit P1, battery): no GPS request of its own. It used to run a second high-accuracy
+/// position stream (distanceFilter 0, a rebuild on every fix) next to the tracker. It now reads the
+/// tracker's last good fix (`wf_last_fix`, written by LocationBulkTracker) every [pollEvery] while
+/// it is on screen. The tracker itself is unchanged.
 class LocationAccuracyIndicator extends StatefulWidget {
   final bool isClockedIn;
 
@@ -11,6 +18,25 @@ class LocationAccuracyIndicator extends StatefulWidget {
     super.key,
     required this.isClockedIn,
   });
+
+  static const Duration pollEvery = Duration(seconds: 12);
+  /// A fix older than this is "waiting for GPS" (the tracker only stores fixes within its limit).
+  static const Duration staleAfter = Duration(minutes: 2);
+  static const String prefLastFix = 'wf_last_fix';
+
+  /// Pure: the accuracy (m) of the stored last fix, or null when missing, unreadable or stale.
+  static double? accuracyOf(String? raw, DateTime now) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final j = jsonDecode(raw) as Map;
+      final at = DateTime.fromMillisecondsSinceEpoch((j['atMs'] as num).toInt());
+      if (now.difference(at) > staleAfter) return null;
+      final acc = (j['acc'] as num?)?.toDouble();
+      return (acc == null || acc <= 0) ? null : acc;
+    } catch (_) {
+      return null;
+    }
+  }
 
   @override
   State<LocationAccuracyIndicator> createState() =>
@@ -21,7 +47,7 @@ class _LocationAccuracyIndicatorState extends State<LocationAccuracyIndicator>
     with SingleTickerProviderStateMixin {
 
   // ── State ───────────────────────────────────────────────────────────────────
-  StreamSubscription<Position>? _positionSub;
+  Timer? _poll;
   double? _accuracyMeters;
   bool _isAcquiring = true;
   bool _hasError    = false;
@@ -76,56 +102,37 @@ class _LocationAccuracyIndicatorState extends State<LocationAccuracyIndicator>
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // GPS STREAM
+  // LAST FIX (read only — the tracker owns GPS)
   // ══════════════════════════════════════════════════════════════════════════
 
   void _startTracking() {
-    _positionSub?.cancel();
-    if (mounted) {
-      setState(() {
-        _isAcquiring    = true;
-        _hasError       = false;
-        _accuracyMeters = null;
-      });
-    }
+    _poll?.cancel();
+    _read();
+    _poll = Timer.periodic(LocationAccuracyIndicator.pollEvery, (_) => _read());
+  }
 
+  Future<void> _read() async {
     try {
-      _positionSub = Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(
-          accuracy       : LocationAccuracy.high,
-          distanceFilter : 0,   // Update on every GPS fix (accuracy changes too)
-        ),
-      ).listen(
-            (Position pos) {
-          if (!mounted) return;
-          setState(() {
-            _accuracyMeters = pos.accuracy;
-            _isAcquiring    = false;
-            _hasError       = false;
-          });
-        },
-        onError: (_) {
-          if (!mounted) return;
-          setState(() {
-            _isAcquiring = false;
-            _hasError    = true;
-          });
-        },
-        cancelOnError: false,
-      );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();   // the tracker may write from the background isolate
+      final acc = LocationAccuracyIndicator.accuracyOf(
+          prefs.getString(LocationAccuracyIndicator.prefLastFix), DateTime.now());
+      final serviceOn = acc != null || await Geolocator.isLocationServiceEnabled();
+      if (!mounted) return;
+      if (acc == _accuracyMeters && _hasError == !serviceOn && _isAcquiring == (acc == null && serviceOn)) return;
+      setState(() {
+        _accuracyMeters = acc;
+        _hasError       = !serviceOn;
+        _isAcquiring    = acc == null && serviceOn;
+      });
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _isAcquiring = false;
-          _hasError    = true;
-        });
-      }
+      // keep the last state
     }
   }
 
   void _stopTracking() {
-    _positionSub?.cancel();
-    _positionSub = null;
+    _poll?.cancel();
+    _poll = null;
   }
 
   // ══════════════════════════════════════════════════════════════════════════

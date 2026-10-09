@@ -29,6 +29,8 @@ import '../../Services/location_accuracy_indicator_service.dart';
 import '../../Services/selfie_notification_policy_service.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_shift_clock.dart';
+import '../../Services/wf_sync_scheduler.dart';
+import '../../Services/wf_policy.dart';
 import '../../Services/interval_selfie_service.dart';
 import '../../Services/sync_report_service.dart';
 import '../../ViewModels/attendance_out_view_model.dart';
@@ -46,6 +48,8 @@ import 'package:battery_plus/battery_plus.dart'; // ✅ Battery monitoring
 import '../../Services/time_sync_service.dart';  // ✅ Server Time Sync
 import '../../Services/gps_fraud_detection_service.dart';
 import '../../ui/app_toast.dart';
+import '../../ui/app_feedback.dart';
+import '../../ui/app_strings.dart';
 import '../../Services/wf_fresh_fix.dart';
 import 'clock_out_progress.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart' show FlutterForegroundTask;
@@ -88,7 +92,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   Timer? _shiftEndClockOutTimer; // ✅ NEW: Shift end auto clock-out
   Timer? _permissionCheckTimer;
   Timer? _localBackupTimer;
-  Timer? _autoSyncTimer;
   Timer? _distanceUpdateTimer;
   Worker? _fcmRefreshWorker; // ✅ FCM: reacts to backend-data-changed refreshes
   Timer? _autoLogoutTimer;
@@ -152,8 +155,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     // v10.10 (found on a Samsung A17): when not clocked in the card shows the current time and the
     // shift ring — refreshed here, since the per-second tick only runs during a shift (H11)
+    _refreshCardShiftInfo(force: true);
     _wallClockTimer = Timer.periodic(const Duration(seconds: 20), (_) async {
       if (!mounted) return;
+      _refreshCardShiftInfo();
       if (!attendanceViewModel.isClockedIn.value) { setState(() {}); return; }
       final p = await SharedPreferences.getInstance();
       final b = p.getBool('isOnBreak') ?? false;
@@ -192,7 +197,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _wallClockTimer?.cancel();
     _localBackupTimer?.cancel();
-    _autoSyncTimer?.cancel();
+    WfSyncScheduler.unregister('home-card');
     _connectivitySubscription?.cancel();
     _distanceUpdateTimer?.cancel();
     _shiftEndClockOutTimer?.cancel(); // ✅ NEW: Shift end auto clock-out
@@ -1279,7 +1284,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       }
     });
 
-    _autoSyncTimer = Timer.periodic(const Duration(minutes: 2), (timer) {
+    // v10.10 (audit week 3): the shared scheduler replaces this card's 2-min timer
+    WfSyncScheduler.register('home-card', WfSyncOrder.homeCard, () async {
+      if (!mounted) return;
       if (!_isSyncing) _checkConnectivityAndSync();
       // ✅ NEW: always attempt a bulk drain, even when already online.
       // _checkConnectivityAndSync only syncs on an offline→online EDGE; this
@@ -2482,7 +2489,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           }
           _preflightAccuracy = fix!.accuracy;
           final a = fix!.accuracy;
-          if (a > 150) return CheckOutcome.warn('±${a.toStringAsFixed(0)} m — weak signal');
+          // v10.10 (week 3): the company's GPS rule (/config.gpsRules.maxAccuracyM), else 150 m.
+          // Still a warning here — the server rechecks the punch with the reported accuracy.
+          final maxAcc = WfPolicy.intAt(WfPolicy.snapshot, const ['gpsRules', 'maxAccuracyM'], 150, min: 5, max: 5000);
+          if (a > maxAcc) return CheckOutcome.warn('±${a.toStringAsFixed(0)} m — weak signal (limit $maxAcc m)');
           return CheckOutcome.pass('±${a.toStringAsFixed(0)} m');
         },
       ),
@@ -2492,8 +2502,13 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           if (fix?.isMocked == true) {
             // Same table as during tracking (FakeGpsLog → fake-GPS endpoint).
             unawaited(FakeGpsLog.checkAndReport(fix!));
-            return const CheckOutcome.fail('Mock location detected',
-                'Disable "Mock location app" in Developer Options / uninstall the fake-GPS app.');
+            // v10.10 (week 3): the company's rule /config.gpsRules.mockLocation — refuse (no
+            // clock-in) or flag (allowed; the punch carries the mock flag and the server flags it)
+            if (WfPolicy.mockLocationOf(WfPolicy.snapshot) == 'refuse') {
+              return const CheckOutcome.fail('Mock location detected',
+                  'Disable "Mock location app" in Developer Options / uninstall the fake-GPS app.');
+            }
+            return const CheckOutcome.warn('Mock location detected — your company will see this clock-in flagged');
           }
           final r = await GpsFraudDetectionService.runChecks(accuracyMeters: _preflightAccuracy);
           if (r.fraudLevel == 'FAKE_GPS') {
@@ -2966,6 +2981,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       _closeLoading();
 
       startShiftForegroundTask(); // "Shift Active" notification for this shift only
+      AppFeedback.play(FeedbackKind.success);   // v10.10 (feel)
       AppToast.getSnackbar(
         'Clocked in',
         isGeoFencingRequired
@@ -3020,7 +3036,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       }
       AppToast.getSnackbar(
         'Error',
-        'Failed to clock in: ${e.toString()}',
+        'Failed to clock in. ${AppErrors.friendly(e)}',
         backgroundColor: Colors.red,
         colorText: Colors.white,
       );
@@ -3361,6 +3377,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       progress.start(ClockOutStep.finalCheck);
       final stillTracking = (await FlutterForegroundTask.isRunningService) || (prefs.getBool('isClockedIn') ?? false);
       stillTracking ? progress.fail(ClockOutStep.finalCheck) : progress.done(ClockOutStep.finalCheck);
+      AppFeedback.play(confirmed ? FeedbackKind.success : FeedbackKind.warning);   // v10.10 (feel)
       await progress.finish(confirmed
           ? 'Clocked out — confirmed by the server'
           : 'Clocked out — saved on this phone. It will be sent by itself.');
@@ -3553,22 +3570,34 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
   static const Color _ccGreen = Color(0xFF3DAF93);  // live green (GPS indicator tone)
 
-  void _refreshCardShiftInfo() {
+  /// v10.10 (audit week 3): geofencing flag and the chosen site's name, read here instead of
+  /// two FutureBuilder(SharedPreferences) in build() (a new future on every rebuild).
+  bool _cardGeoFencing = true;
+  String _cardSiteName = '';
+
+  /// Reads the card's display values from prefs (never from build()): at start, on the card's
+  /// 20-s tick and after a site is picked. [force] skips the 30-s throttle.
+  void _refreshCardShiftInfo({bool force = false}) {
     final last = _cardShiftLoadedAt;
-    if (last != null && DateTime.now().difference(last).inSeconds < 30) return;
+    if (!force && last != null && DateTime.now().difference(last).inSeconds < 30) return;
     _cardShiftLoadedAt = DateTime.now();
     SharedPreferences.getInstance().then((p) {
       final s = (p.getString('cached_entry_time') ?? '').trim();
       final e = (p.getString('cached_end_time') ?? '').trim();
       final ot = (p.getString('cached_overtime') ?? 'no').toLowerCase().trim();
       final otEnd = DateTime.tryParse(p.getString('overtime_session_end_time') ?? '');
+      final geo = (p.getString('geoFencing') ?? 'yes').toLowerCase().trim() != 'no';
+      final site = p.getString('selected_location_name') ?? '';
       if (!mounted ||
-          (s == _cardShiftStart && e == _cardShiftEnd && ot == _cardOvertime && otEnd == _cardOtEnd)) return;
+          (s == _cardShiftStart && e == _cardShiftEnd && ot == _cardOvertime && otEnd == _cardOtEnd &&
+              geo == _cardGeoFencing && site == _cardSiteName)) return;
       setState(() {
         _cardShiftStart = s;
         _cardShiftEnd = e;
         _cardOvertime = ot;
         _cardOtEnd = otEnd;
+        _cardGeoFencing = geo;
+        _cardSiteName = site;
       });
     });
   }
@@ -3599,7 +3628,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    _refreshCardShiftInfo();
     return Obx(() {
       final isClockedIn = attendanceViewModel.isClockedIn.value;
 
@@ -3874,12 +3902,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                   const SizedBox(height: 10),
 
                   // ══ LOCATION SELECTOR (geofencing only) ═════════════
-                  FutureBuilder<SharedPreferences>(
-                    future: SharedPreferences.getInstance(),
-                    builder: (context, prefsSnap) {
-                      final geoFlag = (prefsSnap.data?.getString('geoFencing') ??
-                          'yes').toLowerCase().trim();
-                      if (geoFlag == 'no') return const SizedBox.shrink();
+                  Builder(
+                    builder: (context) {
+                      if (!_cardGeoFencing) return const SizedBox.shrink();
 
                       return Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
@@ -3916,14 +3941,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                     'selected_shape_type', shapeT);
                               else
                                 await prefs.remove('selected_shape_type');
-                              if (mounted) setState(() {});
+                              _refreshCardShiftInfo(force: true);
                             }
                           },
-                          child: FutureBuilder<SharedPreferences>(
-                            future: SharedPreferences.getInstance(),
-                            builder: (context, snap) {
-                              final name = snap.data?.getString(
-                                  'selected_location_name') ?? '';
+                          child: Builder(
+                            builder: (context) {
+                              final name = _cardSiteName;
                               final hasLocation = name.isNotEmpty;
                               return Container(
                                 width: double.infinity,

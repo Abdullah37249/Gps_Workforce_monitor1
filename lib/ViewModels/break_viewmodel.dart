@@ -1,3 +1,5 @@
+import '../ui/app_strings.dart';
+import '../ui/app_feedback.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
 import '../Services/wf_shift_clock.dart';
@@ -644,8 +646,8 @@ class BreakViewModel extends GetxController {
 
     if (!isClockedIn) {
       AppToast.getSnackbar(
-        '⛔ Clock-In Required',
-        'You must clock in before starting a break.',
+        AppStrings.clockInRequiredTitle,
+        AppStrings.clockInRequiredBody,
         snackPosition: SnackPosition.TOP,
         duration: const Duration(seconds: 4),
         backgroundColor: const Color(0xFFB42318).withOpacity(0.93),
@@ -695,9 +697,10 @@ class BreakViewModel extends GetxController {
       // 🔔 NEW: schedule break-end notification — fires even when app is killed
       await _scheduleBreakEndNotification();
 
+      AppFeedback.play(FeedbackKind.selection);   // v10.10 (feel)
       AppToast.getSnackbar(
-        autoTriggered ? 'Break Shuru (Auto) ☕' : 'Break Shuru ☕',
-        'Waqt: ${record.startTime}',
+        autoTriggered ? 'Break started (automatic)' : 'Break started',
+        'Started at ${record.startTime}',
         backgroundColor: Colors.orange.shade100,
         colorText: Colors.orange.shade800,
         duration: const Duration(seconds: 3),
@@ -707,7 +710,7 @@ class BreakViewModel extends GetxController {
     } catch (e) {
       AppToast.getSnackbar(
         'Error',
-        'Break start nahi ho saki: $e',
+        '${AppStrings.breakStartFailed} ${AppErrors.friendly(e)}',
         backgroundColor: Colors.red.shade100,
         colorText: Colors.red.shade800,
       );
@@ -725,8 +728,8 @@ class BreakViewModel extends GetxController {
     String message;
 
     if (sb == null) {
-      title = 'Break ⛔';
-      message = ' Its not break time yet. Please wait for your scheduled break.';
+      title = AppStrings.breakNotAllowedTitle;
+      message = AppStrings.breakNoSchedule;
     } else {
       final start = _parseTime(sb.breakStart);
       final end = _parseTime(sb.breakEnd);
@@ -737,11 +740,11 @@ class BreakViewModel extends GetxController {
 
       final ws = _winStart;
       if (ws != null ? DateTime.now().isBefore(ws) : nowMins < startMins) {
-        title = 'Break Abhi Allowed Nahi ⛔';
-        message = 'Aap ki break ka waqt:\n$startFmt  ➜  $endFmt\n\nAbhi break nahi ho sakti.';
+        title = AppStrings.breakNotAllowedTitle;
+        message = AppStrings.breakTooEarly(startFmt, endFmt);
       } else {
-        title = 'Break Time Guzar Gaya ⛔';
-        message = 'Aap ki break ka waqt tha:\n$startFmt  ➜  $endFmt\n\nAb break nahi ho sakti.';
+        title = AppStrings.breakNotAllowedTitle;
+        message = AppStrings.breakTooLate(startFmt, endFmt);
       }
     }
 
@@ -785,8 +788,9 @@ class BreakViewModel extends GetxController {
       breakElapsed.value = '00:00';
       await _saveStateLocally();
 
+      AppFeedback.play(FeedbackKind.selection);   // v10.10 (feel)
       AppToast.getSnackbar(
-        'Break Khatam ✅',
+        AppStrings.breakEndedTitle,
         'Duration: ${record.durationMinutes} minutes',
         backgroundColor: Colors.green.shade100,
         colorText: Colors.green.shade800,
@@ -797,7 +801,7 @@ class BreakViewModel extends GetxController {
     } catch (e) {
       AppToast.getSnackbar(
         'Error',
-        'Break end nahi ho saki: $e',
+        '${AppStrings.breakEndFailed} ${AppErrors.friendly(e)}',
         backgroundColor: Colors.red.shade100,
         colorText: Colors.red.shade800,
       );

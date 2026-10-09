@@ -25,6 +25,7 @@ import 'location_view_model.dart';
 import '../Services/background_tracker.dart';
 
 import '../ui/app_toast.dart';
+import '../Services/wf_sync_scheduler.dart';
 import '../Services/wf_policy.dart';
 class AttendanceViewModel extends GetxController {
   final AttendanceRepository _repo = AttendanceRepository();
@@ -86,6 +87,7 @@ class AttendanceViewModel extends GetxController {
   void onClose() {
     _stopTimer();
     _periodicInSyncTimer?.cancel(); // ✅ FIX #7
+    WfSyncScheduler.unregister('attendance-in');
     super.onClose();
   }
 
@@ -97,10 +99,8 @@ class AttendanceViewModel extends GetxController {
   // ─────────────────────────────────────────────────────────────────────────
   void _startPeriodicInSyncTimer() {
     _periodicInSyncTimer?.cancel();
-    _periodicInSyncTimer = Timer.periodic(Duration(seconds: WfPolicy.syncIntervalSec), (_) { // v10.10: /config sync.intervalSec, else 2 min
-      _safeSyncUnpostedIn('periodic-5min');
-    });
-    debugPrint('⏱️ [VM] Attendance-IN periodic sync timer started (5 min)');
+    // v10.10 (audit week 3): one shared scheduler instead of a timer per owner
+    WfSyncScheduler.register('attendance-in', WfSyncOrder.clockIn, () => _safeSyncUnpostedIn('scheduler'));
   }
 
   Future<void> _safeSyncUnpostedIn(String reason) async {
@@ -990,16 +990,17 @@ class AttendanceViewModel extends GetxController {
     if (_clockInTime == null) return;
     _timer?.cancel();
 
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+    // v10.10 (audit week 3): once a minute (was every second). The home card's own 1-second
+    // ticker drives the clock text on screen; this one only keeps the saved total time current.
+    void tick() {
       final duration = DateTime.now().difference(_clockInTime!);
       String two(int n) => n.toString().padLeft(2, '0');
       elapsedTime.value =
       '${two(duration.inHours)}:${two(duration.inMinutes.remainder(60))}:${two(duration.inSeconds.remainder(60))}';
-
-      if (duration.inSeconds % 60 == 0) {
-        _saveTotalTime(elapsedTime.value);
-      }
-    });
+      _saveTotalTime(elapsedTime.value);
+    }
+    tick();
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) => tick());
 
     debugPrint('✅ [VM] Timer started');
   }

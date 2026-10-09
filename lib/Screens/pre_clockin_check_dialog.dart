@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../AppColors.dart';
 import '../ui/app_ui.dart' show AppButton, AppButtonKind;
 import '../ui/app_strings.dart';
+import '../ui/app_feedback.dart';
 
 /// Result of one validation step.
 enum CheckStatus { pass, warn, fail }
@@ -145,6 +146,7 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
 
     if (!mounted || gen != _generation) return;
     setState(() { _done = true; _running = false; });
+    if (!_allOk) AppFeedback.play(FeedbackKind.error);   // v10.10 (feel): clock-in blocked
 
     if (_allOk) {
       await Future.delayed(const Duration(milliseconds: 550));

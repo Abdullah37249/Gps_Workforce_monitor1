@@ -1,3 +1,4 @@
+import '../ui/app_strings.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -307,7 +308,7 @@ class ShortBreakViewModel extends GetxController {
 
     if (!isClockedIn) {
       AppToast.getSnackbar(
-        '⛔ Clock-In Required',
+        AppStrings.clockInRequiredTitle,
         'You must clock in before starting a break.',
         snackPosition: SnackPosition.BOTTOM,
         duration: const Duration(seconds: 4),

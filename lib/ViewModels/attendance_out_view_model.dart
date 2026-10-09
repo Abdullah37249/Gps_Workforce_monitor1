@@ -20,6 +20,7 @@ import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
 import '../Services/wf_fresh_fix.dart';
 import '../Services/wf_outbox.dart';
+import '../Services/wf_sync_scheduler.dart';
 import '../Services/wf_policy.dart';
 
 class AttendanceOutViewModel extends GetxController {
@@ -76,6 +77,7 @@ class AttendanceOutViewModel extends GetxController {
   @override
   void onClose() {
     _periodicSyncTimer?.cancel();
+    WfSyncScheduler.unregister('attendance-out');
     super.onClose();
   }
 
@@ -837,7 +839,8 @@ class AttendanceOutViewModel extends GetxController {
   // ─────────────────────────────────────────────────────────────────────────
 
   void _startPeriodicSyncTimer() {
-    _periodicSyncTimer = Timer.periodic(Duration(seconds: WfPolicy.syncIntervalSec), (_) async { // v10.10: /config sync.intervalSec, else 2 min
+    // v10.10 (audit week 3): one shared scheduler instead of a timer per owner
+    WfSyncScheduler.register('attendance-out', WfSyncOrder.clockOut, () async {
       try {
         final unposted = await _repo.getUnposted();
         if (unposted.isEmpty) return;
