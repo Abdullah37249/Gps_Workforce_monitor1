@@ -546,6 +546,8 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
             Text(foWhen(offline == null ? m['created_at'] : m['recorded_at']), style: AppUi.caption.copyWith(fontSize: 11)),
             if (offline != null)   // v10.10: recorded_at > 60 s before created_at
               Text('written offline at ${foWhen(m['recorded_at'])}', style: AppUi.caption.copyWith(fontSize: 11, fontStyle: FontStyle.italic)),
+            if (hdMessageVia(m) != null)   // HD 4: support e-mail and automation rules
+              Text(hdMessageVia(m)!, style: AppUi.caption.copyWith(fontSize: 11, fontStyle: FontStyle.italic)),
           ]),
         ),
       ),
@@ -765,4 +767,16 @@ class _PassSheetState extends State<_PassSheet> {
       ])),
     );
   }
+}
+
+/// HD 4: where a message came from / how it reached the customer (null = nothing to add).
+String? hdMessageVia(Map m) {
+  final via = '${m['via'] ?? ''}';
+  final mail = '${m['email_status'] ?? ''}';
+  if (via == 'email') return 'by e-mail';
+  if (via == 'automation') return 'by an automation rule';
+  if (mail == 'sent') return 'e-mailed to the customer';
+  if (mail == 'queued') return 'being e-mailed to the customer';
+  if (mail == 'failed') return 'e-mail to the customer failed';
+  return null;
 }
