@@ -1,3 +1,4 @@
+import 'wf_refused.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 // battery_sync.dart
 // Complete battery mode tracking: detect → save locally → sync in background
@@ -97,7 +98,15 @@ class BatteryEventsApiService {
       debugPrint('📡 [BatteryApi] Response status=${response.statusCode}');
       debugPrint('📡 [BatteryApi] Response body=${response.body}');
 
-      final ok = response.statusCode == 200 || response.statusCode == 201;
+      // v10.10 (run 1 S7): 2xx sent; hold / later kept; any other refusal listed and dropped
+      // (true = done with the row, so it stops waiting).
+      final out = WfApi.outcomeOf(response.statusCode, response.body);
+      if (out == 'refused') {
+        await WfRefused.add(stream: 'Battery', what: '$batteryMode $eventTime',
+            status: response.statusCode, code: WfApi.codeOf(response.body), message: WfApi.messageOf(response.body));
+        return true;
+      }
+      final ok = out == 'sent';
       if (ok) {
         debugPrint('✅ [BatteryApi] POST accepted by server');
       } else {

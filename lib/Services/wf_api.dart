@@ -343,6 +343,14 @@ class WfApi {
   static bool isHold(int status, [String code = '']) =>
       isLater(status) || ((status == 403 || status == 409) && holdCodes.contains(code));
 
+  /// v10.10 (run 1 S7): one rule for a queue's answer — 'sent' (any 2xx), 'keep' (hold / try
+  /// later, see [isHold]) or 'refused' (any other answer: list it in WfRefused and drop it).
+  static String outcomeOf(int status, [String body = '']) {
+    if (status >= 200 && status < 300) return 'sent';
+    if (isHold(status, codeOf(body))) return 'keep';
+    return 'refused';
+  }
+
   /// The error code of an answer body ('' when none).
   static String codeOf(String body) {
     try {

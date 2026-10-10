@@ -7,12 +7,10 @@ import '../AppColors.dart';
 // lib/Widgets/sync_status_card_screen.dart
 
 import 'dart:async';
-import 'dart:convert';
 import '../ui/app_date_fmt.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Database/db_helper.dart';
 import '../Services/attendance_sync_service.dart';
@@ -127,8 +125,6 @@ class SyncController extends GetxController {
   }
 
   // ── Pending items: read from SharedPreferences cache ──────────────────────
-  // SQLite ke bajaye SharedPreferences se read karte hain kyunki
-  // Customer/Visit/Followup ViewModels SharedPreferences use karte hain.
   void _startPendingCheck() {
     _refreshPending();
     // v10.10: the header pill and the Sync dialog showed different "verified" times; refresh
@@ -139,32 +135,11 @@ class SyncController extends GetxController {
 
   Future<void> _refreshPending() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
       final counts = <String, int>{};
 
-      // Check Customers
-      final customersRaw = prefs.getString('gps_customers_v1');
-      if (customersRaw != null && customersRaw.isNotEmpty) {
-        final customers = jsonDecode(customersRaw) as List;
-        final unsynced = customers.where((c) => c['posted'] == false).length;
-        if (unsynced > 0) counts['Customers'] = unsynced;
-      }
-
-      // Check Visits
-      final visitsRaw = prefs.getString('gps_visits_v1');
-      if (visitsRaw != null && visitsRaw.isNotEmpty) {
-        final visits = jsonDecode(visitsRaw) as List;
-        final unsynced = visits.where((v) => v['posted'] == false).length;
-        if (unsynced > 0) counts['Visits'] = unsynced;
-      }
-
-      // Check Followups
-      final followupsRaw = prefs.getString('gps_followups_v1');
-      if (followupsRaw != null && followupsRaw.isNotEmpty) {
-        final followups = jsonDecode(followupsRaw) as List;
-        final unsynced = followups.where((f) => f['posted'] == false).length;
-        if (unsynced > 0) counts['Follow-ups'] = unsynced;
-      }
+      // v10.10 (run 1 S7): the old Customer/Visit/Follow-up prefs stores are no longer sent;
+      // they are cleared once instead of being counted as waiting forever.
+      await DBHelper.clearLegacyQueuesOnce();
 
       // Local SQLite queues (clock-in/out, GPS, selfie, battery, …)
       try {

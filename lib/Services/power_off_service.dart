@@ -1,3 +1,4 @@
+import 'wf_refused.dart';
 
 
 import 'wf_api.dart';
@@ -135,9 +136,16 @@ class PowerOffService {
           )
               .timeout(const Duration(seconds: 15));
 
-          if (response.statusCode == 200 || response.statusCode == 201) {
+          // v10.10 (run 1 S7): 2xx sent; hold / later kept; any other refusal listed and dropped.
+          final out = WfApi.outcomeOf(response.statusCode, response.body);
+          if (out == 'sent') {
             await db.markPowerOffEventSynced(id, syncedTime);
             debugPrint('[PowerOff] id=$id synced OK → HTTP ${response.statusCode}');
+          } else if (out == 'refused') {
+            await WfRefused.add(stream: 'Power off', what: 'event ${row['event_time']}',
+                status: response.statusCode, code: WfApi.codeOf(response.body), message: WfApi.messageOf(response.body));
+            await db.markPowerOffEventSynced(id, syncedTime);
+            debugPrint('[PowerOff] id=$id refused → HTTP ${response.statusCode}. Dropped.');
           } else {
             debugPrint('[PowerOff] id=$id server error → HTTP ${response.statusCode}. Will retry.');
           }

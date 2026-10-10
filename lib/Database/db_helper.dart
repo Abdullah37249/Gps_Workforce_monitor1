@@ -1215,6 +1215,28 @@ class DBHelper {
     }
   }
 
+  /// v10.10 (run 1 S7): prefs keys of old stores that nothing writes or sends any more.
+  static const List<String> legacyPrefQueues = ['gps_customers_v1', 'gps_visits_v1', 'gps_followups_v1'];
+  static const String legacyClearedFlag = 'legacy_queues_cleared_v1';
+
+  /// v10.10 (run 1 S7): the old Customer/Visit/Follow-up prefs stores and the unsent rows of the
+  /// `location` / `leave_application` tables were counted as "waiting" forever although nothing
+  /// sends them any more. They are cleared once per install (flag [legacyClearedFlag]).
+  static Future<void> clearLegacyQueuesOnce() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(legacyClearedFlag) == true) return;
+      for (final k in legacyPrefQueues) {
+        await prefs.remove(k);
+      }
+      final db = await DBHelper().database;
+      for (final t in [locationTable, leaveTable]) {
+        try { await db.delete(t, where: 'posted = 0'); } catch (_) {}
+      }
+      await prefs.setBool(legacyClearedFlag, true);
+    } catch (_) {}
+  }
+
   Future<Map<String, int>> getUnpostedCountsFromDB() async {
     final db = await database;
     final Map<String, int> counts = {};
@@ -1257,8 +1279,8 @@ class DBHelper {
 
     final clockIn  = await countPosted(attendanceTable);
     final clockOut = await countPosted(attendanceOutTable);
-    final location = await countPosted(locationTable);
-    final leave    = await countPosted(leaveTable);
+    // v10.10 (run 1 S7): `location` and `leave_application` are no longer counted — nothing
+    // writes or sends them any more (see [clearLegacyQueuesOnce]).
     final gpsTrack = await countPosted(locationTrackingTable);
     final selfie   = await countPosted(selfieLogTable);
     final fakeGps  = await countPosted(fakeGpsTable);
@@ -1267,8 +1289,6 @@ class DBHelper {
 
     if (clockIn  > 0) counts['Clock In']  = clockIn;
     if (clockOut > 0) counts['Clock Out'] = clockOut;
-    if (location > 0) counts['Location']  = location;
-    if (leave    > 0) counts['Leave']     = leave;
     if (gpsTrack > 0) counts['GPS Track'] = gpsTrack;
     if (selfie   > 0) counts['Selfie']    = selfie;
     if (fakeGps  > 0) counts['Fake GPS']  = fakeGps;

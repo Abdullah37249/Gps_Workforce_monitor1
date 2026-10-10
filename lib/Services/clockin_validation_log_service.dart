@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../Database/db_helper.dart';
 import 'session_beacon_service.dart';
 import 'wf_outbox.dart';
+import 'wf_refused.dart';
 import 'wf_server.dart';
 
 /// Posts every FAILED (and optionally warned) pre-clock-in check to the
@@ -80,9 +81,17 @@ class ClockInValidationLogService {
           headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
           body: jsonEncode(body))
           .timeout(const Duration(seconds: 12));
-      final ok = resp.statusCode == 200;
-      if (!ok) debugPrint('⚠️ [ValidationLog] ${resp.statusCode} ${resp.body}');
-      return ok;
+      // v10.10 (run 1 S7): any 2xx is sent; a final refusal is listed and dropped (it would
+      // otherwise wait forever); only a hold / try-later answer keeps it.
+      final out = WfApi.outcomeOf(resp.statusCode, resp.body);
+      if (out == 'refused') {
+        debugPrint('⚠️ [ValidationLog] refused ${resp.statusCode} ${resp.body}');
+        await WfRefused.add(stream: 'Clock-in checks', what: body['check_id'] ?? 'check',
+            status: resp.statusCode, code: WfApi.codeOf(resp.body), message: WfApi.messageOf(resp.body));
+        return true;
+      }
+      if (out == 'keep') debugPrint('⚠️ [ValidationLog] kept ${resp.statusCode}');
+      return out == 'sent';
     } catch (e) {
       debugPrint('⚠️ [ValidationLog] $e');
       return false;
