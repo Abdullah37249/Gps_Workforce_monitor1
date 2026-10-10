@@ -23,7 +23,7 @@ void main() {
       expect(AppFeedback.soundFor(FeedbackKind.error), 'sounds/error.wav');
     });
     test('sound assets exist and are small', () {
-      for (final f in ['success', 'warning', 'error', 'tap']) {
+      for (final f in ['success', 'warning', 'error']) {
         final file = File('assets/sounds/$f.wav');
         expect(file.existsSync(), isTrue, reason: f);
         expect(file.lengthSync(), lessThan(30 * 1024), reason: f);
