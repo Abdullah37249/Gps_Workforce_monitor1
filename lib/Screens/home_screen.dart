@@ -14,6 +14,7 @@ import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../Services/background_tracker.dart' show shiftServiceShouldStop;
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../Services/interval_selfie_service.dart';
@@ -1080,7 +1081,9 @@ class MyTaskHandler extends TaskHandler {
     unawaited(LocationBulkTracker.instance.backgroundTick());
     // v10.10: an automatic clock-out made by the native service goes to the server now, not at
     // the next app open (the server never closes a session by itself)
-    unawaited(WfNativeClockOut.flushInBackground());
+    // v10.12 (Pixel shift-end): once clocked out (a native automatic clock-out) and that
+    // clock-out is sent, the service stops itself — it kept "tracking" after the shift end.
+    unawaited(_flushAndStopIfClockedOut());
     unawaited(WfNativeClockOut.sendLocationOnIfBack());
     // v10.10 (server test): native events (POWER_ON, LOCATION_OFF, AIRPLANE …) and the power-off
     // record were sent only when the app was opened — the service now sends them about once a minute
@@ -1092,6 +1095,16 @@ class MyTaskHandler extends TaskHandler {
   }
 
   DateTime _lastDrain = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<void> _flushAndStopIfClockedOut() async {
+    try {
+      final sent = await WfNativeClockOut.flushInBackground();
+      if (!sent) return;
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      if (shiftServiceShouldStop(p)) await FlutterForegroundTask.stopService();
+    } catch (_) {}
+  }
 
   @override
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}

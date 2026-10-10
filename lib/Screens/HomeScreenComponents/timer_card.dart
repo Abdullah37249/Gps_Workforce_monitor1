@@ -330,25 +330,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         AndroidFlutterLocalNotificationsPlugin>()
         ?.createNotificationChannel(urgentChannel);
 
-    // ✅ NEW: Dedicated Shift End alarm channel — device alarm sound + 1-min vibration
-    const AndroidNotificationChannel shiftEndAlarmChannel = AndroidNotificationChannel(
-      'shift_end_alarm_channel',
-      'Shift End Alarm',
-      description: 'Full device alarm sound and vibration for shift end auto clockout',
-      importance: Importance.max,
-      enableVibration: true,
-      playSound: true,
-      enableLights: true,
-      ledColor: Colors.red,
-      // Uses the device default alarm sound URI — same as Android RingtoneManager.TYPE_ALARM
-      sound: UriAndroidNotificationSound(
-          'content://settings/system/alarm_alert'),
-    );
-
-    await flutterLocalNotificationsPlugin
-        .resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>()
-        ?.createNotificationChannel(shiftEndAlarmChannel);
+    // v10.12 (Pixel shift-end): the shift-end alarm channel is created by the native service
+    // (LocationMonitorService, 'shift_end_alarm_channel_v2', USAGE_ALARM). The old Flutter
+    // channel 'shift_end_alarm_channel' had notification audio attributes, and a channel cannot
+    // be changed once created — creating the v2 id here could freeze it without the alarm usage.
   }
 
   Future<void> _showUrgentNotification({
@@ -418,9 +403,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     final vibPattern = Int64List.fromList([0, 60000]);
 
     final AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
-      'shift_end_alarm_channel',
+      // v10.12 (Pixel shift-end): the native alarm channel (alarm sound at alarm volume)
+      'shift_end_alarm_channel_v2',
       'Shift End Alarm',
       channelDescription: 'Full device alarm for shift end auto clockout',
+      audioAttributesUsage: AudioAttributesUsage.alarm,
       importance: Importance.max,
       priority: Priority.high,
       enableVibration: true,
@@ -553,6 +540,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // and notification 9999 stays stuck in the tray permanently.
       await _clearCriticalEventData();
       await prefs.remove('bg_clockout_payload');
+      // v10.12 (Pixel shift-end): an automatic clock-out made by the native service ends
+      // tracking here too — the "Shift Active" service, live feed and break flags stayed on.
+      try { await markClockedOut(prefs); } catch (_) {}
       // ✅ FIX: Dismiss the Kotlin-side auto-clockout notification (hardcoded ID 9999
       // in LocationMonitorService.showCriticalNotification). Without this, the
       // notification stays in the tray even after the event is fully processed,

@@ -868,7 +868,7 @@ class LocationMonitorService : Service() {
         updateNotification("⚠️ AUTO CLOCKOUT: $reason", true)
 
         // ✅ NEW: Shift end pe selfie notification — foreground, background, aur app-killed teeno cases
-        if (reason == "System Clockout - Shift End") {
+        if (isShiftEndReason(reason)) {   // v10.12 (Pixel shift-end): both reason texts
             android.util.Log.d("LocationMonitor", "📸 [SELFIE NOTIF] Shift ended — sending selfie reminder notification")
             showSelfieReminderNotification()
             // Grace time ke baad bhi remind karo — SharedPrefs se policy padhte hain
@@ -1479,16 +1479,19 @@ class LocationMonitorService : Service() {
 
     private fun showCriticalNotification(reason: String, time: String) {
         // ✅ NEW: Shift End uses dedicated alarm channel; all others use urgent channel
-        val isShiftEnd = (reason == "System Clockout - Shift End")
+        // v10.12 (Pixel shift-end): the app writes "System Clock out - On Shift end"
+        // (WfShiftClock.shiftEndReason), never the exact old text — the shift end went to the
+        // urgent channel (default short beep) and the 60 s vibration never ran.
+        val isShiftEnd = isShiftEndReason(reason)
         val channelId  = if (isShiftEnd) SHIFT_END_CHANNEL_ID else URGENT_CHANNEL_ID
 
-        val title = when (reason) {
-            "System Clockout - Location Off"       -> "⚠️ LOCATION TURNED OFF"
-            "System Clockout - Permission Revoked" -> "⚠️ PERMISSION REVOKED"
-            "System Clockout - Midnight Time"      -> "⚠️ MIDNIGHT AUTO CLOCKOUT"
-            "System Clockout - Shift End"          -> "⏰ SHIFT END AUTO CLOCKOUT"
-            "System Clockout - Auto Time Off"      -> "⚠️ AUTOMATIC TIME DISABLED"  // ✅ NEW
-            else                                   -> "⚠️ AUTO CLOCKOUT"
+        val title = when {
+            reason == "System Clockout - Location Off"       -> "⚠️ LOCATION TURNED OFF"
+            reason == "System Clockout - Permission Revoked" -> "⚠️ PERMISSION REVOKED"
+            reason == "System Clockout - Midnight Time"      -> "⚠️ MIDNIGHT AUTO CLOCKOUT"
+            isShiftEnd                                       -> "⏰ SHIFT END AUTO CLOCKOUT"
+            reason == "System Clockout - Auto Time Off"      -> "⚠️ AUTOMATIC TIME DISABLED"  // ✅ NEW
+            else                                             -> "⚠️ AUTO CLOCKOUT"
         }
         val message = "Time: $time\nApp was closed - Event captured. Open app to sync."
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
@@ -1658,6 +1661,12 @@ class LocationMonitorService : Service() {
         } catch (e: Exception) {
             0L
         }
+    }
+
+    /** v10.12 (Pixel shift-end): the same test as WfApi.mapReason ("shift end" in any spelling). */
+    private fun isShiftEndReason(reason: String): Boolean {
+        val r = reason.lowercase(Locale.US)
+        return r.contains("shift end") || r.contains("shift_end")
     }
 
     /** The reason text the app maps to shift_end / stale_session (WfApi.mapReason). */

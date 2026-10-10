@@ -281,6 +281,16 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
 
                     "startMonitoring" -> {
                         try {
+                            // v10.12 (Pixel shift-end): no start while clocked out (and not on a break).
+                            // The card asks for it on every open; after an automatic clock-out the
+                            // clock-out then stops it at once (stopService before startForeground) →
+                            // "startForegroundService() did not then call startForeground()" crash.
+                            val sp = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                            if (!sp.getBoolean("flutter.isClockedIn", false) &&
+                                !sp.getBoolean("flutter.break_is_on_break", false)) {
+                                result.success(false)
+                                return@setMethodCallHandler
+                            }
                             val intent = Intent(this, LocationMonitorService::class.java)
                             startForegroundService(intent)
                             result.success(true)

@@ -47,6 +47,19 @@ Future<void> markClockedOut(SharedPreferences prefs) async {
   } catch (_) {}
 }
 
+/// v10.12 (Pixel shift-end): the "Shift Active" service is no longer needed — every clock flag
+/// that exists is off (the LocationBulkTracker rule: clocked in only if ALL say so) and no break
+/// runs. After a native automatic clock-out nothing in Dart stopped it while the app was closed.
+bool shiftServiceShouldStop(SharedPreferences prefs) {
+  final flags = [
+    for (final k in const ['flutter.isClockedIn', 'flutter.clockedIn', 'isClockedIn', 'clockedIn', 'prefIsClockedIn'])
+      if (prefs.get(k) is bool) prefs.getBool(k)!,
+  ];
+  final clockedIn = flags.isNotEmpty && flags.every((v) => v);
+  final onBreak = prefs.get('break_is_on_break') == true || prefs.get('isOnBreak') == true;
+  return !clockedIn && !onBreak;
+}
+
 /// Every break flag the screens and the native service read, cleared together.
 Future<void> clearBreakUiState(SharedPreferences prefs) async {
   for (final k in const ['break_is_on_break', 'break_active_record', 'isOnBreak', 'sb_session_active',

@@ -29,18 +29,19 @@ class WfNativeClockOut {
 
   static bool _busy = false;
 
-  static Future<void> flushInBackground() async {
-    if (_busy) return;
+  /// v10.12 (Pixel shift-end): true when nothing of a native clock-out is left to send.
+  static Future<bool> flushInBackground() async {
+    if (_busy) return false;
     _busy = true;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
-      if (!(prefs.getBool('has_critical_event_pending') ?? false)) return;
+      if (!(prefs.getBool('has_critical_event_pending') ?? false)) return true;
 
       Map<String, dynamic> fd = const {};
       try { fd = Map<String, dynamic>.from(jsonDecode(prefs.getString('fastClockOutData') ?? '{}') as Map); } catch (_) {}
       final id = '${fd['fast_attendanceId'] ?? ''}'.trim();
-      if (id.isEmpty) return;   // nothing of ours to close (the app handles it when opened)
+      if (id.isEmpty) return true;   // nothing of ours to close (the app handles it when opened)
 
       final at = WfApi.atUtcOf({'at_utc': prefs.getString('event_at_utc')}) ??
           DateTime.tryParse(prefs.getString('critical_event_timestamp') ?? '') ??
@@ -49,7 +50,7 @@ class WfNativeClockOut {
 
       final repo = AttendanceOutRepository();
       final existing = await repo.getById(id);
-      if (existing != null && existing.posted == 1) return;   // already on the server — nothing to do
+      if (existing != null && existing.posted == 1) return true;   // already on the server — nothing to do
       if (existing == null) {
         try {
           await WfBreaks.endForClockOut(at: at.subtract(const Duration(milliseconds: 1)));
@@ -86,8 +87,10 @@ class WfNativeClockOut {
       }
       final r = await repo.syncUnposted();
       debugPrint('🤖 [NativeClockOut] sync: posted=${r.posted} pending=${r.pending}');
+      return r.pending == 0;
     } catch (e) {
       debugPrint('⚠️ [NativeClockOut] $e — the app sends it when opened');
+      return false;
     } finally {
       _busy = false;
     }
