@@ -200,7 +200,9 @@ class _FoAddShopScreenState extends State<FoAddShopScreen> {
       children: [
         if (_errors['server'] != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _errors['server']!),
         SectionCard(key: _topKey, number: 1, title: 'Shop', children: [
+          // v10.10 (run 1, G6): the error clears as soon as the field changes (as the other fields)
           TextField(key: _nameKey, controller: _name, maxLength: 160, textCapitalization: TextCapitalization.words,
+              onChanged: (_) { if (_errors.remove('name') != null) setState(() {}); },
               decoration: fieldDecoration('Shop name *').copyWith(errorText: _errors['name'])),
           _PickField(label: 'Shop type', value: nameOf(types, _typeId), onTap: () => _pickFromList('Shop type', types, _typeId, (v) => setState(() => _typeId = v))),
         ]),

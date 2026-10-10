@@ -179,5 +179,25 @@
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="smsto" />
         </intent>
+        <!-- v10.10 (run 1, A4): the battery optimisation "allow" dialog and the battery list, so
+             the Device health fix can check them before opening -->
+        <intent>
+            <action android:name="android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS" />
+        </intent>
+        <!-- v10.10 (run 1, G8): the phone makers' auto-start screens opened by the "Keep the app
+             running" guide (lib/ui/keep_running_guide.dart). Android 11+ hides these apps unless
+             they are named here, so the guide fell back to App info. -->
+        <package android:name="com.transsion.phonemaster" />  <!-- Tecno / Infinix / itel: Phone Master -->
+        <package android:name="com.miui.securitycenter" />    <!-- Xiaomi / Redmi / Poco -->
+        <package android:name="com.coloros.safecenter" />     <!-- Oppo / Realme (ColorOS) -->
+        <package android:name="com.oplus.safecenter" />       <!-- Oppo / Realme (ColorOS 12+) -->
+        <package android:name="com.oppo.safe" />              <!-- older Oppo -->
+        <package android:name="com.oneplus.security" />       <!-- OnePlus -->
+        <package android:name="com.iqoo.secure" />            <!-- Vivo / iQOO: i Manager -->
+        <package android:name="com.vivo.permissionmanager" /> <!-- Vivo -->
     </queries>
 </manifest>

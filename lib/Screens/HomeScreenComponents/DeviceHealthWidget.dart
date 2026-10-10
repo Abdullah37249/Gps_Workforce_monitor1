@@ -150,28 +150,52 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
     }
   }
 
-  /// Run 1 (A4): on Infinix XOS the direct intent ended on the generic App info page (and its
-  /// launch() was not awaited, so a failure escaped the try). Now: the permission request
-  /// (the system "Allow / Deny" dialog) first, then the "Battery optimisation" list, and
-  /// App info only as the last resort.
+  /// Run 1 (A4): the system "Allow / Deny" dialog for this app first
+  /// (ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS with package:<this app>, sent by
+  /// permission_handler). Infinix XOS answers that intent with the generic App info page (its
+  /// Battery row greyed), so when the setting is still on afterwards the app does not send the
+  /// same intent again (that only re-opened App info): it explains, then opens the
+  /// "Battery optimisation" list where the app can be set to "Don't optimise". App info last.
   Future<void> _openBatterySettings() async {
     try {
       final st = await Permission.ignoreBatteryOptimizations.request();
-      if (st.isGranted) {
-        await _checkBatteryOptimization();
+      await _checkBatteryOptimization();
+      if (st.isGranted || _batteryOptGood) return;
+    } catch (_) {
+      // permission_handler could not ask: send the intent ourselves
+      try {
+        const req = AndroidIntent(
+          action: 'android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+          data: 'package:com.metaxperts.GPS_Workforce_Monitor',
+        );
+        if (await req.canResolveActivity() == true) {
+          await req.launch();
+          return; // re-checked when the app comes back (didChangeAppLifecycleState)
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AppDialog(
+        icon: Icons.battery_alert_rounded,
+        tone: ChipTone.warning,
+        title: 'Battery optimisation is still on',
+        message: 'On some phones the allow window does not open.\n\n'
+            'Open the battery list, find this app and choose "Don\'t optimise" (or "Allow" / "No restrictions").',
+        actions: [
+          AppButton(label: 'Not now', kind: AppButtonKind.secondary, height: 48, onPressed: () => Navigator.of(ctx).pop(false)),
+          AppButton(label: 'Open list', height: 48, onPressed: () => Navigator.of(ctx).pop(true)),
+        ],
+      ),
+    );
+    if (open != true) return;
+    try {
+      const list = AndroidIntent(action: 'android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS');
+      if (await list.canResolveActivity() == true) {
+        await list.launch();
         return;
       }
-    } catch (_) {}
-    try {
-      await const AndroidIntent(
-        action: 'android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
-        data: 'package:com.metaxperts.GPS_Workforce_Monitor',
-      ).launch();
-      return;
-    } catch (_) {}
-    try {
-      await const AndroidIntent(action: 'android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS').launch();
-      return;
     } catch (_) {}
     await openAppSettings();
   }

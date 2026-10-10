@@ -159,16 +159,20 @@ class _TaskScreenState extends State<TaskScreen> {
   // One chip style for every toggle filter: mint when on, white when off, same check.
   Widget _chip(String label, bool on, void Function(bool) set) => Padding(
         padding: const EdgeInsets.only(right: 6),
-        child: GestureDetector(
+        child: Semantics(
+          button: true,
+          selected: on,
+          child: GestureDetector(
           onTap: () {
             setState(() => set(!on));
             _load();
           },
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
-            height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            alignment: Alignment.center,
+            // v10.10 (run 1, G5): grows with the text size (a fixed 32 cut the label at "Larger")
+            constraints: const BoxConstraints(minHeight: 32),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            // no `alignment`: inside the Wrap it made every chip as wide as the screen
             decoration: BoxDecoration(
               color: on ? AppColors.tealDarkLt : AppColors.cardBg,
               borderRadius: BorderRadius.circular(999),
@@ -176,11 +180,15 @@ class _TaskScreenState extends State<TaskScreen> {
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               if (on) ...[Icon(Icons.check_rounded, size: 14, color: AppColors.mintText), const SizedBox(width: 4)],
-              Text(label,
-                  style: TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w700, color: on ? AppColors.mintText : AppColors.textSecondary)),
+              Flexible(
+                child: Text(label,
+                    softWrap: true,
+                    style: TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w700, color: on ? AppColors.mintText : AppColors.textSecondary)),
+              ),
             ]),
           ),
+        ),
         ),
       );
 

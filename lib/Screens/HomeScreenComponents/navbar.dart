@@ -265,59 +265,76 @@ class _NavbarState extends State<Navbar> {
                       Expanded(child: Align(alignment: Alignment.centerRight, child: _actions())),
                     ]),
                   ),
-                  const Spacer(),
-                  Row(
-                    children: [
-                      // Avatar — initials on a mint ring
-                      Container(
-                        width: 50,
-                        height: 50,
-                        padding: const EdgeInsets.all(2),
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(colors: [Color(0xFF8FE3C6), Color(0xFF3DAF93)]),
-                        ),
-                        child: Container(
-                          alignment: Alignment.center,
-                          decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0A5F4D)),
-                          child: Text(
-                            initials,
-                            style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: 0.5),
+                  // v10.10 (run 1, G5): a gap under the buttons, and with a larger text size the
+                  // avatar row scales down to fit the fixed-height header (same as AppBanner)
+                  // instead of overflowing into the menu / bell row.
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, c) => Align(
+                        alignment: Alignment.bottomLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.bottomLeft,
+                          child: SizedBox(
+                            width: c.maxWidth,
+                            child: Row(
+                              children: [
+                                // Avatar — initials on a mint ring
+                                Container(
+                                  width: 50,
+                                  height: 50,
+                                  padding: const EdgeInsets.all(2),
+                                  decoration: const BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: LinearGradient(colors: [Color(0xFF8FE3C6), Color(0xFF3DAF93)]),
+                                  ),
+                                  child: Container(
+                                    alignment: Alignment.center,
+                                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0A5F4D)),
+                                    child: Text(
+                                      initials,
+                                      style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: 0.5),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '$_greeting · ${DateFormat('EEE d MMM').format(DateTime.now())}'.toUpperCase(),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: AppColors.bannerEyebrow),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        first,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -0.3, height: 1.1, color: Colors.white),
+                                      ),
+                                      if (sub.isNotEmpty) ...[
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          sub,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(fontSize: 12.5, color: Colors.white.withOpacity(0.75)),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '$_greeting · ${DateFormat('EEE d MMM').format(DateTime.now())}'.toUpperCase(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: AppColors.bannerEyebrow),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              first,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -0.3, height: 1.1, color: Colors.white),
-                            ),
-                            if (sub.isNotEmpty) ...[
-                              const SizedBox(height: 3),
-                              Text(
-                                sub,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12.5, color: Colors.white.withOpacity(0.75)),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ],
               ),

@@ -70,16 +70,46 @@ class KeepRunningGuide {
     'سیٹنگز ← ایپس ← یہ ایپ: "استعمال نہ ہونے پر ایپ کی سرگرمی روکیں" بند کریں۔',
   );
 
-  /// v10.10 (run 1, G8): the brand's own auto-start screen (package, activity), tried before the
-  /// plain App info page; null = none known. Opening it can fail (another phone model): then App info.
-  static (String, String)? autoStartScreen(String manufacturer, String brand) {
+  /// v10.10 (run 1, G8): the brand's own auto-start screens (package, activity), most likely first;
+  /// empty = none known. Each is tried in turn (it is checked first, so a screen this model does
+  /// not have is skipped), then the plain App info page. Every package here is listed under
+  /// `<queries>` in AndroidManifest.xml — without that Android 11+ hides it and the check fails.
+  static List<(String, String)> autoStartScreens(String manufacturer, String brand) {
     final m = '${manufacturer.toLowerCase()} ${brand.toLowerCase()}';
     bool has(List<String> k) => k.any(m.contains);
-    if (has(['infinix', 'tecno', 'itel', 'transsion'])) return ('com.transsion.phonemaster', 'com.cyin.himgr.autostart.AutoStartActivity');
-    if (has(['xiaomi', 'redmi', 'poco'])) return ('com.miui.securitycenter', 'com.miui.permcenter.autostart.AutoStartManagementActivity');
-    if (has(['oppo', 'realme', 'oneplus'])) return ('com.coloros.safecenter', 'com.coloros.safecenter.startupapp.StartupAppListActivity');
-    if (has(['vivo', 'iqoo'])) return ('com.iqoo.secure', 'com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity');
-    return null;
+    if (has(['infinix', 'tecno', 'itel', 'transsion'])) {
+      return const [
+        ('com.transsion.phonemaster', 'com.cyin.himgr.autostart.AutoStartActivity'),
+      ];
+    }
+    if (has(['xiaomi', 'redmi', 'poco'])) {
+      return const [
+        ('com.miui.securitycenter', 'com.miui.permcenter.autostart.AutoStartManagementActivity'),
+      ];
+    }
+    if (has(['oppo', 'realme', 'oneplus'])) {
+      return const [
+        ('com.coloros.safecenter', 'com.coloros.safecenter.permission.startup.StartupAppListActivity'),
+        ('com.coloros.safecenter', 'com.coloros.safecenter.startupapp.StartupAppListActivity'),
+        ('com.oplus.safecenter', 'com.oplus.safecenter.permission.startup.StartupAppListActivity'),
+        ('com.oppo.safe', 'com.oppo.safe.permission.startup.StartupAppListActivity'),
+        ('com.oneplus.security', 'com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity'),
+      ];
+    }
+    if (has(['vivo', 'iqoo'])) {
+      return const [
+        ('com.iqoo.secure', 'com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity'),
+        ('com.iqoo.secure', 'com.iqoo.secure.ui.phoneoptimize.BgStartUpManager'),
+        ('com.vivo.permissionmanager', 'com.vivo.permissionmanager.activity.BgStartUpManagerActivity'),
+      ];
+    }
+    return const [];
+  }
+
+  /// The first of [autoStartScreens], or null.
+  static (String, String)? autoStartScreen(String manufacturer, String brand) {
+    final l = autoStartScreens(manufacturer, brand);
+    return l.isEmpty ? null : l.first;
   }
 }
 
@@ -92,7 +122,7 @@ class KeepRunningSection extends StatefulWidget {
 
 class _KeepRunningSectionState extends State<KeepRunningSection> {
   (String, List<KeepRunningStep>)? _guide;
-  (String, String)? _autoStart;
+  List<(String, String)> _autoStart = const [];
   int _sdk = 0;
   bool _confirmed = false;
 
@@ -110,7 +140,7 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
       if (!mounted) return;
       setState(() {
         _guide = KeepRunningGuide.stepsFor(info.manufacturer, info.brand);
-        _autoStart = KeepRunningGuide.autoStartScreen(info.manufacturer, info.brand);
+        _autoStart = KeepRunningGuide.autoStartScreens(info.manufacturer, info.brand);
         _sdk = info.version.sdkInt;
         _confirmed = prefs.getBool(prefKeepRunningConfirmed) ?? false;
       });
@@ -119,15 +149,14 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
 
   /// The brand's auto-start screen when this phone has it, otherwise App info.
   Future<void> _openSettings() async {
-    final a = _autoStart;
-    if (a != null) {
+    for (final a in _autoStart) {
       try {
         final intent = AndroidIntent(componentName: a.$2, package: a.$1);
         if (await intent.canResolveActivity() == true) {
           await intent.launch();
           return;
         }
-      } catch (_) {/* not on this model: App info below */}
+      } catch (_) {/* not on this model (or not opened to other apps): the next one */}
     }
     await openAppSettings();
   }
@@ -180,26 +209,22 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
               ]),
             ),
           const SizedBox(height: 14),
-          Row(children: [
-            Expanded(
-              child: AppButton(
-                label: 'Open settings',
-                icon: Icons.open_in_new_rounded,
-                kind: AppButtonKind.secondary,
-                height: 46,
-                onPressed: _openSettings,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: AppButton(
-                label: _confirmed ? 'Done' : "I've done this",
-                icon: Icons.check_rounded,
-                height: 46,
-                onPressed: _confirmed ? null : _confirm,
-              ),
-            ),
-          ]),
+          // v10.10 (run 1, G8): one button per line — side by side "Open settings" was cut to
+          // "Open setti…" even at the default text size
+          AppButton(
+            label: 'Open settings',
+            icon: Icons.open_in_new_rounded,
+            kind: AppButtonKind.secondary,
+            height: 46,
+            onPressed: _openSettings,
+          ),
+          const SizedBox(height: 8),
+          AppButton(
+            label: _confirmed ? 'Done' : "I've done this",
+            icon: Icons.check_rounded,
+            height: 46,
+            onPressed: _confirmed ? null : _confirm,
+          ),
         ]),
       ),
     );
