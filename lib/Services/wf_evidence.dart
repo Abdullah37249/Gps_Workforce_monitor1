@@ -251,8 +251,13 @@ class WfEvidence {
       Map<String, dynamic> chain, String clientRef, Map<String, dynamic> fields, Map<String, dynamic> sync) {
     final byRef = Map<String, dynamic>.from((chain['byRef'] as Map?) ?? const {});
     final kept = byRef[clientRef];
-    if (kept is Map) {
-      return (signedText({...fields, ...Map<String, dynamic>.from(kept)}), chain);
+    // the same record sent again (same fields) keeps its link; the same clientRef with other
+    // fields is a new attempt and takes the next seq (Work-Force: a reused seq with another text
+    // is seq_reused → CHAIN_BROKEN)
+    final fieldsHash = sha256Hex(canonicalJson(fields));
+    if (kept is Map && kept['_f'] == fieldsHash) {
+      final link = Map<String, dynamic>.from(kept)..remove('_f');
+      return (signedText({...fields, ...link}), chain);
     }
     final seq = ((chain['next'] as num?) ?? 1).toInt();
     final linkFields = <String, dynamic>{
@@ -261,7 +266,8 @@ class WfEvidence {
       ...sync,
     };
     final signed = signedText({...fields, ...linkFields});
-    byRef[clientRef] = linkFields;
+    byRef.remove(clientRef);   // re-inserted last (newest)
+    byRef[clientRef] = {...linkFields, '_f': fieldsHash};
     while (byRef.length > _chainKeep) {
       byRef.remove(byRef.keys.first);
     }

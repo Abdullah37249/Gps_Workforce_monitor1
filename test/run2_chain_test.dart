@@ -33,4 +33,12 @@ void main() {
     final (s1, _) = WfEvidence.link({}, 'a', f, sync);
     expect(s1['evidenceHash'], WfEvidence.sha256Hex(s1['evidence']!));
   });
+
+  test('same clientRef with other fields (a new attempt) takes the next seq', () {
+    final (s1, c1) = WfEvidence.link({}, 'a', f, sync);
+    final (s2, c2) = WfEvidence.link(c1, 'a', {...f, 'at': '2026-10-10T08:01:00Z'}, sync);
+    expect(s2['evidence'], contains('"seq":2'));
+    expect(s2['evidence'], contains('"prevHash":"${s1['evidenceHash']}"'));
+    expect(c2['next'], 3);
+  });
 }
