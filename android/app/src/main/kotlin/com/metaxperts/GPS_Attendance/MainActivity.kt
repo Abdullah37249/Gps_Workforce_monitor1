@@ -105,6 +105,10 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
                 when (call.method) {
                     "snapshot" -> result.success(WfNetMonitor.snapshot(this))
                     "drain" -> result.success(WfNetMonitor.drain(this))
+                    // v10.12 (P1 health): free space on the app's data partition (StatFs, no permission)
+                    "freeStorageMb" -> result.success(try {
+                        StatFs(Environment.getDataDirectory().path).availableBytes / (1024L * 1024L)
+                    } catch (_: Exception) { null })
                     else -> result.notImplemented()
                 }
             }

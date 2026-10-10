@@ -126,6 +126,7 @@ class DeviceInfoService {
       final last = DateTime.tryParse(prefs.getString(_lastSyncKey) ?? '');
       final changed = prefs.getString(_lastHashKey) != hash;
       if (!force && !changed && last != null && DateTime.now().difference(last).inHours < 24) return;
+      // TODO(P1 send): v10.12 (P1 health): add 'checks': healthChecksWire(await WfHealth.gather()) here once agreed
       final r = await WfApi.post('/device', id).timeout(const Duration(seconds: 15));
       if (r.statusCode == 200) {
         await prefs.setString(_lastSyncKey, DateTime.now().toIso8601String());

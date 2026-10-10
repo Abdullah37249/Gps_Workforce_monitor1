@@ -8,6 +8,8 @@ import 'package:android_intent_plus/android_intent.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../AppColors.dart';
 import '../../Services/background_location_permission.dart';
+import '../../Services/wf_health.dart';
+import '../../Services/wf_net_monitor.dart';
 
 import '../../ui/app_ui.dart';
 class DeviceHealthWidget extends StatefulWidget {
@@ -26,6 +28,8 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
   bool _batteryOptGood    = false;
   bool _isOnline          = false;
   bool _loading           = true;
+  // v10.12 (P1 health): the extra checks (network, internet, server, live link, time, notifications, storage)
+  List<HealthCheck> _extra = const [];
 
   StreamSubscription<geo.ServiceStatus>? _gpsServiceSub;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
@@ -46,6 +50,7 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
     _gpsServiceSub?.cancel();
     _connectivitySub?.cancel();
     _pollTimer?.cancel();
+    WfNetMonitor.view.removeListener(_onNet);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -56,6 +61,54 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
       _checkGpsPermission();
       _checkBgLocation();
       _checkBatteryOptimization();
+      _refreshExtra();
+    }
+  }
+
+  DateTime _lastNetRefresh = DateTime.fromMillisecondsSinceEpoch(0);
+  void _onNet() {
+    final now = DateTime.now();
+    if (now.difference(_lastNetRefresh).inSeconds < 3) return;
+    _lastNetRefresh = now;
+    _refreshExtra();
+  }
+
+  static const _shownInGrid = {'location_permission', 'background_location', 'battery_optimisation', 'gps_on'};
+
+  Future<void> _refreshExtra() async {
+    try {
+      await WfStorageGuard.check();
+      final all = await WfHealth.gather();
+      if (mounted) setState(() => _extra = all.where((c) => !_shownInGrid.contains(c.key)).toList());
+    } catch (_) {}
+  }
+
+  Future<void> _runFix(HealthFix f) async {
+    String? action;
+    switch (f) {
+      case HealthFix.wifiSettings: action = 'android.settings.WIFI_SETTINGS'; break;
+      case HealthFix.locationSettings: action = 'android.settings.LOCATION_SOURCE_SETTINGS'; break;
+      case HealthFix.dateSettings: action = 'android.settings.DATE_SETTINGS'; break;
+      case HealthFix.storageSettings: action = 'android.settings.INTERNAL_STORAGE_SETTINGS'; break;
+      case HealthFix.notificationSettings:
+        try {
+          await const AndroidIntent(
+            action: 'android.settings.APP_NOTIFICATION_SETTINGS',
+            arguments: {'android.provider.extra.APP_PACKAGE': 'com.metaxperts.GPS_Workforce_Monitor'},
+          ).launch();
+          return;
+        } catch (_) {}
+        await openAppSettings();
+        return;
+      case HealthFix.batterySettings: await _openBatterySettings(); return;
+      case HealthFix.appSettings: await openAppSettings(); return;
+      case HealthFix.retry: await _refreshExtra(); return;
+      case HealthFix.none: return;
+    }
+    try {
+      await AndroidIntent(action: action).launch();
+    } catch (_) {
+      await openAppSettings();
     }
   }
 
@@ -68,6 +121,7 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
       _checkInternet(),
     ]);
     if (mounted) setState(() => _loading = false);
+    _refreshExtra();
 
     _gpsServiceSub = geo.Geolocator.getServiceStatusStream().listen((status) {
       if (mounted) setState(() => _gpsEnabled = status == geo.ServiceStatus.enabled);
@@ -88,6 +142,7 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
       _checkBgLocation();
       _checkBatteryOptimization();
     });
+    WfNetMonitor.view.addListener(_onNet);
   }
 
   Future<void> _checkGpsService() async {
@@ -367,8 +422,73 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
                     ),
                   ],
                 ),
+          // v10.12 (P1 health): under 200 MB free — unsent records are kept, the user frees space
+          ValueListenableBuilder<bool>(
+            valueListenable: WfStorageGuard.warn,
+            builder: (_, warn, __) => !warn
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Material(
+                      color: AppColors.errorBg,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => _runFix(HealthFix.storageSettings),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Row(children: [
+                            Icon(Icons.sd_storage_rounded, size: 20, color: AppColors.error),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Phone storage is almost full (${WfStorageGuard.freeMbNow.value ?? '?'} MB free). '
+                                'Your unsent records are protected and will not be deleted. '
+                                'Please free some space (photos, videos, unused apps). Tap to open Storage.',
+                                style: TextStyle(fontSize: 12, height: 1.3, fontWeight: FontWeight.w600, color: AppColors.error),
+                              ),
+                            ),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+          if (!_loading && _extra.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            for (final c in _extra) _checkLine(c),
+          ],
         ],
       ),
+    );
+  }
+
+  // v10.12 (P1 health): one line per extra check: status dot, title, plain-English text, fix button.
+  Widget _checkLine(HealthCheck c) {
+    final Color fg = c.ok == null ? AppColors.textSecondary : (c.ok! ? AppColors.success : AppColors.error);
+    final canFix = c.ok == false && c.fix != HealthFix.none;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 5),
+          child: Container(width: 8, height: 8, decoration: BoxDecoration(color: fg, shape: BoxShape.circle)),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(c.title, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+            const SizedBox(height: 2),
+            Text(c.explain, style: TextStyle(fontSize: 11.5, height: 1.3, color: AppColors.textSecondary)),
+          ]),
+        ),
+        if (canFix)
+          TextButton(
+            onPressed: () => _runFix(c.fix),
+            child: Text(c.fix == HealthFix.retry ? 'Retry' : 'Fix',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.tealLight)),
+          ),
+      ]),
     );
   }
 

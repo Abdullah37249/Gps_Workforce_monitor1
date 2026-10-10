@@ -1,0 +1,341 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// v10.12 (P1 health): device health checks[] and the STORAGE_LOW guard.
+//
+// • Pure part (tested in test/v1012_p1_health_test.dart): buildHealthChecks(), healthChecksWire(),
+//   storageDecision(), storageLowEnvelope().
+// • Runtime part: WfHealth.gather() reads the phone (permissions, GPS, battery, time check, net
+//   monitor, free storage) and WfStorageGuard.check() records STORAGE_LOW locally (at most once a
+//   day). NOTHING is sent yet — the server contract is pending (see TODO(P1 send)).
+// • Unsent records are NEVER deleted here; a full phone only gets a warning.
+// ═════════════════════════════════════════════════════════════════════════════
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart' as geo;
+import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'background_location_permission.dart';
+import 'wf_net_monitor.dart';
+import 'wf_net_state.dart';
+import 'wf_outbox.dart';
+import 'wf_time_check.dart';
+
+/// What a one-tap fix opens (the widget maps it to an intent).
+enum HealthFix { none, wifiSettings, appSettings, locationSettings, batterySettings, dateSettings, notificationSettings, storageSettings, retry }
+
+class HealthCheck {
+  final String key;
+  /// true = good, false = needs fixing, null = not known / not used (never treated as bad).
+  final bool? ok;
+  final Map<String, dynamic> observed;
+  final String? fixHint;      // short machine hint (wire)
+  final String title;         // plain English
+  final String explain;       // plain English: what it means right now
+  final HealthFix fix;
+  const HealthCheck(this.key, this.ok, this.observed, this.fixHint,
+      {required this.title, required this.explain, this.fix = HealthFix.none});
+}
+
+/// Raw facts for the checks; null = could not be read.
+class HealthInputs {
+  final NetState? net;
+  final NetFacts? facts;
+  final String? lastApiError;
+  final bool? locationPermission, backgroundLocation, backgroundNeeded, batteryOptOff, gpsOn, notifications;
+  final TimeCheck? time;
+  final int? freeMb;
+  final int? pendingRecords;
+  const HealthInputs({
+    this.net, this.facts, this.lastApiError, this.locationPermission, this.backgroundLocation,
+    this.backgroundNeeded, this.batteryOptOff, this.gpsOn, this.notifications, this.time, this.freeMb,
+    this.pendingRecords,
+  });
+}
+
+// ── STORAGE_LOW thresholds (pure) ────────────────────────────────────────────
+const int kStorageLowMb = 500;
+const int kStorageCriticalMb = 200;
+const int kPendingHigh = 2000;
+
+class StorageDecision {
+  final bool low;        // under 500 MB or more than 2,000 pending
+  final bool record;     // record a STORAGE_LOW event now (not yet recorded today)
+  final bool warnUser;   // under 200 MB: show the banner
+  const StorageDecision(this.low, this.record, this.warnUser);
+}
+
+String _day(DateTime t) => t.toIso8601String().substring(0, 10);
+
+/// [lastRecordedDay] = 'yyyy-mm-dd' of the last STORAGE_LOW (local date), null = never.
+StorageDecision storageDecision({int? freeMb, int pending = 0, String? lastRecordedDay, required DateTime now}) {
+  final low = (freeMb != null && freeMb < kStorageLowMb) || pending > kPendingHigh;
+  final warn = freeMb != null && freeMb < kStorageCriticalMb;
+  return StorageDecision(low, low && lastRecordedDay != _day(now), warn);
+}
+
+/// THE wire mapping for STORAGE_LOW (contract pending — change only here).
+Map<String, dynamic> storageLowEnvelope({
+  required String clientRef, required String startedAt, required int seq, int? freeMb, required int pendingRecords,
+  String? bootId, int? elapsedMs,
+}) =>
+    {
+      'clientRef': clientRef,
+      'type': 'STORAGE_LOW',
+      'startedAt': startedAt,
+      'seq': seq,
+      'bootId': bootId,
+      'elapsedMs': elapsedMs,
+      'source': 'poll',
+      'confidence': freeMb == null ? 'estimated' : 'verified',
+      'observed': {'freeMb': freeMb, 'pendingRecords': pendingRecords},
+    };
+
+// ── checks (pure) ────────────────────────────────────────────────────────────
+List<HealthCheck> buildHealthChecks(HealthInputs i) {
+  final out = <HealthCheck>[];
+  final net = i.net, f = i.facts;
+  final knownNet = net != null && net.kind != NetKind.unknown;
+
+  // network: is the phone on any network at all
+  final onNet = !knownNet ? null : f?.effectiveTransport != 'none';
+  out.add(HealthCheck('network', onNet, {
+    if (f != null) 'transport': f.effectiveTransport,
+    if (knownNet) 'state': net.wire,
+    if (net?.reasonWire != null) 'reason': net!.reasonWire,
+  }, onNet == false ? 'turn_on_wifi_or_data' : null,
+      title: 'Network',
+      explain: onNet == null
+          ? 'Checking the connection.'
+          : onNet
+              ? 'Connected (${f?.effectiveTransport == 'wifi' ? 'Wi-Fi' : f?.effectiveTransport == 'cellular' ? 'mobile data' : f?.effectiveTransport}).'
+              : '${net!.label}. Records are kept on the phone and sent later.',
+      fix: onNet == false ? HealthFix.wifiSettings : HealthFix.none));
+
+  // internet_validated: Android confirmed real internet on that network
+  final validated = !knownNet || onNet != true ? null : (f?.captive == true ? false : f?.validated);
+  out.add(HealthCheck('internet_validated', validated, {
+    'validated': f?.validated,
+    'captive': f?.captive,
+  }..removeWhere((_, v) => v == null),
+      validated == false ? (f?.captive == true ? 'sign_in_to_wifi' : 'switch_network') : null,
+      title: 'Internet',
+      explain: validated == null
+          ? 'Not known yet.'
+          : validated
+              ? 'The phone confirmed it can reach the internet.'
+              : f?.captive == true
+                  ? 'This Wi-Fi needs a sign-in page. Open Wi-Fi and sign in.'
+                  : 'Connected, but this network has no internet. Try another Wi-Fi or mobile data.',
+      fix: validated == false ? HealthFix.wifiSettings : HealthFix.none));
+
+  // api_reachable: Work-Force answered the recent requests
+  final apiOk = !knownNet ? null : net.kind != NetKind.serverUnreachable;
+  out.add(HealthCheck('api_reachable', apiOk, {
+    if (i.lastApiError != null) 'lastError': i.lastApiError,
+    if (net?.kind == NetKind.serverUnreachable && net?.reasonWire != null) 'reason': net!.reasonWire,
+  }, apiOk == false ? 'retry_later' : null,
+      title: 'Work-Force server',
+      explain: apiOk == null
+          ? 'Not checked yet.'
+          : apiOk
+              ? 'The server is answering.'
+              : 'The server is not answering (${net!.reasonWire ?? i.lastApiError ?? 'unknown'}). Your records are safe and will be sent later.',
+      fix: apiOk == false ? HealthFix.retry : HealthFix.none));
+
+  // mqtt_connected: not used yet
+  out.add(const HealthCheck('mqtt_connected', null, {'status': 'not used'}, null,
+      title: 'Live link', explain: 'Not used yet.'));
+
+  out.add(HealthCheck('location_permission', i.locationPermission, const {}, i.locationPermission == false ? 'allow_location' : null,
+      title: 'Location permission',
+      explain: i.locationPermission == null
+          ? 'Could not be read.'
+          : i.locationPermission!
+              ? 'The app may use your location.'
+              : 'Allow Location for this app so attendance can be recorded.',
+      fix: i.locationPermission == false ? HealthFix.appSettings : HealthFix.none));
+
+  final bgOk = i.backgroundNeeded == false ? true : i.backgroundLocation;
+  out.add(HealthCheck('background_location', bgOk, {
+    if (i.backgroundNeeded != null) 'needed': i.backgroundNeeded,
+  }, bgOk == false ? 'allow_all_the_time' : null,
+      title: 'Background location',
+      explain: i.backgroundNeeded == false
+          ? 'Not needed by your company.'
+          : bgOk == null
+              ? 'Could not be read.'
+              : bgOk
+                  ? 'Allowed all the time, so the route is recorded with the screen off.'
+                  : 'Choose "Allow all the time" so the route is recorded with the screen off.',
+      fix: bgOk == false ? HealthFix.appSettings : HealthFix.none));
+
+  out.add(HealthCheck('battery_optimisation', i.batteryOptOff, const {}, i.batteryOptOff == false ? 'disable_battery_optimisation' : null,
+      title: 'Battery optimisation',
+      explain: i.batteryOptOff == null
+          ? 'Could not be read.'
+          : i.batteryOptOff!
+              ? 'Off (good): the phone will not stop tracking.'
+              : 'On: the phone may stop tracking in the background. Turn it off for this app.',
+      fix: i.batteryOptOff == false ? HealthFix.batterySettings : HealthFix.none));
+
+  out.add(HealthCheck('gps_on', i.gpsOn, const {}, i.gpsOn == false ? 'turn_on_location' : null,
+      title: 'GPS',
+      explain: i.gpsOn == null ? 'Could not be read.' : i.gpsOn! ? 'Location is on.' : 'Location is off. Turn it on.',
+      fix: i.gpsOn == false ? HealthFix.locationSettings : HealthFix.none));
+
+  // auto time: an unreadable setting is unknown, never "off"
+  final t = i.time;
+  final timeOk = t == null
+      ? null
+      : t.verdict == TimeVerdict.ok
+          ? true
+          : t.blocks
+              ? false
+              : null;
+  out.add(HealthCheck('auto_time', timeOk, t == null ? const {} : WfTimeCheck.toWire(t),
+      timeOk == false ? (t!.verdict == TimeVerdict.autoTimeOff ? 'turn_on_auto_time' : 'fix_clock') : null,
+      title: 'Date & time',
+      explain: t == null ? 'Not checked yet.' : (timeOk == true ? 'Automatic and correct.' : WfTimeCheck.message(t).title +
+          (WfTimeCheck.message(t).fix == null ? '' : '. ${WfTimeCheck.message(t).fix}')),
+      fix: timeOk == false ? HealthFix.dateSettings : HealthFix.none));
+
+  out.add(HealthCheck('notifications', i.notifications, const {}, i.notifications == false ? 'allow_notifications' : null,
+      title: 'Notifications',
+      explain: i.notifications == null
+          ? 'Could not be read.'
+          : i.notifications!
+              ? 'Allowed: you will see reminders and the tracking notice.'
+              : 'Blocked: you may miss reminders. Allow notifications for this app.',
+      fix: i.notifications == false ? HealthFix.notificationSettings : HealthFix.none));
+
+  final sd = storageDecision(freeMb: i.freeMb, pending: i.pendingRecords ?? 0, now: DateTime(2000));
+  final storageOk = i.freeMb == null && i.pendingRecords == null ? null : !sd.low;
+  out.add(HealthCheck('storage', storageOk, {
+    'freeMb': i.freeMb,
+    'pendingRecords': i.pendingRecords,
+  }..removeWhere((_, v) => v == null), storageOk == false ? 'free_space' : null,
+      title: 'Storage',
+      explain: storageOk == null
+          ? 'Could not be read.'
+          : storageOk
+              ? '${i.freeMb ?? '?'} MB free, ${i.pendingRecords ?? 0} records waiting to send.'
+              : '${i.freeMb ?? '?'} MB free, ${i.pendingRecords ?? 0} records waiting. Unsent records are kept safe; please free some space.',
+      fix: storageOk == false ? HealthFix.storageSettings : HealthFix.none));
+  return out;
+}
+
+/// THE wire mapping for checks[] (contract pending — change only here).
+List<Map<String, dynamic>> healthChecksWire(List<HealthCheck> checks) => [
+      for (final c in checks)
+        {
+          'key': c.key,
+          'ok': c.ok,
+          'observed': c.observed,
+          'fixHint': c.fixHint,
+        }
+    ];
+
+// ── runtime ──────────────────────────────────────────────────────────────────
+class WfHealth {
+  WfHealth._();
+  static const MethodChannel _net = MethodChannel('com.metaxperts.GPS_Workforce_Monitor/net_monitor');
+  static const MethodChannel _loc = MethodChannel('com.metaxperts.GPS_Workforce_Monitor/location_monitor');
+
+  static Future<int?> freeMb() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final v = await _net.invokeMethod<num>('freeStorageMb').timeout(const Duration(seconds: 3));
+      return v?.toInt();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Every unsent record the app holds: DB queues (incl. tracker points), native event queue,
+  /// field ops, outbox store, NET_STATE queue.
+  static Future<int> pendingRecords() async {
+    var n = 0;
+    try { n += (await WfOutbox.pendingCounts()).values.fold<int>(0, (a, b) => a + b); } catch (_) {}
+    try { n += await WfOutbox.storedCount(); } catch (_) {}
+    try { n += (await WfNetMonitor.takeQueued()).length; } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      n += (prefs.getStringList(WfStorageGuard.kQueue) ?? const []).length;
+    } catch (_) {}
+    return n;
+  }
+
+  static Future<T?> _try<T>(Future<T> Function() f) async {
+    try { return await f(); } catch (_) { return null; }
+  }
+
+  static Future<List<HealthCheck>> gather() async {
+    final v = WfNetMonitor.view.value;
+    final snap = WfNetMonitor.currentSnapshot();
+    final perm = await _try(() => geo.Geolocator.checkPermission());
+    final bgNeeded = await _try(() => BackgroundLocationPermission.needed());
+    final checks = buildHealthChecks(HealthInputs(
+      net: v.state,
+      facts: v.facts,
+      lastApiError: snap['lastApiError'] as String?,
+      locationPermission: perm == null ? null : (perm == geo.LocationPermission.always || perm == geo.LocationPermission.whileInUse),
+      backgroundLocation: perm == null ? null : perm == geo.LocationPermission.always,
+      backgroundNeeded: bgNeeded,
+      batteryOptOff: await _try(() async =>
+          (await _loc.invokeMethod<bool>('isBatteryOptimizationIgnored')) ?? (await Permission.ignoreBatteryOptimizations.status).isGranted),
+      gpsOn: await _try(() => geo.Geolocator.isLocationServiceEnabled()),
+      notifications: await _try(() async => (await Permission.notification.status).isGranted),
+      time: await _try<TimeCheck?>(() => WfTimeCheck.last()),
+      freeMb: await freeMb(),
+      pendingRecords: await _try(() => pendingRecords()),
+    ));
+    // TODO(P1 send): when the server contract is final, add `'checks': healthChecksWire(checks)`
+    // to the device health request (DeviceInfoService.syncDeviceInfoIfNeeded → POST /device).
+    return checks;
+  }
+}
+
+class WfStorageGuard {
+  WfStorageGuard._();
+  static const String kQueue = 'wf_storage_low_queue', kLastDay = 'wf_storage_low_day', kSeq = 'wf_storage_low_seq';
+  static const int maxQueued = 60;
+
+  /// true while under 200 MB free: the banner shows.
+  static final ValueNotifier<bool> warn = ValueNotifier(false);
+  static final ValueNotifier<int?> freeMbNow = ValueNotifier(null);
+
+  /// Reads free space + pending records; records STORAGE_LOW at most once a day. Never deletes.
+  static Future<StorageDecision?> check({int? freeMb, int? pending}) async {
+    try {
+      final free = freeMb ?? await WfHealth.freeMb();
+      final p = pending ?? await WfHealth.pendingRecords();
+      final prefs = await SharedPreferences.getInstance();
+      final now = DateTime.now();
+      final d = storageDecision(freeMb: free, pending: p, lastRecordedDay: prefs.getString(kLastDay), now: now);
+      freeMbNow.value = free;
+      warn.value = d.warnUser;
+      if (d.record) {
+        final seq = (prefs.getInt(kSeq) ?? 0) + 1;
+        final env = storageLowEnvelope(
+          clientRef: 'storage-$seq-${now.microsecondsSinceEpoch}',
+          startedAt: now.toUtc().toIso8601String(),
+          seq: seq,
+          freeMb: free,
+          pendingRecords: p,
+        );
+        final q = prefs.getStringList(kQueue) ?? <String>[];
+        q.add(jsonEncode(env));
+        await prefs.setInt(kSeq, seq);
+        await prefs.setStringList(kQueue, q.length > maxQueued ? q.sublist(q.length - maxQueued) : q);
+        await prefs.setString(kLastDay, _day(now));
+        // TODO(P1 send): send the queued STORAGE_LOW envelopes with the event batch once agreed.
+      }
+      return d;
+    } catch (_) {
+      return null;
+    }
+  }
+}
