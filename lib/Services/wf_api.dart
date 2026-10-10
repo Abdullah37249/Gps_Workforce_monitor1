@@ -434,7 +434,9 @@ class WfApi {
         'data': e['data'] ?? <String, dynamic>{},
       };
       // §28: trusted time goes on the event item (breaks, visits … put it in data)
-      final lifted = WfEvidence.liftToItem(m);
+      // (a copy: liftToItem returns the same map when there is no evidence — clearing it emptied
+      // every such event, {"events":[{}]}, refused 400 and dropped; Work-Force finding #1)
+      final lifted = Map<String, dynamic>.of(WfEvidence.liftToItem(m));
       m
         ..clear()
         ..addAll(lifted);

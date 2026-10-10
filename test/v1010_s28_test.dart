@@ -63,4 +63,12 @@ void main() {
     expect(r.statusCode, 200);
     expect(r.body, contains('results'));
   });
+
+  test('an event without evidence keeps all its fields (was sent as {})', () async {
+    final m = <String, dynamic>{'clientRef': 'r', 'type': 'BATTERY_MODE', 'at': 'x', 'data': {'mode': 'on'}};
+    final lifted = Map<String, dynamic>.of(WfEvidence.liftToItem(m));
+    m..clear()..addAll(lifted);
+    expect(m['type'], 'BATTERY_MODE');
+    expect(m['clientRef'], 'r');
+  });
 }
