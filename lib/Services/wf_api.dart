@@ -472,6 +472,20 @@ class WfApi {
         m['lat'] = lat;
         m['lng'] = lng;
       }
+      // Work-Force #5: a break start / end is a punch — `evidence` is the signed punch text,
+      // `evidenceHash` its SHA-256, the trusted time is in `timeEvidence` (liftToItem)
+      if (WfEvidence.punchTypes.contains(m['type'])) {
+        final te = m['timeEvidence'];
+        m.addAll(await WfEvidence.punch(
+          clientRef: '${m['clientRef']}',
+          atUtc: '${m['at']}',
+          lat: m['lat'] as double?,
+          lng: m['lng'] as double?,
+          accuracy: _d(e['accuracy']),
+          mock: e['mock'] is bool ? e['mock'] as bool : null,
+          timeEvidence: te is Map ? Map<String, dynamic>.from(te) : null,
+        ));
+      }
       list.add(m);
     }
     // Work-Force finding #1: the server needs 1–200 events; an empty batch was posted every
@@ -492,11 +506,20 @@ class WfApi {
     // v10.10 (§9.2): a STATE is sent only when it changes (DEV_OPTIONS came 13× in 40 min on a
     // test phone, unchanged). The last state sent is kept per type; sign-out clears prefs, so the
     // first state after a sign-in is always sent.
+    // Run 1 (Work-Force #4): DEV_OPTIONS still came at every app start. Two checks run at start
+    // (home screen + pre-clock-in) and both read "not sent yet" before either answer was saved;
+    // the state is now claimed in memory before sending, and any 2xx counts as sent.
     final prefsS = await SharedPreferences.getInstance();
     final changed = <Map<String, dynamic>>[];
+    final claimed = <String>[];
     for (final e in events) {
       final t = '${e['type']}';
-      if (_stateTypes.contains(t) && prefsS.getString(_stateKey(e)) == jsonEncode(e['data'])) continue;
+      if (_stateTypes.contains(t)) {
+        final k = _stateKey(e), v = jsonEncode(e['data']);
+        if (!stateChanged(prefsS.getString(k), _stateClaims[k], v)) continue;
+        _stateClaims[k] = v;
+        claimed.add(k);
+      }
       changed.add(e);
     }
     if (changed.isEmpty) return _ok({'results': []});
@@ -508,15 +531,31 @@ class WfApi {
     if (exact != null) {
       for (final e in events) { e['at'] = exact; }
     }
-    final r = await sendEvents(events);
-    if (r.statusCode == 200) {
+    http.Response r;
+    try {
+      r = await sendEvents(events);
+    } catch (_) {
+      for (final k in claimed) { _stateClaims.remove(k); }
+      rethrow;
+    }
+    if (r.statusCode >= 200 && r.statusCode < 300) {
       for (final e in events) {
         final t = '${e['type']}';
         if (_stateTypes.contains(t)) await prefsS.setString(_stateKey(e), jsonEncode(e['data']));
       }
+    } else {
+      for (final k in claimed) { _stateClaims.remove(k); }   // not sent: the next check sends it
     }
     return r;
   }
+
+  /// States being sent or sent in this run of the app (key → data JSON).
+  static final Map<String, String> _stateClaims = {};
+
+  /// Pure (§9.2): a state is sent only when it differs from the one last sent ([saved]) and from
+  /// one being sent right now ([claimed]).
+  static bool stateChanged(String? saved, String? claimed, String now) =>
+      (claimed ?? saved) != now;
 
   // ── v10.10 (audit week 1): events that used to be sent only when online ────
   // GPS_FRAUD, APP_UPDATE and TIME_DIFF were posted once; without internet they were lost. They
@@ -1063,7 +1102,9 @@ class WfApi {
     final offline = (p['attendance_mode'] ?? 'online').toString() == 'offline' || !fresh;
     // Accuracy + mock of the fix (Mobile API §3.5). Never 0,0: without a position, `location` is
     // null (§24); a fresh fix is looked up only for a record made just now, never for an old one.
-    final fix = await _fixFor(lat, lng, when, lookUp: !offline && fresh);
+    // Work-Force #6: an offline clock-in sent later had no accuracyM — the fix it was made with
+    // is kept with the row (WfEvidence.rememberFix) and used when the last fix is another one
+    final fix = await _withKeptFix(await _fixFor(lat, lng, when, lookUp: !offline && fresh), 'in|$id');
     final body = <String, dynamic>{
       'clientRef': ref(seed),
       ...await stamp(when),
@@ -1090,8 +1131,12 @@ class WfApi {
     // clock-in was saved
     final te = await WfEvidence.recall('in|$id', madeJustNow: fresh);
     if (te != null) body['timeEvidence'] = te;
+    body.addAll(await _signedPunch(body, fix, te));   // Work-Force #5
     var r = await post('/attendance/clock-in', body);
-    if (r.statusCode == 200) unawaited(WfEvidence.forget('in|$id'));
+    if (r.statusCode == 200) {
+      unawaited(WfEvidence.forget('in|$id'));
+      unawaited(WfEvidence.forgetFix('in|$id'));
+    }
     if (r.statusCode == 200 && body['selfieTaken'] == true) {
       await WfLateSelfie.add(clientRef: '${body['clientRef']}', kind: 'selfie_in', seed: seed,
           bytes: base64Decode(b64), at: when);
@@ -1190,6 +1235,27 @@ class WfApi {
     }
   }
 
+  /// Work-Force #6: [fix] without an accuracy gets the one kept when the record was saved.
+  static Future<_Fix?> _withKeptFix(_Fix? fix, String key) async {
+    if (fix == null || fix.accuracy != null) return fix;
+    final kept = await WfEvidence.recallFix(key);
+    final acc = kept?['accuracy'];
+    if (acc is! num) return fix;
+    return _Fix(fix.lat, fix.lng, acc.toDouble(), fix.mock || kept?['mock'] == true);
+  }
+
+  /// Work-Force #5: {evidence: signed punch text, evidenceHash} for a clock-in / clock-out body.
+  static Future<Map<String, String>> _signedPunch(Map<String, dynamic> body, _Fix? fix, Map<String, dynamic>? te) =>
+      WfEvidence.punch(
+        clientRef: '${body['clientRef']}',
+        atUtc: '${body['at']}',
+        lat: fix?.lat,
+        lng: fix?.lng,
+        accuracy: fix?.accuracy,
+        mock: fix?.mock,
+        timeEvidence: te,
+      );
+
   /// Old clock-out reason → new reason (guide B.5.3).
   static String mapReason(String? old) {
     final r = (old ?? '').toLowerCase();
@@ -1230,7 +1296,8 @@ class WfApi {
     final loc = await WfConfig.locationByName((p['location_name'] ?? '').toString());
     final offline = (p['attendance_mode'] ?? 'online').toString() == 'offline';
     // v10.5: a fresh fix only for a clock-out made just now, never for an old queued one
-    final fix = await _fixFor(lat, lng, when, lookUp: !offline && DateTime.now().difference(when).inMinutes.abs() <= 2);
+    final fix = await _withKeptFix(
+        await _fixFor(lat, lng, when, lookUp: !offline && DateTime.now().difference(when).inMinutes.abs() <= 2), 'out|$id');   // WF #6
     final body = <String, dynamic>{
       'clientRef': ref('out|$id|${p['attendance_out_date']}|${p['attendance_out_time']}'),
       'sessionId': sessionId,
@@ -1247,8 +1314,12 @@ class WfApi {
     };
     final te = await WfEvidence.recall('out|$id', madeJustNow: DateTime.now().difference(when).inMinutes.abs() <= 2);   // §28
     if (te != null) body['timeEvidence'] = te;
+    body.addAll(await _signedPunch(body, fix, te));   // Work-Force #5
     var r = await post('/attendance/clock-out', body);
-    if (r.statusCode == 200) unawaited(WfEvidence.forget('out|$id'));
+    if (r.statusCode == 200) {
+      unawaited(WfEvidence.forget('out|$id'));
+      unawaited(WfEvidence.forgetFix('out|$id'));
+    }
     if (r.statusCode == 200 && body['selfieTaken'] == true) {
       await WfLateSelfie.add(clientRef: '${body['clientRef']}', kind: 'selfie_out', seed: 'out|$id',
           bytes: base64Decode(b64), at: when);
@@ -1348,6 +1419,7 @@ class WfApi {
     _lastBeat = null;
     _tzCache = null;
     WfConfig._inFlight = null;
+    _stateClaims.clear();   // run 1: the first state after the next sign-in is sent again
   }
 
   /// POST /heartbeat, at most once a minute (callers poll more often).

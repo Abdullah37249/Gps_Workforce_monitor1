@@ -25,6 +25,7 @@ class _SyncDetailsScreenState extends State<SyncDetailsScreen> {
   }
 
   Future<void> _load() async {
+    await SyncStreams.cleanupRefusedOnce();   // run 1: entries of the fixed empty-event bug
     final s = await SyncStreams.load();
     final r = await WfRefused.all();
     if (mounted) setState(() { _streams = s; _refused = r.reversed.toList(); });
@@ -106,18 +107,47 @@ class _SyncDetailsScreenState extends State<SyncDetailsScreen> {
           StatusChip(label: '${_refused.length}', tone: ChipTone.danger),
         ]),
         const SizedBox(height: 4),
-        Text('These were not saved on the server. Tell your HR if one of them matters.',
+        // run 1 (S2): plain words, and a way to clear the list once it has been read
+        Text('The server did not keep these records, and the phone will not send them again. '
+            'If one of them was important, tell your manager.',
             style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
         for (final e in shown)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${e['stream']} · ${e['what']}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-              Text(WfRefused.label(e) + _whenOf(e), style: TextStyle(fontSize: 12, color: AppColors.error)),
+              Text('${e['stream']} · ${SyncStreams.plainWhat('${e['what']}')}',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+              Text(SyncStreams.plainReason(e) + _whenOf(e), style: TextStyle(fontSize: 12, color: AppColors.error)),
             ]),
           ),
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: _clearRefused,
+            icon: const Icon(Icons.done_all_rounded, size: 18),
+            label: const Text('Clear this list'),
+          ),
+        ),
       ]),
     );
+  }
+
+  Future<void> _clearRefused() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Clear this list?'),
+        content: const Text('The records stay not accepted. Only this list on your phone is cleared.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Clear')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await WfRefused.clear();
+    await _load();
   }
 
   static String _whenOf(Map<String, dynamic> e) {

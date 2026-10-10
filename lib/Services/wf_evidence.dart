@@ -14,10 +14,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'device_info_service.dart';
 
 class WfEvidence {
   WfEvidence._();
@@ -51,10 +56,20 @@ class WfEvidence {
   }
 
   /// Adds `evidence` to [body] unless it has one already (a re-send keeps the first one).
+  /// Run 1 (Work-Force #10): a body with evidence also carries `recordedAt` — the server compares
+  /// the two, and without recordedAt its verdict was "no_time" (stock receive, Help Desk ticket
+  /// take / start / hold / resume / resolve …). A recordedAt the caller set is kept.
   static Future<Map<String, dynamic>> attach(Map<String, dynamic> body) async {
-    if (body['evidence'] != null) return body;
+    if (body['evidence'] != null) return withRecordedAt(body, DateTime.now());
     final e = await capture();
-    return e == null ? body : {...body, 'evidence': e};
+    return e == null ? body : withRecordedAt({...body, 'evidence': e}, DateTime.now());
+  }
+
+  /// Pure: [body] with `recordedAt` (UTC ISO of [at]) unless it has one.
+  static Map<String, dynamic> withRecordedAt(Map<String, dynamic> body, DateTime at) {
+    final v = body['recordedAt'];
+    if (v != null && '$v'.isNotEmpty) return body;
+    return {...body, 'recordedAt': at.toUtc().toIso8601String()};
   }
 
   /// Pure: the evidence object. The anchor is used only when it belongs to the same boot and is
@@ -118,11 +133,175 @@ class WfEvidence {
   }
 
   /// Pure (§28): an event item with the trusted-time object moved from `data.evidence` to the item.
+  /// Punch events (BREAK_START / BREAK_END, Work-Force #5) put it in `timeEvidence` instead:
+  /// their `evidence` is the signed punch text (see [punch]).
   static Map<String, dynamic> liftToItem(Map<String, dynamic> item) {
     final d = item['data'];
     if (d is! Map || d['evidence'] is! Map) return item;
     final data = Map<String, dynamic>.from(d)..remove('evidence');
-    return {...item, 'data': data, 'evidence': d['evidence']};
+    final key = punchTypes.contains(item['type']) ? 'timeEvidence' : 'evidence';
+    return {...item, 'data': data, key: d['evidence']};
+  }
+
+  // ── Signed punch record (Work-Force #5) ─────────────────────────────────────
+  // Clock-in, clock-out, BREAK_START and BREAK_END send
+  //   evidence     = the punch as canonical JSON text (keys sorted, no spaces), made from the
+  //                  record's own fields: clientRef, at, lat, lng, accuracy, mock, deviceId,
+  //                  bootId, elapsedMs (null where unknown);
+  //   evidenceHash = SHA-256 of that text, lower-case hex;
+  //   timeEvidence = the trusted-time object ({bootId, elapsedMs, anchor?}).
+  // The server can rebuild the hash from the text and chain/compare punches. Everything comes
+  // from what was saved with the record, so a re-send gives the same text and hash.
+
+  /// Event types that are punches.
+  static const Set<String> punchTypes = {'BREAK_START', 'BREAK_END'};
+
+  /// Pure: canonical JSON — map keys sorted at every level, no whitespace; whole doubles keep
+  /// one decimal (`31.0`) as Dart's jsonEncode writes them.
+  static String canonicalJson(Object? v) {
+    if (v is Map) {
+      final keys = v.keys.map((k) => '$k').toList()..sort();
+      return '{${keys.map((k) => '${jsonEncode(k)}:${canonicalJson(v[k])}').join(',')}}';
+    }
+    if (v is List) return '[${v.map(canonicalJson).join(',')}]';
+    return jsonEncode(v);
+  }
+
+  /// Pure: SHA-256 of [text] (UTF-8), lower-case hex.
+  static String sha256Hex(String text) => sha256.convert(utf8.encode(text)).toString();
+
+  /// Pure: the punch fields in the fixed set (null where unknown).
+  static Map<String, dynamic> punchFields({
+    required String clientRef,
+    required String atUtc,
+    double? lat,
+    double? lng,
+    double? accuracy,
+    bool? mock,
+    String? deviceId,
+    Map<String, dynamic>? timeEvidence,
+  }) {
+    final te = timeEvidence;
+    return {
+      'clientRef': clientRef,
+      'at': atUtc,
+      'lat': lat,
+      'lng': lng,
+      'accuracy': accuracy,
+      'mock': mock,
+      'deviceId': deviceId,
+      'bootId': te == null ? null : (te['bootId'] == null ? null : '${te['bootId']}'),
+      'elapsedMs': te == null ? null : (te['elapsedMs'] is num ? (te['elapsedMs'] as num).toInt() : null),
+    };
+  }
+
+  /// Pure: {evidence: <canonical text>, evidenceHash: <sha-256 hex>} for [fields].
+  static Map<String, String> signedText(Map<String, dynamic> fields) {
+    final text = canonicalJson(fields);
+    return {'evidence': text, 'evidenceHash': sha256Hex(text)};
+  }
+
+  static String? _deviceIdCache;
+
+  /// The Android ID (null where it cannot be read, e.g. a headless engine or a test).
+  static Future<String?> deviceId() async {
+    if (_deviceIdCache != null) return _deviceIdCache;
+    try {
+      _deviceIdCache = await DeviceInfoService.androidId().timeout(const Duration(seconds: 3));
+    } catch (_) {}
+    return _deviceIdCache;
+  }
+
+  /// The signed punch for a record: {evidence, evidenceHash}.
+  static Future<Map<String, String>> punch({
+    required String clientRef,
+    required String atUtc,
+    double? lat,
+    double? lng,
+    double? accuracy,
+    bool? mock,
+    Map<String, dynamic>? timeEvidence,
+  }) async =>
+      signedText(punchFields(
+        clientRef: clientRef, atUtc: atUtc, lat: lat, lng: lng, accuracy: accuracy, mock: mock,
+        deviceId: await deviceId(), timeEvidence: timeEvidence,
+      ));
+
+  // ── The fix of a clock-in / clock-out (Work-Force #6) ───────────────────────
+  // An offline clock-in reached the server without accuracyM: when it was sent later the phone's
+  // last fix was another place / time, so its accuracy could not be used. The accuracy and mock
+  // flag of the fix the record was made with are now kept with it (like the trusted time).
+  static const String kFixByRecord = 'wf_fix_by_record';
+
+  /// Keeps {accuracy, mock} for [key] when the phone's last fix is the record's own place
+  /// (≤ 150 m from [lat]/[lng], ≤ 10 min old). [last] = {lat, lng, accuracy, mock, at}.
+  static Future<void> rememberFix(String key, double? lat, double? lng, Map<String, dynamic>? last) async {
+    try {
+      final f = fixFor(lat, lng, last, DateTime.now());
+      if (f == null) return;
+      final prefs = await SharedPreferences.getInstance();
+      Map<String, dynamic> m;
+      try { m = Map<String, dynamic>.from(jsonDecode(prefs.getString(kFixByRecord) ?? '{}') as Map); } catch (_) { m = {}; }
+      m[key] = f;
+      while (m.length > _byRecordCap) {
+        m.remove(m.keys.first);
+      }
+      await prefs.setString(kFixByRecord, jsonEncode(m));
+    } catch (_) {}
+  }
+
+  /// [rememberFix] with the phone's last known fix (the clock-in / clock-out screen has just
+  /// taken one). Never waits more than 2 s; nothing is kept when there is none.
+  static Future<void> rememberFixNow(String key, dynamic lat, dynamic lng) async {
+    try {
+      final la = lat is num ? lat.toDouble() : double.tryParse('${lat ?? ''}');
+      final ln = lng is num ? lng.toDouble() : double.tryParse('${lng ?? ''}');
+      if (la == null || ln == null) return;
+      final p = await Geolocator.getLastKnownPosition().timeout(const Duration(seconds: 2));
+      if (p == null) return;
+      await rememberFix(key, la, ln,
+          {'lat': p.latitude, 'lng': p.longitude, 'accuracy': p.accuracy, 'mock': p.isMocked, 'at': p.timestamp});
+    } catch (_) {}
+  }
+
+  /// Pure: {accuracy, mock} of [last] when it is the record's own fix, else null.
+  static Map<String, dynamic>? fixFor(double? lat, double? lng, Map<String, dynamic>? last, DateTime now) {
+    if (last == null || lat == null || lng == null) return null;
+    final acc = last['accuracy'], la = last['lat'], ln = last['lng'];
+    if (acc is! num || acc <= 0 || la is! num || ln is! num) return null;
+    final at = last['at'] is DateTime ? last['at'] as DateTime : DateTime.tryParse('${last['at']}');
+    if (at == null || now.difference(at).inMinutes.abs() > 10) return null;
+    if (_metres(lat, lng, la.toDouble(), ln.toDouble()) > 150) return null;
+    return {'accuracy': acc.toDouble(), 'mock': last['mock'] == true};
+  }
+
+  /// The kept {accuracy, mock} for [key], or null.
+  static Future<Map<String, dynamic>?> recallFix(String key) async {
+    try {
+      final m = jsonDecode((await SharedPreferences.getInstance()).getString(kFixByRecord) ?? '{}');
+      final f = m is Map ? m[key] : null;
+      return f is Map ? Map<String, dynamic>.from(f) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> forgetFix(String key) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final m = Map<String, dynamic>.from(jsonDecode(prefs.getString(kFixByRecord) ?? '{}') as Map);
+      if (m.remove(key) != null) await prefs.setString(kFixByRecord, jsonEncode(m));
+    } catch (_) {}
+  }
+
+  /// Distance in metres (haversine; enough for a 150 m check).
+  static double _metres(double lat1, double lng1, double lat2, double lng2) {
+    const r = 6371000.0;
+    double rad(double d) => d * math.pi / 180;
+    final dLat = rad(lat2 - lat1), dLng = rad(lng2 - lng1);
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(rad(lat1)) * math.cos(rad(lat2)) * math.sin(dLng / 2) * math.sin(dLng / 2);
+    return 2 * r * math.asin(math.sqrt(a));
   }
 
   /// A successful server reply: its Date header becomes the anchor (at most every 30 s).

@@ -82,7 +82,7 @@ class WfBreaks {
       'plannedEnd': plannedEnd?.toUtc().toIso8601String()}));
     await prefs.setBool(kOnBreak, true);
     await _enqueue({'type': 'BREAK_START', 'at': now.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
-      'seed': 'break|$seed|start', 'data': {'breakType': type, 'name': name, ...await _evidence()}});
+      ..._fixOf(pos), 'seed': 'break|$seed|start', 'data': {'breakType': type, 'name': name, ...await _evidence()}});
     unawaited(syncQueue());
     return true;
   }
@@ -104,7 +104,7 @@ class WfBreaks {
       selfiePath = f.path;
     }
     await _enqueue({'type': 'BREAK_END', 'at': t.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
-      'seed': 'break|${cur['seed']}|end', 'data': {'breakType': cur['type'], ...await _evidence()}, 'selfie': selfiePath});
+      ..._fixOf(pos), 'seed': 'break|${cur['seed']}|end', 'data': {'breakType': cur['type'], ...await _evidence()}, 'selfie': selfiePath});
     unawaited(syncQueue());
   }
 
@@ -163,6 +163,12 @@ class WfBreaks {
     return e == null ? const {} : {'evidence': e};
   }
 
+  /// Run 1 (Work-Force #5): the accuracy and mock flag of the break's fix, kept for the signed
+  /// punch text (not sent as fields of their own).
+  static Map<String, dynamic> _fixOf(Position? pos) => pos == null
+      ? const {}
+      : {if (pos.accuracy > 0) 'accuracy': pos.accuracy, 'mock': pos.isMocked};
+
   static Future<void> _enqueue(Map<String, dynamic> e) async {
     final prefs = await SharedPreferences.getInstance();
     final l = prefs.getStringList(kQueue) ?? <String>[];
@@ -200,7 +206,8 @@ class WfBreaks {
           l[0] = jsonEncode(e);
           await prefs.setStringList(kQueue, l);
         }
-        final r = await WfApi.sendEvents([{'type': e['type'], 'at': at, 'lat': e['lat'], 'lng': e['lng'], 'seed': e['seed'], 'data': data}]);
+        final r = await WfApi.sendEvents([{'type': e['type'], 'at': at, 'lat': e['lat'], 'lng': e['lng'], 'seed': e['seed'], 'data': data,
+          'accuracy': e['accuracy'], 'mock': e['mock']}]);
         if (WfApi.isHold(r.statusCode, WfApi.codeOf(r.body))) break;   // later (v10.10: incl. module off / consent)
         if (r.statusCode >= 400) {
           debugPrint('⚠️ [BREAK] ${e['type']} refused ${r.statusCode}');

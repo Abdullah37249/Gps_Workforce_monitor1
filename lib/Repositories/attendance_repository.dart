@@ -257,6 +257,7 @@ class AttendanceRepository {
   Future<int> add(AttendanceModel model) async {
     model.attendance_in_id ??= const Uuid().v4();
     await WfEvidence.remember('in|${model.attendance_in_id}');   // §28: trusted time of the clock-in
+    await WfEvidence.rememberFixNow('in|${model.attendance_in_id}', model.lat_in, model.lng_in);   // Work-Force #6: accuracyM of an offline record
     final map = model.toMap();
     map['profile'] = await WfVault.sealText(map['profile'] as String?);   // v10.6 (audit 3): encrypted while waiting
     return await _dbHelper.insert(DBHelper.attendanceTable, map);

@@ -99,6 +99,16 @@ class SyncReportService {
       final String? lv = prefs.getString('attendance_last_verify_at');
       if (lv != null) syncTime = DateTime.tryParse(lv) ?? syncTime;
 
+      // ── Run 1 (Work-Force #7): ONE report per sync ──────────────────────
+      // The auto sync (timer card) and the verification (attendance sync) both report, with the
+      // same sync_time but counts taken at different moments — two SYNC_REPORTs for one sync.
+      // The first one for a sync_time is sent; the other is skipped.
+      final syncKey = syncTime.toUtc().toIso8601String();
+      if (!claim(syncKey, prefs.getString(kLastReported))) {
+        debugPrint('📊 [SYNC REPORT] already reported for $syncKey — skipped');
+        return;
+      }
+
       // ── Build payload ─────────────────────────────────────────────────
       final payload = {
         'emp_id':       empId,
@@ -134,6 +144,11 @@ class SyncReportService {
       ).timeout(const Duration(seconds: 10));
 
       debugPrint('📊 [SYNC REPORT] → $url  ${response.statusCode}  ${response.body}');
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        await prefs.setString(kLastReported, syncKey);
+      } else {
+        _inFlight.remove(syncKey);   // not sent: the next sync may report it
+      }
       if (response.statusCode == 200 || response.statusCode == 201) {
         debugPrint('✅ [SYNC REPORT] Posted — '
             '$syncType | Total:$totalSynced | '
@@ -143,13 +158,35 @@ class SyncReportService {
       }
 
     } on SocketException {
+      _inFlight.clear();
       debugPrint('⚠️ [SYNC REPORT] No internet — skipped');
     } on TimeoutException {
+      _inFlight.clear();
       debugPrint('⚠️ [SYNC REPORT] Timeout — skipped');
     } catch (e) {
+      _inFlight.clear();
       debugPrint('❌ [SYNC REPORT] Error: $e');
     }
   }
+
+  /// The sync_time of the last report the server took.
+  static const String kLastReported = 'wf_sync_report_last_time';
+
+  /// sync_times being reported now (two reporters can run at the same moment).
+  static final Set<String> _inFlight = {};
+
+  /// Claims the report for [syncKey]: false when it was reported already ([lastReported]) or is
+  /// being reported right now.
+  static bool claim(String syncKey, String? lastReported) {
+    if (!shouldReport(syncKey, lastReported, _inFlight)) return false;
+    _inFlight.add(syncKey);
+    return true;
+  }
+
+  /// Pure: a report for [syncKey] is due when it is neither the last one sent nor in flight.
+  @visibleForTesting
+  static bool shouldReport(String syncKey, String? lastReported, Set<String> inFlight) =>
+      syncKey != lastReported && !inFlight.contains(syncKey);
 
   // ── Helper: try multiple SharedPreferences keys, return first non-empty ──
   static String _readPrefsString(SharedPreferences prefs, List<String> keys) {

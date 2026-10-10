@@ -108,6 +108,7 @@ class AttendanceOutRepository {
     model.attendance_out_id ??= const Uuid().v4();
     model.reason ??= 'manual';
     await WfEvidence.remember('out|${model.attendance_out_id}');   // §28: trusted time of the clock-out
+    await WfEvidence.rememberFixNow('out|${model.attendance_out_id}', model.lat_out, model.lng_out);   // Work-Force #6: accuracyM of an offline record
 
     // Company code fallback: a NULL company_code row is invisible to
     // getUnposted() forever, so never let it be null.

@@ -215,6 +215,12 @@ class DeveloperOptionsCheckService {
       final raw = prefs.getString(_kPendingQueueKey);
       final List<dynamic> queue =
       raw != null ? jsonDecode(raw) as List<dynamic> : [];
+      // Run 1 (Work-Force #4): a state is sent only when it changes — an unchanged state is not
+      // queued again at every offline app start
+      if (sameAsLastQueued(queue, body)) {
+        debugPrint('💾 [DEV OPTIONS] unchanged — not queued again');
+        return;
+      }
       queue.add(body);
       await prefs.setString(_kPendingQueueKey, jsonEncode(queue));
       debugPrint(
@@ -222,6 +228,12 @@ class DeveloperOptionsCheckService {
     } catch (e) {
       debugPrint('❌ [DEV OPTIONS] Queue save error: $e');
     }
+  }
+
+  /// Pure: [body]'s state equals the last queued one (nothing new to send).
+  static bool sameAsLastQueued(List<dynamic> queue, Map<String, dynamic> body) {
+    if (queue.isEmpty || queue.last is! Map) return false;
+    return '${(queue.last as Map)['developer_opions']}' == '${body['developer_opions']}';
   }
 
   // ─── Internal helpers (unchanged) ────────────────────────────────────────

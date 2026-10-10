@@ -17,12 +17,14 @@ void main() {
     expect(e.containsKey('anchor'), isFalse);
   });
 
-  test('evidence moves from data to the event item', () {
+  test('evidence moves from data to the event item (a break is a punch: timeEvidence)', () {
     final out = WfEvidence.liftToItem({
       'type': 'BREAK_START',
       'data': {'breakType': 'lunch', 'evidence': {'bootId': '1', 'elapsedMs': 9}},
     });
-    expect(out['evidence'], {'bootId': '1', 'elapsedMs': 9});
+    // run 1 (Work-Force #5): `evidence` of a punch is the signed text, the trusted time moves to timeEvidence
+    expect(out['timeEvidence'], {'bootId': '1', 'elapsedMs': 9});
+    expect(out.containsKey('evidence'), isFalse);
     expect((out['data'] as Map).containsKey('evidence'), isFalse);
     expect((out['data'] as Map)['breakType'], 'lunch');
   });

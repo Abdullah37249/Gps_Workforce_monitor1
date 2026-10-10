@@ -58,6 +58,8 @@ class SyncController extends GetxController {
   final RxString lastSyncAt   = ''.obs;
   final RxInt    pendingCount = 0.obs;
   final RxBool   isSyncing    = false.obs;
+  /// Run 1 (S3): records the server did not accept (Sync details → "Not accepted").
+  final RxInt    refusedCount = 0.obs;
 
   /// Per-table breakdown: label → unsynced count
   final Rx<Map<String, int>> pendingBreakdown = Rx<Map<String, int>>({});
@@ -181,6 +183,7 @@ class SyncController extends GetxController {
 
       pendingBreakdown.value = counts;
       pendingCount.value = counts.values.fold(0, (sum, v) => sum + v);
+      try { refusedCount.value = await SyncStreams.refusedCount(); } catch (_) {}
 
       // Attendance sessions — identical rule to the Sync dialog
       try {
@@ -259,17 +262,27 @@ class _SyncStatusCardState extends State<SyncStatusCard>
     super.dispose();
   }
 
+  // Run 1 (S10): opening the sync sheet no longer sets the card to "Syncing… keep the app open"
+  // (it stayed so behind the sheet while everything was synced); the sheet shows its own
+  // progress. A second tap while it opens is ignored.
+  bool _opening = false;
+
   Future<void> _openSync() async {
-    if (widget.onSyncNow != null) {
-      SyncController.maybeStart();
-      widget.onSyncNow!.call(); // home_screen releases it when the dialog closes
-      return;
-    }
-    SyncController.maybeStart();
+    if (_opening) return;
+    _opening = true;
     try {
-      await AttendanceSyncDialog.show(context);
+      if (widget.onSyncNow != null) {
+        widget.onSyncNow!.call();   // home_screen refreshes the card when the sheet closes
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        return;
+      }
+      try {
+        await AttendanceSyncDialog.show(context);
+      } finally {
+        SyncController.maybeComplete();
+      }
     } finally {
-      SyncController.maybeComplete();
+      _opening = false;
     }
   }
 
@@ -288,7 +301,8 @@ class _SyncStatusCardState extends State<SyncStatusCard>
       // v10.10 (audit week 1): "up to date" only when no queue at all is waiting
       final int otherWaiting = (Map.of(c.pendingBreakdown.value)..remove('Clock In')..remove('Clock Out'))
           .values.fold(0, (a, b) => a + b);
-      final bool allGood = pending == 0 && failed == 0 && otherWaiting == 0;
+      final int refused = c.refusedCount.value;
+      final bool allGood = pending == 0 && failed == 0 && otherWaiting == 0 && refused == 0;
 
       final Color ringColor = failed > 0 ? _errTxt : (pct == 100 ? _onlineTxt : _primary);
       return Container(
@@ -358,7 +372,7 @@ class _SyncStatusCardState extends State<SyncStatusCard>
                         const SizedBox(height: 2),
                         Text(
                           c.lastVerifiedAt.value.isEmpty
-                              ? 'Server verified: Sync now'
+                              ? 'Server verified: not yet'   // run 1 (S8): was the button's text
                               : 'Server verified: ${c.lastVerifiedAt.value}',
                           style: TextStyle(fontSize: 11, color: _textSec),
                         ),
@@ -415,10 +429,13 @@ class _SyncStatusCardState extends State<SyncStatusCard>
                           ? '$pending record${pending == 1 ? '' : 's'} waiting to be synced'
                           : otherWaiting > 0
                           ? '$otherWaiting other item${otherWaiting == 1 ? '' : 's'} waiting to be sent'
+                          : refused > 0
+                          ? footerRefused(refused)
                           : 'Everything is up to date',
                       style: TextStyle(
                         fontSize: 11.5, fontWeight: FontWeight.w600,
-                        color: failed > 0 ? _errTxt : (pending > 0 || otherWaiting > 0 || !online) ? _offlineTxt : _onlineTxt,
+                        color: (failed > 0 || (refused > 0 && pending == 0 && otherWaiting == 0)) ? _errTxt
+                            : (pending > 0 || otherWaiting > 0 || !online) ? _offlineTxt : _onlineTxt,
                       ),
                     ),
                   ),
@@ -489,7 +506,6 @@ class _SyncStatusCardState extends State<SyncStatusCard>
       ..remove('Clock Out');
     if (other.isEmpty) return const SizedBox(height: 6);
 
-    final int sum = other.values.fold(0, (a, b) => a + b);
     return Column(
       children: [
         InkWell(
@@ -501,7 +517,9 @@ class _SyncStatusCardState extends State<SyncStatusCard>
                 Icon(Icons.layers_outlined, size: 14, color: _textSec),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: Text('$sum other item${sum == 1 ? '' : 's'} waiting (GPS, selfies, CRM…)',
+                  // run 1 (S7): name the queues that wait (was a fixed "GPS, selfies, CRM…")
+                  child: Text(otherLine(other),
+                      maxLines: 2, overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11, color: _textSec)),
                 ),
                 Icon(_expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
@@ -564,4 +582,14 @@ class _SyncStatusCardState extends State<SyncStatusCard>
       ),
     );
   }
+}
+
+/// Pure (run 1, S3): the card's footer while records were not accepted by the server.
+String footerRefused(int n) => '$n record${n == 1 ? ' was' : 's were'} not accepted by the server — see details';
+
+/// Pure (run 1, S7): "N other items waiting: Help Desk 2, Phone status 1".
+String otherLine(Map<String, int> other) {
+  final sum = other.values.fold<int>(0, (a, b) => a + b);
+  final names = other.entries.where((e) => e.value > 0).map((e) => '${e.key} ${e.value}').join(', ');
+  return '$sum other item${sum == 1 ? '' : 's'} waiting${names.isEmpty ? '' : ': $names'}';
 }

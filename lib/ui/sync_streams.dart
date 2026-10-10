@@ -12,6 +12,7 @@ import '../Database/db_helper.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_field_ops.dart';
 import '../Services/wf_outbox.dart';
+import '../Services/wf_refused.dart';
 
 class SyncStream {
   final String title;
@@ -216,14 +217,125 @@ class SyncStreams {
     return '$waiting record${waiting == 1 ? '' : 's'} waiting to be sent';
   }
 
+  /// Run 1 (S5): the queues always listed, also when empty — a tester could not see that Help
+  /// Desk steps, field jobs or CRM items are covered once they had been sent.
+  static const List<String> alwaysListed = ['Field operations', 'Help Desk', 'CRM', 'Travel', 'Visits', 'Presence checks', 'Phone status'];
+
+  /// Pure: [other] (non-empty queues by name) with every [alwaysListed] queue, in that order,
+  /// followed by any other queue that waits (Timekeeper, Signed-out phone …).
+  static List<SyncStream> otherStreams(Map<String, int> other) => [
+        for (final t in alwaysListed) SyncStream(title: t, waiting: other[t] ?? 0),
+        for (final e in other.entries)
+          if (!alwaysListed.contains(e.key)) SyncStream(title: e.key, waiting: e.value),
+      ];
+
   static Future<List<SyncStream>> load() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
     final base = [await _attendance(), await _points(), await _events(prefs), _photos(prefs)];
     final other = await otherQueueCounts();
-    return [
-      ...base,
-      for (final e in other.entries) SyncStream(title: e.key, waiting: e.value),
-    ];
+    return [...base, ...otherStreams(other)];
+  }
+
+  // ── Run 1 (S2): the "Not accepted" list in plain words ─────────────────────
+
+  /// Pure: a plain name for what a refused entry was (event types were shown raw, e.g. APP_SESSION).
+  static String plainWhat(String what) {
+    const names = {
+      'APP_SESSION': 'Time spent in the app',
+      'AUTO_TIME': 'Automatic time setting',
+      'DEV_OPTIONS': 'Developer options setting',
+      'BATTERY_MODE': 'Battery setting',
+      'TIMEZONE': 'Time zone setting',
+      'GPS_FRAUD': 'GPS check',
+      'TIME_DIFF': 'Phone clock check',
+      'APP_UPDATE': 'App update answer',
+      'UI_STUCK': 'Report of a screen not responding',
+      'CRASH': 'App error report',
+      'DEVICE_INFO': 'Phone details',
+      'POWER_OFF': 'Phone switched off',
+      'PROCESS_EXIT': 'App closed by the phone',
+      'CLOCKIN_CHECK': 'Clock-in check',
+      'FAKE_GPS': 'Fake GPS warning',
+      'SYNC_REPORT': 'Sync report',
+      'NAVIGATION_SUMMARY': 'Route summary',
+      'GEOFENCE': 'Work area entry / exit',
+      'BREAK_START': 'Break start',
+      'BREAK_END': 'Break end',
+      'VISIT_START': 'Visit start',
+      'VISIT_COMPLETE': 'Visit done',
+    };
+    final w = what.trim();
+    if (names.containsKey(w)) return names[w]!;
+    final batch = RegExp(r'^(\d+) (?:phone )?event\(s\)$').firstMatch(w);
+    if (batch != null) {
+      final n = int.parse(batch.group(1)!);
+      return '$n phone status record${n == 1 ? '' : 's'}';
+    }
+    // any other SCREAMING_CASE name: "Some thing"
+    if (RegExp(r'^[A-Z][A-Z0-9_]+$').hasMatch(w)) {
+      final t = w.replaceAll('_', ' ').toLowerCase();
+      return t[0].toUpperCase() + t.substring(1);
+    }
+    return w;
+  }
+
+  /// Pure: the reason line of a refused entry. The server's generic "Some fields are invalid"
+  /// names no field, so it is said in words the employee can act on.
+  static String plainReason(Map<String, dynamic> e) {
+    final label = WfRefused.label(e);
+    final msg = '${e['message'] ?? ''}'.trim().toLowerCase();
+    if (msg == 'some fields are invalid' || msg.startsWith('validation')) {
+      return 'Not accepted: the server found a mistake in this record';
+    }
+    return label;
+  }
+
+  /// Pure (run 1): entries left by the empty-event bug (fixed in ba932db, Work-Force #1): phone
+  /// events the server refused with 400 "Some fields are invalid" before the fix reached the
+  /// phones. The server confirmed all of them were that bug, so they are removed once; anything
+  /// else is kept.
+  static bool isEmptyEventBugEntry(Map<String, dynamic> e) {
+    if ('${e['stream']}' != 'Phone events') return false;
+    final status = e['status'] is int ? e['status'] as int : int.tryParse('${e['status']}') ?? 0;
+    final msg = '${e['message'] ?? ''}'.toLowerCase();
+    final when = DateTime.tryParse('${e['when'] ?? ''}');
+    return status == 400 &&
+        (msg.contains('invalid') || '${e['code']}'.toUpperCase().contains('VALIDATION')) &&
+        when != null && when.isBefore(emptyEventBugFixedAt);
+  }
+
+  /// The server refused no phone event after this instant (Work-Force, run 1: all 46 refusals
+  /// were before 05:54 UTC on 10 Oct 2026, build ba932db fixed the cause).
+  static final DateTime emptyEventBugFixedAt = DateTime.utc(2026, 10, 10, 6);
+
+  static const String kRefusedCleanup = 'wf_refused_cleanup_run1';
+
+  /// Removes the empty-event-bug entries from the "Not accepted" list, once per install.
+  static Future<void> cleanupRefusedOnce() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(kRefusedCleanup) ?? false) return;
+      final l = prefs.getStringList(WfRefused.kList) ?? const <String>[];
+      final kept = <String>[];
+      for (final s in l) {
+        try {
+          if (isEmptyEventBugEntry(Map<String, dynamic>.from(jsonDecode(s) as Map))) continue;
+        } catch (_) {}
+        kept.add(s);
+      }
+      if (kept.length != l.length) await prefs.setStringList(WfRefused.kList, kept);
+      await prefs.setBool(kRefusedCleanup, true);
+    } catch (_) {}
+  }
+
+  /// How many records the server did not accept (the "Not accepted" list).
+  static Future<int> refusedCount() async {
+    await cleanupRefusedOnce();
+    try {
+      return (await WfRefused.all()).length;
+    } catch (_) {
+      return 0;
+    }
   }
 }
