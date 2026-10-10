@@ -28,6 +28,7 @@ import '../../Services/wf_api.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
+import 'task_detail_screen.dart';
 
 class ChatThreadScreen extends StatefulWidget {
   final String chatId;
@@ -35,7 +36,11 @@ class ChatThreadScreen extends StatefulWidget {
   final String? code;
   /// v9.2 (D-92): the one shared chat of a group task (everyone with a part + the giver).
   final bool group;
-  const ChatThreadScreen({super.key, required this.chatId, required this.title, this.code, this.group = false});
+  /// v10.11 (run 1 TK8): the task this chat is about (when known) — "Open task" in the header.
+  final String? taskId;
+  /// v10.11 (run 1 TK8): opened from that task's screen, so "Open task" goes back instead of stacking a copy.
+  final bool fromTask;
+  const ChatThreadScreen({super.key, required this.chatId, required this.title, this.code, this.group = false, this.taskId, this.fromTask = false});
 
   @override
   State<ChatThreadScreen> createState() => _ChatThreadScreenState();
@@ -331,38 +336,40 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
     }
   }
 
+  /// v10.11 (run 1 TK8): back to the task (its Comments are a separate place, not copied here).
+  void _openTask() {
+    if (widget.fromTask) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    Navigator.push(context, MaterialPageRoute(builder: (_) => TaskDetailScreen(id: widget.taskId!)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final group = _members.length > 2;
     // v10.11 (run 1 TK3): a system line repeated back to back is shown once
     final list = dedupeSystemMessages(_msgs).reversed.toList();
-    return Scaffold(
-      backgroundColor: AppColors.surface,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(bottom: Radius.circular(20))),
-        clipBehavior: Clip.antiAlias,
-        flexibleSpace: Container(decoration: const BoxDecoration(gradient: AppColors.brandGradient)),
-        foregroundColor: Colors.white,
-        titleSpacing: 0,
-        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-          Text(
-            [
-              if (widget.group || _members.length > 2) 'Group chat · ${_members.length} people' else if (widget.code != null) widget.code!,
-              if (_members.isNotEmpty) _members.map((m) => '${m['name']}').join(', '),
-            ].join(' · '),
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Color(0xC7FFFFFF)),
-          ),
+    // v10.11 (run 1 F19): the app's shared banner header instead of a plain AppBar
+    return BannerScaffold(
+      banner: AppBanner(
+        eyebrow: widget.taskId != null ? 'Task chat' : (widget.group || group ? 'Group chat' : 'Chat'),
+        title: widget.title,
+        subtitle: [
+          if (widget.group || _members.length > 2) 'Group chat · ${_members.length} people' else if (widget.code != null) widget.code!,
+          if (_members.isNotEmpty) _members.map((m) => '${m['name']}').join(', '),
+        ].join(' · '),
+        leading: const BannerBackButton(),
+        action: Row(mainAxisSize: MainAxisSize.min, children: [
+          // v10.11 (run 1 TK8): a way back to the task this chat is about
+          if (widget.taskId != null) ...[
+            BannerIconButton(icon: Icons.assignment_rounded, tooltip: 'Open task', onTap: _openTask),
+            const SizedBox(width: 8),
+          ],
+          BannerIconButton(icon: _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, tooltip: _muted ? 'Unmute' : 'Mute', onTap: _toggleMute),
         ]),
-        actions: [IconButton(tooltip: _muted ? 'Unmute' : 'Mute', icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded), onPressed: _toggleMute)],
       ),
-      body: Column(children: [
-        Expanded(
-          child: _error != null
+      body: _error != null
               ? AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
               : _loading
                   ? const Center(child: CircularProgressIndicator())
@@ -382,7 +389,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
                             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_DaySeparator(chatDayLabel(at, DateTime.now())), bubble]);
                           },
                         ),
-        ),
+      // the composer stays below the lifted body (not shifted under the list)
+      bottomBar: Column(mainAxisSize: MainAxisSize.min, children: [
         if (_replyTo != null)
           Container(
             color: AppColors.cardBg,

@@ -127,7 +127,8 @@ class _ChatsScreenState extends State<ChatsScreen>
   }
 
   Future<void> _open(Map<String, dynamic> c) async {
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatThreadScreen(chatId: '${c['id']}', title: '${c['title']}', code: c['code']?.toString())));
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatThreadScreen(chatId: '${c['id']}', title: '${c['title']}', code: c['code']?.toString(),
+        taskId: c['task_id']?.toString())));   // v10.11 (run 1 TK8): a way back to the task
     _load(quiet: true);
   }
 

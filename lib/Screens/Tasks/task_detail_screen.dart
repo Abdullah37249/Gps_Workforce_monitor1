@@ -307,7 +307,9 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     if (t['chat_id'] == null) return;
     final group = t['is_group'] == true || t['parent_is_group'] == true;
     Navigator.push(context, MaterialPageRoute(builder: (_) => ChatThreadScreen(chatId: '${t['chat_id']}', title: '${t['title']}',
-        code: group && t['parent_code'] != null ? '${t['parent_code']}' : '${t['code']}', group: group)));
+        code: group && t['parent_code'] != null ? '${t['parent_code']}' : '${t['code']}', group: group,
+        // v10.11 (run 1 TK8): opened from the task — "Open task" just goes back here
+        taskId: widget.id, fromTask: true)));
   }
 
   @override
@@ -346,7 +348,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                   ),
                   Expanded(
                     child: switch (_tab) {
-                      1 => TaskCommentsTab(taskId: widget.id, people: _people),
+                      // v10.11 (run 1 TK8): the Comments tab links to the task chat
+                      1 => TaskCommentsTab(taskId: widget.id, people: _people, onOpenChat: t['chat_id'] != null ? _chat : null),
                       2 => TaskActivityTab(taskId: widget.id),
                       _ => RefreshIndicator(
                           color: AppColors.tealLight,

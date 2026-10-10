@@ -25,7 +25,9 @@ import '../SelfService/self_service_ui.dart';
 class TaskCommentsTab extends StatefulWidget {
   final String taskId;
   final List<Map<String, dynamic>> people;
-  const TaskCommentsTab({super.key, required this.taskId, required this.people});
+  /// v10.11 (run 1 TK8): opens this task's chat; null when the task has no chat.
+  final VoidCallback? onOpenChat;
+  const TaskCommentsTab({super.key, required this.taskId, required this.people, this.onOpenChat});
 
   @override
   State<TaskCommentsTab> createState() => _TaskCommentsTabState();
@@ -216,6 +218,18 @@ class _TaskCommentsTabState extends State<TaskCommentsTab> {
         ? const <Map<String, dynamic>>[]
         : widget.people.where((p) => '${p['full_name']}'.toLowerCase().contains(_mentionQuery!.toLowerCase())).take(6).toList();
     return Column(children: [
+      // v10.11 (run 1 TK8): comments and the task chat are separate (comments are not copied
+      // into the chat) — say so, and link to the chat for quick back-and-forth.
+      if (widget.onOpenChat != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+          child: AppInfoBanner(
+            icon: Icons.forum_rounded,
+            message: 'Comments stay on the task record. For quick back-and-forth, use the task chat — comments are not copied there.',
+            actionLabel: 'Discuss in task chat',
+            onAction: widget.onOpenChat,
+          ),
+        ),
       Expanded(
         child: _error != null
             ? ListView(children: [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)])

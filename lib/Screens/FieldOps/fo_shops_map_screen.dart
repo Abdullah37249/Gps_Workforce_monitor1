@@ -177,20 +177,38 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
     final shops = _shops ?? const <Map<String, dynamic>>[];
     final sel = _selected;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Shops near me'),
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        titleTextStyle: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2),
-        flexibleSpace: Container(decoration: const BoxDecoration(
-            gradient: AppColors.brandGradient, borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)))),
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(tooltip: _list ? 'Map' : 'List', icon: Icon(_list ? Icons.map_rounded : Icons.list_rounded), onPressed: () => setState(() => _list = !_list)),
-          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _refresh),
-        ],
+      // v10.11 (run 1 F19): a full-screen map leaves no room for the tall AppBanner, so this is a
+      // compact header in the banner's style — brand gradient, 28 px curve and shadow, eyebrow +
+      // title, and the banner's frosted buttons — instead of a plain AppBar.
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(76),
+        child: Container(
+          decoration: BoxDecoration(
+            gradient: AppColors.brandGradient,
+            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+            boxShadow: [BoxShadow(color: AppColors.bannerEnd.withValues(alpha: 0.55), blurRadius: 30, spreadRadius: -22, offset: const Offset(0, 14))],
+          ),
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 14),
+              child: Row(children: [
+                const BannerBackButton(),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('FIELD OPS', style: AppUi.eyebrow, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text('Shops near me', style: AppUi.bannerTitle.copyWith(fontSize: 18), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ]),
+                ),
+                BannerIconButton(icon: _list ? Icons.map_rounded : Icons.list_rounded, tooltip: _list ? 'Map' : 'List',
+                    onTap: () => setState(() => _list = !_list)),
+                const SizedBox(width: 8),
+                BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _refresh),
+              ]),
+            ),
+          ),
+        ),
       ),
       body: _list
           ? RefreshIndicator(

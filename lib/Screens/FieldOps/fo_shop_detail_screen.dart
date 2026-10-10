@@ -13,12 +13,21 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_fo_stock.dart';
+import '../../Services/wf_identity.dart';
+import '../../ui/wf_identity_fields.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_my_visits_screen.dart';
 import 'fo_orders_screen.dart';
 import 'fo_visit_form_screen.dart';
 import 'fo_widgets.dart';
+
+/// v10.11 (run 1 F15): which of the shop's saved numbers fail the add-shop format check
+/// (the same [phoneCheck]); empty numbers are fine.
+List<String> foInvalidShopPhones(Map shop) => [
+      for (final (k, label) in const [('phone', 'Phone'), ('whatsapp', 'WhatsApp')])
+        if ((shop[k]?.toString() ?? '').trim().isNotEmpty && phoneCheck('${shop[k]}', WfIdentity.rules).$1 != null) label,
+    ];
 
 /// "Fix shop location": asks, takes a fresh GPS fix, sends the correction (or keeps it offline).
 Future<void> foFixLocation(BuildContext context, Map shop) async {
@@ -147,6 +156,12 @@ class _FoShopDetailScreenState extends State<FoShopDetailScreen> {
                   Expanded(child: Text('${row.$2}', maxLines: 3, overflow: TextOverflow.ellipsis,
                       style: AppUi.body.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600))),
                 ])),
+            // v10.11 (run 1 F15): a number saved before the format check (e.g. 20 digits) is still
+            // shown as saved, with a note to have it corrected — never hidden or blocking the page.
+            if (foInvalidShopPhones(s).isNotEmpty)
+              Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+                  '${foInvalidShopPhones(s).join(' and ')}: not a valid number. Ask your office to correct it.',
+                  style: AppUi.caption.copyWith(color: AppColors.warning))),
           ])),
           if (_r?['pendingLocationFix'] == true)
             const AppInfoBanner(icon: Icons.hourglass_top_rounded, tone: InfoTone.info, message: 'A location correction for this shop is waiting for approval.')
