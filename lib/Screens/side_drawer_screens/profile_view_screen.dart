@@ -11,6 +11,8 @@ import '../../Database/util.dart';
 import '../../Services/wf_wipe.dart';
 
 import '../../ui/app_toast.dart';
+import '../../ui/app_date_fmt.dart';
+import '../../ui/display_text.dart';
 class EmployeeProfileScreen extends StatefulWidget {
   final String? empId;
   const EmployeeProfileScreen({Key? key, this.empId}) : super(key: key);
@@ -142,15 +144,19 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
       // v7: GET /mobile/me on OUR server (old empinfo/get removed). Pay amounts
       // and bank numbers are not sent to the app; the ID number comes masked.
       final me = await WfSelf.me();
+      // v10.10 (run 1, P3/P7): dates as "10 May 2007" (a placeholder like 1900-01-05 shows as —) and
+      // server words as plain words ("male" → Male, "permanent" → Permanent, "app" → App).
       final Map<String, dynamic> parsed = {
         'emp_id': me['code'], 'emp_name': me['name'], 'father_name': me['fatherName'], 'cnic_no': me['idNumber'],
-        'contact_no': me['phone'], 'email': me['email'], 'address': me['address'], 'gender': me['gender'],
-        'dob': me['dateOfBirth'], 'dep_name': me['department'], 'job': me['designation'], 'hiring_date': me['hiringDate'],
+        'contact_no': me['phone'], 'email': me['email'], 'address': me['address'], 'gender': PlainLabel.of(me['gender']),
+        'dob': AppDateFmt.calendarDate(me['dateOfBirth']), 'dep_name': me['department'], 'job': me['designation'],
+        'hiring_date': AppDateFmt.calendarDate(me['hiringDate']),
         'active': 'Y' /* the server refuses every call of an inactive employee */, 'branch': me['branch'], 'company': me['company'], 'manager': me['managerName'],
-        'employment_type': me['employmentType'], 'id_type': me['idType'], 'city': me['city'],
-        'manager_code': me['managerCode'], 'probation_end': me['probationEndDate'], 'confirmation': me['confirmationDate'],
-        'emergency_name': me['emergencyName'], 'emergency_relation': me['emergencyRelation'], 'emergency_phone': me['emergencyPhone'],
-        'attendance_source': me['attendanceSource'], 'geofencing': me['geofencing'] == true ? 'On' : 'Off',
+        'employment_type': PlainLabel.of(me['employmentType']), 'id_type': me['idType'], 'city': me['city'],
+        'manager_code': me['managerCode'], 'probation_end': AppDateFmt.calendarDate(me['probationEndDate']),
+        'confirmation': AppDateFmt.calendarDate(me['confirmationDate']),
+        'emergency_name': me['emergencyName'], 'emergency_relation': PlainLabel.of(me['emergencyRelation']), 'emergency_phone': me['emergencyPhone'],
+        'attendance_source': PlainLabel.of(me['attendanceSource']), 'geofencing': me['geofencing'] == true ? 'On' : 'Off',
         'teams': (me['teams'] as List? ?? const []).map((t) => '${(t as Map)['name']} (${t['role'] == 'leader' ? 'leader' : 'member'})').join(', '),
       };
       // v8.1: the photo comes from GET /me/photo with the sign-in token (null = no photo on file)
@@ -226,12 +232,15 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.surface,
-      body: CustomScrollView(
-        physics: const BouncingScrollPhysics(),
-        slivers: [
-          _buildAppBar(),
-          SliverToBoxAdapter(child: _buildContent()),
-        ],
+      // v10.10 (run 1, P6): edge to edge (Android 15) — the content never scrolls under the clock
+      body: StatusBarScrim(
+        child: CustomScrollView(
+          physics: const BouncingScrollPhysics(),
+          slivers: [
+            _buildAppBar(),
+            SliverToBoxAdapter(child: _buildContent()),
+          ],
+        ),
       ),
     );
   }

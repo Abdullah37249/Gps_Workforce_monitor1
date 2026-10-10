@@ -289,7 +289,23 @@ Future<void> openDocument(BuildContext context, Future<(Uint8List, String)> Func
         builder: (c) => Dialog(
           insetPadding: const EdgeInsets.all(12),
           clipBehavior: Clip.antiAlias,
-          child: InteractiveViewer(child: Image.memory(bytes, fit: BoxFit.contain)),
+          // v10.10 (run 1, R2): a visible close button (not only Back / a tap outside)
+          child: Stack(children: [
+            InteractiveViewer(child: Image.memory(bytes, fit: BoxFit.contain)),
+            PositionedDirectional(
+              top: 8,
+              end: 8,
+              child: Material(
+                color: Colors.black.withValues(alpha: 0.55),
+                shape: const CircleBorder(),
+                child: IconButton(
+                  tooltip: 'Close',
+                  icon: const Icon(Icons.close_rounded, color: Colors.white),
+                  onPressed: () => Navigator.pop(c),
+                ),
+              ),
+            ),
+          ]),
         ),
       );
       return;
@@ -308,6 +324,8 @@ Future<String?> confirmWithdraw(BuildContext context, String what) async {
   final ctrl = TextEditingController();
   final ok = await showDialog<bool>(
     context: context,
+    // v10.10 (run 1, G4): the 2nd tap of a double tap must not close it (it has Keep it / Withdraw)
+    barrierDismissible: false,
     builder: (c) => AlertDialog(
       title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         IconTile(icon: Icons.undo_rounded, color: AppColors.error, background: AppColors.errorBg, size: 56),
@@ -339,6 +357,7 @@ InputDecoration fieldDecoration(String label, {String? hint, String? helper, Wid
       hintText: hint,
       helperText: helper,
       helperMaxLines: 3,
+      errorMaxLines: 3,   // v10.10 (run 1, G6): "e.g. 35202-1234567-1" is never cut with "…"
       suffixIcon: suffix,
       filled: true,
       fillColor: AppColors.inputFill,

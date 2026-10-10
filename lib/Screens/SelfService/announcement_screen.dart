@@ -74,8 +74,8 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
           : a == null
               ? const [AppLoadingList(count: 2)]
               : [
-                  if (a['acknowledgedAt'] != null)
-                    AppInfoBanner(icon: Icons.verified_rounded, message: 'You acknowledged this on ${niceDate(a['acknowledgedAt'], withTime: true)}.', tone: InfoTone.success),
+                  // v10.10 (run 1, C5): the white card comes first (it sits on the banner's curved edge);
+                  // the green "You acknowledged…" strip follows it instead of overlapping the header
                   AppCard(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       SelectableText('${a['body'] ?? ''}', style: AppUi.body.copyWith(height: 1.45)),
@@ -86,6 +86,8 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                       ],
                     ]),
                   ),
+                  if (a['acknowledgedAt'] != null)
+                    AppInfoBanner(icon: Icons.verified_rounded, message: 'You acknowledged this on ${niceDate(a['acknowledgedAt'], withTime: true)}.', tone: InfoTone.success),
                   if (a['hasFile'] == true)
                     AppCard(
                       onTap: () => openDocument(context, () => WfSelf.announcementFile(widget.id)),

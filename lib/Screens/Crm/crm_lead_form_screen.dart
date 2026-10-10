@@ -12,6 +12,7 @@ import '../../Services/wf_api.dart';
 import '../../Services/wf_crm.dart';
 import '../../Services/wf_identity.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/unsaved_guard.dart';
 import '../../ui/wf_identity_fields.dart';
 import '../SelfService/self_service_ui.dart';
 import 'crm_widgets.dart';
@@ -61,8 +62,18 @@ class _CrmLeadFormScreenState extends State<CrmLeadFormScreen> {
   IdentityRules _id = WfIdentity.rules;
   final Map<String, String> _errors = {};
   bool _saving = false;
+  // v10.10 (run 1, CR5): Save scrolls to the first field with a message
+  final Map<String, GlobalKey> _keys = {for (final k in const ['fullName', 'phone', 'whatsapp', 'email']) k: GlobalKey()};
+  // v10.10 (run 1, G3): what the fields held when the form opened (Back asks when it changed)
+  late final Map<String, String> _start;
 
   bool get _edit => widget.lead != null;
+
+  Map<String, String> _snapshot() => {
+        for (final (k, c) in [('n', _name), ('p', _phone), ('w', _wa), ('e', _email), ('c', _company), ('t', _title), ('ci', _city),
+            ('a', _address), ('v', _value), ('tl', _timeline), ('no', _notes)]) k: c.text,
+        's': _sourceId ?? '', 'r': _rating ?? '', 'af': _affiliateId ?? '',
+      };
 
   @override
   void initState() {
@@ -86,6 +97,7 @@ class _CrmLeadFormScreenState extends State<CrmLeadFormScreen> {
       _value.text = l['expected_value'] == null ? '' : v('expected_value'); _timeline.text = v('timeline'); _notes.text = v('notes');
       _sourceId = l['source_id']?.toString(); _rating = l['rating']?.toString(); _affiliateId = l['affiliate_id']?.toString();
     }
+    _start = _snapshot();   // taken after the edit values are filled in
   }
 
   @override
@@ -107,9 +119,24 @@ class _CrmLeadFormScreenState extends State<CrmLeadFormScreen> {
       final (err, v) = phoneCheck(c.text, _id);
       if (err != null) { _errors[key] = err; } else { c.text = v; }
     }
+    // v10.10 (run 1, CR3): "bad@" is not an e-mail, and does not count as the way to reach the person
+    if (_t(_email) != null && !WfCrm.isEmail(_email.text)) _errors['email'] = 'Enter a valid e-mail, e.g. name@company.com';
     if (_t(_phone) == null && _t(_wa) == null && _t(_email) == null) _errors['phone'] = 'Enter a phone, WhatsApp or e-mail';
     setState(() {});
+    if (_errors.isNotEmpty) {
+      final first = const ['fullName', 'phone', 'whatsapp', 'email'].where(_errors.containsKey).firstOrNull;
+      final ctx = first == null ? null : _keys[first]!.currentContext;
+      if (ctx != null) Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 300), alignment: 0.2);
+    }
     return _errors.isEmpty;
+  }
+
+  /// v10.10 (run 1): a message under a field goes as soon as the field is changed. A phone,
+  /// WhatsApp or e-mail typed also clears "Enter a phone, WhatsApp or e-mail".
+  void _clear(String key) {
+    var changed = _errors.remove(key) != null;
+    if (key != 'fullName' && _errors['phone'] == 'Enter a phone, WhatsApp or e-mail') changed = _errors.remove('phone') != null || changed;
+    if (changed) setState(() {});
   }
 
   Map<String, dynamic> _body({bool allowDuplicate = false}) => {
@@ -154,21 +181,25 @@ class _CrmLeadFormScreenState extends State<CrmLeadFormScreen> {
   @override
   Widget build(BuildContext context) {
     final cur = _home?['currency'];
-    return BannerScaffold(
+    return UnsavedGuard(
+      isDirty: () => !_saving && UnsavedGuard.changed(_start, _snapshot()),
+      child: BannerScaffold(
       banner: selfBanner(context, eyebrow: 'CRM', title: _edit ? 'Edit lead' : 'Add lead', subtitle: _edit ? '${widget.lead!['code'] ?? ''}' : 'A new enquiry'),
       bottomBar: AppBottomBar(child: AppButton(label: 'Save lead', icon: Icons.check_rounded, loading: _saving, onPressed: () => _save())),
       children: [
         if (_errors['server'] != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _errors['server']!),
         SectionCard(number: 1, title: 'Person', children: [
-          TextField(controller: _name, maxLength: 160, textCapitalization: TextCapitalization.words,
+          TextField(key: _keys['fullName'], controller: _name, maxLength: 160, textCapitalization: TextCapitalization.words,
+              onChanged: (_) => _clear('fullName'),
               decoration: fieldDecoration('Name *').copyWith(errorText: _errors['fullName'])),
-          TextField(controller: _phone, maxLength: 20, keyboardType: TextInputType.phone, inputFormatters: [PhoneFormatter(_id.country)],
-              onChanged: (_) { if (_errors.remove('phone') != null) setState(() {}); },
+          TextField(key: _keys['phone'], controller: _phone, maxLength: 20, keyboardType: TextInputType.phone, inputFormatters: [PhoneFormatter(_id.country)],
+              onChanged: (_) => _clear('phone'),
               decoration: fieldDecoration('Phone', hint: phoneHint(_id)).copyWith(errorText: _errors['phone'])),
-          TextField(controller: _wa, maxLength: 20, keyboardType: TextInputType.phone, inputFormatters: [PhoneFormatter(_id.country)],
-              onChanged: (_) { if (_errors.remove('whatsapp') != null) setState(() {}); },
+          TextField(key: _keys['whatsapp'], controller: _wa, maxLength: 20, keyboardType: TextInputType.phone, inputFormatters: [PhoneFormatter(_id.country)],
+              onChanged: (_) => _clear('whatsapp'),
               decoration: fieldDecoration('WhatsApp', hint: phoneHint(_id)).copyWith(errorText: _errors['whatsapp'])),
-          TextField(controller: _email, maxLength: 160, keyboardType: TextInputType.emailAddress,
+          TextField(key: _keys['email'], controller: _email, maxLength: 160, keyboardType: TextInputType.emailAddress,
+              onChanged: (_) => _clear('email'),
               decoration: fieldDecoration('E-mail').copyWith(errorText: _errors['email'])),
           TextField(controller: _company, maxLength: 160, textCapitalization: TextCapitalization.words, decoration: fieldDecoration('Company')),
           TextField(controller: _title, maxLength: 160, decoration: fieldDecoration('Job title')),
@@ -195,6 +226,7 @@ class _CrmLeadFormScreenState extends State<CrmLeadFormScreen> {
           TextField(controller: _notes, maxLength: 4000, minLines: 1, maxLines: 5, decoration: fieldDecoration('Notes')),
         ]),
       ],
+      ),
     );
   }
 }

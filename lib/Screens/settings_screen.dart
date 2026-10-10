@@ -502,7 +502,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               Text(status, style: TextStyle(fontSize: 11.5, height: 1.3, color: AppColors.textSecondary)),
             ]),
           ),
-          Switch(value: value, onChanged: onChanged, activeColor: AppColors.tealLight),
+          // v10.10 (run 1, G11): white thumb on the teal track when ON (activeColor painted the thumb
+          // teal too, so ON looked like a solid green pill)
+          Switch(
+            value: value,
+            onChanged: onChanged,
+            activeTrackColor: AppColors.tealLight,
+            thumbColor: const WidgetStatePropertyAll(Colors.white),
+          ),
         ]),
       ),
     );

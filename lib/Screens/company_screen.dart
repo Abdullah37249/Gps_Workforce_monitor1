@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'HomeScreenComponents/app_bottom_navbar.dart';
 import 'HomeScreenComponents/navbar.dart';
@@ -11,6 +12,7 @@ import 'company_help_screen.dart';
 import 'news_screen.dart';
 import '../Services/wf_api.dart';
 import '../AppColors.dart';
+import '../constants.dart' show routeHome;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // company_screen.dart
@@ -72,6 +74,22 @@ class CompanyScreen extends StatefulWidget {
 
 class _CompanyScreenState extends State<CompanyScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  /// v10.10 (run 1, G2): Back on the Company tab closes the side menu, then goes back to the screen
+  /// below — and to Home when Company is the last screen left (it used to leave the app at once).
+  /// Home asks "Press back again to exit".
+  Future<void> _onBack() async {
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+      return;
+    }
+    final nav = Navigator.of(context);
+    if (nav.canPop()) {
+      nav.pop();
+      return;
+    }
+    Get.offAllNamed(routeHome);
+  }
 
   // ── Design tokens ──────────────────────────────────────────────────────
   static Color get _bgCream => AppColors.surface;
@@ -309,7 +327,10 @@ class _CompanyScreenState extends State<CompanyScreen> {
       }
     }
 
-    return Scaffold(
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) { if (!didPop) _onBack(); },
+      child: Scaffold(
       key: _scaffoldKey,
       backgroundColor: _bgCream,
       appBar: Navbar(
@@ -347,6 +368,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
         currentIndex: widget.currentIndex,
         chatBadgeCount: widget.chatBadgeCount,
         onTap: widget.onNavTap,
+      ),
       ),
     );
   }

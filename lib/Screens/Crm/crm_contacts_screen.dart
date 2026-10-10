@@ -14,6 +14,7 @@ import '../../Services/wf_api.dart';
 import '../../Services/wf_crm.dart';
 import '../../Services/wf_identity.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/unsaved_guard.dart';
 import '../../ui/wf_identity_fields.dart';
 import '../SelfService/self_service_ui.dart';
 import 'crm_deal_screen.dart';
@@ -225,6 +226,15 @@ class _CrmContactFormScreenState extends State<CrmContactFormScreen> {
 
   String? _t(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
 
+  /// v10.10 (run 1): a field's message goes as soon as it is changed.
+  void _clear(String key) {
+    var changed = _errors.remove(key) != null;
+    if (key != 'fullName' && _errors['phone'] == 'Enter a phone, WhatsApp or e-mail') changed = _errors.remove('phone') != null || changed;
+    if (changed) setState(() {});
+  }
+
+  bool get _dirty => !_saving && ([_name, _phone, _wa, _email, _job, _city, _address, _notes].any((c) => c.text.trim().isNotEmpty) || _here);
+
   Future<void> _save({bool allowDuplicate = false}) async {
     if (_saving) return;
     _errors.clear();
@@ -234,6 +244,9 @@ class _CrmContactFormScreenState extends State<CrmContactFormScreen> {
       final (err, v) = phoneCheck(c.text, _id);
       if (err != null) { _errors[key] = err; } else { c.text = v; }
     }
+    // v10.10 (run 1, CR3 / CR10): the same rules as a lead — a valid e-mail, and a way to reach the person
+    if (_t(_email) != null && !WfCrm.isEmail(_email.text)) _errors['email'] = 'Enter a valid e-mail, e.g. name@company.com';
+    if (_t(_phone) == null && _t(_wa) == null && _t(_email) == null) _errors['phone'] = 'Enter a phone, WhatsApp or e-mail';
     if (_here && _fix == null) _errors['map'] = 'Capture the location, or switch "At the customer now" off';
     setState(() {});
     if (_errors.isNotEmpty) return;
@@ -264,18 +277,22 @@ class _CrmContactFormScreenState extends State<CrmContactFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BannerScaffold(
+    return UnsavedGuard(
+      isDirty: () => _dirty,
+      child: BannerScaffold(
       banner: selfBanner(context, eyebrow: 'CRM', title: 'Add contact', subtitle: 'A customer of your company'),
       bottomBar: AppBottomBar(child: AppButton(label: 'Save contact', icon: Icons.check_rounded, loading: _saving, onPressed: () => _save())),
       children: [
         if (_errors['server'] != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _errors['server']!),
         SectionCard(number: 1, title: 'Person', children: [
-          TextField(controller: _name, maxLength: 160, textCapitalization: TextCapitalization.words, decoration: fieldDecoration('Name *').copyWith(errorText: _errors['fullName'])),
-          TextField(controller: _phone, maxLength: 20, keyboardType: TextInputType.phone, inputFormatters: [PhoneFormatter(_id.country)],
+          TextField(controller: _name, maxLength: 160, textCapitalization: TextCapitalization.words, onChanged: (_) => _clear('fullName'),
+              decoration: fieldDecoration('Name *').copyWith(errorText: _errors['fullName'])),
+          TextField(controller: _phone, maxLength: 20, keyboardType: TextInputType.phone, inputFormatters: [PhoneFormatter(_id.country)], onChanged: (_) => _clear('phone'),
               decoration: fieldDecoration('Phone', hint: phoneHint(_id)).copyWith(errorText: _errors['phone'])),
-          TextField(controller: _wa, maxLength: 20, keyboardType: TextInputType.phone, inputFormatters: [PhoneFormatter(_id.country)],
+          TextField(controller: _wa, maxLength: 20, keyboardType: TextInputType.phone, inputFormatters: [PhoneFormatter(_id.country)], onChanged: (_) => _clear('whatsapp'),
               decoration: fieldDecoration('WhatsApp', hint: phoneHint(_id)).copyWith(errorText: _errors['whatsapp'])),
-          TextField(controller: _email, maxLength: 160, keyboardType: TextInputType.emailAddress, decoration: fieldDecoration('E-mail').copyWith(errorText: _errors['email'])),
+          TextField(controller: _email, maxLength: 160, keyboardType: TextInputType.emailAddress, onChanged: (_) => _clear('email'),
+              decoration: fieldDecoration('E-mail').copyWith(errorText: _errors['email'])),
           TextField(controller: _job, maxLength: 80, decoration: fieldDecoration('Job title')),
         ]),
         SectionCard(number: 2, title: 'Where', children: [
@@ -300,6 +317,7 @@ class _CrmContactFormScreenState extends State<CrmContactFormScreen> {
           TextField(controller: _notes, maxLength: 4000, minLines: 1, maxLines: 4, decoration: fieldDecoration('Notes')),
         ]),
       ],
+      ),
     );
   }
 }

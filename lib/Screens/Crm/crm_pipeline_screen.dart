@@ -94,7 +94,7 @@ class _CrmPipelineScreenState extends State<CrmPipelineScreen> {
         else if (rows.isEmpty)
           const AppEmptyState(icon: Icons.view_kanban_rounded, title: 'No deals here', message: 'Make a deal from a lead, or ask your office to give you one.')
         else ...[
-          if (_tab == 0) Text('${rows.length} deals · ${crmMoney(sum(rows), cur)}', style: AppUi.caption),
+          if (_tab == 0) Text('${rows.length} ${rows.length == 1 ? 'deal' : 'deals'} · ${crmMoney(sum(rows), cur)}', style: AppUi.caption),   // v10.10 (run 1, CR11): "1 deal"
           const SizedBox(height: 6),
           for (final d in rows)
             Padding(
@@ -112,7 +112,10 @@ class _CrmPipelineScreenState extends State<CrmPipelineScreen> {
                     StatusChip(label: '${d['stage_name'] ?? ''} · ${d['probability'] ?? 0}%',
                         tone: d['status'] == 'won' ? ChipTone.success : d['status'] == 'lost' ? ChipTone.neutral : ChipTone.info),
                     if (d['rotting'] == true) const StatusChip(label: 'Stuck', tone: ChipTone.warning, icon: Icons.hourglass_bottom_rounded),
-                    if (d['next_activity_at'] != null) StatusChip(label: 'Next: ${foWhen(d['next_activity_at'])}', tone: ChipTone.info, icon: Icons.event_rounded),
+                    // v10.10 (run 1, CR2): a next step whose time has passed is shown as overdue
+                    if (d['next_activity_at'] != null) WfCrm.isPast(d['next_activity_at'], DateTime.now())
+                        ? StatusChip(label: 'Overdue: ${foWhen(d['next_activity_at'])}', tone: ChipTone.danger, icon: Icons.error_outline_rounded)
+                        : StatusChip(label: 'Next: ${foWhen(d['next_activity_at'])}', tone: ChipTone.info, icon: Icons.event_rounded),
                   ]),
                 ]),
               ),

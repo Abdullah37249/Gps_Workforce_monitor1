@@ -72,7 +72,7 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
       if (!mounted) return;
       if (r['dealId'] != null) {
         showDone(context, 'Qualified — deal ${r['dealCode'] ?? ''} created');
-        await Get.off(() => CrmDealScreen(id: '${r['dealId']}'));
+        await _openDeal('${r['dealId']}');
         return;
       }
       showDone(context, 'Qualified');
@@ -104,12 +104,25 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
       final r = await WfCrm.convert(widget.id, out);
       if (!mounted) return;
       showDone(context, 'Deal ${r['dealCode'] ?? ''} created');
-      await Get.off(() => CrmDealScreen(id: '${r['dealId']}'));
+      // v10.10 (run 1, CR1): the lead is shown as converted at once (its buttons gone), so Back from
+      // the deal can never offer "Make deal" again on a stale page
+      setState(() => _l = {...?_l, 'status': 'converted', 'converted_deal_id': r['dealId']});
+      await _openDeal('${r['dealId']}');
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// v10.10 (run 1, CR1): open the new deal on top of this lead and reload the lead on return
+  /// (after Get.off the old lead page could still be reached with its old status and buttons).
+  Future<void> _openDeal(String dealId) async {
+    if (mounted) setState(() => _busy = false);
+    await _load();
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => CrmDealScreen(id: dealId)));
+    await _load();
   }
 
   @override
@@ -233,6 +246,7 @@ class _ConvertSheetState extends State<_ConvertSheet> {
         Text('The lead becomes a contact with a deal in your pipeline.', style: AppUi.caption),
         const SizedBox(height: 10),
         TextField(controller: _title, maxLength: 160, decoration: fieldDecoration('Deal name')),
+        const SizedBox(height: 8),   // v10.10 (run 1, CR11): the "15/160" counter no longer touches the Value field
         TextField(controller: _value, keyboardType: const TextInputType.numberWithOptions(decimal: true), inputFormatters: [amountInput(widget.currency)],
             decoration: fieldDecoration('Value${widget.currency == null ? '' : ' (${widget.currency})'}')),
         if (widget.pipelines.length > 1)

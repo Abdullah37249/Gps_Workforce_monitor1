@@ -282,6 +282,38 @@ class WfCrm {
         _ => 'Planned',
       };
 
+  /// v10.10 (run 1, CR2): the state to show. A planned activity whose time has passed is overdue,
+  /// also where the server's answer carries only `status: planned` (a lead's or contact's page).
+  static String effectiveState(Map a, DateTime now) {
+    final st = '${a['state'] ?? a['status'] ?? ''}';
+    if (st == 'planned' || st.isEmpty) {
+      final at = DateTime.tryParse('${a['planned_at'] ?? a['plannedAt'] ?? ''}');
+      if (at != null && at.isBefore(now)) return 'overdue';
+      return 'planned';
+    }
+    return st;
+  }
+
+  /// v10.10 (run 1, CR2): is a "next activity" time (lead list chip) already past?
+  static bool isPast(dynamic iso, DateTime now) {
+    final at = DateTime.tryParse('${iso ?? ''}');
+    return at != null && at.isBefore(now);
+  }
+
+  /// v10.10 (run 1, CR3): a usable e-mail address (name@domain.tld, no spaces). "bad@" is not one.
+  static bool isEmail(String? v) {
+    final s = (v ?? '').trim();
+    return RegExp(r'^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$').hasMatch(s);
+  }
+
+  /// v10.10 (run 1, CR7): an outcome is a result chip or a few words of what happened.
+  static bool hasOutcome(String? outcome, String? result) => (result ?? '').isNotEmpty || (outcome ?? '').trim().length >= 2;
+
+  /// v10.10 (run 1, CR6): a location fix older than this is taken again when the user taps
+  /// Check in, so the visit time is the tap time and not when the form was opened.
+  static const Duration fixMaxAge = Duration(seconds: 45);
+  static bool fixTooOld(DateTime fixAt, DateTime now) => now.difference(fixAt) > fixMaxAge;
+
   /// Visit flags (server codes) in words.
   static String flagLabel(String f) => switch (f) {
         'outside_radius' => 'Outside the customer radius', 'no_location' => 'Customer has no map point', 'mock' => 'Mock GPS',

@@ -17,6 +17,7 @@ import 'Timekeeper/tk_wager_screen.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/display_text.dart';
 import 'SelfService/self_service_ui.dart';
 import 'expense_history_screen.dart';
 import 'leave_report_get_screen.dart';
@@ -84,10 +85,16 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
   Future<void> _readAll() async {
     try {
       await WfSelf.markAllRead();
+      WfInbox.setUnread(0);
       if (!mounted) return;
       setState(() {
         for (final n in _items) {
           n['readAt'] ??= DateTime.now().toUtc().toIso8601String();
+        }
+        // v10.10 (run 1, N4): the Unread list empties at once (it kept showing the read items)
+        if (_unreadOnly) {
+          _items.clear();
+          _more = false;
         }
       });
     } catch (e) {
@@ -99,7 +106,10 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
     if (n['readAt'] == null) {
       // v10.5 (audit MEDIUM): read only once the server confirmed it (offline it stays unread)
       WfSelf.markRead(['${n['id']}']).then((_) {
-        if (mounted) setState(() => n['readAt'] = DateTime.now().toUtc().toIso8601String());
+        if (mounted) {
+          setState(() => n['readAt'] = DateTime.now().toUtc().toIso8601String());
+          if (WfInbox.unread.value > 0) WfInbox.setUnread(WfInbox.unread.value - 1);
+        }
       }).catchError((_) {});
     }
     // v10.10 (D-117, §27.6): Timekeeper notices go by event (refType employee / leave_request
@@ -189,7 +199,7 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       banner: AppBanner(
         eyebrow: 'Inbox',
         title: 'Notifications',
-        subtitle: 'Decisions on your requests',
+        subtitle: 'Requests, tasks, tickets and news',   // v10.10 (run 1, N3): not only leave / loan / expense
         leading: const BannerBackButton(),
         action: ValueListenableBuilder<int>(
           valueListenable: WfInbox.unread,
@@ -218,7 +228,9 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
             child: AppEmptyState(
               icon: Icons.notifications_none_rounded,
               title: _unreadOnly ? 'Nothing unread' : 'No notifications yet',
-              message: 'You will be told here when HR decides your leave, loan or expense requests.',
+              message: _unreadOnly
+                  ? 'You have read everything.'
+                  : 'Decisions on your requests, task and ticket updates, and company news show here.',
             ),
           )
         else ...[
@@ -253,11 +265,12 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Expanded(child: Text('${n['title']}', style: AppUi.title.copyWith(fontSize: 14, fontWeight: unread ? FontWeight.w800 : FontWeight.w600))),
+              Expanded(child: Text(InboxText.tidy('${n['title'] ?? ''}'), style: AppUi.title.copyWith(fontSize: 14, fontWeight: unread ? FontWeight.w800 : FontWeight.w600))),
               if (unread) Container(width: 8, height: 8, decoration: BoxDecoration(color: AppColors.tealLight, shape: BoxShape.circle)),
             ]),
             const SizedBox(height: 3),
-            Text('${n['body']}', style: AppUi.body.copyWith(fontSize: 13)),
+            // v10.10 (run 1, N2): dates and times in the app's format ("26 Oct 2026", "4:21 PM")
+            Text(InboxText.tidy('${n['body'] ?? ''}'), style: AppUi.body.copyWith(fontSize: 13)),
             const SizedBox(height: 4),
             Text(niceDate(n['at'], withTime: true), style: AppUi.caption),
           ]),

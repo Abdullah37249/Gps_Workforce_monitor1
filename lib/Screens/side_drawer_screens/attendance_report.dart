@@ -7,6 +7,8 @@ import '../../Database/util.dart';
 import '../../Database/db_helper.dart';
 import '../../Services/wf_api.dart';
 import '../SelfService/self_service_ui.dart' show errorText;
+import '../../ui/app_date_fmt.dart';
+import 'attendance_report_rules.dart';
 
 // Navigate simply:  Get.to(() => const AttendanceReportScreen());
 
@@ -116,27 +118,36 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
       );
       final List<Map<String, dynamic>> parsed = [
         for (final e in local)
-          {...Map<String, dynamic>.from(e), 'pending': true,
+          {...Map<String, dynamic>.from(e), 'pending': true, 'is_today': '${e['attendance_in_date'] ?? ''}'.startsWith(_fmtKey(DateTime.now())),
             'address': 'Not sent yet${(e['address'] ?? '').toString().isNotEmpty ? ' · ${e['address']}' : ''}'},
       ];
       Object? serverError;
       try {
         final now = DateTime.now();
+        final todayKey = _fmtKey(now);
         final h = await WfSelf.attendanceHistory(from: now.subtract(const Duration(days: 61)), to: now);
         for (final it in (h['items'] as List? ?? const [])) {
           final d = Map<String, dynamic>.from(it as Map);
           final worked = (d['workedMinutes'] as num?)?.toInt() ?? 0;
           final lateMin = (d['lateMinutes'] as num?)?.toInt() ?? 0;
           final ot = (d['overtimeMinutes'] as num?)?.toInt() ?? 0;
+          final isToday = '${d['date'] ?? ''}'.startsWith(todayKey);
+          final hasIn = '${d['clockIn'] ?? ''}'.trim().isNotEmpty, hasOut = '${d['clockOut'] ?? ''}'.trim().isNotEmpty;
+          // v10.10 (run 1, P1): say why the worked time is shorter than clock-in → clock-out
+          final uncounted = AttendanceReportRules.uncountedNote('${d['clockIn'] ?? ''}', '${d['clockOut'] ?? ''}', worked,
+              breakMinutes: (d['breakMinutes'] as num?)?.toInt());
           parsed.add({
             'attendance_in_date': d['date'],
             'attendance_in_time': d['clockIn'],
             'attendance_out_time': d['clockOut'],
+            'is_today': isToday,
             'total_time': worked > 0 ? '${worked ~/ 60}:${(worked % 60).toString().padLeft(2, '0')}' : null,
             'address': [
-              _statusLabel('${d['status']}'),
+              // v10.10 (run 1, P4): today is not "Absent" while the day is still running
+              AttendanceReportRules.dayStatus(_statusLabel('${d['status']}'), isToday: isToday, hasIn: hasIn, hasOut: hasOut),
               if (lateMin > 0) '$lateMin min late',
-              if (ot > 0) 'overtime ${ot ~/ 60}h ${ot % 60}m',
+              if (ot > 0) 'overtime ${AttendanceReportRules.duration(ot)}',
+              if (uncounted != null) uncounted,
             ].join(' · '),
           });
         }
@@ -205,18 +216,20 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
 
   bool get _isFiltered => _fromDate != null || _toDate != null;
 
-  String _fmt(DateTime? d) {
-    if (d == null) return 'Select';
-    return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-  }
+  // v10.10 (run 1, P7): "5 Oct 2026" on the filter, like the rest of the app
+  String _fmt(DateTime? d) => d == null ? 'Select' : AppDateFmt.date(d);
+
+  static String _fmtKey(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   Future<void> _pickFrom() async {
     final now = DateTime.now();
+    final first = DateTime(2000), last = _toDate ?? now;
     final picked = await showDatePicker(
       context: context,
-      initialDate: _fromDate ?? now,
-      firstDate: DateTime(2000),
-      lastDate: _toDate ?? now,
+      // v10.10 (run 1, P2): never after lastDate (TO set to a past day made the picker assert)
+      initialDate: AttendanceReportRules.clampDay(_fromDate ?? last, first, last),
+      firstDate: first,
+      lastDate: last,
       builder: _datePickerTheme,
     );
     if (picked != null) {
@@ -227,10 +240,11 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
 
   Future<void> _pickTo() async {
     final now = DateTime.now();
+    final first = _fromDate ?? DateTime(2000);
     final picked = await showDatePicker(
       context: context,
-      initialDate: _toDate ?? now,
-      firstDate: _fromDate ?? DateTime(2000),
+      initialDate: AttendanceReportRules.clampDay(_toDate ?? now, first, now),   // v10.10 (run 1, P2)
+      firstDate: first,
       lastDate: now,
       builder: _datePickerTheme,
     );
@@ -383,12 +397,15 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.surface,
-      body: CustomScrollView(
-        physics: const BouncingScrollPhysics(),
-        slivers: [
-          _buildAppBar(),
-          SliverToBoxAdapter(child: _buildContent()),
-        ],
+      // v10.10 (run 1, P6): edge to edge (Android 15) — the list never scrolls under the clock
+      body: StatusBarScrim(
+        child: CustomScrollView(
+          physics: const BouncingScrollPhysics(),
+          slivers: [
+            _buildAppBar(),
+            SliverToBoxAdapter(child: _buildContent()),
+          ],
+        ),
       ),
     );
   }
@@ -587,7 +604,9 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     final outT      = _formatTime(_outTime(row));
     final rawTotal  = _totalTime(row);
     final duration  = _formatDuration(rawTotal);
-    final timeRange = '${inT != '—' ? inT : '?'}  -  ${outT != '—' ? outT : '?'}';
+    // v10.10 (run 1, P4): no "?" — an open day shows "now" (today) or "no clock-out"
+    final isToday = row['is_today'] == true;
+    final timeRange = '${inT != '—' ? inT : 'no clock-in'}  –  ${outT != '—' ? outT : AttendanceReportRules.missingOut(isToday: isToday)}';
     final noPunches = inT == '—' && outT == '—';
     // Icon tile colour follows the status text already shown on the card.
     final st = '$addr $empName'.toLowerCase();
@@ -604,7 +623,11 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
         ? '$empName  ·  $empId'
         : null;
 
-    return Container(
+    // v10.10 (run 1, P5): the whole status reads in up to 3 lines, and a tap shows the day in full
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _showDay(row, primaryLabel, noPunches ? 'No punches' : timeRange, duration),
+      child: Container(
       decoration: BoxDecoration(
         color: AppColors.cardBg,
         borderRadius: BorderRadius.circular(20),
@@ -637,7 +660,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
                     color: AppColors.textPrimary,
                   ),
                   overflow: TextOverflow.ellipsis,
-                  maxLines: 1,
+                  maxLines: 3,
                 ),
                 if (subLabel != null) ...[
                   const SizedBox(height: 3),
@@ -683,6 +706,32 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
             ],
           ),
         ],
+      ),
+      ),
+    );
+  }
+
+  void _showDay(Map<String, dynamic> row, String status, String times, String duration) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(row['pending'] == true ? 'Not sent yet' : _formatDateHeader(_dateOnly(_inDate(row))),
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+            const SizedBox(height: 10),
+            Text(status, style: TextStyle(fontSize: 14, height: 1.4, color: AppColors.textPrimary)),
+            const SizedBox(height: 8),
+            Text(times, style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+            if (duration != '—') ...[
+              const SizedBox(height: 4),
+              Text('Worked: $duration', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+            ],
+            const SizedBox(height: 16),
+            SizedBox(width: double.infinity, child: AppButton(label: 'Close', kind: AppButtonKind.secondary, height: 46, onPressed: () => Navigator.pop(c))),
+          ]),
+        ),
       ),
     );
   }

@@ -3,6 +3,7 @@
 // `wf_keep_running_confirmed` (sent later in the health report).
 import 'dart:io';
 
+import 'package:android_intent_plus/android_intent.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -62,6 +63,24 @@ class KeepRunningGuide {
     }
     return null;
   }
+
+  /// v10.10 (run 1, G8): Android 12+ "Pause app activity if unused" also stops the app (every brand).
+  static const KeepRunningStep pauseIfUnused = KeepRunningStep(
+    'Settings → Apps → this app: turn OFF "Pause app activity if unused" (or "Remove permissions if app is unused").',
+    'سیٹنگز ← ایپس ← یہ ایپ: "استعمال نہ ہونے پر ایپ کی سرگرمی روکیں" بند کریں۔',
+  );
+
+  /// v10.10 (run 1, G8): the brand's own auto-start screen (package, activity), tried before the
+  /// plain App info page; null = none known. Opening it can fail (another phone model): then App info.
+  static (String, String)? autoStartScreen(String manufacturer, String brand) {
+    final m = '${manufacturer.toLowerCase()} ${brand.toLowerCase()}';
+    bool has(List<String> k) => k.any(m.contains);
+    if (has(['infinix', 'tecno', 'itel', 'transsion'])) return ('com.transsion.phonemaster', 'com.cyin.himgr.autostart.AutoStartActivity');
+    if (has(['xiaomi', 'redmi', 'poco'])) return ('com.miui.securitycenter', 'com.miui.permcenter.autostart.AutoStartManagementActivity');
+    if (has(['oppo', 'realme', 'oneplus'])) return ('com.coloros.safecenter', 'com.coloros.safecenter.startupapp.StartupAppListActivity');
+    if (has(['vivo', 'iqoo'])) return ('com.iqoo.secure', 'com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity');
+    return null;
+  }
 }
 
 class KeepRunningSection extends StatefulWidget {
@@ -73,6 +92,8 @@ class KeepRunningSection extends StatefulWidget {
 
 class _KeepRunningSectionState extends State<KeepRunningSection> {
   (String, List<KeepRunningStep>)? _guide;
+  (String, String)? _autoStart;
+  int _sdk = 0;
   bool _confirmed = false;
 
   @override
@@ -89,9 +110,26 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
       if (!mounted) return;
       setState(() {
         _guide = KeepRunningGuide.stepsFor(info.manufacturer, info.brand);
+        _autoStart = KeepRunningGuide.autoStartScreen(info.manufacturer, info.brand);
+        _sdk = info.version.sdkInt;
         _confirmed = prefs.getBool(prefKeepRunningConfirmed) ?? false;
       });
     } catch (_) {}
+  }
+
+  /// The brand's auto-start screen when this phone has it, otherwise App info.
+  Future<void> _openSettings() async {
+    final a = _autoStart;
+    if (a != null) {
+      try {
+        final intent = AndroidIntent(componentName: a.$2, package: a.$1);
+        if (await intent.canResolveActivity() == true) {
+          await intent.launch();
+          return;
+        }
+      } catch (_) {/* not on this model: App info below */}
+    }
+    await openAppSettings();
   }
 
   Future<void> _confirm() async {
@@ -99,6 +137,9 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
     await prefs.setBool(prefKeepRunningConfirmed, true);
     if (mounted) setState(() => _confirmed = true);
   }
+
+  List<KeepRunningStep> _steps((String, List<KeepRunningStep>) g) =>
+      [...g.$2, if (_sdk >= 31) KeepRunningGuide.pauseIfUnused];
 
   @override
   Widget build(BuildContext context) {
@@ -123,7 +164,7 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
           const SizedBox(height: 6),
           Text('Your ${g.$1} phone may stop tracking in the background. Please do these steps:',
               style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary)),
-          for (var i = 0; i < g.$2.length; i++)
+          for (var i = 0; i < _steps(g).length; i++)
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -131,8 +172,8 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Text(g.$2[i].en, style: TextStyle(fontSize: 13, height: 1.35, color: AppColors.textPrimary)),
-                    Text(g.$2[i].ur, textDirection: TextDirection.rtl,
+                    Text(_steps(g)[i].en, style: TextStyle(fontSize: 13, height: 1.35, color: AppColors.textPrimary)),
+                    Text(_steps(g)[i].ur, textDirection: TextDirection.rtl,
                         style: TextStyle(fontSize: 12.5, height: 1.5, color: AppColors.textSecondary)),
                   ]),
                 ),
@@ -146,7 +187,7 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
                 icon: Icons.open_in_new_rounded,
                 kind: AppButtonKind.secondary,
                 height: 46,
-                onPressed: () => openAppSettings(),
+                onPressed: _openSettings,
               ),
             ),
             const SizedBox(width: 10),

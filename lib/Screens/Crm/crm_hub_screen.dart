@@ -123,9 +123,14 @@ class _CrmHubScreenState extends State<CrmHubScreen> {
                 actionLabel: 'Check out', onAction: () => _open(CrmVisitScreen(resume: _openVisit))),
           GridView.count(
             crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.15,
+            // v10.10 (run 1, CR12): no padding of its own — without this the grid added the status-bar
+            // height above the tiles (the big empty gap under the numbers)
+            padding: EdgeInsets.zero,
             children: [
+              // v10.10 (run 1, CR2): the badge is the number of open leads (what the list shows);
+              // the ones still waiting for a first answer are counted under "My numbers"
               _HubCard(icon: Icons.person_search_rounded, title: 'My leads', caption: 'New enquiries to follow up',
-                  badge: _n('waiting_leads'), warn: true, onTap: () => _open(const CrmLeadsScreen())),
+                  badge: _n('open_leads'), warn: _n('waiting_leads') > 0, onTap: () => _open(const CrmLeadsScreen())),
               _HubCard(icon: Icons.person_add_alt_1_rounded, title: 'Add lead', caption: 'Works offline too',
                   onTap: () => _open(const CrmLeadFormScreen())),
               _HubCard(icon: Icons.view_kanban_rounded, title: 'Pipeline', caption: 'My deals by stage',

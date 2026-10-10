@@ -28,6 +28,25 @@ class AppDateFmt {
     return (l.year == (now ?? DateTime.now()).year ? _dtThisYear : _dtOtherYear).format(l);
   }
 
+  /// v10.10 (run 1, P3/P7): a server calendar date ("2007-05-10", or ISO with a time) as "10 May 2007";
+  /// '' when missing, unreadable or a placeholder year before 1901 (e.g. "1900-01-05").
+  /// A date-only value is not shifted by the time zone.
+  static String calendarDate(dynamic raw) {
+    final s = '${raw ?? ''}'.trim();
+    if (s.isEmpty) return '';
+    final d = DateTime.tryParse(s);
+    if (d == null || d.year < 1901) return '';
+    final local = s.length <= 10 ? d : d.toLocal();
+    return _date.format(DateTime(local.year, local.month, local.day));
+  }
+
+  /// v10.10 (run 1, CR12): "2026-10" (or "2026-10-01") as "Oct 2026"; the raw text when unreadable.
+  static String monthYear(dynamic ym) {
+    final s = '${ym ?? ''}'.trim();
+    final d = DateTime.tryParse(s.length == 7 ? '$s-01' : s);
+    return d == null ? s : DateFormat('MMM yyyy').format(d);
+  }
+
   /// From a server ISO string; '' when missing or unreadable.
   static String fromIso(dynamic iso, {String Function(DateTime)? as}) {
     final d = DateTime.tryParse('${iso ?? ''}');

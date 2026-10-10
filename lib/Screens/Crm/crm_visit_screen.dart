@@ -9,12 +9,14 @@
 // that order (the check-out names the check-in until its id is known).
 // ═══════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_crm.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/unsaved_guard.dart';
 import '../SelfService/self_service_ui.dart';
 import 'crm_widgets.dart';
 
@@ -41,11 +43,13 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
   String? _fixError;
   bool _locating = false, _saving = false;
   Map<String, dynamic>? _result;  // the check-in answer (distance, flags)
+  bool _clockedIn = true;          // v10.10 (run 1, CR8): told when a visit starts outside working time
 
   @override
   void initState() {
     super.initState();
     WfCrm.cachedHome().then((h) { if (mounted) setState(() => _home = h); });
+    SharedPreferences.getInstance().then((p) { if (mounted) setState(() => _clockedIn = p.getBool('isClockedIn') ?? false); });
     final a = widget.activity;
     _customer = widget.customer;
     if (widget.resume != null) {
@@ -94,8 +98,27 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
     if (_customer == null) { showError(context, const WfApiError(400, 'VALIDATION', 'Choose the customer you are visiting')); return; }
     if (_fix == null) { showError(context, const WfApiError(400, 'VALIDATION', 'Capture your location first')); return; }
     if (_photos.isEmpty) { showError(context, const WfApiError(400, 'VALIDATION', 'Take at least one photo')); return; }
+    // v10.10 (run 1, CR8): not clocked in — the visit is still recorded, but the user decides knowingly
+    if (!_clockedIn) {
+      final go = await showDialog<bool>(context: context, barrierDismissible: false, builder: (c) => AlertDialog(
+        title: const Text('You are not clocked in'),
+        content: Text('This visit will be outside your working time. Clock in first if you are at work.', style: AppUi.caption),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Go back')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Check in anyway')),
+        ],
+      ));
+      if (go != true || !mounted) return;
+    }
     setState(() => _saving = true);
     try {
+      // v10.10 (run 1, CR6): the visit time is the tap time — a fix taken when the form opened is taken again
+      if (WfCrm.fixTooOld(_fix!.at, DateTime.now())) {
+        final old = _fix;
+        await _locate();
+        if (!mounted) return;
+        _fix ??= old;   // no new fix: the earlier one is still the best place we have
+      }
       final c = _customer!;
       final body = <String, dynamic>{
         'clientRef': _ref, 'subject': _subject.text.trim().isEmpty ? 'Visit' : _subject.text.trim(), 'customer': c['name'],
@@ -141,6 +164,7 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
     final done = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      isDismissible: false,   // v10.10 (run 1, G4): the 2nd tap of a double tap must not close it
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
       builder: (_) => CrmOutcomeSheet(title: 'Check out', subtitle: '${o['customer'] ?? o['subject'] ?? ''}', name: '${o['customer'] ?? ''}', doneAt: _fix!.at.toLocal(),
           onSave: (outcome, result, next) => WfCrm.checkOut(visitId: o['id']?.toString(), checkInRef: '${o['ref']}', body: {
@@ -171,8 +195,11 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
     final o = _open;
     if (o != null) {
       final flags = [for (final f in ((_result?['flags'] ?? o['flags']) as List? ?? const [])) WfCrm.flagLabel('$f')];
+      final code = '${_result?['code'] ?? o['code'] ?? ''}';
       return BannerScaffold(
-        banner: selfBanner(context, eyebrow: 'CRM · VISIT', title: '${o['customer'] ?? o['subject'] ?? 'Visit'}', subtitle: 'Checked in ${foWhen(o['at'])}'),
+        // v10.10 (run 1, CR8): the visit code is shown (VIS-…) once the server gave it
+        banner: selfBanner(context, eyebrow: code.isEmpty || code == 'null' ? 'CRM · VISIT' : 'CRM · VISIT $code',
+            title: '${o['customer'] ?? o['subject'] ?? 'Visit'}', subtitle: 'Checked in ${foWhen(o['at'])}'),
         bottomBar: AppBottomBar(child: AppButton(label: 'Check out', icon: Icons.logout_rounded, loading: _checkingOut, onPressed: _checkOut)),
         children: [
           AppInfoBanner(icon: Icons.timelapse_rounded, tone: InfoTone.info,
@@ -186,10 +213,16 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
       );
     }
     final rules = (_home?['rules'] as Map?) ?? const {};
-    return BannerScaffold(
+    // v10.10 (run 1, G3): Back with photos taken or a customer picked asks first
+    return UnsavedGuard(
+      isDirty: () => _photos.isNotEmpty || (widget.activity == null && widget.customer == null && _customer != null),
+      child: BannerScaffold(
       banner: selfBanner(context, eyebrow: 'CRM · VISIT', title: 'Check in', subtitle: 'At the customer, with a photo'),
       bottomBar: AppBottomBar(child: AppButton(label: 'Check in', icon: Icons.login_rounded, loading: _saving, onPressed: _checkIn)),
       children: [
+        if (!_clockedIn)
+          const AppInfoBanner(icon: Icons.schedule_rounded, tone: InfoTone.warning,
+              message: 'You are not clocked in. A visit now is outside your working time.'),
         SectionCard(number: 1, title: 'Customer', children: [
           CrmPickField(label: 'Who are you visiting? *', value: '${_customer?['name'] ?? ''}',
               onTap: widget.activity != null || widget.customer != null ? () {} : _pickCustomer),
@@ -203,6 +236,7 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
           FoPhotoStrip(photos: _photos, max: _maxPhotos, onChanged: () => setState(() {}), fix: () => _fix),
         ]),
       ],
+      ),
     );
   }
 }

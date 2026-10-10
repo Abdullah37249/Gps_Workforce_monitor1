@@ -145,6 +145,8 @@ class AppBanner extends StatelessWidget {
                       ],
                     ),
                   ),
+                  // v10.10 (run 1, G5): a gap so a larger eyebrow never touches the back / menu button
+                  const SizedBox(height: 8),
                   // Fixed-height banner: with a larger text size the texts scale down
                   // to fit instead of overflowing.
                   Expanded(
@@ -550,8 +552,9 @@ class StatusChip extends StatelessWidget {
     }
     final chip = Container(
       key: ValueKey('$label|$tone'),
-      height: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 9),
+      // v10.10 (run 1, G5): grows with a larger text size instead of clipping the label
+      constraints: const BoxConstraints(minHeight: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (icon != null) ...[Icon(icon, size: 13, color: fg), const SizedBox(width: 5)],
@@ -724,7 +727,7 @@ class _AppButtonState extends State<AppButton> {
           child: Container(
             height: widget.height,
             alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: EdgeInsets.symmetric(horizontal: widget.height <= 46 ? 10 : 16),
             decoration: BoxDecoration(
               color: widget.kind == AppButtonKind.primary ? null : bg,
               gradient: widget.kind == AppButtonKind.primary ? AppColors.primaryButtonGradient : null,
@@ -742,10 +745,15 @@ class _AppButtonState extends State<AppButton> {
                 else if (widget.icon != null)
                   Icon(widget.icon, color: fg, size: 19),
                 if (widget.loading || widget.icon != null) const SizedBox(width: 8),
+                // v10.10 (run 1, G5/CR4): a long label (or a larger text size) shrinks to fit
+                // instead of being cut ("Open s…", "Wha…").
                 Flexible(
-                  child: Text(widget.label,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w700)),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(widget.label,
+                        maxLines: 1,
+                        style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w700)),
+                  ),
                 ),
               ],
             ),
@@ -809,7 +817,8 @@ class AppTabs extends StatelessWidget {
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
-                  height: 40,
+                  constraints: const BoxConstraints(minHeight: 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                   decoration: BoxDecoration(
                     gradient: i == index ? AppColors.primaryButtonGradient : null,
                     color: i == index ? null : Colors.transparent,
@@ -822,14 +831,18 @@ class AppTabs extends StatelessWidget {
                         Icon(icons![i], size: 15, color: i == index ? Colors.white : AppColors.textSecondary),
                         const SizedBox(width: 6),
                       ],
+                      // v10.10 (run 1, G5): "Resolved (12)" shrinks to fit instead of "Resolved (…"
                       Flexible(
-                        child: Text(labels[i],
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: i == index ? Colors.white : AppColors.textSecondary,
-                            )),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(labels[i],
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: i == index ? Colors.white : AppColors.textSecondary,
+                              )),
+                        ),
                       ),
                     ],
                   ),
@@ -861,8 +874,8 @@ class AppFilterChips extends StatelessWidget {
               onTap: () => onChanged(i),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
-                height: 32,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                constraints: const BoxConstraints(minHeight: 32),   // v10.10 (run 1, G5): grows with the text size
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: i == index ? AppColors.tealDarkLt : AppColors.cardBg,
@@ -1198,5 +1211,25 @@ class PermissionReasons extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// v10.10 (run 1, P6): Android 15 draws every app edge to edge. On a screen whose banner scrolls
+/// away, the content would then run under the clock and the white status-bar icons would vanish
+/// on the white cards. This keeps a strip of the banner colour under the status bar.
+class StatusBarScrim extends StatelessWidget {
+  final Widget child;
+  const StatusBarScrim({super.key, required this.child});
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.of(context).padding.top;
+    return Stack(children: [
+      Positioned.fill(child: child),
+      if (top > 0)
+        Positioned(
+          left: 0, right: 0, top: 0, height: top,
+          child: const IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(gradient: AppColors.brandGradient))),
+        ),
+    ]);
   }
 }

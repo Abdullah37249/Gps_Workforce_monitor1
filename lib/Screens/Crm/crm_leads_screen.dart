@@ -99,7 +99,10 @@ class _CrmLeadsScreenState extends State<CrmLeadsScreen> {
                   Wrap(spacing: 6, runSpacing: 6, children: [
                     crmLeadStatusChip(l['status']?.toString()),
                     if (l['response_late'] == true) const StatusChip(label: 'No response yet', tone: ChipTone.danger, icon: Icons.timer_off_rounded),
-                    if (l['next_activity_at'] != null) StatusChip(label: 'Next: ${foWhen(l['next_activity_at'])}', tone: ChipTone.info, icon: Icons.event_rounded),
+                    // v10.10 (run 1, CR2): a next step whose time has passed is shown as overdue
+                    if (l['next_activity_at'] != null) WfCrm.isPast(l['next_activity_at'], DateTime.now())
+                        ? StatusChip(label: 'Overdue: ${foWhen(l['next_activity_at'])}', tone: ChipTone.danger, icon: Icons.error_outline_rounded)
+                        : StatusChip(label: 'Next: ${foWhen(l['next_activity_at'])}', tone: ChipTone.info, icon: Icons.event_rounded),
                   ]),
                 ]),
               ),

@@ -13,6 +13,7 @@ import '../../Services/wf_api.dart';
 import '../../Services/wf_crm.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_identity.dart';
+import '../../ui/app_date_fmt.dart';
 import '../../ui/app_ui.dart';
 import '../FieldOps/fo_add_shop_screen.dart' show foPickFromList;
 import '../FieldOps/fo_widgets.dart';
@@ -66,7 +67,8 @@ class CrmActivityTile extends StatelessWidget {
           if ((a['outcome'] ?? '').toString().isNotEmpty) Text('“${a['outcome']}”', style: AppUi.caption.copyWith(fontStyle: FontStyle.italic)),
           if ((a['flags'] as List?)?.isNotEmpty == true) Padding(padding: const EdgeInsets.only(top: 6), child: FoFlagChips([for (final f in a['flags'] as List) WfCrm.flagLabel('$f')])),
         ])),
-        crmStateChip('${a['state'] ?? a['status']}'),
+        // v10.10 (run 1, CR2): a planned activity whose time has passed shows as Overdue everywhere
+        crmStateChip(WfCrm.effectiveState(a, DateTime.now())),
       ]),
     );
   }
@@ -108,9 +110,10 @@ class CrmContactButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasPhone = (phone ?? '').isNotEmpty, hasWa = (whatsapp ?? phone ?? '').isNotEmpty, hasMail = (email ?? '').isNotEmpty;
-    Widget b(IconData i, String l, bool on, CrmChannel ch) => Expanded(child: AppButton(label: l, icon: i, kind: AppButtonKind.secondary, height: 44,
-        onPressed: on ? () => _go(context, ch) : null));
+    // v10.10 (run 1, CR9): E-mail only for a real address; WhatsApp needs a number
+    final hasPhone = (phone ?? '').trim().isNotEmpty, hasWa = (whatsapp ?? '').trim().isNotEmpty || hasPhone, hasMail = WfCrm.isEmail(email);
+    // v10.10 (run 1, CR4): icon over the label, so "WhatsApp" / "E-mail" are never cut in a third of the width
+    Widget b(IconData i, String l, bool on, CrmChannel ch) => Expanded(child: _ContactButton(icon: i, label: l, onTap: on ? () => _go(context, ch) : null));
     return Row(children: [
       b(Icons.call_rounded, 'Call', hasPhone, CrmChannel.call),
       const SizedBox(width: 8),
@@ -118,6 +121,46 @@ class CrmContactButtons extends StatelessWidget {
       const SizedBox(width: 8),
       b(Icons.mail_rounded, 'E-mail', hasMail, CrmChannel.email),
     ]);
+  }
+}
+
+class _ContactButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  const _ContactButton({required this.icon, required this.label, this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    final on = onTap != null;
+    final fg = on ? AppColors.textPrimary : AppColors.textMuted;
+    return Semantics(
+      button: true,
+      enabled: on,
+      label: on ? label : '$label (not available)',
+      excludeSemantics: true,
+      child: Opacity(
+        opacity: on ? 1 : 0.5,
+        child: Material(
+          color: AppColors.cardBg,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: AppColors.border)),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 58),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(icon, size: 20, color: on ? AppColors.tealLight : fg),
+                  const SizedBox(height: 4),
+                  FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: fg))),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -217,6 +260,7 @@ class _AddActivitySheetState extends State<_AddActivitySheet> {
   bool _done = false, _saving = false;
   late DateTime _at;
   int _reminder = 15;
+  String? _subjectError, _timeError;   // v10.10 (run 1, CR5): shown under the field, inside the sheet
 
   @override
   void initState() {
@@ -229,13 +273,12 @@ class _AddActivitySheetState extends State<_AddActivitySheet> {
   }
 
   Future<void> _save() async {
-    if (_subject.text.trim().length < 2) {
-      showError(context, const WfApiError(400, 'VALIDATION', 'Enter the subject'));
-      return;
-    }
+    // v10.10 (run 1, CR5): the message shows under the field (a toast was hidden behind the sheet)
+    final subjectError = _subject.text.trim().length < 2 ? 'Enter the subject (what is it about?)' : null;
     // v10.10 (CRM rules): plannedAt after now and not before the linked record was made
-    if (!_done && !_at.isAfter(crmEarliest(widget.createdAt))) {
-      showError(context, const WfApiError(400, 'VALIDATION', 'Pick a time in the future, after this record was added'));
+    final timeError = !_done && !_at.isAfter(crmEarliest(widget.createdAt)) ? 'Pick a time in the future, after this record was added' : null;
+    if (subjectError != null || timeError != null) {
+      setState(() { _subjectError = subjectError; _timeError = timeError; });
       return;
     }
     setState(() => _saving = true);
@@ -268,11 +311,14 @@ class _AddActivitySheetState extends State<_AddActivitySheet> {
             ChoiceChip(avatar: Icon(crmTypeIcon(e.key), size: 16), label: Text(e.value), selected: _type == e.key, onSelected: (_) => setState(() => _type = e.key)),
         ]),
         const SizedBox(height: 10),
-        TextField(controller: _subject, maxLength: 200, decoration: fieldDecoration('Subject *')),
-        SwitchListTile(contentPadding: EdgeInsets.zero, value: _done, onChanged: (v) => setState(() => _done = v), title: const Text('Already done')),
+        TextField(controller: _subject, maxLength: 200, autofocus: false,
+            onChanged: (_) { if (_subjectError != null) setState(() => _subjectError = null); },
+            decoration: fieldDecoration('Subject *').copyWith(errorText: _subjectError)),
+        SwitchListTile(contentPadding: EdgeInsets.zero, value: _done, onChanged: (v) => setState(() { _done = v; _timeError = null; }), title: const Text('Already done')),
         if (!_done) ...[
           AppCard(
-            onTap: () async { final d = await crmPickDateTime(context, _at, notBefore: widget.createdAt); if (d != null) setState(() => _at = d); },
+            onTap: () async { final d = await crmPickDateTime(context, _at, notBefore: widget.createdAt); if (d != null) setState(() { _at = d; _timeError = null; }); },
+            borderColor: _timeError == null ? null : AppColors.error,
             child: Row(children: [
               Icon(Icons.event_rounded, color: AppColors.tealLight),
               const SizedBox(width: 10),
@@ -280,6 +326,8 @@ class _AddActivitySheetState extends State<_AddActivitySheet> {
               Icon(Icons.edit_rounded, size: 16, color: AppColors.textMuted),
             ]),
           ),
+          if (_timeError != null)
+            Padding(padding: const EdgeInsets.only(top: 4, left: 4), child: Text(_timeError!, style: AppUi.caption.copyWith(color: AppColors.error))),
           const SizedBox(height: 8),
           Wrap(spacing: 6, children: [
             for (final m in const [0, 15, 60, 1440])
@@ -300,6 +348,7 @@ Future<bool> crmComplete(BuildContext context, Map a, {String? name}) async {
   final r = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+    isDismissible: false,   // v10.10 (run 1, G4): a double tap's 2nd tap must not close it; Cancel / Back do
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
     builder: (_) => CrmOutcomeSheet(title: 'Complete', subtitle: '${a['subject'] ?? ''}', name: name ?? '${a['related'] ?? a['subject'] ?? ''}',
         onSave: (outcome, result, next) => WfCrm.complete('${a['id']}', {'outcome': outcome, 'result': result, 'next': next})),
@@ -313,7 +362,9 @@ class CrmOutcomeSheet extends StatefulWidget {
   final Future<dynamic> Function(String? outcome, String? result, Map<String, dynamic>? next) onSave;
   /// v10.10 (CRM rules): the done time (check-out fix); null = now.
   final DateTime? doneAt;
-  const CrmOutcomeSheet({super.key, required this.title, required this.subtitle, required this.name, required this.onSave, this.doneAt});
+  /// v10.10 (run 1, CR7): a result chip or a few words of what happened are needed to save.
+  final bool requireOutcome;
+  const CrmOutcomeSheet({super.key, required this.title, required this.subtitle, required this.name, required this.onSave, this.doneAt, this.requireOutcome = true});
   @override
   State<CrmOutcomeSheet> createState() => _CrmOutcomeSheetState();
 }
@@ -329,7 +380,10 @@ class _CrmOutcomeSheetState extends State<CrmOutcomeSheet> {
     super.dispose();
   }
   String? _result;
-  bool _withNext = true, _saving = false;
+  // v10.10 (run 1, CR7): the next step is the user's choice — off until they switch it on
+  // (it was on by default and silently planned a follow-up call)
+  bool _withNext = false, _saving = false;
+  String? _outcomeError, _nextError;
   String _nextType = 'call';
   late DateTime _nextAt;
 
@@ -344,8 +398,12 @@ class _CrmOutcomeSheetState extends State<CrmOutcomeSheet> {
   Future<void> _save() async {
     // v10.10 (CRM rules): next.plannedAt after now and after the done time (done = now, or the check-out fix)
     final doneAt = widget.doneAt ?? DateTime.now();
-    if (_withNext && _nextSubject.text.trim().length >= 2 && (!_nextAt.isAfter(DateTime.now()) || !_nextAt.isAfter(doneAt))) {
-      showError(context, const WfApiError(400, 'VALIDATION', 'The next step must be later than now'));
+    final outcomeError = widget.requireOutcome && !WfCrm.hasOutcome(_outcome.text, _result) ? 'Choose how it went, or write what happened' : null;
+    final nextError = !_withNext ? null
+        : _nextSubject.text.trim().length < 2 ? 'Enter the next step, or switch it off'
+        : (!_nextAt.isAfter(DateTime.now()) || !_nextAt.isAfter(doneAt)) ? 'The next step must be later than now' : null;
+    if (outcomeError != null || nextError != null) {
+      setState(() { _outcomeError = outcomeError; _nextError = nextError; });
       return;
     }
     setState(() => _saving = true);
@@ -373,20 +431,25 @@ class _CrmOutcomeSheetState extends State<CrmOutcomeSheet> {
         Text(widget.subtitle, style: AppUi.caption),
         const SizedBox(height: 10),
         Wrap(spacing: 6, runSpacing: 6, children: [
-          for (final r in kCrmResults) ChoiceChip(label: Text(r), selected: _result == r, onSelected: (on) => setState(() => _result = on ? r : null)),
+          for (final r in kCrmResults) ChoiceChip(label: Text(r), selected: _result == r, onSelected: (on) => setState(() { _result = on ? r : null; _outcomeError = null; })),
         ]),
         const SizedBox(height: 8),
-        TextField(controller: _outcome, maxLength: 2000, minLines: 2, maxLines: 4, decoration: fieldDecoration('What happened?')),
-        SwitchListTile(contentPadding: EdgeInsets.zero, value: _withNext, onChanged: (v) => setState(() => _withNext = v), title: const Text('Next step')),
+        TextField(controller: _outcome, maxLength: 2000, minLines: 2, maxLines: 4,
+            onChanged: (_) { if (_outcomeError != null) setState(() => _outcomeError = null); },
+            decoration: fieldDecoration(widget.requireOutcome ? 'What happened? *' : 'What happened?').copyWith(errorText: _outcomeError)),
+        SwitchListTile(contentPadding: EdgeInsets.zero, value: _withNext, onChanged: (v) => setState(() { _withNext = v; _nextError = null; }),
+            title: const Text('Plan a next step'), subtitle: Text(_withNext ? 'A follow-up is planned with this' : 'Off: nothing else is planned', style: AppUi.caption)),
         if (_withNext) ...[
           Wrap(spacing: 6, runSpacing: 6, children: [
             for (final e in kCrmActivityTypes.entries.where((e) => const {'call', 'meeting', 'visit', 'whatsapp', 'follow_up'}.contains(e.key)))
               ChoiceChip(label: Text(e.value), selected: _nextType == e.key, onSelected: (_) => setState(() => _nextType = e.key)),
           ]),
           const SizedBox(height: 8),
-          TextField(controller: _nextSubject, maxLength: 200, decoration: fieldDecoration('Next step')),
+          TextField(controller: _nextSubject, maxLength: 200,
+              onChanged: (_) { if (_nextError != null) setState(() => _nextError = null); },
+              decoration: fieldDecoration('Next step').copyWith(errorText: _nextError)),
           AppCard(
-            onTap: () async { final d = await crmPickDateTime(context, _nextAt, notBefore: widget.doneAt); if (d != null) setState(() => _nextAt = d); },
+            onTap: () async { final d = await crmPickDateTime(context, _nextAt, notBefore: widget.doneAt); if (d != null) setState(() { _nextAt = d; _nextError = null; }); },
             child: Row(children: [
               Icon(Icons.event_rounded, color: AppColors.tealLight),
               const SizedBox(width: 10),
@@ -396,7 +459,12 @@ class _CrmOutcomeSheetState extends State<CrmOutcomeSheet> {
           ),
           const SizedBox(height: 8),
         ],
-        AppButton(label: 'Save', icon: Icons.check_rounded, loading: _saving, onPressed: _save),
+        // v10.10 (run 1, G4): an explicit Cancel — the sheet does not close on a tap outside it
+        Row(children: [
+          Expanded(child: AppButton(label: 'Cancel', kind: AppButtonKind.ghost, onPressed: _saving ? null : () => Navigator.pop(context, false))),
+          const SizedBox(width: 8),
+          Expanded(flex: 2, child: AppButton(label: 'Save', icon: Icons.check_rounded, loading: _saving, onPressed: _save)),
+        ]),
       ])),
     );
   }
@@ -448,6 +516,7 @@ Future<bool> crmCancel(BuildContext context, Map a) async {
 /// A reason from a company list (lost / disqualify reasons) plus a note. Null = cancelled.
 Future<(String?, String?)?> crmPickReason(BuildContext context, String title, List<Map> reasons) async {
   String? reasonId;
+  String? error;
   final note = TextEditingController();
   return showModalBottomSheet<(String?, String?)>(
     context: context,
@@ -459,12 +528,15 @@ Future<(String?, String?)?> crmPickReason(BuildContext context, String title, Li
         Text(title, style: AppUi.title),
         const SizedBox(height: 8),
         Wrap(spacing: 6, runSpacing: 6, children: [
-          for (final r in reasons) ChoiceChip(label: Text(foName(r)), selected: reasonId == r['id'], onSelected: (on) => set(() => reasonId = on ? '${r['id']}' : null)),
+          for (final r in reasons) ChoiceChip(label: Text(foName(r)), selected: reasonId == r['id'], onSelected: (on) => set(() { reasonId = on ? '${r['id']}' : null; error = null; })),
         ]),
         const SizedBox(height: 8),
-        TextField(controller: note, maxLength: 1000, minLines: 1, maxLines: 3, decoration: fieldDecoration('Note')),
+        TextField(controller: note, maxLength: 1000, minLines: 1, maxLines: 3,
+            onChanged: (_) { if (error != null) set(() => error = null); },
+            decoration: fieldDecoration('Note').copyWith(errorText: error)),
         AppButton(label: 'Save', icon: Icons.check_rounded, onPressed: () {
-          if (reasonId == null && note.text.trim().isEmpty) return;   // the server needs a reason or a note
+          // the server needs a reason or a note — v10.10 (run 1, CR5): say so instead of doing nothing
+          if (reasonId == null && note.text.trim().isEmpty) { set(() => error = 'Choose a reason or write a note'); return; }
           Navigator.pop(ctx, (reasonId, note.text.trim().isEmpty ? null : note.text.trim()));
         }),
       ]),
@@ -524,7 +596,9 @@ class CrmTargetCard extends StatelessWidget {
     final ach = (perf['achievement'] as Map?) ?? const {};
     final rows = [for (final m in WfCrm.targetMetrics) if (WfCrm.progressOf(target[m.$1], actual[m.$1]) != null) m];
     String v(dynamic x, bool isMoney) => isMoney ? crmMoney(x, currency) : '${WfCrm.num0(x) == WfCrm.num0(x).roundToDouble() ? WfCrm.num0(x).toStringAsFixed(0) : WfCrm.num0(x)}';
-    return SectionCard(title: 'My target · ${perf['month'] ?? ''}', children: [
+    // v10.10 (run 1, CR12): "Oct 2026", not the raw "2026-10"
+    final month = AppDateFmt.monthYear(perf['month']);
+    return SectionCard(title: month.isEmpty ? 'My target' : 'My target · $month', children: [
       if (rows.isEmpty)
         Text('No target is set for you this month.', style: AppUi.caption)
       else ...[

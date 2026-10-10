@@ -105,7 +105,7 @@ class _CompanyHelpTabState extends State<CompanyHelpTab> {
       key: 'reports',
       icon: Icons.bar_chart_rounded,
       title: 'My records',
-      description: 'Attendance history, payslips and timesheet.',
+      description: 'Attendance, payslips, timesheet.',   // v10.10 (run 1, C6): fits the tile
     ),
   ];
 
@@ -115,12 +115,14 @@ class _CompanyHelpTabState extends State<CompanyHelpTab> {
       categoryKey: 'attendance',
       title: 'How to Clock In',
       subtitle: 'Record your start of duty with time and location.',
+      // v10.10 (run 1, C1): the steps the app really shows today
       steps: [
-        'Open Home tab.',
-        'Check that GPS Status shows Active.',
-        'Tap the Clock In button.',
-        'Confirm in the popup.',
-        'Wait for the success message.',
+        'Open the Home tab and turn on Location (GPS) and the internet.',
+        'Tap Clock In.',
+        'If your company has more than one work site, choose the site you are at.',
+        'The phone checks itself (location, time, battery and other settings). Fix anything shown in red, then try again.',
+        'If asked, take a selfie: hold the phone at face height in good light until your face is checked.',
+        'Wait for the success message. The Home card then shows your clock-in time.',
       ],
     ),
     _HelpTopic(
@@ -128,11 +130,22 @@ class _CompanyHelpTabState extends State<CompanyHelpTab> {
       title: 'How to Clock Out',
       subtitle: 'End your duty and record total worked time.',
       steps: [
-        'Open Home tab.',
-        'Check that your shift is currently active.',
-        'Tap the Clock Out button.',
-        'Confirm in the popup.',
+        'Open the Home tab.',
+        'End any break that is still running.',
+        'Tap Clock Out.',
+        'If asked, take a selfie the same way as at clock-in.',
         'Wait for the success message with your total worked time.',
+      ],
+    ),
+    _HelpTopic(
+      categoryKey: 'attendance',
+      title: 'Selfie / face check',
+      subtitle: 'Why the app asks for your face and what to do if it fails.',
+      steps: [
+        'Your company may ask for a selfie at clock-in and clock-out, so nobody else can clock in for you.',
+        'Remove sunglasses or a mask, face the light, and hold the phone still at face height.',
+        'If the check fails, try again in better light.',
+        'Still failing? Tell your HR or manager — they can see what happened.',
       ],
     ),
     _HelpTopic(
@@ -208,10 +221,12 @@ class _CompanyHelpTabState extends State<CompanyHelpTab> {
     }
     final q = _query.trim().toLowerCase();
     if (q.isNotEmpty) {
+      // v10.10 (run 1, C2): the steps count too ("selfie", "site", "break" …)
       list = list
           .where((t) =>
       t.title.toLowerCase().contains(q) ||
-          t.subtitle.toLowerCase().contains(q))
+          t.subtitle.toLowerCase().contains(q) ||
+          t.steps.any((s) => s.toLowerCase().contains(q)))
           .toList();
     }
     return list;
@@ -376,8 +391,12 @@ class _CompanyHelpTabState extends State<CompanyHelpTab> {
         const SizedBox(height: 14),
         _buildSearchBar(),
         const SizedBox(height: 18),
-        _buildCategoryGrid(),
-        const SizedBox(height: 18),
+        // v10.10 (run 1, C2): while searching, the results come right under the search box
+        // (they were below all six category tiles, so the search looked broken)
+        if (_query.trim().isEmpty) ...[
+          _buildCategoryGrid(),
+          const SizedBox(height: 18),
+        ],
         if (activeCategory != null) ...[
           _buildActiveFilterChip(activeCategory),
           const SizedBox(height: 14),
