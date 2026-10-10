@@ -569,6 +569,7 @@ class _CheckOutScreenState extends State<_CheckOutScreen> {
         hasSignature: _sig.hasSignature(), signerName: _signer.text);
     setState(() => _error = err);
     if (err != null) return;
+    if (_busy) return;   // v10.12 (P1 feedback): duplicate-tap guard
     setState(() => _busy = true);
     Uint8List? sig;
     if (done && _sig.hasSignature()) {

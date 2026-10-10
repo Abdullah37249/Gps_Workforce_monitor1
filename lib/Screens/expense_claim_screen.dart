@@ -16,6 +16,7 @@ import 'package:intl/intl.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/online_gate.dart';
 import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
 import 'requests_common.dart';
@@ -136,7 +137,8 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
       showError(context, WfApiError(400, 'MISSING', msg));
       return;
     }
-    setState(() => _sending = true);
+    // v10.12 (P1 feedback): busy guard before any await + online-only gate.
+    if (!await OnlineGate.begin(context, _sending, (v) => setState(() => _sending = v))) return;
     try {
       for (final l in _lines) {
         if (l.receipt != null && l.receiptFileId == null) {
@@ -147,11 +149,11 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
         for (final l in _lines)
           {'categoryId': l.categoryId, 'date': l.date, 'description': l.description.text.trim(), 'amount': l.amount.text.trim(), 'receiptFileId': l.receiptFileId},
       ];
-      final r = await WfSelf.expenseCreate(
+      final r = await WfWait.run(context, () => WfSelf.expenseCreate(
         clientRef: _draft.refFor([_title.text.trim(), for (final l in lines) [l['categoryId'], '${l['date']}', l['description'], l['amount'], l['receiptFileId']]]),
         title: _title.text.trim(),
         lines: lines,
-      );
+      ), what: WfWait.saving);
       if (!mounted) return;
       await showDialog<void>(
         context: context,

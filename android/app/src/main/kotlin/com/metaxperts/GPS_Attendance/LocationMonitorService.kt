@@ -422,6 +422,7 @@ class LocationMonitorService : Service() {
         registerShutdownReceiver()
         registerReceivers()
         registerNetworkCallback()
+        try { WfNetMonitor.start(this) } catch (_: Exception) {}   // v10.12 (P1 network): facts only, no GPS
         registerAppOpsListener()
 
         // ── GPS Fraud Detection MethodChannel ─────────────────────────────

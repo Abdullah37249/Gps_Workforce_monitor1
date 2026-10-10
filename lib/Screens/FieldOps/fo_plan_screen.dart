@@ -6,6 +6,7 @@
 // form for that shop). The date goes back in time only (no future dates). "Show on map":
 // numbered pins in route order joined by a line (OpenStreetMap only, v10.4). On a weekly off, holiday or leave the plan is empty with the reason.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:get/get.dart';
@@ -89,7 +90,7 @@ class _FoPlanScreenState extends State<FoPlanScreen> {
           StatItem('${r?['unplanned'] ?? '–'}', 'Unplanned'),
         ]),
         if (r?['offline'] == true)
-          const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning, message: 'Offline — showing the plan as last downloaded.'),
+          AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning, message: '${netOfflineLabel()} — showing the plan as last downloaded.'),
         // F14: unplanned visits are not plan rows — they open in My visits for this day
         if ((int.tryParse('${r?['unplanned'] ?? 0}') ?? 0) > 0)
           AppInfoBanner(icon: Icons.fact_check_rounded, tone: InfoTone.info,

@@ -17,6 +17,7 @@ import 'Timekeeper/tk_wager_screen.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/online_gate.dart';
 import '../ui/display_text.dart';
 import 'SelfService/self_service_ui.dart';
 import 'expense_history_screen.dart';
@@ -82,7 +83,10 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
     }
   }
 
+  // v10.12 (P1 feedback): duplicate-tap guard + online-only gate (quick action: no popup).
+  bool _readingAll = false;
   Future<void> _readAll() async {
+    if (!await OnlineGate.begin(context, _readingAll, (v) => _readingAll = v)) return;
     try {
       await WfSelf.markAllRead();
       WfInbox.setUnread(0);
@@ -99,6 +103,8 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       });
     } catch (e) {
       if (mounted) showError(context, e);
+    } finally {
+      _readingAll = false;
     }
   }
 

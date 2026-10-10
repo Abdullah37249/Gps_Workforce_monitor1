@@ -1,6 +1,7 @@
 // // import 'dart:async';
 // // import 'package:connectivity_plus/connectivity_plus.dart';
 // // import 'package:flutter/material.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
 import '../AppColors.dart';
 
 
@@ -397,7 +398,7 @@ class _SyncStatusCardState extends State<SyncStatusCard>
                       syncing
                           ? 'Syncing… keep the app open'
                           : !online
-                          ? 'Offline — data is saved on the device and will sync when connected'
+                          ? '${netOfflineLabel()} — data is saved on the device and will sync when connected'
                           : failed > 0
                           ? '$failed record${failed == 1 ? '' : 's'} could not be posted — tap Sync Now to retry'
                           : pending > 0
@@ -447,7 +448,7 @@ class _SyncStatusCardState extends State<SyncStatusCard>
             ),
             const SizedBox(width: 6),
             Text(
-              syncing ? 'Syncing' : (online ? 'Online' : 'Offline'),
+              syncing ? 'Syncing' : (online ? 'Online' : netOfflineLabel()),
               style: TextStyle(
                 fontSize: 11, fontWeight: FontWeight.w700,
                 color: online ? _onlineTxt : _offlineTxt,

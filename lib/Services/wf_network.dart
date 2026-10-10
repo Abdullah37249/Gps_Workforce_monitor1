@@ -7,6 +7,7 @@
 // every upload reply. The last network block is kept in preferences so it applies offline
 // after a restart. Growing to 50,000 phones changes these values on the server — never the app.
 // ═════════════════════════════════════════════════════════════════════════════
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -14,6 +15,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_auth.dart';
+import 'wf_net_monitor.dart';
 import 'wf_pacing.dart';
 
 class WfNetwork {
@@ -39,6 +41,7 @@ class WfNetwork {
   static Future<void> load() async {
     if (_loaded) return;
     _loaded = true;
+    unawaited(WfNetMonitor.start());   // v10.12 (P1 network): honest connectivity state
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_kNetwork);
@@ -64,8 +67,18 @@ class WfNetwork {
   // ── API base ──────────────────────────────────────────────────────────────
   static String get base => apiBase(builtIn: WfAuth.baseUrl, apiUrl: cfg['apiUrl']?.toString(), failingSince: _failingSince, now: DateTime.now());
 
-  static void noteNetworkError() => _failingSince ??= DateTime.now();
-  static void noteOk() => _failingSince = null;
+  // v10.12 (P1 network): both also feed the honest connectivity state (WfNetMonitor). wf_api
+  // passes nothing today (a failure of unknown kind); passing the exception / status code gives
+  // the reason (dns, tls, timeout, refused, 5xx).
+  static void noteNetworkError([Object? error]) {
+    _failingSince ??= DateTime.now();
+    WfNetMonitor.noteRequest(error: error ?? 'network error');
+  }
+
+  static void noteOk([int? status]) {
+    _failingSince = null;
+    WfNetMonitor.noteRequest(status: status);
+  }
 
   // ── history uploads (§22.1) ───────────────────────────────────────────────
   static bool get gzip => cfg['gzip'] != false;

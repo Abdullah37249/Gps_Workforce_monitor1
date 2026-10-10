@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
 
 const _labels = <String, (String, String)>{
@@ -53,7 +54,9 @@ class _TaskNotificationSettingsScreenState extends State<TaskNotificationSetting
 
   Future<void> _set(Map<String, dynamic> p, bool on) async {
     final before = p['enabled'];
-    setState(() { p['enabled'] = on; _saving = true; });
+    // v10.12 (P1 feedback): duplicate-tap guard + online-only gate.
+    if (!await OnlineGate.begin(context, _saving, (v) => setState(() => _saving = v))) return;
+    setState(() => p['enabled'] = on);
     try {
       final saved = await WfTasks.saveNotificationSettings([{'event': p['event'], 'enabled': on}]);
       if (saved.isNotEmpty && mounted) setState(() => _prefs = saved);

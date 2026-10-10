@@ -13,6 +13,7 @@ import '../../Services/wf_api.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_wipe.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import 'self_service_ui.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
@@ -47,9 +48,10 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     if (_next.text != _again.text) {
       return showError(context, const WfApiError(400, 'V', 'The new passwords do not match.'));
     }
-    setState(() => _busy = true);
+    // v10.12 (P1 feedback): busy guard before any await + online-only gate.
+    if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
-      await WfSelf.changePassword(current: _current.text, next: _next.text);
+      await WfWait.run(context, () => WfSelf.changePassword(current: _current.text, next: _next.text), what: WfWait.saving);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('wf_must_change_password', false);
       if (!mounted) return;

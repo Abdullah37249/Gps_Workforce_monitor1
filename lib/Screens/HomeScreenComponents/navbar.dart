@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -71,11 +72,15 @@ class _NavbarState extends State<Navbar> {
       final on = r.any((x) => x != ConnectivityResult.none);
       if (mounted && on != _online) setState(() => _online = on);
     });
+    WfNetMonitor.view.addListener(_onNet);   // v10.12 (P1 network): the honest state wins when known
   }
+
+  void _onNet() { if (mounted) setState(() {}); }
 
   @override
   void dispose() {
     _netSub?.cancel();
+    WfNetMonitor.view.removeListener(_onNet);
     super.dispose();
   }
 
@@ -170,14 +175,14 @@ class _NavbarState extends State<Navbar> {
                 Container(
                   width: 8, height: 8,
                   decoration: BoxDecoration(
-                    color: _isSyncing ? const Color(0xFF93C5FD) : (_online ? const Color(0xFF6EE7B7) : const Color(0xFFFBBF24)),
+                    color: _isSyncing ? const Color(0xFF93C5FD) : (netOnline(_online) ? const Color(0xFF6EE7B7) : const Color(0xFFFBBF24)),
                     shape: BoxShape.circle,
                   ),
                 ),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
-                    _isSyncing ? 'Syncing…' : (!_online ? 'Offline' : (lv.isEmpty ? 'Sync now' : 'Verified $lv')),
+                    _isSyncing ? 'Syncing…' : (!netOnline(_online) ? netOfflineLabel() : (lv.isEmpty ? 'Sync now' : 'Verified $lv')),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     softWrap: false,

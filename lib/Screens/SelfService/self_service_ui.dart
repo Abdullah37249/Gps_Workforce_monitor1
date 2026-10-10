@@ -17,6 +17,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 
 import '../../ui/app_toast.dart';
 /// App states from the server: pending, approved, rejected, withdrawn,
@@ -279,9 +280,15 @@ Future<PickedDoc?> pickDocument(BuildContext context) async {
 }
 
 /// Shows an image in a dialog, or opens a PDF with the phone's viewer.
+/// v10.12 (P1 feedback): one open at a time (duplicate tap), online only, "Downloading…" popup.
+bool _openingDocument = false;
 Future<void> openDocument(BuildContext context, Future<(Uint8List, String)> Function() load) async {
+  if (_openingDocument) return;
+  _openingDocument = true;
   try {
-    final (bytes, type) = await load();
+    if (!await OnlineGate.require(context)) return;
+    if (!context.mounted) return;
+    final (bytes, type) = await WfWait.run(context, load, what: WfWait.downloading);
     if (type.startsWith('image/')) {
       if (!context.mounted) return;
       await showDialog<void>(
@@ -316,6 +323,8 @@ Future<void> openDocument(BuildContext context, Future<(Uint8List, String)> Func
     await OpenFile.open(f.path);
   } catch (e) {
     if (context.mounted) showError(context, e);
+  } finally {
+    _openingDocument = false;
   }
 }
 

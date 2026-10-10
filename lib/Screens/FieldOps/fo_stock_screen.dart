@@ -13,6 +13,7 @@ import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_fo_stock.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_stock_widgets.dart';
 import 'fo_widgets.dart';
@@ -289,6 +290,22 @@ class _FoStockDocScreenState extends State<FoStockDocScreen> {
     }
   }
 
+  // v10.12 (P1 feedback): busy set before the dialog + online-only gate (a withdraw is not queued).
+  Future<void> _withdrawReturn() async {
+    if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
+    try {
+      final reason = await foConfirmWithdraw(context, 'this return');
+      if (reason == null || !mounted) return;
+      await WfWait.run(context, () => WfFoStock.withdrawDoc(widget.id, reason.isEmpty ? 'Withdrawn by the employee' : reason), what: WfWait.saving);
+      _changed = true;
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _act(Future<void> Function() f) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -319,11 +336,7 @@ class _FoStockDocScreenState extends State<FoStockDocScreen> {
           })));
     } else if (d != null && can['withdraw'] == true) {
       bar = AppBottomBar(child: AppButton(label: 'Withdraw return', icon: Icons.undo_rounded, kind: AppButtonKind.danger, loading: _busy,
-          onPressed: () async {
-            final reason = await foConfirmWithdraw(context, 'this return');
-            if (reason == null) return;
-            await _act(() async { await WfFoStock.withdrawDoc(widget.id, reason.isEmpty ? 'Withdrawn by the employee' : reason); });
-          }));
+          onPressed: _withdrawReturn));
     }
     return PopScope(
       canPop: false,

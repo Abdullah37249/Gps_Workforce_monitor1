@@ -24,6 +24,7 @@ import '../../Services/wf_auth.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../FieldOps/fo_widgets.dart' show foName, foWhen;
 import '../SelfService/self_service_ui.dart';
 import 'hd_customers_screen.dart' show HdContactButtons;
@@ -117,8 +118,8 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   bool _can(List<String> keys) => _t != null && keys.any((k) => WfHelpDesk.can(_t!, k));
 
   Future<void> _run(Future<dynamic> Function() f, String done) async {
-    if (_busy) return;
-    setState(() => _busy = true);
+    // v10.12 (P1 feedback): busy guard before any await + online-only gate (ticket actions are not queued).
+    if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
       await f();
       if (mounted) showDone(context, done);
@@ -133,6 +134,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   // ── actions ────────────────────────────────────────────────────────────
 
   Future<void> _hold() async {
+    if (_busy || !await OnlineGate.require(context) || !mounted) return;   // v10.12 (P1 feedback): before the sheet
     final r = await _reasonSheet(title: 'Put on hold', reasons: _list('holdReasons'), textLabel: 'Note (optional)', button: 'Hold');
     if (r == null || !mounted) return;
     await _run(() => WfHelpDesk.move(widget.id, 'hold', reasonId: r.reasonId, note: r.text), 'Put on hold');
@@ -183,6 +185,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   }
 
   Future<void> _resolve() async {
+    if (_busy || !await OnlineGate.require(context) || !mounted) return;   // v10.12 (P1 feedback): before the sheets
     // v10.10 (HD 2, §26.6): fields required on resolve are asked first
     final fields = _fields();
     if (hdMissing(fields, _values(fields), 'resolve').isNotEmpty) {
@@ -224,9 +227,10 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
 
   Future<void> _pass({required bool escalate}) async {
     Map<String, dynamic> a;
-    setState(() => _busy = true);
+    // v10.12 (P1 feedback): duplicate-tap guard (was missing) + online-only gate + "Fetching…" popup.
+    if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
-      a = await WfHelpDesk.assignable(widget.id);
+      a = await WfWait.run(context, () => WfHelpDesk.assignable(widget.id), what: WfWait.fetching);
     } catch (e) {
       if (mounted) showError(context, e);
       return;

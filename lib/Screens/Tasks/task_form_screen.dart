@@ -13,6 +13,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../../ui/unsaved_guard.dart';
 import '../SelfService/self_service_ui.dart';
 import 'task_custom_fields.dart';
@@ -184,16 +185,17 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
     }
     if (_people.isEmpty) return showError(context, const WfApiError(400, 'V', 'Choose who does the task.'));
     if (_start != null && _start!.isAfter(_due)) return showError(context, const WfApiError(400, 'V', 'The start cannot be after the due date.'));
-    setState(() => _busy = true);
+    // v10.12 (P1 feedback): busy guard before any await + online-only gate.
+    if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
       final r = _template != null
-          ? await WfTasks.useTemplate('${_template!['id']}', due: _due, start: _start, assigneeIds: _people.toList(), shared: _shared, projectId: _projectId,
-              clientRef: _templateDraft.refFor(['${_template!['id']}', _due, _start, (_people.toList()..sort()), _shared, _projectId]))
-          : await WfTasks.create(
+          ? await WfWait.run(context, () => WfTasks.useTemplate('${_template!['id']}', due: _due, start: _start, assigneeIds: _people.toList(), shared: _shared, projectId: _projectId,
+              clientRef: _templateDraft.refFor(['${_template!['id']}', _due, _start, (_people.toList()..sort()), _shared, _projectId])), what: WfWait.saving)
+          : await WfWait.run(context, () => WfTasks.create(
               clientRef: _ref, title: _title.text.trim(), description: _desc.text.trim(), priority: _priority, due: _due,
               assigneeIds: _people.toList(), shared: _shared, projectId: widget.parentId == null ? _projectId : null, checklist: _checklist,
               start: _start, parentId: widget.parentId, custom: _custom,
-            );
+            ), what: WfWait.saving);
       _ref = WfSelf.newDraftRef();
       if (!mounted) return;
       final n = (r['created'] as List? ?? const []).length;

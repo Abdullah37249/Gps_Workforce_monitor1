@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_crm.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
 import 'crm_widgets.dart';
 
@@ -40,7 +41,10 @@ class _CrmQuotationScreenState extends State<CrmQuotationScreen> {
   }
 
   Future<void> _send() async {
-    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+    // v10.12 (P1 feedback): busy set before the dialog + online-only gate.
+    if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
+    try {
+      final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
       title: const Text('Mark as sent?'),
       content: const Text('This version is then fixed: it is what the customer receives. Changes after that need a new version (in the portal).'),
       actions: [
@@ -48,10 +52,8 @@ class _CrmQuotationScreenState extends State<CrmQuotationScreen> {
         FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Mark as sent')),
       ],
     ));
-    if (ok != true || _busy) return;
-    setState(() => _busy = true);
-    try {
-      await WfCrm.sendQuotation(widget.id);
+      if (ok != true || !mounted) return;
+      await WfWait.run(context, () => WfCrm.sendQuotation(widget.id), what: WfWait.sending);
       if (mounted) showDone(context, 'Marked as sent');
       await _load();
     } catch (e) {

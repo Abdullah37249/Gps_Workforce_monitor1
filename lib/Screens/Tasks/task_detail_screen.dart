@@ -19,6 +19,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
 import 'chat_thread_screen.dart';
 import 'task_widgets.dart';
@@ -194,8 +195,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   }
 
   Future<void> _run(Future<void> Function() fn, [String? done]) async {
-    if (_busy) return;
-    setState(() => _busy = true);
+    // v10.12 (P1 feedback): every task action is online-only — busy guard first, then the gate.
+    if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
       await fn();
       if (done != null && mounted) showDone(context, done);
@@ -235,6 +236,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
   Future<void> _toggleClock() async {
     if (_busy) return;
+    if (!await OnlineGate.require(context)) return;   // v10.12 (P1 feedback): before the question
     if (!_running && !await _okToStartClock()) return;
     await _run(() => WfTasks.timer('${_mine?['id'] ?? widget.id}', !_running), _running ? 'Clock paused' : 'Clock started');
   }
@@ -247,6 +249,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     String? note;
     _asking = true;
     try {
+      if (!await OnlineGate.require(context)) return;   // v10.12 (P1 feedback): before the questions
       if ((action == 'start' || action == 'resume') && !await _okToStartClock()) return;
       if (!mounted) return;
       if (action == 'hold' || action == 'cancel' || action == 'reopen') {
@@ -690,6 +693,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   }
 
   Future<void> _addReminder() async {
+    if (_busy || !await OnlineGate.require(context) || !mounted) return;   // v10.12 (P1 feedback): before the pickers
     final now = DateTime.now();
     final d = await showDatePicker(context: context, initialDate: now, firstDate: now, lastDate: now.add(const Duration(days: 730)));
     if (d == null || !mounted) return;

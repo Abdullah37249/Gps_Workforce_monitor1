@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/online_gate.dart';
 import 'SelfService/self_service_ui.dart';
 import 'requests_common.dart';
 
@@ -77,9 +78,10 @@ class _SuggestionScreenState extends State<SuggestionScreen> {
 
   Future<void> _send() async {
     if (_text.text.trim().length < 5) return showError(context, const WfApiError(422, 'VALIDATION', 'Write your suggestion (at least 5 characters).'));
-    setState(() => _busy = true);
+    // v10.12 (P1 feedback): busy guard before any await + online-only gate.
+    if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
-      final r = await WfSelf.suggestionCreate(clientRef: _draft.refFor([_category, _text.text.trim(), _anonymous]), category: _category, text: _text.text.trim(), anonymous: _anonymous);
+      final r = await WfWait.run(context, () => WfSelf.suggestionCreate(clientRef: _draft.refFor([_category, _text.text.trim(), _anonymous]), category: _category, text: _text.text.trim(), anonymous: _anonymous), what: WfWait.sending);
       if (!mounted) return;
       showDone(context, r['duplicate'] == true ? WfSelf.sentText(r, '') : _anonymous ? 'Sent anonymously — thank you' : 'Suggestion ${r['code']} sent — thank you');
       _text.clear();

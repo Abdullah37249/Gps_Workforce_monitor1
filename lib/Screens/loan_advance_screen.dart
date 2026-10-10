@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/online_gate.dart';
 import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
 import 'loan_history_screen.dart';
@@ -94,15 +95,16 @@ class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> {
       showError(context, const WfApiError(400, 'MISSING', 'Enter the reason.'));
       return;
     }
-    setState(() => _sending = true);
+    // v10.12 (P1 feedback): busy guard before any await + online-only gate.
+    if (!await OnlineGate.begin(context, _sending, (v) => setState(() => _sending = v))) return;
     try {
-      final r = await WfSelf.loanCreate(
+      final r = await WfWait.run(context, () => WfSelf.loanCreate(
         clientRef: _draft.refFor([_kind, _amount.text.trim(), _kind == 'advance' ? 1 : _installments, _reason.text.trim()]),
         kind: _kind,
         amount: _amount.text.trim(),
         installments: _kind == 'advance' ? 1 : _installments,
         reason: _reason.text.trim(),
-      );
+      ), what: WfWait.saving);
       if (!mounted) return;
       await showDialog<void>(
         context: context,

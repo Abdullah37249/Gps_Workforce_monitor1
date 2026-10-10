@@ -13,6 +13,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_fo_stock.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_stock_widgets.dart';
 import 'fo_widgets.dart';
@@ -317,12 +318,12 @@ class _FoOrderScreenState extends State<FoOrderScreen> {
   }
 
   Future<void> _withdraw() async {
-    if (_busy) return;
-    final reason = await foConfirmWithdraw(context, 'this order');
-    if (reason == null) return;
-    setState(() => _busy = true);
+    // v10.12 (P1 feedback): busy set before the dialog + online-only gate (a withdraw is not queued).
+    if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
-      await WfFoStock.withdrawOrder(widget.id, reason.isEmpty ? 'Withdrawn by the employee' : reason);
+      final reason = await foConfirmWithdraw(context, 'this order');
+      if (reason == null || !mounted) return;
+      await WfWait.run(context, () => WfFoStock.withdrawOrder(widget.id, reason.isEmpty ? 'Withdrawn by the employee' : reason), what: WfWait.saving);
       _changed = true;
       await _load();
     } catch (e) {

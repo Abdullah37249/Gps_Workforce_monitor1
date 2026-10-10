@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import 'self_service_ui.dart';
 
 class AnnouncementScreen extends StatefulWidget {
@@ -41,7 +42,8 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
   }
 
   Future<void> _ack() async {
-    setState(() => _busy = true);
+    // v10.12 (P1 feedback): busy guard before any await + online-only gate.
+    if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
       await WfSelf.announcementAck(widget.id);
       if (mounted) showDone(context, 'Thank you — acknowledged');

@@ -20,6 +20,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
 
 class TaskCommentsTab extends StatefulWidget {
@@ -136,7 +137,8 @@ class _TaskCommentsTabState extends State<TaskCommentsTab> {
       showError(context, const WfApiError(400, 'EMPTY', 'Write a comment or attach a file first.'));
       return;
     }
-    setState(() => _sending = true);
+    // v10.12 (P1 feedback): busy guard before any await + online-only gate.
+    if (!await OnlineGate.begin(context, _sending, (v) => setState(() => _sending = v))) return;
     try {
       // only names still in the text count as mentions
       final mentions = [
@@ -156,7 +158,14 @@ class _TaskCommentsTabState extends State<TaskCommentsTab> {
     }
   }
 
+  bool _acting = false;   // v10.12 (P1 feedback): edit / delete / open file, one at a time
+
   Future<void> _edit(Map<String, dynamic> c) async {
+    // v10.12 (P1 feedback): one comment action at a time, set before the dialog; online only.
+    if (_acting) return;
+    _acting = true;
+    try {
+    if (!await OnlineGate.require(context) || !mounted) return;
     final ctl = TextEditingController(text: '${c['body'] ?? ''}');
     final v = await showDialog<String>(
       context: context,
@@ -171,15 +180,20 @@ class _TaskCommentsTabState extends State<TaskCommentsTab> {
       ),
     );
     if (v == null || v.isEmpty) return;
-    try {
       await WfTasks.editComment(widget.taskId, '${c['id']}', v);
       await _load();
     } catch (e) {
       if (mounted) showError(context, e);
+    } finally {
+      _acting = false;
     }
   }
 
   Future<void> _delete(Map<String, dynamic> c) async {
+    if (_acting) return;   // v10.12 (P1 feedback)
+    _acting = true;
+    try {
+    if (!await OnlineGate.require(context) || !mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -192,23 +206,29 @@ class _TaskCommentsTabState extends State<TaskCommentsTab> {
       ),
     );
     if (ok != true) return;
-    try {
       await WfTasks.deleteComment(widget.taskId, '${c['id']}');
       await _load();
     } catch (e) {
       if (mounted) showError(context, e);
+    } finally {
+      _acting = false;
     }
   }
 
   Future<void> _openFile(Map<String, dynamic> c, Map<String, dynamic> f) async {
+    if (_acting) return;   // v10.12 (P1 feedback)
+    _acting = true;
     try {
-      final (bytes, _) = await WfTasks.commentFile(widget.taskId, '${c['id']}', '${f['id']}');
+      if (!await OnlineGate.require(context) || !mounted) return;
+      final (bytes, _) = await WfWait.run(context, () => WfTasks.commentFile(widget.taskId, '${c['id']}', '${f['id']}'), what: WfWait.downloading);
       final dir = await getTemporaryDirectory();
       final path = '${dir.path}/${f['name'] ?? 'file'}';
       await File(path).writeAsBytes(bytes);
       await OpenFile.open(path);
     } catch (e) {
       if (mounted) showError(context, e);
+    } finally {
+      _acting = false;
     }
   }
 

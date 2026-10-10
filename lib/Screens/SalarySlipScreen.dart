@@ -17,6 +17,7 @@ import 'package:path_provider/path_provider.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/online_gate.dart';
 import 'SelfService/self_service_ui.dart';
 
 class SalarySlipScreen extends StatefulWidget {
@@ -119,9 +120,10 @@ class _SalarySlipDetailScreenState extends State<SalarySlipDetailScreen> {
   }
 
   Future<void> _pdf() async {
-    setState(() => _pdfBusy = true);
+    // v10.12 (P1 feedback): busy guard + online-only gate + "Downloading…" popup.
+    if (!await OnlineGate.begin(context, _pdfBusy, (v) => setState(() => _pdfBusy = v))) return;
     try {
-      final (bytes, _) = await WfSelf.payslipPdf(widget.runId);
+      final (bytes, _) = await WfWait.run(context, () => WfSelf.payslipPdf(widget.runId), what: WfWait.downloading);
       final dir = await getTemporaryDirectory();
       final f = File('${dir.path}/payslip-${widget.month}.pdf');
       await f.writeAsBytes(bytes);

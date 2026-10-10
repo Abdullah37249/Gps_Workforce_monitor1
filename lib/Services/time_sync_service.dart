@@ -3,89 +3,39 @@ import 'wf_api.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'wf_server.dart';
+import 'wf_time_check.dart';
 
 class TimeSyncService {
-  // Your Oracle ORDS API endpoint
-  static const String serverTimeApi =
-      '${WfServer.mobile}/heartbeat';
-
   // ✅ POST endpoint — jab time mismatch ho tab yahan log karo
   static const String _timeMismatchLogApi =
       '${WfServer.mobile}/events';
 
   // 2 minutes tolerance in milliseconds
-  static const int timeToleranceMs = 2 * 60 * 1000; // 120,000 ms
+  static const int timeToleranceMs = WfTimeCheck.toleranceMs;
 
-  /// Validates if device time is in sync with server time.
-  /// Returns TimeSyncResult:
-  ///   isValid = true   if difference <= 2 minutes  → Clock-In allowed
-  ///   isValid = false  if difference >  2 minutes  → Clock-In blocked
-  static Future<TimeSyncResult> validateDeviceTime() async {
-    try {
-      final response = await WfApi.legacyServerTime(Uri.parse(serverTimeApi),
-        headers: {'Accept': 'application/json'},
-      )
-          .timeout(
-        const Duration(seconds: 20),
-        onTimeout: () => throw Exception('Server request timed out'),
-      );
-
-      if (response.statusCode == 200) {
-        final jsonData = jsonDecode(response.body);
-
-        // ── Parse Oracle ORDS response ────────────────────────────────────
-        String rawServerTime;
-
-        if (jsonData is Map && jsonData.containsKey('items')) {
-          final items = jsonData['items'] as List<dynamic>;
-          if (items.isEmpty) {
-            return _error('Server returned empty items array');
-          }
-          rawServerTime = items[0]['server_time'] as String;
-        } else if (jsonData is Map && jsonData.containsKey('server_time')) {
-          rawServerTime = jsonData['server_time'] as String;
-        } else {
-          return _error('Unexpected API response: ${response.body}');
-        }
-
-        // ── Parse "2026-05-19 10:11:35" ──────────────────────────────────
-        final serverDateTime =
-        DateTime.parse(rawServerTime.replaceFirst(' ', 'T'));
-
-        final deviceDateTime = DateTime.now();
-
-        final differenceMs =
-        (serverDateTime.millisecondsSinceEpoch -
-            deviceDateTime.millisecondsSinceEpoch)
-            .abs();
-
-        final isValid = differenceMs <= timeToleranceMs;
-
-        // ✅ Sirf mismatch hone par POST karo
-        if (!isValid) {
-          await _postMismatchLog(
-            serverTime: rawServerTime,
-            deviceTime: _fmt(deviceDateTime),
-          );
-        }
-
-        return TimeSyncResult(
-          isValid: isValid,
-          serverTime: rawServerTime,
-          deviceTime: _fmt(deviceDateTime),
-          differenceMs: differenceMs,
-          message: isValid
-              ? 'Time synced ✓  (Difference: ${_fmtDiff(differenceMs)})'
-              : 'Time mismatch ✗  Difference: ${_fmtDiff(differenceMs)} — Clock-In blocked!',
-        );
-      } else {
-        return _error('HTTP ${response.statusCode} from server');
-      }
-    } catch (e) {
-      return _error('Error: $e');
+  /// v10.12 (P1 time check): the phone clock against the Work-Force server, with network delay
+  /// compensated (rtt/2) and a verdict that does not blame automatic time when it is on.
+  ///   isValid = false only for auto_time_off / clock_mismatch (clock-in blocked);
+  ///   unverified (no server time) follows the offline policy: allowed, [verified] = false.
+  static Future<TimeSyncResult> validateDeviceTime({TimeCheck? check}) async {
+    final c = check ?? await WfTimeCheck.run();
+    final now = DateTime.now();
+    final off = c.offsetMs;
+    final server = off == null ? null : now.subtract(Duration(milliseconds: off));
+    if (c.verdict == TimeVerdict.clockMismatch && server != null) {
+      await _postMismatchLog(serverTime: _fmt(server), deviceTime: _fmt(now));
     }
+    final msg = WfTimeCheck.message(c);
+    return TimeSyncResult(
+      isValid: !c.blocks,
+      serverTime: server == null ? '—' : _fmt(server),
+      deviceTime: _fmt(now),
+      differenceMs: (off ?? 0).abs(),
+      message: msg.fix ?? msg.title,
+      verdict: c.verdict,
+      check: c,
+    );
   }
-
 
   // ────────────────────────────────────────────────────────────────────────
   // _postMismatchLog()
@@ -142,25 +92,12 @@ class TimeSyncService {
 
   // ─── Helpers (unchanged) ──────────────────────────────────────────────────
 
-  static TimeSyncResult _error(String msg) => TimeSyncResult(
-    isValid: false,
-    serverTime: '—',
-    deviceTime: _fmt(DateTime.now()),
-    differenceMs: 0,
-    message: msg,
-  );
-
   static String _fmt(DateTime dt) =>
       '${dt.year}-${_p(dt.month)}-${_p(dt.day)} '
           '${_p(dt.hour)}:${_p(dt.minute)}:${_p(dt.second)}';
 
   static String _p(int n) => n.toString().padLeft(2, '0');
 
-  static String _fmtDiff(int ms) {
-    if (ms < 1000) return '$ms ms';
-    if (ms < 60000) return '${(ms / 1000).toStringAsFixed(0)} sec';
-    return '${(ms / 60000).toStringAsFixed(1)} min';
-  }
 }
 
 // ─── Result model (unchanged) ─────────────────────────────────────────────────
@@ -171,8 +108,14 @@ class TimeSyncResult {
   final String deviceTime;  // e.g. "2026-05-19 10:11:38"
   final int differenceMs;   // absolute difference in milliseconds
   final String message;
+  /// v10.12 (P1 time check): ok | auto_time_off | clock_mismatch | unverified
+  final String verdict;
+  final TimeCheck? check;
+  bool get verified => verdict != TimeVerdict.unverified;
 
   TimeSyncResult({
+    this.verdict = TimeVerdict.ok,
+    this.check,
     required this.isValid,
     required this.serverTime,
     required this.deviceTime,

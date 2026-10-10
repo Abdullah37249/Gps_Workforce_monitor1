@@ -294,7 +294,8 @@ object WfNative {
             val cr = ctx.contentResolver
             val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             fun check(setting: String, key: String, kind: String) {
-                val on = android.provider.Settings.Global.getInt(cr, setting, 1) == 1
+                // v10.12 (P1 time check): an unreadable value is skipped, never recorded as on/off
+                val on = WfTimeCheckNative.readGlobalFlag(cr, setting) ?: return
                 if (prefs.contains(key) && prefs.getBoolean(key, !on) == on) return
                 prefs.edit().putBoolean(key, on).apply()
                 enqueueEvent(ctx, "AUTO_TIME", JSONObject().apply {

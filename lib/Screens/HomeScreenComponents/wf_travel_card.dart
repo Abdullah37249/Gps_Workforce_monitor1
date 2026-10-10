@@ -87,17 +87,19 @@ class _WfTravelCardState extends State<WfTravelCard> {
   }
 
   Future<void> _start() async {
-    final reasons = [for (final r in (_cfg['reasons'] as List? ?? const [])) '$r'];
-    final locs = await WfTravel.locations();
-    if (!mounted) return;
-    final picked = await showModalBottomSheet<Map<String, String?>>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _StartSheet(reasons: reasons, locations: locs),
-    );
-    if (picked == null) return;
+    // v10.12 (P1 feedback): busy set before any await or sheet (a 2nd tap does nothing).
+    if (_busy) return;
     setState(() => _busy = true);
     try {
+      final reasons = [for (final r in (_cfg['reasons'] as List? ?? const [])) '$r'];
+      final locs = await WfTravel.locations();
+      if (!mounted) return;
+      final picked = await showModalBottomSheet<Map<String, String?>>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => _StartSheet(reasons: reasons, locations: locs),
+      );
+      if (picked == null || !mounted) return;
       final r = await WfTravel.start(reason: picked['reason']!, destination: picked['destination'], destinationLocationId: picked['locationId']);
       if (mounted && r.queued) _snack(trT('Saved on this phone — it will be sent when you are online.', 'تم الحفظ على هذا الهاتف وسيُرسل عند الاتصال بالإنترنت.'));
     } on WfApiError catch (e) {
@@ -109,6 +111,7 @@ class _WfTravelCardState extends State<WfTravelCard> {
   }
 
   Future<void> _end() async {
+    if (_busy) return;   // v10.12 (P1 feedback): duplicate-tap guard
     setState(() => _busy = true);
     try {
       final r = await WfTravel.end();

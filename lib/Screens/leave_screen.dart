@@ -19,6 +19,7 @@ import 'package:intl/intl.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/online_gate.dart';
 import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
 import 'requests_common.dart';
@@ -167,12 +168,13 @@ class _LeaveScreenState extends State<LeaveScreen> {
       showError(context, const WfApiError(400, 'DOCUMENT_REQUIRED', 'This leave needs a supporting document. Attach it first.'));
       return;
     }
-    setState(() => _sending = true);
+    // v10.12 (P1 feedback): busy guard before any await + online-only gate.
+    if (!await OnlineGate.begin(context, _sending, (v) => setState(() => _sending = v))) return;
     try {
       if (_doc != null && _docFileId == null) {
         _docFileId = await WfSelf.uploadDocument(_doc!.bytes, kind: 'leave_document', fileName: _doc!.name);
       }
-      final r = await WfSelf.leaveCreate(
+      final r = await WfWait.run(context, () => WfSelf.leaveCreate(
         clientRef: _draft.refFor([_type!['id'], _from, _end, _dayPart, _reason.text.trim(), _docFileId]),
         leaveTypeId: '${_type!['id']}',
         from: _from!,
@@ -180,7 +182,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
         dayPart: _dayPart,
         reason: _reason.text.trim(),
         documentFileId: _docFileId,
-      );
+      ), what: WfWait.saving);
       if (!mounted) return;
       await showDialog<void>(
         context: context,

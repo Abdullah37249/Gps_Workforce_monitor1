@@ -25,6 +25,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'device_info_service.dart';
+import 'wf_time_check.dart';
 
 class WfEvidence {
   WfEvidence._();
@@ -107,8 +108,9 @@ class WfEvidence {
   /// Keeps the evidence of a record made now under [key] (e.g. 'in|<attendance_in_id>').
   static Future<void> remember(String key) async {
     try {
-      final e = await capture();
-      if (e == null) return;
+      final c = await capture();
+      if (c == null) return;
+      final e = withTimeCheck(c, WfTimeCheck.evidenceFields(await WfTimeCheck.last(), DateTime.now()));
       final prefs = await SharedPreferences.getInstance();
       final m = _byRecord(prefs)..[key] = e;
       while (m.length > _byRecordCap) {
@@ -117,6 +119,13 @@ class WfEvidence {
       await prefs.setString(kByRecord, jsonEncode(m));
     } catch (_) {}
   }
+
+  /// v10.12 (P1 time check): pure — the clock-in / clock-out timeEvidence with the last time
+  /// check under `timeCheck` (fields from [WfTimeCheck.toWire]). timeEvidence is outside the
+  /// signed canonical text ([punchFields] reads only bootId / elapsedMs from it), so the chain
+  /// and the evidenceHash are unchanged.
+  static Map<String, dynamic> withTimeCheck(Map<String, dynamic> evidence, Map<String, dynamic>? timeCheck) =>
+      timeCheck == null ? evidence : {...evidence, 'timeCheck': timeCheck};
 
   /// The evidence kept for [key]; for a record sent at once (none kept), a fresh capture.
   static Future<Map<String, dynamic>?> recall(String key, {required bool madeJustNow}) async {

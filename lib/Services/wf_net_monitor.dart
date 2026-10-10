@@ -1,0 +1,197 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// v10.12 (P1 network): WfNetMonitor — the live, honest connectivity state.
+//
+// • Native facts (WfNetMonitor.kt) arrive as "pokes" on an EventChannel; every poke (and start())
+//   drains the native fact file in order, so changes made while no engine ran are not lost.
+// • Work-Force request outcomes come in through noteRequest() (one line in wf_api).
+// • Each committed transition becomes a NET_STATE envelope (wf_net_state.dart: netStateEnvelope)
+//   in a durable queue (shared_preferences, capped). Handovers shorter than [holdMs] are
+//   coalesced. Nothing is sent yet — the server contract is pending (takeQueued() for later).
+// • currentSnapshot() is for the heartbeat.
+// ═════════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'wf_net_state.dart';
+
+class WfNetView {
+  final NetState state;
+  final NetFacts facts;
+  const WfNetView(this.state, this.facts);
+  String get label => labelFor(state, facts);
+  bool get online => state.online;
+}
+
+class WfNetMonitor {
+  WfNetMonitor._();
+
+  static const MethodChannel _ch = MethodChannel('com.metaxperts.GPS_Workforce_Monitor/net_monitor');
+  static const EventChannel _ev = EventChannel('com.metaxperts.GPS_Workforce_Monitor/net_events');
+  static const String kQueue = 'wf_net_queue', kSeq = 'wf_net_seq';
+  static const int maxQueued = 500, holdMs = 5000, flapLimit = 4;
+
+  /// The current view for status chips (unknown until the first fact).
+  static final ValueNotifier<WfNetView> view =
+      ValueNotifier(const WfNetView(NetState(NetKind.unknown), NetFacts()));
+
+  static NetFacts _facts = const NetFacts();
+  static int _serverFailures = 0;
+  static NetReason? _serverReason;
+  static String? _lastServerError;
+  static final List<int> _flaps = [];
+  static StreamSubscription? _sub;
+  static bool _draining = false;
+
+  // committed (recorded) state and a pending candidate waiting out the hold window
+  static NetState? _committed;
+  static ({NetState state, NetFacts facts, String at, String source})? _pending;
+  static Timer? _pendingTimer;
+
+  static Future<void> start() async {
+    if (_sub != null) return;
+    try {
+      _sub = _ev.receiveBroadcastStream().listen((_) => _drain(), onError: (_) {});
+    } catch (_) {}
+    await _drain();
+    if (_facts.transport == 'none' && _facts.at == null) {
+      try {
+        final m = await _ch.invokeMapMethod<String, dynamic>('snapshot');
+        if (m != null && m.isNotEmpty) _onFacts(NetFacts.fromMap(m), source: 'poll');
+      } catch (_) {}
+    }
+  }
+
+  static Future<void> _drain() async {
+    if (_draining) return;
+    _draining = true;
+    try {
+      final lines = await _ch.invokeListMethod<String>('drain') ?? const [];
+      for (final l in lines) {
+        try { _onFacts(NetFacts.fromMap(jsonDecode(l) as Map), source: 'os_callback'); } catch (_) {}
+      }
+    } catch (_) {
+    } finally {
+      _draining = false;
+    }
+  }
+
+  static void _onFacts(NetFacts f, {required String source}) {
+    final changedTransport = f.effectiveTransport != _facts.effectiveTransport || f.validated != _facts.validated;
+    _facts = f;
+    if (changedTransport) {
+      _serverFailures = 0;   // a new network deserves a fresh look at the server
+      _noteFlap(f.elapsedMs ?? DateTime.now().millisecondsSinceEpoch);
+    }
+    _reclassify(source: source);
+  }
+
+  static void _noteFlap(int ms) {
+    _flaps.add(ms);
+    _flaps.removeWhere((t) => ms - t > 60000 || t > ms);
+  }
+
+  /// v10.12 (P1 network): call after every real Work-Force request. [error] = the exception
+  /// (null on a reply), [status] = HTTP status when a reply came.
+  static void noteRequest({Object? error, int? status}) {
+    final r = reasonForError(error, status: status);
+    if (error == null && r == null) {
+      _serverFailures = 0; _serverReason = null;
+    } else {
+      // every error handed in is a network failure (wf_api reports only those); kind may be unknown
+      _serverFailures++;
+      _serverReason = r;
+      _lastServerError = r == null ? 'unknown' : '${r == NetReason.http5xx ? '5xx' : r.name}${status != null ? ' $status' : ''}';
+    }
+    _reclassify(source: 'inferred');
+  }
+
+  static void _reclassify({required String source}) {
+    final s = classify(_facts, serverFailures: _serverFailures, serverReason: _serverReason,
+        flapsLastMinute: _flaps.length, flapLimit: flapLimit);
+    if (_facts.at != null || source == 'inferred') view.value = WfNetView(s, _facts);
+    _propose(s, _facts, source);
+  }
+
+  // ── transitions, coalesced ────────────────────────────────────────────────
+  static void _propose(NetState s, NetFacts f, String source) {
+    final at = f.at ?? DateTime.now().toUtc().toIso8601String();
+    if (_committed == null) { _committed = s; unawaited(_record(s, f, at, source)); return; }
+    if (s == _committed) { _pendingTimer?.cancel(); _pending = null; return; }   // short blip: dropped
+    if (_pending?.state == s) return;
+    _pendingTimer?.cancel();
+    _pending = (state: s, facts: f, at: at, source: source);
+    _pendingTimer = Timer(const Duration(milliseconds: holdMs), () {
+      final p = _pending;
+      _pending = null;
+      if (p == null) return;
+      _committed = p.state;
+      unawaited(_record(p.state, p.facts, p.at, p.source));
+    });
+  }
+
+  static Future<void> _record(NetState s, NetFacts f, String at, String source) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final seq = (prefs.getInt(kSeq) ?? 0) + 1;
+      await prefs.setInt(kSeq, seq);
+      final env = netStateEnvelope(
+        clientRef: 'net-${f.bootId ?? 'x'}-$seq-${DateTime.now().microsecondsSinceEpoch}',
+        state: s, facts: f, startedAt: at, seq: seq, bootId: f.bootId, elapsedMs: f.elapsedMs, source: source,
+      );
+      final q = prefs.getStringList(kQueue) ?? <String>[];
+      q.add(jsonEncode(env));
+      await prefs.setStringList(kQueue, q.length > maxQueued ? q.sublist(q.length - maxQueued) : q);
+    } catch (_) {}
+  }
+
+  /// The stored NET_STATE envelopes (oldest first); [clear] empties the queue after a send.
+  static Future<List<Map<String, dynamic>>> takeQueued({bool clear = false}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final q = prefs.getStringList(kQueue) ?? const <String>[];
+    if (clear) await prefs.remove(kQueue);
+    return q.map((e) => Map<String, dynamic>.from(jsonDecode(e) as Map)).toList();
+  }
+
+  /// For the heartbeat (key to be confirmed with the server).
+  static Map<String, dynamic> currentSnapshot() {
+    final v = view.value;
+    return {
+      'state': v.state.wire,
+      if (v.state.strength != null) 'strength': v.state.strength!.name,
+      if (v.state.reasonWire != null) 'reason': v.state.reasonWire,
+      'label': v.label,
+      'observed': v.facts.toObserved(),
+      'flapsLastMinute': _flaps.length,
+      'apiFailuresInRow': _serverFailures,
+      if (_lastServerError != null) 'lastApiError': _lastServerError,
+    };
+  }
+
+  @visibleForTesting
+  static void resetForTest() {
+    _facts = const NetFacts(); _serverFailures = 0; _serverReason = null; _lastServerError = null;
+    _flaps.clear(); _committed = null; _pending = null; _pendingTimer?.cancel();
+    view.value = const WfNetView(NetState(NetKind.unknown), NetFacts());
+  }
+
+  @visibleForTesting
+  static void feedForTest(Map m) => _onFacts(NetFacts.fromMap(m), source: 'os_callback');
+}
+
+/// v10.12 (P1 network): the plain-English text to show where the app used to say "Offline".
+/// Falls back to [fallback] before the first native fact (iOS, tests, headless engines).
+String netOfflineLabel({String fallback = 'No connection'}) {
+  final v = WfNetMonitor.view.value;
+  if (v.state.kind == NetKind.unknown || v.online) return fallback;
+  return v.label;
+}
+
+/// v10.12 (P1 network): online by the honest state when known, else by the OS flag [osOnline].
+bool netOnline(bool osOnline) {
+  final v = WfNetMonitor.view.value;
+  return v.state.kind == NetKind.unknown ? osOnline : v.online;
+}

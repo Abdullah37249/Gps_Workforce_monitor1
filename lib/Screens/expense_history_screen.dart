@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/online_gate.dart';
 import 'SelfService/self_service_ui.dart';
 import 'expense_claim_screen.dart';
 import 'requests_common.dart';
@@ -189,12 +190,15 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   }
 
   Future<void> _withdraw() async {
-    final reason = await confirmWithdraw(context, 'this claim');
-    if (reason == null) return;
-    if (!mounted) return;   // v10.5: the screen may be closed by now
+    // v10.12 (P1 feedback): busy set before the dialog (a 2nd tap does nothing) + online-only gate.
+    if (_busy) return;
     setState(() => _busy = true);
     try {
-      await WfSelf.expenseWithdraw(widget.id, reason: reason.isEmpty ? null : reason);
+      if (!await OnlineGate.require(context)) return;
+      if (!mounted) return;
+      final reason = await confirmWithdraw(context, 'this claim');
+      if (reason == null || !mounted) return;
+      await WfWait.run(context, () => WfSelf.expenseWithdraw(widget.id, reason: reason.isEmpty ? null : reason), what: WfWait.saving);
       _changed = true;
       if (mounted) showDone(context, 'Expense claim withdrawn');
       await _load();

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import '../ui/app_ui.dart';
+import '../ui/online_gate.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -108,17 +109,6 @@ class _CodeScreenState extends State<CodeScreen>
     super.dispose();
   }
 
-  Future<bool> _hasInternet() async {
-    try {
-      // v10.5 (audit MEDIUM): a connection is enough — the company check itself tells "server not
-      // reached" (a DNS look-up of google.com failed on networks that block Google)
-      final r = await Connectivity().checkConnectivity();
-      return r.any((x) => x != ConnectivityResult.none);
-    } catch (_) {
-      return false;
-    }
-  }
-
   void _showSnackBar(String message, {bool isError = false}) {
     AppToast.show(message, tone: isError ? ToastTone.error : null);
   }
@@ -133,6 +123,7 @@ class _CodeScreenState extends State<CodeScreen>
   }
 
   Future<void> _validateCompanyCode() async {
+    if (isLoading) return;   // v10.12 (P1 feedback): duplicate-tap guard
     if (!_formKey.currentState!.validate()) return;
 
     setState(() {
@@ -141,8 +132,8 @@ class _CodeScreenState extends State<CodeScreen>
       errorMessage = null;
     });
 
-    if (!await _hasInternet()) {
-      _showSnackBar('No internet connection. Please check your network.', isError: true);
+    // v10.12 (P1 feedback): the shared online-only gate (popup) instead of a toast.
+    if (!await OnlineGate.require(context)) {
       _resetLoadingState();
       return;
     }
@@ -159,7 +150,7 @@ class _CodeScreenState extends State<CodeScreen>
       debugPrint('🔍 Validating company: $companyCode | URL: $companyApiUrl');
 
       // POST /company { "companyCode": ... } (Mobile API v1 §4.1)
-      final result = await WfCompanyCheck.check(companyCode);
+      final result = await WfWait.run(context, () => WfCompanyCheck.check(companyCode), what: WfWait.connecting);
       if (!result.ok) {
         throw Exception(result.message);
       }

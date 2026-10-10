@@ -27,6 +27,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
 import 'task_detail_screen.dart';
 
@@ -159,8 +160,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
   /// second message); the text box is cleared only after the server took it.
   String? _retryKey, _retryRef;
   Future<bool> _send(Future<void> Function(String ref, String? replyTo) fn, {String? key}) async {
-    if (_sending) return false;
-    setState(() => _sending = true);
+    // v10.12 (P1 feedback): busy guard before any await + online-only gate.
+    if (!await OnlineGate.begin(context, _sending, (v) => setState(() => _sending = v))) return false;
     final ref = key != null && key == _retryKey && _retryRef != null ? _retryRef! : WfApi.newRef();
     _retryKey = key;
     _retryRef = ref;
@@ -189,6 +190,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
   }
 
   Future<void> _attach() async {
+    if (!await OnlineGate.require(context) || !mounted) return;   // v10.12 (P1 feedback): before picking
     final choice = await showModalBottomSheet<String>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -253,6 +255,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
       _send((ref, reply) => WfTasks.sendFile(widget.chatId, bytes, 'voice.m4a', clientRef: ref, voice: true, durationS: secs, replyTo: reply));
       return;
     }
+    if (!await OnlineGate.require(context)) return;   // v10.12 (P1 feedback): before recording
     if (!await _recorder.hasPermission()) {
       if (mounted) showError(context, const WfApiError(403, 'MIC', 'Allow the microphone to record a voice note.'));
       return;
@@ -625,20 +628,25 @@ class _FileChip extends StatelessWidget {
   final String chatId;
   final Map<String, dynamic> m;
   const _FileChip({required this.chatId, required this.m});
+  static final WfBusyGuard _guard = WfBusyGuard();   // v10.12 (P1 feedback): one file open at a time
 
   @override
   Widget build(BuildContext context) {
     final size = int.tryParse('${m['file_size'] ?? 0}') ?? 0;
     return InkWell(
       onTap: () async {
+        if (!_guard.enter()) return;
         try {
-          final (bytes, _) = await WfTasks.messageFile(chatId, '${m['id']}');
+          if (!await OnlineGate.require(context) || !context.mounted) return;   // v10.12 (P1 feedback)
+          final (bytes, _) = await WfWait.run(context, () => WfTasks.messageFile(chatId, '${m['id']}'), what: WfWait.downloading);
           final dir = await getTemporaryDirectory();
           final path = '${dir.path}/${m['file_name'] ?? 'file'}';
           await File(path).writeAsBytes(bytes);
           await OpenFile.open(path);
         } catch (e) {
           if (context.mounted) showError(context, e);
+        } finally {
+          _guard.exit();
         }
       },
       child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -699,8 +707,10 @@ class _VoiceNoteState extends State<_VoiceNote> {
 
   Future<void> _toggle() async {
     if (_playing) return _player.pause();
+    if (_loading) return;   // v10.12 (P1 feedback): duplicate-tap guard
     try {
       if (_path == null) {
+        if (!await OnlineGate.require(context)) return;   // v10.12 (P1 feedback)
         setState(() => _loading = true);
         final (bytes, _) = await WfTasks.messageFile(widget.chatId, widget.messageId);
         final dir = await getTemporaryDirectory();

@@ -14,12 +14,12 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/online_gate.dart';
 import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
 import 'requests_common.dart';
@@ -155,16 +155,17 @@ class _NewComplaintScreenState extends State<NewComplaintScreen> {
   Future<void> _send() async {
     if (_subject.text.trim().length < 3) return showError(context, const WfApiError(422, 'VALIDATION', 'Enter the subject (at least 3 characters).'));
     if (_text.text.trim().length < 10) return showError(context, const WfApiError(422, 'VALIDATION', 'Describe the complaint (at least 10 characters).'));
-    setState(() => _busy = true);
+    // v10.12 (P1 feedback): busy guard before any await + online-only gate.
+    if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
       final ids = <String>[];
       for (final f in _files) {
         ids.add(_uploaded[f] ??= await WfSelf.uploadDocument(f.bytes, kind: 'complaint_file', fileName: f.name));
       }
-      final r = await WfSelf.complaintCreate(
+      final r = await WfWait.run(context, () => WfSelf.complaintCreate(
           clientRef: _draft.refFor([_type, _subject.text.trim(), _text.text.trim(), _incident, ids]),
           type: _type, subject: _subject.text.trim(), description: _text.text.trim(),
-          incidentDate: _incident, fileIds: ids);
+          incidentDate: _incident, fileIds: ids), what: WfWait.sending);
       if (!mounted) return;
       showDone(context, WfSelf.sentText(r, 'Complaint ${r['code']} sent to HR'));
       Navigator.pop(context, true);
@@ -281,10 +282,7 @@ class _ComplaintDetailScreenState extends State<ComplaintDetailScreen> {
       final reason = await _askWithdrawReason(context);
       if (reason == null || !mounted) return;
       // v10.11 (run 1 R8): online only — nothing is queued for later
-      if (!await _online()) {
-        if (mounted) showError(context, const WfApiError(0, 'OFFLINE', 'No internet connection. Please try again when you are online.'));
-        return;
-      }
+      if (!await OnlineGate.require(context)) return;   // v10.12 (P1 feedback): shared gate
       final r = await _complaintWithdraw(widget.id, reason);
       _changed = true;
       if (mounted) showDone(context, 'Complaint ${r['code'] ?? ''} withdrawn'.replaceAll('  ', ' '));
@@ -380,15 +378,6 @@ Future<Map<String, dynamic>> _complaintWithdraw(String id, String reason) async 
   if (j is Map && j['message'] is List) msg = (j['message'] as List).join('\n');
   if (msg.isEmpty) msg = 'Something went wrong (${r.statusCode}). Please try again.';
   throw WfApiError(r.statusCode, code, msg);
-}
-
-Future<bool> _online() async {
-  try {
-    final r = await Connectivity().checkConnectivity();
-    return r.any((x) => x != ConnectivityResult.none);
-  } catch (_) {
-    return true;   // unknown — let the request itself decide
-  }
 }
 
 /// v10.11 (run 1 R8): asks for the reason (at least 3 characters); null when kept.

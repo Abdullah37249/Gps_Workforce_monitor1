@@ -15,6 +15,7 @@ import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_identity.dart';
 import '../../ui/app_date_fmt.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../FieldOps/fo_add_shop_screen.dart' show foPickFromList;
 import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
@@ -273,6 +274,7 @@ class _AddActivitySheetState extends State<_AddActivitySheet> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;   // v10.12 (P1 feedback): duplicate-tap guard
     // v10.10 (run 1, CR5): the message shows under the field (a toast was hidden behind the sheet)
     final subjectError = _subject.text.trim().length < 2 ? 'Enter the subject (what is it about?)' : null;
     // v10.10 (CRM rules): plannedAt after now and not before the linked record was made
@@ -396,6 +398,7 @@ class _CrmOutcomeSheetState extends State<CrmOutcomeSheet> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;   // v10.12 (P1 feedback): duplicate-tap guard
     // v10.10 (CRM rules): next.plannedAt after now and after the done time (done = now, or the check-out fix)
     final doneAt = widget.doneAt ?? DateTime.now();
     final outcomeError = widget.requireOutcome && !WfCrm.hasOutcome(_outcome.text, _result) ? 'Choose how it went, or write what happened' : null;
@@ -491,7 +494,12 @@ Future<void> crmActivityActions(BuildContext context, Map a, {String? name, Void
 }
 
 /// Cancel with a reason (≥ 3 letters). Returns true when cancelled.
+/// v10.12 (P1 feedback): one cancel at a time; online only (the cancel is not queued).
+final WfBusyGuard _cancelGuard = WfBusyGuard();
 Future<bool> crmCancel(BuildContext context, Map a) async {
+  if (!_cancelGuard.enter()) return false;
+  try {
+  if (!await OnlineGate.require(context) || !context.mounted) return false;
   final c = TextEditingController();
   final reason = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
     title: const Text('Cancel activity'),
@@ -510,6 +518,9 @@ Future<bool> crmCancel(BuildContext context, Map a) async {
   } catch (e) {
     if (context.mounted) showError(context, e);
     return false;
+  }
+  } finally {
+    _cancelGuard.exit();
   }
 }
 

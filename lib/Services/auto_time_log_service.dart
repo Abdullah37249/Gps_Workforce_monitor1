@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'wf_outbox.dart';
 import 'wf_server.dart';
+import 'wf_time_check.dart';
 
 const String _kAutoTimeCheckUrl =
     '${WfServer.mobile}/events';
@@ -28,14 +29,18 @@ MethodChannel('com.metaxperts.GPS_Workforce_Monitor/auto_time_check');
 // AutoTimeCheckResult  (unchanged)
 // ════════════════════════════════════════════════════════════════════════════
 class AutoTimeCheckResult {
-  final bool isAutoTimeEnabled;
+  /// v10.12 (P1 time check): null = the setting could not be read (never reported as "manual").
+  final bool? isAutoTimeEnabled;
   final bool apiPostSuccess;
   final String? errorMessage;
+  /// The full check (verdict, offset, source). Decide on [TimeCheck.verdict], not on the flag.
+  final TimeCheck? check;
 
   const AutoTimeCheckResult({
     required this.isAutoTimeEnabled,
     required this.apiPostSuccess,
     this.errorMessage,
+    this.check,
   });
 }
 
@@ -43,22 +48,6 @@ class AutoTimeCheckResult {
 // AutoTimeCheckService
 // ════════════════════════════════════════════════════════════════════════════
 class AutoTimeCheckService {
-
-  // ── STEP 1: Native Android AUTO_TIME check (unchanged) ───────────────────
-  static Future<bool> _isAutoTimeEnabled() async {
-    try {
-      final bool result =
-          await _autoTimeChannel.invokeMethod<bool>('isAutoTimeEnabled') ?? false;
-      debugPrint('📱 [AutoTime] isAutoTimeEnabled = $result');
-      return result;
-    } on PlatformException catch (e) {
-      debugPrint('❌ [AutoTime] PlatformException: ${e.message}');
-      return false;
-    } catch (e) {
-      debugPrint('❌ [AutoTime] Unknown error: $e');
-      return false;
-    }
-  }
 
   // ── Internet connection check ─────────────────────────────────────────────
   static Future<bool> _isOnline() async {
@@ -207,7 +196,7 @@ class AutoTimeCheckService {
   }
 
   // ── PUBLIC: Clock In button press par yeh call karo (unchanged signature) ─
-  static Future<AutoTimeCheckResult> checkAndPost() async {
+  static Future<AutoTimeCheckResult> checkAndPost({TimeCheck? check}) async {
     final prefs = await SharedPreferences.getInstance();
 
     // ── emp_id: int ya String dono safe handle (unchanged) ──
@@ -227,24 +216,25 @@ class AutoTimeCheckService {
 
     debugPrint('🔍 [AutoTime] empId=$empId  empName=$empName  company=$companyCode');
 
-    // ── 1. Native Android check (unchanged) ──
-    final bool autoTimeOn = await _isAutoTimeEnabled();
+    // ── 1. v10.12 (P1 time check): settings, time source and the rtt-compensated server offset ──
+    final c = check ?? await WfTimeCheck.run(measure: await _isOnline());
     unawaited(checkAutoZone());   // v10.10: automatic time ZONE, sent only when it changes
 
-    // ── 2. Body banao ──
-    final body = _buildBody(
-      empId:           empId,
-      empName:         empName,
-      companyCode:     companyCode,
-      autoTimeEnabled: autoTimeOn,
-    );
-
-    // ── 3. v10.5 (audit MEDIUM): the result is known now — sending it (or queueing it) runs in
-    //    the background, so the pre-clock-in check never waits on the network (it timed out)
-    unawaited(_send(body));
+    // ── 2. The AUTO_TIME state is sent only when it was READ (an unreadable value is "unknown") ──
+    if (c.autoTime != null) {
+      final body = _buildBody(
+        empId:           empId,
+        empName:         empName,
+        companyCode:     companyCode,
+        autoTimeEnabled: c.autoTime!,
+      );
+      // v10.5 (audit MEDIUM): sending (or queueing) runs in the background
+      unawaited(_send(body));
+    }
     return AutoTimeCheckResult(
-      isAutoTimeEnabled: autoTimeOn,
+      isAutoTimeEnabled: c.autoTime,
       apiPostSuccess:    false,
+      check:             c,
     );
   }
 

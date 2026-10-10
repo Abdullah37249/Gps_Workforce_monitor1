@@ -4,6 +4,7 @@
 //   contact (country phone formats, optional map point here, messaging consent asked of the
 //   customer — Part G; works offline; possible duplicates shown).
 // ═══════════════════════════════════════════════════════════════════════════
+import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -72,7 +73,7 @@ class _CrmContactsScreenState extends State<CrmContactsScreen> {
         ),
         const SizedBox(height: 10),
         if (_data?['offline'] == true)
-          const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning, message: 'Offline: the last list you saw.'),
+          AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning, message: '${netOfflineLabel()}: the last list you saw.'),
         if (_error != null)
           AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
         else if (_data == null)

@@ -1,4 +1,5 @@
 import '../Services/wf_api.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
@@ -274,10 +275,10 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
         children: [
           const Icon(Icons.wifi_off_rounded, color: Colors.white, size: 16),
           const SizedBox(width: 8),
-          const Expanded(
+          Expanded(
             child: Text(
-              'Offline – showing saved work sites',
-              style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+              '${netOfflineLabel()} – showing saved work sites',
+              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ),
           GestureDetector(

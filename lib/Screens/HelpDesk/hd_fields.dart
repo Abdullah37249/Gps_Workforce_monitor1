@@ -13,6 +13,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
 
 /// v10.10 (HD 2, §26.6): SLA pill; null-safe (no SLA → nothing).
@@ -239,6 +240,7 @@ class _FieldsSheetState extends State<_FieldsSheet> {
     if (_errors.isNotEmpty) { setState(() => _err = 'Check the highlighted fields'); return; }
     setState(() { _saving = true; _err = null; });
     try {
+      if (!await OnlineGate.require(context)) return;   // v10.12 (P1 feedback): ticket fields save online only
       // every shown field is sent, empty ones as null (cleared)
       await WfHelpDesk.saveFields(widget.ticketId, hdWireValues(widget.fields, widget.values));
       if (mounted) Navigator.pop(context, true);

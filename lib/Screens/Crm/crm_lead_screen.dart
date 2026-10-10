@@ -10,6 +10,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_crm.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
 import 'crm_deal_screen.dart';
 import 'crm_lead_form_screen.dart';
@@ -46,8 +47,8 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
   List<Map> _list(String k) => [for (final e in (((_home?['lists'] as Map?)?[k]) as List? ?? const [])) e as Map];
 
   Future<void> _run(Future<dynamic> Function() f, String done) async {
-    if (_busy) return;
-    setState(() => _busy = true);
+    // v10.12 (P1 feedback): busy guard before any await + online-only gate.
+    if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
       await f();
       if (mounted) showDone(context, done);
@@ -60,14 +61,16 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
   }
 
   Future<void> _drop() async {
+    if (_busy || !await OnlineGate.require(context) || !mounted) return;   // v10.12 (P1 feedback)
     final r = await crmPickReason(context, 'Why is this lead dropped?', _list('disqualifyReasons'));
     if (r == null || !mounted) return;  // v10.10 (audit M13)
     await _run(() => WfCrm.leadStatus(widget.id, 'disqualified', reasonId: r.$1, note: r.$2), 'Lead dropped');
   }
 
   Future<void> _qualify() async {
+    // v10.12 (P1 feedback): busy guard (was missing) + online-only gate.
+    if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
-      setState(() => _busy = true);
       final r = await WfCrm.leadStatus(widget.id, 'qualified');
       if (!mounted) return;
       if (r['dealId'] != null) {
@@ -91,6 +94,7 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
       showError(context, const WfApiError(400, 'VALIDATION', 'Add the name and a phone or e-mail (Edit) before making a deal'));
       return;
     }
+    if (_busy || !await OnlineGate.require(context) || !mounted) return;   // v10.12 (P1 feedback): before the sheet
     final pipes = _list('pipelines');
     final out = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
@@ -98,10 +102,10 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
       builder: (_) => _ConvertSheet(lead: _l!, pipelines: pipes, currency: _home?['currency']),
     );
-    if (out == null) return;
+    if (out == null || _busy || !mounted) return;
     setState(() => _busy = true);
     try {
-      final r = await WfCrm.convert(widget.id, out);
+      final r = await WfWait.run(context, () => WfCrm.convert(widget.id, out), what: WfWait.saving);
       if (!mounted) return;
       showDone(context, 'Deal ${r['dealCode'] ?? ''} created');
       // v10.10 (run 1, CR1): the lead is shown as converted at once (its buttons gone), so Back from

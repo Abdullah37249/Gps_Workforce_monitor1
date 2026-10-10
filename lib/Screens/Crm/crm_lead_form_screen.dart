@@ -12,6 +12,7 @@ import '../../Services/wf_api.dart';
 import '../../Services/wf_crm.dart';
 import '../../Services/wf_identity.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../../ui/unsaved_guard.dart';
 import '../../ui/wf_identity_fields.dart';
 import '../SelfService/self_service_ui.dart';
@@ -151,7 +152,8 @@ class _CrmLeadFormScreenState extends State<CrmLeadFormScreen> {
     setState(() => _saving = true);
     try {
       if (_edit) {
-        await WfCrm.editLead('${widget.lead!['id']}', _body(allowDuplicate: allowDuplicate));
+        if (!await OnlineGate.require(context)) return;   // v10.12 (P1 feedback): editing is online-only (adding works offline)
+        await WfWait.run(context, () => WfCrm.editLead('${widget.lead!['id']}', _body(allowDuplicate: allowDuplicate)), what: WfWait.saving);
         if (mounted) { showDone(context, 'Saved'); Navigator.pop(context, true); }
         return;
       }

@@ -14,6 +14,7 @@ import 'package:get/get.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../FieldOps/fo_widgets.dart' show foWhen;
 import '../SelfService/self_service_ui.dart';
 import 'hd_fields.dart';
@@ -154,6 +155,7 @@ class _HdTicketsScreenState extends State<HdTicketsScreen> {
     if (_taking != null) return;
     setState(() => _taking = '${t['id']}');
     try {
+      if (!await OnlineGate.require(context)) return;   // v10.12 (P1 feedback): taking is online-only
       await WfHelpDesk.take('${t['id']}');
       if (!mounted) return;
       showDone(context, 'Ticket ${t['code'] ?? ''} is now yours');

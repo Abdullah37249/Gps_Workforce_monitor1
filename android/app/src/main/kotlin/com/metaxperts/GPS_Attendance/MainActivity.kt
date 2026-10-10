@@ -97,6 +97,25 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        // v10.12 (P1 network): honest connectivity facts. Each event is a "poke": Dart then drains
+        // the stored fact lines in order (the same lines that pile up while no engine listens).
+        WfNetMonitor.start(this)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.metaxperts.GPS_Workforce_Monitor/net_monitor")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "snapshot" -> result.success(WfNetMonitor.snapshot(this))
+                    "drain" -> result.success(WfNetMonitor.drain(this))
+                    else -> result.notImplemented()
+                }
+            }
+        io.flutter.plugin.common.EventChannel(flutterEngine.dartExecutor.binaryMessenger, "com.metaxperts.GPS_Workforce_Monitor/net_events")
+            .setStreamHandler(object : io.flutter.plugin.common.EventChannel.StreamHandler {
+                override fun onListen(args: Any?, events: io.flutter.plugin.common.EventChannel.EventSink?) {
+                    WfNetMonitor.sink = { m -> try { events?.success(m) } catch (_: Exception) {} }
+                }
+                override fun onCancel(args: Any?) { WfNetMonitor.sink = null }
+            })
+
         if (flutterEngine.renderer.isDisplayingFlutterUi) releaseSplash()
         flutterEngine.renderer.addIsDisplayingFlutterUiListener(object : FlutterUiDisplayListener {
             override fun onFlutterUiDisplayed() { releaseSplash() }
@@ -219,33 +238,11 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
                         result.success(WfNative.permissionStates(this))
                     }
 
-                    // v10.10: "automatic time zone" (Settings.Global.AUTO_TIME_ZONE)
-                    "isAutoTimeZoneEnabled" -> {
-                        try {
-                            result.success(Settings.Global.getInt(contentResolver, Settings.Global.AUTO_TIME_ZONE, 1) == 1)
-                        } catch (e: Exception) {
-                            result.success(null)
-                        }
-                    }
-
-                    "isAutoTimeEnabled" -> {
-                        try {
-                            val autoTime = Settings.Global.getInt(
-                                contentResolver,
-                                Settings.Global.AUTO_TIME,
-                                0
-                            )
-                            val isEnabled = autoTime == 1
-                            android.util.Log.d(
-                                "MainActivity",
-                                "⏰ [AUTO_TIME] Settings.Global.AUTO_TIME = $autoTime → isEnabled=$isEnabled"
-                            )
-                            result.success(isEnabled)
-                        } catch (e: Exception) {
-                            android.util.Log.e("MainActivity", "❌ [AUTO_TIME] Error: ${e.message}")
-                            result.error("AUTO_TIME_ERROR", e.message, null)
-                        }
-                    }
+                    // v10.12 (P1 time check): an unreadable setting is null ("unknown"), never false
+                    "isAutoTimeZoneEnabled" -> result.success(WfTimeCheckNative.readGlobalFlag(contentResolver, Settings.Global.AUTO_TIME_ZONE))
+                    "isAutoTimeEnabled" -> result.success(WfTimeCheckNative.readGlobalFlag(contentResolver, Settings.Global.AUTO_TIME))
+                    // v10.12 (P1 time check): settings + the phone's network / GNSS time clocks (API 33+)
+                    "timeCheck" -> result.success(WfTimeCheckNative.snapshot(contentResolver))
 
                     "openDateTimeSettings" -> {
                         try {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
 import '../../Services/timezone_check_service.dart';
 import '../pre_clockin_check_dialog.dart';
 import '../face_capture_screen.dart';
@@ -45,7 +46,8 @@ import '../../Services/background_tracker.dart';
 
 
 import 'package:battery_plus/battery_plus.dart'; // ✅ Battery monitoring
-import '../../Services/time_sync_service.dart';  // ✅ Server Time Sync
+import '../../Services/time_sync_service.dart';
+import '../../Services/wf_time_check.dart';  // ✅ Server Time Sync
 import '../../Services/gps_fraud_detection_service.dart';
 import '../../ui/app_toast.dart';
 import '../../ui/app_feedback.dart';
@@ -2332,6 +2334,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     final gpsProgress = ValueNotifier<String>('');
     Position? fix; // shared between the GPS steps (single fetch)
     bool online = _isOnline;
+    Future<TimeCheck>? timeCheck;   // v10.12 (P1 time check): shared by the two time rows
 
     return [
       PreCheck(
@@ -2355,7 +2358,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             online = r.isNotEmpty && r.any((e) => e != ConnectivityResult.none);
           } catch (_) { online = true; }
           return online ? const CheckOutcome.pass('Online')
-              : const CheckOutcome.warn('Offline — attendance will sync later');
+              : CheckOutcome.warn('${netOfflineLabel()} — attendance will sync later');
         },
       ),
       PreCheck(
@@ -2372,15 +2375,23 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
               : const CheckOutcome.pass('Disabled');
         },
       ),
+      // v10.12 (P1 time check): ONE check (setting + rtt-compensated server offset) feeds both rows.
+      // A setting that cannot be read is never shown as "manual"; offline = the offline policy.
       PreCheck(
         id: 'autotime', title: 'Automatic Date & Time', icon: Icons.schedule_rounded,
         actionLabel: 'Open settings', onAction: _openDateSettings,
         run: () async {
-          final r = await AutoTimeCheckService.checkAndPost();
-          await WfApi.noteCheck('autoTime', r.isAutoTimeEnabled);
-          return r.isAutoTimeEnabled
-              ? const CheckOutcome.pass('Automatic')
-              : const CheckOutcome.fail('Manual time set', 'Enable "Automatic date & time" in phone Settings.');
+          final tc = await (timeCheck = WfTimeCheck.run(measure: online));
+          final r = await AutoTimeCheckService.checkAndPost(check: tc);
+          if (r.isAutoTimeEnabled != null) await WfApi.noteCheck('autoTime', r.isAutoTimeEnabled!);
+          if (tc.autoTime == false) {
+            final m = WfTimeCheck.message(tc);
+            return CheckOutcome.fail(m.title, m.fix);
+          }
+          if (tc.autoTime == null) return const CheckOutcome.warn('Could not read the setting');
+          final by = tc.timeSource == TimeSource.gnss ? ' · set by GPS'
+              : tc.timeSource == TimeSource.network ? ' · set by network' : '';
+          return CheckOutcome.pass('Automatic$by');
         },
       ),
       PreCheck(
@@ -2399,13 +2410,19 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       PreCheck(
         id: 'timesync', title: 'Time Mismatch (server)', icon: Icons.sync_alt_rounded,
         run: () async {
-          if (!online) return const CheckOutcome.warn('Skipped — offline');
-          final r = await TimeSyncService.validateDeviceTime();
-          if (r.isValid) return CheckOutcome.pass('±${(r.differenceMs / 1000).round()} s');
-          return CheckOutcome.fail(
-              'Off by ${(r.differenceMs / 60000).round()} min',
-              'Device time differs from server. Enable automatic time and re-check.',
-              actionLabel: 'Open settings', onAction: _openDateSettings);
+          final tc = await (timeCheck ?? WfTimeCheck.run(measure: online));
+          final m = WfTimeCheck.message(tc);
+          switch (tc.verdict) {
+            case TimeVerdict.clockMismatch:
+              // Retry: the dialog runs the checks again when the action returns
+              return CheckOutcome.fail(m.title, m.fix, actionLabel: 'Retry', onAction: () async {});
+            case TimeVerdict.autoTimeOff:
+              return const CheckOutcome.warn('Turn on automatic time first');
+            case TimeVerdict.unverified:
+              return CheckOutcome.warn(online ? 'Not verified — server time not available' : 'Skipped — offline');
+            default:
+              return CheckOutcome.pass('±${((tc.offsetMs ?? 0).abs() / 1000).round()} s');
+          }
         },
       ),
       PreCheck(
@@ -2677,40 +2694,56 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // ✅ SERVER TIME SYNC CHECK — Sirf ONLINE hone par check karo
     // Offline hai to seedha proceed karo, server time check skip karo
     // ══════════════════════════════════════════════════════════════════════
-    if (_isOnline) {
-      final timeSyncResult = await TimeSyncService.validateDeviceTime();
-
-      if (!timeSyncResult.isValid) {
-        if (context.mounted) {
-          await showDialog(
-            context: context,
-            barrierDismissible: false,
-            builder: (ctx) =>
-                AppDialog(
-                  icon: Icons.sync_problem_rounded,
-                  tone: ChipTone.danger,
-                  title: 'Device time doesn’t match',
-                  message: 'Your device time does not match the server time. Please sync your device clock to mark attendance.'
-                      '${timeSyncResult.message.isEmpty ? '' : '\n\n${timeSyncResult.message}'}',
-                  actions: [
-                    AppButton(
-                      label: 'Close',
-                      kind: AppButtonKind.secondary,
-                      height: 48,
-                      onPressed: () => Navigator.of(ctx).pop(),
-                    ),
-                  ],
-                ),
-          );
-        }
-        debugPrint('❌ [TIMESYNC] Clock-in BLOCKED — ${timeSyncResult.message}');
-        return;
+    // v10.12 (P1 time check): blocked only for a setting READ as off or a measured clock
+    // mismatch; offline / unreadable = unverified → the offline policy (allowed).
+    while (true) {
+      final timeSyncResult = await TimeSyncService.validateDeviceTime(
+          check: await WfTimeCheck.run(measure: _isOnline));
+      if (timeSyncResult.isValid) {
+        debugPrint('✅ [TIMESYNC] ${timeSyncResult.verdict} — proceeding with Clock In');
+        break;
       }
-
-      debugPrint('✅ [TIMESYNC] Server time matched — proceeding with Clock In');
-    } else {
-      debugPrint(
-          '📴 [TIMESYNC] Offline — server time check skipped, Clock-In allowed');
+      final mismatch = timeSyncResult.verdict == TimeVerdict.clockMismatch;
+      String choice = 'close';
+      if (context.mounted) {
+        choice = await showDialog<String>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AppDialog(
+            icon: Icons.sync_problem_rounded,
+            tone: ChipTone.danger,
+            title: mismatch ? 'Phone clock not synced yet' : 'Automatic time is off',
+            message: timeSyncResult.message,
+            actions: [
+              AppButton(
+                label: 'Close',
+                kind: AppButtonKind.secondary,
+                height: 48,
+                onPressed: () => Navigator.of(ctx).pop('close'),
+              ),
+              AppButton(
+                label: 'Open settings',
+                kind: AppButtonKind.secondary,
+                height: 48,
+                onPressed: () => Navigator.of(ctx).pop('settings'),
+              ),
+              if (mismatch)
+                AppButton(
+                  label: 'Retry',
+                  height: 48,
+                  onPressed: () => Navigator.of(ctx).pop('retry'),
+                ),
+            ],
+          ),
+        ) ?? 'close';
+      }
+      if (choice == 'settings') {
+        await _openDateSettings();
+        continue;
+      }
+      if (choice == 'retry') continue;
+      debugPrint('❌ [TIMESYNC] Clock-in BLOCKED — ${timeSyncResult.verdict}');
+      return;
     }
 
     // ══════════════════════════════════════════════════════════════════════

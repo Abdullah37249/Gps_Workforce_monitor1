@@ -112,19 +112,19 @@ class WfApi {
             .timeout(const Duration(seconds: 30));
       }
     } on TimeoutException {
-      WfNetwork.noteNetworkError();
+      WfNetwork.noteNetworkError('timeout');   // v10.12 (P1 net): the reason feeds the honest state
       throw const SocketException('timeout');
     } on HandshakeException catch (e) {
-      WfNetwork.noteNetworkError();
+      WfNetwork.noteNetworkError(e);
       throw SocketException('ssl: $e');
     } on http.ClientException catch (e) {
-      WfNetwork.noteNetworkError();
+      WfNetwork.noteNetworkError(e);
       throw SocketException(e.message);
-    } on SocketException {
-      WfNetwork.noteNetworkError();
+    } on SocketException catch (e) {
+      WfNetwork.noteNetworkError(e);
       rethrow;
     }
-    WfNetwork.noteOk();
+    WfNetwork.noteOk(r.statusCode);   // v10.12 (P1 net): a 5xx means Work-Force, not the internet
     await _afterResponse(r, path);
     return r;
   }

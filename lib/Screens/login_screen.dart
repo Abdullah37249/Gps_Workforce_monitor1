@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../ui/app_ui.dart';
+import '../ui/online_gate.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -163,6 +164,7 @@ class _LoginScreenState extends State<LoginScreen>
   }
 
   Future<void> _login() async {
+    if (isLoading) return;   // v10.12 (P1 feedback): duplicate-tap guard
     if (!_formKey.currentState!.validate()) return;
 
     if (companyCode.isEmpty) {
@@ -174,13 +176,14 @@ class _LoginScreenState extends State<LoginScreen>
       return;
     }
 
-    setState(() => isLoading = true);
+    // v10.12 (P1 feedback): signing in is online-only.
+    if (!await OnlineGate.begin(context, isLoading, (v) => setState(() => isLoading = v))) return;
 
     try {
       final code = EmployeeCodeFormatter.normalize(_userIdController.text, _policy.prefix, _policy.digits);
       _userIdController.text = code;
       final password = _passwordController.text;   // v10.5: the server does not trim passwords
-      final success = await loginViewModel.login(code, password);
+      final success = await WfWait.run(context, () => loginViewModel.login(code, password), what: WfWait.connecting);
 
       if (success) {
         // v9.6: remembered only when the company allows it and the employee ticked it
@@ -281,8 +284,8 @@ class _LoginScreenState extends State<LoginScreen>
   /// Triggers the biometric prompt (face or fingerprint) and navigates home
   /// on success.
   Future<void> _loginWithBiometric() async {
-    if (_isBiometricLoading) return;
-    setState(() => _isBiometricLoading = true);
+    // v10.12 (P1 feedback): busy guard before any await + online-only gate.
+    if (!await OnlineGate.begin(context, _isBiometricLoading, (v) => setState(() => _isBiometricLoading = v))) return;
 
     try {
       final success = await loginViewModel.loginWithBiometric();

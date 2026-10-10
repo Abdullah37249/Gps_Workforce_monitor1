@@ -12,6 +12,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_crm.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
 import 'crm_quotation_screen.dart';
 import 'crm_widgets.dart';
@@ -145,8 +146,8 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
   }
 
   Future<void> _run(Future<dynamic> Function() f, String done) async {
-    if (_busy) return;
-    setState(() => _busy = true);
+    // v10.12 (P1 feedback): busy guard before any await + online-only gate.
+    if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
       await f();
       if (mounted) showDone(context, done);
@@ -159,8 +160,9 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
   }
 
   Future<void> _lost() async {
+    if (_busy || !await OnlineGate.require(context) || !mounted) return;   // v10.12 (P1 feedback): before the reason
     final r = await crmPickReason(context, 'Why was the deal lost?', _list('lostReasons'));
-    if (r == null) return;
+    if (r == null || !mounted) return;
     await _run(() => WfCrm.lost(widget.id, reasonId: r.$1, note: r.$2), 'Marked as lost');
   }
 
