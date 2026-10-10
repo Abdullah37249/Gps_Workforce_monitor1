@@ -51,15 +51,31 @@ Widget hdStatusChip(Map t) {
   );
 }
 
-/// Priority: colour dot + name.
+/// Priority: colour dot + name. v10.10 (run 1, H16): a pill on the card colour with the main text
+/// colour — readable whatever colour the company gave the priority, in light and dark.
 Widget hdPriority(Map t) {
-  final name = '${t['priority_name'] ?? t['priority_key'] ?? ''}';
-  if (name.isEmpty) return const SizedBox.shrink();
-  return Row(mainAxisSize: MainAxisSize.min, children: [
-    hdDot(t['priority_color']),
-    const SizedBox(width: 5),
-    Text(name, style: AppUi.caption.copyWith(fontWeight: FontWeight.w700)),
-  ]);
+  final name = '${t['priority_name'] ?? WfHelpDesk.words(t['priority_key'])}';
+  if (name.trim().isEmpty) return const SizedBox.shrink();
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(color: AppColors.cardBg, borderRadius: BorderRadius.circular(999), border: Border.all(color: AppColors.border)),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      hdDot(t['priority_color']),
+      const SizedBox(width: 5),
+      Text(name, style: AppUi.caption.copyWith(fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+    ]),
+  );
+}
+
+/// Pure (v10.10 run 1, H13): the date on a ticket card, saying which date it is.
+String hdCardWhen(Map t) {
+  final last = t['last_message_at'] ?? t['updated_at'];
+  if (last != null && '$last' != '${t['created_at']}') {
+    final w = foWhen(last);
+    if (w.isNotEmpty) return 'Updated $w';
+  }
+  final o = foWhen(t['created_at']);
+  return o.isEmpty ? '' : 'Opened $o';
 }
 
 String hdJoin(List<dynamic> parts, [String sep = ' · ']) =>
@@ -128,7 +144,9 @@ class _HdTicketsScreenState extends State<HdTicketsScreen> {
   }
 
   Future<void> _open(Widget w) async {
+    FocusScope.of(context).unfocus();   // v10.10 (run 1, H14): the search does not pop the keyboard on return
     await Get.to(() => w, preventDuplicates: false);
+    if (mounted) FocusScope.of(context).unfocus();
     _load();
   }
 
@@ -210,7 +228,7 @@ class _HdTicketsScreenState extends State<HdTicketsScreen> {
           Icon(Icons.person_outline_rounded, size: 14, color: AppColors.textMuted),
           const SizedBox(width: 4),
           Expanded(child: Text(hdJoin([t['assignee_name'] ?? (t['team_name'] != null ? 'Team ${t['team_name']}' : 'Not assigned'),
-              foWhen(t['last_message_at'] ?? t['created_at'])]), style: AppUi.caption, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              hdCardWhen(t)]), style: AppUi.caption, maxLines: 1, overflow: TextOverflow.ellipsis)),
           if (_tabs[_tab] == 'queue' && canTake)
             SizedBox(width: 96, child: AppButton(label: 'Take', icon: Icons.pan_tool_alt_rounded, height: 36,
                 loading: _taking == '${t['id']}', onPressed: _taking != null ? null : () => _take(t))),

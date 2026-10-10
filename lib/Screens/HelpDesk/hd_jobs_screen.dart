@@ -64,7 +64,11 @@ class _HdJobsScreenState extends State<HdJobsScreen> {
     final tab = _tab;
     try {
       final r = hdJobsRange(_tabs[tab], _range, foToday());
-      final j = await WfHelpDesk.jobs(from: _d(r.start), to: _d(r.end), status: _tabs[tab]);
+      // v10.10 (run 1, H5): Done / Not done go by the day the job was finished — the server's range
+      // is on the planned date, so a wider range is asked for and the finish day decides here
+      final q = hdJobsQueryRange(_tabs[tab], r);
+      var j = await WfHelpDesk.jobs(from: _d(q.start), to: _d(q.end), status: _tabs[tab]);
+      if (_tabs[tab] != 'open') j = {...j, 'items': WfHelpDesk.finishedIn(WfHelpDesk.items(j), r.start, r.end)};
       if (mounted && tab == _tab) setState(() { _data = j; _error = null; });
     } catch (e) {
       if (mounted && tab == _tab) setState(() => _error = e);
@@ -147,7 +151,7 @@ class _HdJobsScreenState extends State<HdJobsScreen> {
           const AppLoadingList(count: 3)
         else if (rows.isEmpty)
           AppEmptyState(icon: Icons.home_repair_service_rounded, title: 'No jobs here',
-              message: _tab == 0 ? 'Jobs planned for you show here.' : 'Nothing in this range.')
+              message: _tab == 0 ? 'Jobs planned for you show here.' : 'No job was finished in this range.')
         else if (_map)
           _mapView(rows)
         else
@@ -267,7 +271,14 @@ class _HdJobsScreenState extends State<HdJobsScreen> {
   }
 }
 
-/// Pure: the date range sent for [status] when [picked] is null — Open shows every open job up to
+/// Pure (v10.10 run 1, H5): the planned-date range asked from the server for [shown] — Done / Not
+/// done also take jobs planned up to 60 days before (or 30 after) that were finished in [shown].
+DateTimeRange hdJobsQueryRange(String status, DateTimeRange shown) {
+  if (status == 'open') return shown;
+  return DateTimeRange(start: shown.start.subtract(const Duration(days: 60)), end: shown.end.add(const Duration(days: 30)));
+}
+
+/// Pure: the date range shown for [status] when [picked] is null — Open shows every open job up to
 /// [today] (90 days back, so an overdue job is never hidden); the other tabs show today.
 DateTimeRange hdJobsRange(String status, DateTimeRange? picked, DateTime today) {
   if (picked != null) return picked;

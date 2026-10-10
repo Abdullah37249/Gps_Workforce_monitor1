@@ -47,6 +47,8 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   final _body = TextEditingController();
   final List<FoPhoto> _photos = [];
   Timer? _tick;   // v10.10 (HD 2, §26.6): one per screen — the SLA countdown text, once a minute
+  List<Map<String, dynamic>> _queued = const [];   // v10.10 (run 1, H1): replies / notes still on the phone
+  Timer? _poll;                                    // while any waits: try to send, then re-read
 
   @override
   void initState() {
@@ -54,7 +56,27 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     WfHelpDesk.cachedHome().then((h) { if (mounted && h != null) _setHome(h); });
     WfHelpDesk.home().then((h) { if (mounted) _setHome(h); }).catchError((_) {});
     WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
+    WfFieldOps.queued.addListener(_queueChanged);
     _load();
+  }
+
+  /// H1: the queue changed (a reply was sent by the background sync): re-read the ticket.
+  void _queueChanged() {
+    if (mounted && _queued.isNotEmpty) _load();
+  }
+
+  /// H1: while replies wait on the phone, try every 15 s; the ticket is read again once they went.
+  void _watchQueue() {
+    if (_queued.isEmpty) {
+      _poll?.cancel();
+      _poll = null;
+      return;
+    }
+    _poll ??= Timer.periodic(const Duration(seconds: 15), (_) async {
+      if (!mounted) return;
+      await WfFieldOps.syncQueue();
+      if (mounted) await _load();
+    });
   }
 
   void _setHome(Map<String, dynamic> h) {
@@ -70,18 +92,22 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   @override
   void dispose() {
     _tick?.cancel();
+    _poll?.cancel();
+    WfFieldOps.queued.removeListener(_queueChanged);
     _body.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
+    final queued = await WfHelpDesk.queuedMessages(widget.id);
     try {
       final t = await WfHelpDesk.ticket(widget.id);
-      if (mounted) setState(() { _t = t; _error = null; });
+      if (mounted) setState(() { _t = t; _error = null; _queued = queued; });
     } catch (e) {
       // v10.10: a failed reload keeps the ticket on screen (only the first load shows the error)
-      if (mounted) setState(() { if (_t == null) _error = e; });
+      if (mounted) setState(() { if (_t == null) _error = e; _queued = queued; });
     }
+    if (mounted) _watchQueue();
   }
 
   List<Map> _list(String k) => [for (final e in (((_home?['lists'] as Map?)?[k]) as List? ?? const [])) e as Map];
@@ -163,8 +189,10 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
       if (!await _editFields(stage: 'resolve') || !mounted) return;
       if (hdMissing(_fields(), _values(_fields()), 'resolve').isNotEmpty) return;
     }
+    // v10.10 (run 1, H17): what was typed as "Work done" in the details is not asked again
+    final f2 = _fields();
     final r = await _reasonSheet(title: 'Resolve', reasons: _list('resolutionReasons'), textLabel: 'What was done (the resolution) *',
-        textRequired: true, rootCause: true, button: 'Resolve');
+        textRequired: true, rootCause: true, button: 'Resolve', initialText: hdWorkDoneText(f2, _values(f2)));
     if (r == null || !mounted || _busy) return;
     setState(() => _busy = true);
     String? fieldsMessage;
@@ -184,12 +212,13 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   }
 
   Future<_Reason?> _reasonSheet({required String title, required List<Map> reasons, required String textLabel, required String button,
-      bool textRequired = false, bool rootCause = false}) {
+      bool textRequired = false, bool rootCause = false, String? initialText}) {
     return showModalBottomSheet<_Reason>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
-      builder: (_) => _ReasonSheet(title: title, reasons: reasons, textLabel: textLabel, button: button, textRequired: textRequired, rootCause: rootCause),
+      builder: (_) => _ReasonSheet(title: title, reasons: reasons, textLabel: textLabel, button: button, textRequired: textRequired, rootCause: rootCause,
+          initialText: initialText),
     );
   }
 
@@ -317,11 +346,16 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
         else if (t == null)
           const AppLoadingList(count: 3)
         else ...[
+          // v10.10 (run 1, H16): the header cuts a long subject — the whole of it is here
+          if ('${t['subject'] ?? ''}'.length > 28) ...[
+            SelectableText('${t['subject']}', style: AppUi.title.copyWith(fontSize: 16)),
+            const SizedBox(height: 8),
+          ],
           Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
             hdStatusChip(t),
             hdPriority(t),
-            if (t['channel'] != null) StatusChip(label: '${t['channel']}', tone: ChipTone.neutral),
-            for (final f in (t['flags'] as List? ?? const [])) StatusChip(label: '$f', tone: ChipTone.danger),
+            if (t['channel'] != null) StatusChip(label: WfHelpDesk.words(t['channel']), tone: ChipTone.neutral),
+            for (final f in (t['flags'] as List? ?? const [])) StatusChip(label: WfHelpDesk.words(f), tone: ChipTone.danger),
             // v10.10 (HD 2, §26.6)
             if (t['is_major'] == true) const StatusChip(label: 'Major incident', tone: ChipTone.danger, icon: Icons.crisis_alert_rounded),
             if (_sla && t['is_late'] == true) const StatusChip(label: 'Late', tone: ChipTone.danger, icon: Icons.alarm_rounded),
@@ -343,6 +377,12 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
             const SizedBox(height: 10),
             const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning,
                 message: 'Saved copy — you are offline. Replies and notes you send now go when you are online; status changes need a connection.'),
+          ],
+          if (_queued.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            AppInfoBanner(icon: Icons.schedule_send_rounded, tone: InfoTone.info,
+                message: '${_queued.length == 1 ? '1 message is' : '${_queued.length} messages are'} waiting on this phone — sent by itself when you are online.',
+                actionLabel: 'Send now', onAction: () async { await WfFieldOps.syncQueue(); await _load(); }),
           ],
           if (t['pending_accept'] != null && t['pending_accept'] != false) ...[
             const SizedBox(height: 10),
@@ -375,6 +415,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
           if (t['description'] != null && '${t['description']}'.trim().isNotEmpty)
             _bubble({'kind': 'customer_reply', 'author_label': t['contact_name'] ?? 'Customer', 'body': t['description'], 'created_at': t['created_at']}),
           for (final m in _timeline(t)) _bubble(m),
+          for (final m in _queued) _bubble(m),
           if (_can(['reply', 'note'])) _composer(),
           const SizedBox(height: 14),
           _history('Assignments', t['assignments'], _assignLine),
@@ -449,11 +490,11 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   }
 
   Widget _assetCard(Map t) {
-    final (w, tone) = WfHelpDesk.warrantyLabel(t['asset_warranty_state']?.toString());
+    final (w, tone) = WfHelpDesk.warrantyOf(t, prefix: 'asset_');   // run 1 H2: same reading as the job and the picker
     return SectionCard(title: 'Equipment', children: [
       InfoRow('Asset', WfHelpDesk.assetName(t, prefix: 'asset_')),
       if (t['asset_code'] != null) InfoRow('Code', '${t['asset_code']}'),
-      if (t['asset_warranty_until'] != null) InfoRow('Warranty until', '${t['asset_warranty_until']}'),
+      if (t['asset_warranty_until'] != null) InfoRow('Warranty until', niceDate(t['asset_warranty_until'])),
       const SizedBox(height: 6),
       Align(alignment: Alignment.centerLeft, child: hdWarrantyChip(w, tone)),
     ]);
@@ -484,7 +525,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
       if (_can(['resume'])) _btn('Resume', Icons.play_circle_rounded, () => _run(() => WfHelpDesk.move(widget.id, 'resume'), 'Resumed'), primary: true),
       if (_can(['resolve'])) _btn('Resolve', Icons.task_alt_rounded, _resolve, primary: true),
       if (_can(['hold'])) _btn('Hold', Icons.pause_circle_rounded, _hold),
-      if (_can(['subAssign', 'assign'])) _btn('Pass to colleague', Icons.swap_horiz_rounded, () => _pass(escalate: false)),
+      if (_can(['subAssign', 'assign'])) _btn('Pass on', Icons.swap_horiz_rounded, () => _pass(escalate: false)),   // run 1 H16: was cut ("Pass to coll…")
       if (_can(['escalate'])) _btn('Escalate', Icons.trending_up_rounded, () => _pass(escalate: true)),
     ];
     if (buttons.isEmpty) return const SizedBox.shrink();
@@ -503,13 +544,14 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     final body = '${m['body'] ?? ''}';
     final files = [for (final f in (m['files'] as List? ?? const [])) f as Map];
     final offline = WfHelpDesk.writtenOfflineAt(m);
+    final queued = m['_queued'] == true;
     if (kind == 'system') {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(children: [
           Expanded(child: Divider(color: AppColors.divider)),
           Flexible(flex: 4, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Text('$body · ${foWhen(m['created_at'])}', textAlign: TextAlign.center, style: AppUi.caption.copyWith(fontSize: 11.5)))),
+              child: Text('${hdSystemText(body)} · ${foWhen(m['created_at'])}', textAlign: TextAlign.center, style: AppUi.caption.copyWith(fontSize: 11.5)))),
           Expanded(child: Divider(color: AppColors.divider)),
         ]),
       );
@@ -525,7 +567,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: note ? AppColors.warning.withValues(alpha: 0.5) : AppColors.border)),
+              border: Border.all(color: queued ? AppColors.info : note ? AppColors.warning.withValues(alpha: 0.5) : AppColors.border)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(mainAxisSize: MainAxisSize.min, children: [
               Flexible(child: Text('${m['author_label'] ?? (customer ? 'Customer' : '')}', style: AppUi.caption.copyWith(fontWeight: FontWeight.w800))),
@@ -542,7 +584,16 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
               const SizedBox(height: 6),
               Wrap(spacing: 6, runSpacing: 6, children: [for (final f in files) _photo('${f['id']}', ticketId: m['merged_from_id']?.toString())]),
             ],
+            if (queued && (m['_photos'] as int? ?? 0) > 0)
+              Text('${m['_photos']} photo${m['_photos'] == 1 ? '' : 's'}', style: AppUi.caption.copyWith(fontSize: 11)),
             const SizedBox(height: 4),
+            if (queued)
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.schedule_send_rounded, size: 13, color: AppColors.info),
+                const SizedBox(width: 4),
+                Flexible(child: Text('Waiting to send · ${foWhen(m['recorded_at'])}', style: AppUi.caption.copyWith(fontSize: 11, color: AppColors.info))),
+              ])
+            else
             Text(foWhen(offline == null ? m['created_at'] : m['recorded_at']), style: AppUi.caption.copyWith(fontSize: 11)),
             if (offline != null)   // v10.10: recorded_at > 60 s before created_at
               Text('written offline at ${foWhen(m['recorded_at'])}', style: AppUi.caption.copyWith(fontSize: 11, fontStyle: FontStyle.italic)),
@@ -625,7 +676,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
 
   /// statuses[]: from_status, to_status, changed_by_label, changed_at, reason, note
   String _statusLine(Map r) => hdJoin([
-        r['from_status'] != null ? '${r['from_status']} → ${r['to_status'] ?? ''}' : r['to_status'],
+        r['from_status'] != null ? '${WfHelpDesk.words(r['from_status'])} → ${WfHelpDesk.words(r['to_status'])}' : WfHelpDesk.words(r['to_status']),
         r['changed_by_label'], foWhen(r['changed_at']), r['reason'], r['note'],
       ]);
 
@@ -662,14 +713,16 @@ class _ReasonSheet extends StatefulWidget {
   final String title, textLabel, button;
   final List<Map> reasons;
   final bool textRequired, rootCause;
+  final String? initialText;
   const _ReasonSheet({required this.title, required this.reasons, required this.textLabel, required this.button,
-      required this.textRequired, required this.rootCause});
+      required this.textRequired, required this.rootCause, this.initialText});
   @override
   State<_ReasonSheet> createState() => _ReasonSheetState();
 }
 
 class _ReasonSheetState extends State<_ReasonSheet> {
-  final _text = TextEditingController(), _root = TextEditingController();
+  late final _text = TextEditingController(text: widget.initialText ?? '');
+  final _root = TextEditingController();
   String? _reasonId, _err;
 
   @override
@@ -701,7 +754,8 @@ class _ReasonSheetState extends State<_ReasonSheet> {
                 onSelected: (on) => setState(() { _reasonId = on ? '${r['id']}' : null; _err = null; })),
         ]),
         const SizedBox(height: 10),
-        TextField(controller: _text, maxLength: 4000, minLines: widget.textRequired ? 3 : 1, maxLines: 6, decoration: fieldDecoration(widget.textLabel)),
+        TextField(controller: _text, maxLength: 4000, minLines: widget.textRequired ? 3 : 1, maxLines: 6, decoration: fieldDecoration(widget.textLabel),
+            onChanged: (_) { if (_err != null) setState(() => _err = null); }),
         if (widget.rootCause)
           TextField(controller: _root, maxLength: 2000, minLines: 1, maxLines: 4, decoration: fieldDecoration('Root cause (optional)')),
         if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_err!, style: AppUi.caption.copyWith(color: AppColors.error))),
@@ -745,6 +799,11 @@ class _PassSheetState extends State<_PassSheet> {
         Text(widget.escalate ? 'Goes to your team lead, with your note.' : 'The ticket goes to the colleague you choose.', style: AppUi.caption),
         const SizedBox(height: 8),
         if (widget.people.isEmpty && !widget.escalate) Text('Nobody you can pass it to.', style: AppUi.caption),
+        // v10.10 (run 1, H11): one person is chosen — say so, and show the choice on every row
+        if (widget.people.isNotEmpty)
+          Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(
+              widget.escalate ? 'Choose ONE lead (optional). If you choose none, your team lead gets it.' : 'Choose one colleague.',
+              style: AppUi.caption.copyWith(fontWeight: FontWeight.w700))),
         ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.4),
           child: ListView(shrinkWrap: true, children: [
@@ -754,7 +813,9 @@ class _PassSheetState extends State<_PassSheet> {
                 leading: AppAvatar(name: '${p['full_name'] ?? p['name'] ?? ''}', size: 34),
                 title: Text('${p['full_name'] ?? p['name'] ?? ''}'),
                 subtitle: Text(hdJoin([p['code'], if (p['open_tickets'] != null) '${p['open_tickets']} open'])),
-                trailing: _who == '${p['id']}' ? Icon(Icons.check_circle_rounded, color: AppColors.tealLight) : null,
+                trailing: Icon(_who == '${p['id']}' ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+                    color: _who == '${p['id']}' ? AppColors.tealLight : AppColors.textMuted),
+                selected: _who == '${p['id']}',
                 onTap: () => setState(() { _who = _who == '${p['id']}' ? null : '${p['id']}'; _err = null; }),
               ),
           ]),
@@ -767,6 +828,26 @@ class _PassSheetState extends State<_PassSheet> {
       ])),
     );
   }
+}
+
+/// v10.10 (run 1, H12): a system line in plain words — "Taken from the queue to Ali by Ali" (the
+/// person took it themself) reads "Ali took it from the queue".
+String hdSystemText(String body) {
+  final m = RegExp(r'^Taken from the queue to (.+) by (.+)$').firstMatch(body.trim());
+  if (m != null && m.group(1)!.trim() == m.group(2)!.trim()) return '${m.group(1)!.trim()} took it from the queue';
+  return body;
+}
+
+/// v10.10 (run 1, H17): the "work done" a custom field already holds (a field named like "Work done"
+/// / "What was done" / "Resolution"), so the resolve sheet does not ask for it twice.
+String? hdWorkDoneText(List<Map<String, dynamic>> fields, Map<String, dynamic> values) {
+  final re = RegExp(r'work\s*done|what\s+was\s+done|resolution', caseSensitive: false);
+  for (final f in fields) {
+    if (!re.hasMatch('${f['name'] ?? f['label'] ?? ''}')) continue;
+    final v = values['${f['id']}'];
+    if (v is String && v.trim().isNotEmpty) return v.trim();
+  }
+  return null;
 }
 
 /// HD 4: where a message came from / how it reached the customer (null = nothing to add).

@@ -61,11 +61,14 @@ class _HdJobScreenState extends State<HdJobScreen> {
   List<Uint8List> _waitingPhotos = const [];   // v10.10: photos still on the phone (thumbnails)
   Timer? _poll;
   bool _wasWaiting = false;
+  bool _checkInQueued = false;            // run 1 H4: the check-in note is about a check-in kept on the phone
+  List<String> _keptOnPhone = const [];   // run 1 H3: recordedAt of the steps this phone kept
 
   @override
   void initState() {
     super.initState();
     WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
+    WfHelpDesk.warmProducts();   // run 1 H6: the product list is on the phone before it is needed offline
     _load();
     // v10.10 (phone test): steps saved offline are sent by the queue; while any waits, try every
     // 15 s and re-read the job once they have gone, so the screen shows the server's state by itself.
@@ -96,9 +99,16 @@ class _HdJobScreenState extends State<HdJobScreen> {
     if (refused.isNotEmpty && mounted) setState(() => _refused.addAll(refused));
     _wasWaiting = await WfHelpDesk.jobHasWaiting(widget.id);
     final waitingPhotos = _wasWaiting ? await WfHelpDesk.waitingJobPhotos(widget.id) : const <Uint8List>[];
+    final kept = await WfHelpDesk.offlineSteps(widget.id);
     try {
       final j = await WfHelpDesk.job(widget.id);
-      if (mounted) setState(() { _j = j; _error = null; _waitingPhotos = waitingPhotos; });
+      if (mounted) {
+        setState(() {
+          _j = j; _error = null; _waitingPhotos = waitingPhotos; _keptOnPhone = kept;
+          // run 1 H4: once the server has the check-in, its own distance replaces "measured when it is sent"
+          if (_checkInQueued && !_wasWaiting && j['_cached'] != true) { _checkInNote = null; _checkInQueued = false; _checkInFlags = const []; }
+        });
+      }
     } catch (e) {
       if (mounted) setState(() { _error = e; _waitingPhotos = waitingPhotos; });
     }
@@ -150,7 +160,9 @@ class _HdJobScreenState extends State<HdJobScreen> {
       if (a == null) {
         _checkInNote = fix == null ? 'Saved without location' : 'Saved offline — distance is measured when it is sent';
         _checkInFlags = const [];
+        _checkInQueued = true;
       } else {
+        _checkInQueued = false;
         _checkInNote = WfHelpDesk.checkInSummary(a);
         _checkInFlags = [for (final f in (a['flags'] as List? ?? const [])) '$f'];
       }
@@ -428,14 +440,16 @@ class _HdJobScreenState extends State<HdJobScreen> {
           for (final e in events)
             ListTile(
               dense: true, contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.history_rounded, size: 20),
+              // run 1 H7: a step still on the phone shows as waiting; H3: every step kept offline says so
+              leading: Icon(e['_queued'] == true ? Icons.schedule_send_rounded : Icons.history_rounded, size: 20,
+                  color: e['_queued'] == true ? AppColors.warning : null),
               title: Text(WfHelpDesk.eventLabel(e)),
               subtitle: Text(hdJoin([
                 foWhen(e['recorded_at'] ?? e['at']),
                 e['by_label'],
-                e['note'],
-                if (e['recorded_at'] != null && e['at'] != null && WfHelpDesk.writtenOfflineAt({'recorded_at': e['recorded_at'], 'created_at': e['at']}) != null)
-                  'saved offline',
+                e['note'] == null ? null : hdTimes12('${e['note']}'),
+                if (e['_queued'] == true) 'waiting to send'
+                else if (WfHelpDesk.eventSavedOffline(e, _keptOnPhone)) 'saved offline',
               ])),
             ),
         ]),
@@ -443,10 +457,10 @@ class _HdJobScreenState extends State<HdJobScreen> {
   }
 
   Widget _assetCard(Map j) {
-    final (w, tone) = WfHelpDesk.warrantyLabel(j['asset_warranty_state']?.toString());
+    final (w, tone) = WfHelpDesk.warrantyOf(j, prefix: 'asset_');   // run 1 H2: same reading as the ticket and the picker
     return SectionCard(title: 'Equipment', children: [
       InfoRow('Asset', WfHelpDesk.assetName(j, prefix: 'asset_')),
-      if (j['asset_warranty_until'] != null) InfoRow('Warranty until', '${j['asset_warranty_until']}'),
+      if (j['asset_warranty_until'] != null) InfoRow('Warranty until', niceDate(j['asset_warranty_until'])),
       const SizedBox(height: 6),
       Align(alignment: Alignment.centerLeft, child: hdWarrantyChip(w, tone)),
     ]);
@@ -489,6 +503,13 @@ class _HdJobScreenState extends State<HdJobScreen> {
     );
   }
 }
+
+/// Pure (v10.10 run 1, H9): 24-hour times in a server text ("15:00–20:00") as the app writes
+/// times ("3:00 PM–8:00 PM").
+String hdTimes12(String text) => text.replaceAllMapped(RegExp(r'\b([01]?\d|2[0-3]):([0-5]\d)\b(?!\s?[AaPp][Mm])'), (m) {
+      final h = int.parse(m.group(1)!);
+      return '${h % 12 == 0 ? 12 : h % 12}:${m.group(2)} ${h < 12 ? 'AM' : 'PM'}';
+    });
 
 /// The warranty state as a chip.
 Widget hdWarrantyChip(String label, String tone) => StatusChip(
@@ -633,11 +654,13 @@ class _ProductPickerState extends State<_ProductPicker> {
       child: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
-          child: TextField(autofocus: true, decoration: fieldDecoration('Search products', suffix: const Icon(Icons.search_rounded)),
+          child: TextField(decoration: fieldDecoration('Search products', suffix: const Icon(Icons.search_rounded)),
               onChanged: (v) { _q = v.trim(); _load(); }),
         ),
         Expanded(child: _error != null
-            ? Center(child: Text(errorText(_error!), style: AppUi.caption))
+            ? Center(child: Padding(padding: const EdgeInsets.all(16), child: Text(
+                _error is SocketException ? 'The product list is not on this phone yet (open it once online). Close this and type the part.' : errorText(_error!),
+                style: AppUi.caption, textAlign: TextAlign.center)))
             : _rows == null
                 ? const Center(child: CircularProgressIndicator())
                 : rows.isEmpty

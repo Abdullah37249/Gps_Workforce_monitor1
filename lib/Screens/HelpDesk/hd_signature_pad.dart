@@ -6,6 +6,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../AppColors.dart';
@@ -90,17 +91,19 @@ class HdSignaturePadState extends State<HdSignaturePad> {
             height: widget.height,
             decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.tealTint, width: 1.5),
                 borderRadius: BorderRadius.circular(12)),
-            // drawing from raw pointer events; the drag handlers below only keep the page from
-            // scrolling while the customer signs (the inner recognizer wins the gesture)
+            // drawing from raw pointer events. v10.10 (run 1, H8): an eager recognizer claims every
+            // touch on the pad at once, so the page never scrolls under a stroke (the drag handlers
+            // used before lost the first stroke to the page when the pad was partly off screen)
             child: Listener(
               onPointerDown: (e) => widget.controller.start(e.localPosition),
               onPointerMove: (e) {
                 final p = e.localPosition;
                 if (p.dx >= 0 && p.dy >= 0 && p.dx <= _size.width && p.dy <= _size.height) widget.controller.add(p);
               },
-              child: GestureDetector(
-              onVerticalDragUpdate: (_) {},
-              onHorizontalDragUpdate: (_) {},
+              child: RawGestureDetector(
+              gestures: {
+                EagerGestureRecognizer: GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(EagerGestureRecognizer.new, (_) {}),
+              },
               child: AnimatedBuilder(
                 animation: widget.controller,
                 builder: (_, __) => CustomPaint(

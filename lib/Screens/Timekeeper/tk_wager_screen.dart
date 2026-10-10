@@ -8,6 +8,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../AppColors.dart';
@@ -155,8 +156,8 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
     }
     final (phErr, phNorm) = phoneCheck(_phone.text, _id);
     if (phErr != null && _phone.text.trim().isNotEmpty) _errors['phone'] = phErr;
-    final rate = double.tryParse(_rate.text.trim());
-    if (rate == null || rate <= 0) _errors['rate'] = 'Enter the ${_payBasis == 'monthly' ? 'monthly salary' : 'daily rate'}';
+    final rateErr = tkRateError(_rate.text, _payBasis);   // v10.10 (run 1, T10)
+    if (rateErr != null) _errors['rate'] = rateErr;
     if (_photo.isEmpty) _topError = 'Take a photo of the person.';
     if (_errors.isNotEmpty || _topError != null) {
       setState(() {});
@@ -255,7 +256,7 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
               keyboardType: _id.nationalIds.every((t) => t.mask != null) ? TextInputType.number : TextInputType.text,
               inputFormatters: [IdMaskFormatter(_id.nationalIds)],
               onChanged: (_) { if (_errors.remove('cnic') != null) setState(() {}); },
-              decoration: fieldDecoration('${idLabel(_id)} *', hint: idHint(_id)).copyWith(errorText: _errors['cnic'])),
+              decoration: fieldDecoration('${idLabel(_id)} *', hint: idHint(_id)).copyWith(errorText: _errors['cnic'], errorMaxLines: 3)),
           TextField(controller: _phone, maxLength: 20, keyboardType: TextInputType.phone, inputFormatters: [PhoneFormatter(_id.country)],
               onChanged: (_) { if (_errors.remove('phone') != null) setState(() {}); },
               decoration: fieldDecoration('Phone', hint: phoneHint(_id)).copyWith(errorText: _errors['phone'])),
@@ -283,6 +284,8 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
                   onSelected: (_) => setState(() => _payBasis = p)),
           ]),
           TextField(controller: _rate, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              // v10.10 (run 1, T10): digits and one decimal point only (a pasted "abc-1.5.5" is refused)
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')), tkRateFormatter],
               onChanged: (_) { if (_errors.remove('rate') != null) setState(() {}); },
               decoration: fieldDecoration(_payBasis == 'monthly' ? 'Monthly salary *' : 'Daily rate *').copyWith(errorText: _errors['rate'])),
         ]),
@@ -318,6 +321,8 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
   List<Map<String, dynamic>> _local = const [];
   String? _status;   // null = all
   Map<String, String>? _headers;
+  int _kind = 0;     // v10.10 (run 1, T5): 0 new wagers · 1 leave and termination for my crew
+  List<Map<String, dynamic>>? _sent;
 
   @override
   void initState() {
@@ -328,6 +333,11 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
 
   Future<void> _load() async {
     await WfFieldOps.syncQueue();
+    WfTimekeeper.sentRequests().then((l) async {
+      if (mounted) setState(() => _sent = l);
+      final fresh = await WfTimekeeper.refreshLeaveStatuses(l);
+      if (mounted) setState(() => _sent = fresh);
+    });
     final q = await WfFieldOps.queuedItems();
     final local = [for (final i in q) if (i['kind'] == 'tk_wager') Map<String, dynamic>.from(i['body'] as Map)];
     try {
@@ -347,15 +357,22 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
     final c = _data?['counts'] is Map ? _data!['counts'] as Map : const {};
     final shown = _status == null ? items : items.where((i) => i['status'] == _status).toList();
     return BannerScaffold(
-      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'My requests', subtitle: 'New wagers · last 90 days'),
+      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'My requests', subtitle: 'Last 90 days'),
       onRefresh: _load,
       children: [
+        AppTabs(labels: const ['New wagers', 'Leave & termination'], index: _kind, onChanged: (i) => setState(() => _kind = i)),
+        const SizedBox(height: 10),
+        if (_kind == 1) ..._crewRequests()
+        else ...[
         if (_data != null)
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            ChoiceChip(label: Text('All ${items.length}'), selected: _status == null, onSelected: (_) => setState(() => _status = null)),
+          // v10.10 (run 1, T11): one row that scrolls, never a chip wrapped onto a line of its own
+          SizedBox(height: 40, child: ListView(scrollDirection: Axis.horizontal, children: [
+            Padding(padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(label: Text('All ${items.length}'), selected: _status == null, onSelected: (_) => setState(() => _status = null))),
             for (final s in const [('pending', 'Pending'), ('approved', 'Approved'), ('rejected', 'Rejected')])
-              ChoiceChip(label: Text('${s.$2} ${c[s.$1] ?? 0}'), selected: _status == s.$1, onSelected: (_) => setState(() => _status = s.$1)),
-          ]),
+              Padding(padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(label: Text('${s.$2} ${c[s.$1] ?? 0}'), selected: _status == s.$1, onSelected: (_) => setState(() => _status = s.$1))),
+          ])),
         if (_status == null || _status == 'pending')
           for (final w in waiting)
             AppCard(child: Row(children: [
@@ -389,11 +406,59 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
             ])),
             stateChip('${r['status']}'),
           ])),
+        ],
         const SizedBox(height: 48),
       ],
     );
   }
+
+  /// T5: leave and termination requests sent from this phone for my crew (the server has no list
+  /// for the timekeeper yet; leave statuses are read per person).
+  List<Widget> _crewRequests() {
+    final l = _sent;
+    if (l == null) return const [Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))];
+    if (l.isEmpty) {
+      return const [AppEmptyState(icon: Icons.assignment_rounded, title: 'No requests',
+          message: 'Leave and termination requests you send for your crew show here.')];
+    }
+    return [
+      for (final r in l)
+        AppCard(child: Row(children: [
+          Icon(r['kind'] == 'termination' ? Icons.person_off_rounded : Icons.beach_access_rounded, color: AppColors.tealLight),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${r['personName'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
+            Text([
+              r['kind'] == 'termination' ? 'Termination' : 'Leave',
+              if (r['code'] != null) r['code'],
+              if (r['kind'] == 'termination' && r['lastWorkingDay'] != null) 'last day ${niceDate(r['lastWorkingDay'])}',
+              if (r['kind'] == 'leave' && r['from'] != null)
+                r['to'] == null || r['to'] == r['from'] ? niceDate(r['from']) : '${niceDate(r['from'])} – ${niceDate(r['to'])}',
+            ].join(' · '), style: AppUi.caption),
+            Text('Sent ${niceDate(r['at'], withTime: true)}', style: AppUi.caption),
+            if ('${r['note'] ?? ''}'.isNotEmpty) Text('HR: ${r['note']}', style: AppUi.caption),
+          ])),
+          r['status'] == 'waiting'
+              ? const StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded)
+              : stateChip('${r['status']}'),
+        ])),
+    ];
+  }
 }
+
+/// Pure (v10.10 run 1, T10): why the rate cannot be sent (null = fine). Empty → "Enter the …";
+/// not a plain positive amount → "Enter a valid …".
+String? tkRateError(String text, String? payBasis) {
+  final what = payBasis == 'monthly' ? 'monthly salary' : 'daily rate';
+  final t = text.trim();
+  if (t.isEmpty) return 'Enter the $what';
+  if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(t) || (double.tryParse(t) ?? 0) <= 0) return 'Enter a valid $what, e.g. 1500';
+  return null;
+}
+
+/// Keeps at most one decimal point in the rate field.
+final TextInputFormatter tkRateFormatter = TextInputFormatter.withFunction(
+    (old, next) => '.'.allMatches(next.text).length > 1 ? old : next);
 
 /// Pure: the typed part of the wager form as a draft.
 Map<String, dynamic> tkWagerDraft({String name = '', String cnic = '', String phone = '', String rate = '', String note = '',

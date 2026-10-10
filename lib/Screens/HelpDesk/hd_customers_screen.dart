@@ -101,6 +101,7 @@ class _HdCustomersScreenState extends State<HdCustomersScreen> {
         TextField(
           decoration: fieldDecoration('Search name, phone, e-mail, company…', suffix: const Icon(Icons.search_rounded)),
           onChanged: (v) { _q = v.trim(); _debounce?.cancel(); _debounce = Timer(const Duration(milliseconds: 400), _load); },
+          onTapOutside: (_) => FocusScope.of(context).unfocus(),
         ),
         const SizedBox(height: 10),
         if (_data?['_cached'] == true) ...[
@@ -133,20 +134,25 @@ class _HdCustomersScreenState extends State<HdCustomersScreen> {
           Text(name, style: AppUi.title.copyWith(fontSize: 14.5)),
           Text(hdJoin([c['code'], company, c['phone'] ?? c['email']]), style: AppUi.caption),
         ])),
-        Icon(widget.pick ? Icons.check_circle_outline_rounded : Icons.chevron_right_rounded, color: AppColors.textMuted),
+        // v10.10 (run 1, H11): no check mark on every row (it looked as if all were chosen)
+        Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
       ]),
     );
   }
 
-  void _details(Map<String, dynamic> c) {
+  Future<void> _details(Map<String, dynamic> c) async {
+    FocusScope.of(context).unfocus();   // v10.10 (run 1, H14): no keyboard after the sheet closes
     final name = hdCustomerName(c);
-    showModalBottomSheet<void>(
+    final home = await WfHelpDesk.cachedHome();
+    if (!mounted) return;
+    final assetsOn = WfHelpDesk.feature(home, 'assets') && c['_queued'] != true;
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
-      builder: (ctx) => SafeArea(child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      builder: (ctx) => SafeArea(child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+        child: SingleChildScrollView(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(name, style: AppUi.title),
           const SizedBox(height: 8),
           for (final (k, label) in const [('code', 'Code'), ('phone', 'Phone'), ('whatsapp', 'WhatsApp'), ('email', 'E-mail'),
@@ -154,9 +160,48 @@ class _HdCustomersScreenState extends State<HdCustomersScreen> {
             if ('${c[k] ?? ''}'.isNotEmpty) InfoRow(label, '${c[k]}'),
           const SizedBox(height: 10),
           HdContactButtons(phone: c['phone']?.toString(), whatsapp: c['whatsapp']?.toString(), email: c['email']?.toString()),
-        ]),
+          // v10.10 (run 1, H15): the customer's equipment and tickets
+          if (assetsOn) ...[
+            const SizedBox(height: 14),
+            Text('Equipment', style: AppUi.title.copyWith(fontSize: 14)),
+            FutureBuilder<List<Map<String, dynamic>>>(
+              future: WfHelpDesk.assets(contactId: '${c['id']}'),
+              builder: (_, snap) => snap.connectionState != ConnectionState.done
+                  ? const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator())
+                  : snap.hasError
+                      ? Text('Could not load the equipment.', style: AppUi.caption)
+                      : (snap.data ?? const []).isEmpty
+                          ? Text('No equipment on record.', style: AppUi.caption)
+                          : Column(children: [
+                              for (final a in snap.data!)
+                                ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.router_rounded),
+                                    title: Text(WfHelpDesk.assetName(a)), subtitle: Text(hdJoin([a['code'], WfHelpDesk.warrantyOf(a).$1]))),
+                            ]),
+            ),
+          ],
+          if (c['_queued'] != true && '${c['code'] ?? c['phone'] ?? ''}'.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text('Tickets', style: AppUi.title.copyWith(fontSize: 14)),
+            FutureBuilder<Map<String, dynamic>>(
+              future: WfHelpDesk.tickets(tab: 'all', q: '${c['code'] ?? c['phone']}'),
+              builder: (_, snap) {
+                if (snap.connectionState != ConnectionState.done) return const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator());
+                if (snap.hasError) return Text('Could not load the tickets.', style: AppUi.caption);
+                final l = WfHelpDesk.items(snap.data ?? const {});
+                if (l.isEmpty) return Text('No tickets you can see.', style: AppUi.caption);
+                return Column(children: [
+                  for (final t in l.take(10))
+                    ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.support_agent_rounded),
+                        title: Text(hdJoin([t['code'], t['subject']]), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(WfHelpDesk.statusLabel(t))),
+                ]);
+              },
+            ),
+          ],
+        ])),
       )),
     );
+    if (mounted) FocusScope.of(context).unfocus();
   }
 }
 

@@ -28,6 +28,7 @@ class _TkLeaveScreenState extends State<TkLeaveScreen> {
   final _reason = TextEditingController();
   final _ref = WfApi.newRef();
   bool _sending = false;
+  bool _sent = false;
   String? _fieldError;
 
   @override
@@ -56,19 +57,27 @@ class _TkLeaveScreenState extends State<TkLeaveScreen> {
   bool get _oneDay => _from != null && _to != null && WfTimekeeper.day(_from!) == WfTimekeeper.day(_to!);
 
   Future<void> _pick(bool from) async {
+    // v10.10 (run 1, T7): the keyboard stays closed after the date picker (it hid the errors), and
+    // the last day cannot be picked before the first day at all
+    FocusManager.instance.primaryFocus?.unfocus();
     final now = DateTime.now();
+    final first = from || _from == null ? DateTime(now.year - 1) : _from!;
+    var initial = (from ? _from : _to) ?? _from ?? now;
+    if (initial.isBefore(first)) initial = first;
     final d = await showDatePicker(context: context,
-        initialDate: (from ? _from : _to) ?? _from ?? now,
-        firstDate: DateTime(now.year - 1), lastDate: DateTime(now.year + 1, 12, 31));
+        initialDate: initial, firstDate: first, lastDate: DateTime(now.year + 1, 12, 31));
+    FocusManager.instance.primaryFocus?.unfocus();
     if (d == null) return;
     setState(() {
       if (from) { _from = d; if (_to == null || _to!.isBefore(d)) _to = d; } else { _to = d; }
       if (!_oneDay) _half = null;
+      _fieldError = null;
     });
   }
 
   Future<void> _send() async {
     if (_sending) return;
+    FocusManager.instance.primaryFocus?.unfocus();   // T7: the error is never behind the keyboard
     if (_typeId == null || _from == null || _to == null || _reason.text.trim().isEmpty) {
       setState(() => _fieldError = 'Choose the leave type and dates, and write the reason.');
       return;
@@ -90,6 +99,7 @@ class _TkLeaveScreenState extends State<TkLeaveScreen> {
         'reason': _reason.text.trim(),
       }, widget.person.name);
       if (!mounted) return;
+      _sent = true;
       Navigator.of(context).pop(true);
       AppToast.show(r.queued ? 'Saved on the phone, sends when online' : 'Leave for ${widget.person.name} sent to HR (${r.answer?['code'] ?? ''})', tone: ToastTone.success);
     } catch (e) {
@@ -102,7 +112,7 @@ class _TkLeaveScreenState extends State<TkLeaveScreen> {
   @override
   Widget build(BuildContext context) {
     final items = [for (final i in (_info?['items'] as List? ?? const [])) if (i is Map) i];
-    return BannerScaffold(
+    return tkDiscardGuard(context, filled: () => !_sent && (_reason.text.trim().isNotEmpty || _typeId != null || _from != null), child: BannerScaffold(
       banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Leave', subtitle: widget.person.name),
       onRefresh: _load,
       bottomBar: _info == null ? null : AppBottomBar(child: AppButton(label: 'Send to HR', icon: Icons.send_rounded, loading: _sending, onPressed: _sending ? null : _send)),
@@ -111,6 +121,7 @@ class _TkLeaveScreenState extends State<TkLeaveScreen> {
         if (_info == null && _error != null)
           AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: '${errorText(_error!)}\nOpen this once online; after that it works offline.', actionLabel: 'Try again', onAction: _load),
         if (_info != null) ...[
+          if (_fieldError != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _fieldError!),
           if (_info!['_cached'] == true)
             const AppInfoBanner(icon: Icons.cloud_off_rounded, message: 'Saved copy — you are offline. Balances may have changed; the request is sent when you are online.', tone: InfoTone.warning),
           SectionCard(number: 1, title: 'Leave', children: [
@@ -136,7 +147,8 @@ class _TkLeaveScreenState extends State<TkLeaveScreen> {
                 for (final h in const [(null, 'Full day'), ('first', 'First half'), ('second', 'Second half')])
                   ChoiceChip(label: Text(h.$2), selected: _half == h.$1, onSelected: (_) => setState(() => _half = h.$1)),
               ]),
-            TextField(controller: _reason, maxLines: 3, maxLength: 500, decoration: fieldDecoration('Reason *')),
+            TextField(controller: _reason, maxLines: 3, maxLength: 500, decoration: fieldDecoration('Reason *'),
+                onChanged: (_) { if (_fieldError != null) setState(() => _fieldError = null); }),
             if (_fieldError != null) Text(_fieldError!, style: TextStyle(color: AppColors.error)),
           ]),
           if (items.isNotEmpty)
@@ -154,7 +166,7 @@ class _TkLeaveScreenState extends State<TkLeaveScreen> {
         ],
         const SizedBox(height: 48),
       ],
-    );
+    ));
   }
 }
 
@@ -170,6 +182,7 @@ class _TkTerminationScreenState extends State<TkTerminationScreen> {
   final _reason = TextEditingController();
   final _ref = WfApi.newRef();
   bool _sending = false;
+  bool _sent = false;
   String? _err;
 
   @override
@@ -180,6 +193,7 @@ class _TkTerminationScreenState extends State<TkTerminationScreen> {
 
   Future<void> _send() async {
     if (_sending) return;
+    FocusManager.instance.primaryFocus?.unfocus();   // T7: the keyboard does not come back after the dialog
     if (_reason.text.trim().isEmpty) {
       setState(() => _err = 'Write the reason.');
       return;
@@ -192,6 +206,7 @@ class _TkTerminationScreenState extends State<TkTerminationScreen> {
         TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Send request', style: TextStyle(color: AppColors.error))),
       ],
     ));
+    FocusManager.instance.primaryFocus?.unfocus();
     if (ok != true || !mounted) return;
     setState(() { _sending = true; _err = null; });
     try {
@@ -203,6 +218,7 @@ class _TkTerminationScreenState extends State<TkTerminationScreen> {
         'reason': _reason.text.trim(),
       }, widget.person.name);
       if (!mounted) return;
+      _sent = true;
       Navigator.of(context).pop(true);
       AppToast.show(r.queued ? 'Saved on the phone, sends when online' : 'Termination request ${r.answer?['code'] ?? ''} sent to HR', tone: ToastTone.success);
     } catch (e) {
@@ -214,7 +230,7 @@ class _TkTerminationScreenState extends State<TkTerminationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BannerScaffold(
+    return tkDiscardGuard(context, filled: () => !_sent && _reason.text.trim().isNotEmpty, child: BannerScaffold(
       banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Termination request', subtitle: widget.person.name),
       bottomBar: AppBottomBar(child: AppButton(label: 'Send request', icon: Icons.person_off_rounded, kind: AppButtonKind.danger,
           loading: _sending, onPressed: _sending ? null : _send)),
@@ -225,8 +241,10 @@ class _TkTerminationScreenState extends State<TkTerminationScreen> {
             icon: const Icon(Icons.event_rounded),
             label: Text('Last working day: ${foDay(_last)}'),
             onPressed: () async {
+              FocusManager.instance.primaryFocus?.unfocus();
               final now = DateTime.now();
               final d = await showDatePicker(context: context, initialDate: _last, firstDate: now.subtract(const Duration(days: 60)), lastDate: now.add(const Duration(days: 60)));
+              FocusManager.instance.primaryFocus?.unfocus();
               if (d != null) setState(() => _last = d);
             },
           ),
@@ -234,6 +252,30 @@ class _TkTerminationScreenState extends State<TkTerminationScreen> {
           if (_err != null) Text(_err!, style: TextStyle(color: AppColors.error)),
         ]),
       ],
-    );
+    ));
   }
 }
+
+/// v10.10 (run 1, DCODE): leaving a form with something typed asks first (the reason was lost
+/// silently on Back).
+Widget tkDiscardGuard(BuildContext context, {required bool Function() filled, required Widget child}) => PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final nav = Navigator.of(context);
+        if (!filled()) {
+          nav.pop();
+          return;
+        }
+        final go = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+          title: const Text('Leave this form?'),
+          content: const Text('What you typed is not sent and will be lost.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Stay')),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Discard')),
+          ],
+        ));
+        if (go == true && nav.mounted) nav.pop();
+      },
+      child: child,
+    );

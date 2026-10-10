@@ -224,6 +224,13 @@ class _FieldsSheetState extends State<_FieldsSheet> {
     _err = widget.message;
   }
 
+  /// v10.10 (run 1, H10): the red "Fill in the required fields" goes once they are filled in.
+  void _recheck() {
+    if (_err == null) return;
+    final missing = widget.stage == 'resolve' ? hdMissing(widget.fields, widget.values, 'resolve') : const <String, String>{};
+    if (missing.isEmpty) setState(() => _err = null);
+  }
+
   Future<void> _save() async {
     if (_saving) return;
     _errors..clear()..addAll(widget.stage == 'resolve' ? hdMissing(widget.fields, widget.values, 'resolve') : const {});
@@ -262,7 +269,7 @@ class _FieldsSheetState extends State<_FieldsSheet> {
             const SizedBox(height: 8),
           ],
           HdFieldInputs(fields: widget.fields, values: widget.values, errors: _errors,
-              requiredOn: {if (widget.stage == 'resolve') 'resolve'}),
+              requiredOn: {if (widget.stage == 'resolve') 'resolve'}, onChanged: _recheck),
           AppButton(label: 'Save', icon: Icons.check_rounded, loading: _saving, onPressed: _save),
         ])),
       ),

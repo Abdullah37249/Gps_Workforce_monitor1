@@ -34,6 +34,7 @@
 // Offline items use the Field Operations queue (one clientRef per item, replay-safe; captured into
 // the send-only store at a sign-out like CRM). Status moves and assignment need a connection.
 // ═════════════════════════════════════════════════════════════════════════════
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -105,18 +106,44 @@ class WfHelpDesk {
   /// with the usual offline message.
   static Future<Map<String, dynamic>> ticket(String id) async {
     final prefs = await SharedPreferences.getInstance();
+    Map<String, dynamic>? saved() {
+      final raw = prefs.getString('wf_hd_ticket_$id');
+      if (raw == null) return null;
+      try { return {...Map<String, dynamic>.from(jsonDecode(raw) as Map), '_cached': true}; } catch (_) { return null; }
+    }
     try {
       final j = _json(await WfApi.get('$_base/tickets/$id'));
       await prefs.setString('wf_hd_ticket_$id', jsonEncode(j));
       return j;
     } on SocketException {
-      final raw = prefs.getString('wf_hd_ticket_$id');
-      if (raw != null) {
-        try { return {...Map<String, dynamic>.from(jsonDecode(raw) as Map), '_cached': true}; } catch (_) {}
-      }
-      rethrow;
+      return saved() ?? (throw const SocketException('offline'));
+    } on TimeoutException {
+      // v10.10 (run 1, H1): a slow / half-open network is offline too (the saved copy and its banner)
+      return saved() ?? (throw const SocketException('offline'));
+    } on http.ClientException {
+      return saved() ?? (throw const SocketException('offline'));
     }
   }
+
+  /// v10.10 (run 1, H1): replies and notes of ticket [id] still waiting on the phone, oldest first,
+  /// shown in the conversation as "Waiting to send".
+  static Future<List<Map<String, dynamic>>> queuedMessages(String id) async =>
+      queuedMessagesOf(await WfFieldOps.queuedItems(), id);
+
+  /// Pure: the queued messages of ticket [id] in [queue] (queuedItems: newest first).
+  static List<Map<String, dynamic>> queuedMessagesOf(List<Map<String, dynamic>> queue, String id) => [
+        for (final q in queue.reversed)
+          if (q['kind'] == 'hd_message' && q['path'] == '$_base/tickets/$id/messages' && q['body'] is Map)
+            {
+              'kind': '${(q['body'] as Map)['kind'] ?? 'agent_reply'}',
+              'body': '${(q['body'] as Map)['body'] ?? ''}',
+              'recorded_at': (q['body'] as Map)['recordedAt'] ?? q['createdAt'],
+              'author_label': 'You',
+              'clientRef': '${(q['body'] as Map)['clientRef']}',
+              '_photos': (q['photos'] as List?)?.length ?? 0,
+              '_queued': true,
+            },
+      ];
 
   /// Customers. v10.10 (A32 test): the full list (no search) is kept so a customer can be picked
   /// for a ticket made offline; offline a search filters that saved copy on the phone.
@@ -150,31 +177,35 @@ class WfHelpDesk {
 
   // ── status moves and assignment (online only, §26) ────────────────────────
 
-  static Future<Map<String, dynamic>> take(String id) async => _json(await WfApi.post('$_base/tickets/$id/take', await WfEvidence.attach({})));
+  /// v10.10 (run 1, WF #10): ticket actions carry recordedAt next to their evidence (the server
+  /// flagged them no_time without it).
+  static Map<String, dynamic> _now(Map<String, dynamic> body) => {...body, 'recordedAt': WfApi.utcIso(DateTime.now())};
+
+  static Future<Map<String, dynamic>> take(String id) async => _json(await WfApi.post('$_base/tickets/$id/take', await WfEvidence.attach(_now({}))));
 
   /// [action] accept | start | hold | resume | resolve. hold needs [reasonId] (holdReasons);
   /// resolve needs [reasonId] (resolutionReasons) and [text]; [rootCause] optional.
   static Future<Map<String, dynamic>> move(String id, String action,
       {String? reasonId, String? note, String? text, String? rootCause}) async =>
-      _json(await WfApi.post('$_base/tickets/$id/$action', await WfEvidence.attach({
+      _json(await WfApi.post('$_base/tickets/$id/$action', await WfEvidence.attach(_now({
         if (reasonId != null) 'reasonId': reasonId,
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
         if (text != null && text.trim().isNotEmpty) 'text': text.trim(),
         if (rootCause != null && rootCause.trim().isNotEmpty) 'rootCause': rootCause.trim(),
-      })));
+      }))));
 
   static Future<Map<String, dynamic>> assign(String id, String employeeId, {String? note}) async =>
-      _json(await WfApi.post('$_base/tickets/$id/assign', await WfEvidence.attach({
+      _json(await WfApi.post('$_base/tickets/$id/assign', await WfEvidence.attach(_now({
         'employeeId': employeeId,
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
-      })));
+      }))));
 
   /// To the team lead; [note] is required by the server.
   static Future<Map<String, dynamic>> escalate(String id, String note, {String? employeeId}) async =>
-      _json(await WfApi.post('$_base/tickets/$id/escalate', await WfEvidence.attach({
+      _json(await WfApi.post('$_base/tickets/$id/escalate', await WfEvidence.attach(_now({
         if (employeeId != null) 'employeeId': employeeId,
         'note': note.trim(),
-      })));
+      }))));
 
   /// v10.10 (HD 2, §26.6): save the ticket's custom fields { fieldId: value } (online only). A 400
   /// names the field as `custom` or `custom.<id>`.
@@ -233,6 +264,24 @@ class WfHelpDesk {
         'expired' => ('Warranty expired', 'bad'),
         _ => ('No warranty', 'none'),
       };
+
+  /// v10.10 (run 1, H2): the warranty of an asset (list item, or a ticket's / job's `asset_*`
+  /// fields with [prefix] 'asset_') read the same way everywhere: the server's warranty_state, and
+  /// when it is missing (or "none" although an end date is known) the end date decides — expired
+  /// before [today], "ends soon" within 30 days, else under warranty.
+  static (String, String) warrantyOf(Map a, {String prefix = '', DateTime? today}) =>
+      warrantyLabel(warrantyState(a['${prefix}warranty_state']?.toString(), a['${prefix}warranty_until'] ?? a['${prefix}warranty_end'], today ?? DateTime.now()));
+
+  /// Pure: see [warrantyOf].
+  static String? warrantyState(String? state, dynamic until, DateTime today) {
+    const known = {'active', 'soon', 'expired'};
+    if (known.contains(state)) return state;
+    final u = DateTime.tryParse('${until ?? ''}');
+    if (u == null) return state;
+    final t = DateTime(today.year, today.month, today.day), end = DateTime(u.year, u.month, u.day);
+    if (end.isBefore(t)) return 'expired';
+    return end.difference(t).inDays <= 30 ? 'soon' : 'active';
+  }
 
   /// A one-line name for an asset (list item or the ticket's asset_* fields).
   static String assetName(Map a, {String prefix = ''}) {
@@ -329,6 +378,9 @@ class WfHelpDesk {
     final j = Map<String, dynamic>.from(job);
     final can = Map<String, dynamic>.from((j['can'] as Map?) ?? const {});
     int n(String k) => int.tryParse('${j[k] ?? 0}') ?? 0;
+    // v10.10 (run 1, H7): the step shows in the history as "waiting to send" until the server has it
+    final ev = localEvent(step, body);
+    if (ev != null) j['events'] = [...((j['events'] as List?) ?? const []), ev];
     switch (step) {
       case 'on-the-way':
         j['status'] = 'on_the_way';
@@ -358,14 +410,70 @@ class WfHelpDesk {
     return j;
   }
 
+  /// Pure (H7): the history line of a step saved on this phone (null for a step that has none).
+  static Map<String, dynamic>? localEvent(String step, Map<String, dynamic> body) {
+    final at = body['recordedAt'];
+    return switch (step) {
+      'on-the-way' => {'to_status': 'on_the_way', 'recorded_at': at, '_queued': true},
+      'check-in' => {'to_status': 'checked_in', 'recorded_at': at, '_queued': true},
+      'check-out' => {'to_status': body['outcome'] == 'not_done' ? 'not_done' : 'done', 'recorded_at': at, '_queued': true},
+      'photos' => {'kind': 'photo', 'recorded_at': at, '_queued': true},
+      'parts' => {'kind': 'part_added', 'note': body['_productName'] ?? body['name'], 'recorded_at': at, '_queued': true},
+      'part-removed' => {'kind': 'part_removed', 'recorded_at': at, '_queued': true},
+      _ => null,
+    };
+  }
+
   static Future<FoResult> _jobStep(String jobId, String step, Map<String, dynamic> body,
       {List<(String, String, FoPhoto)> files = const [], required String label, Map<String, dynamic>? local}) async {
-    final r = await WfFieldOps.submitQueued('hd_job', '$_base/jobs/$jobId/$step', _withRecordedAt(body), files, label: label,
+    final sent = _withRecordedAt(body);
+    final r = await WfFieldOps.submitQueued('hd_job', '$_base/jobs/$jobId/$step', sent, files, label: label,
         afterQueued: await _waiting(jobId));
+    if (r.queued) await _rememberOffline(jobId, '${sent['recordedAt']}');
     // the saved copy follows (offline the next screen still knows where the job stands)
     final c = await cachedJob(jobId);
-    if (c != null && r.queued) await _saveJob(jobId, applyLocalStep(c, step, local ?? body));
+    if (c != null && r.queued) await _saveJob(jobId, applyLocalStep(c, step, {...(local ?? body), 'recordedAt': sent['recordedAt']}));
     return r;
+  }
+
+  // ── v10.10 (run 1, H3): which steps of a job were saved offline ──────────────
+  // The server's history tells an offline step only by recorded_at being well before arrival; a
+  // check-out sent 17 s after it was made had no "saved offline". The phone remembers the
+  // recordedAt of every step it kept, and the history marks the matching rows.
+
+  static String _offlineKey(String jobId) => 'wf_hd_job_offline_$jobId';
+
+  static Future<void> _rememberOffline(String jobId, String recordedAt) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final l = prefs.getStringList(_offlineKey(jobId)) ?? <String>[];
+      l.add(recordedAt);
+      await prefs.setStringList(_offlineKey(jobId), l.length > 100 ? l.sublist(l.length - 100) : l);
+    } catch (_) {}
+  }
+
+  /// The recordedAt of the steps of job [jobId] that were kept on this phone.
+  static Future<List<String>> offlineSteps(String jobId) async {
+    try {
+      return (await SharedPreferences.getInstance()).getStringList(_offlineKey(jobId)) ?? const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Pure (H3): a history row was saved offline — the server says so (flags / offline), its
+  /// recorded_at is well before its arrival, or this phone kept a step with that recorded time.
+  static bool eventSavedOffline(Map e, List<String> keptOnPhone) {
+    if (e['_queued'] == true) return false;   // still waiting: shown as such
+    if (e['offline'] == true || (e['flags'] is List && (e['flags'] as List).contains('offline'))) return true;
+    final r = e['recorded_at'], at = e['at'] ?? e['created_at'];
+    if (r != null && at != null && writtenOfflineAt({'recorded_at': r, 'created_at': at}) != null) return true;
+    final t = DateTime.tryParse('${r ?? ''}');
+    if (t == null) return false;
+    return keptOnPhone.any((k) {
+      final d = DateTime.tryParse(k);
+      return d != null && d.difference(t).inMilliseconds.abs() <= 2000;
+    });
   }
 
   static Future<FoResult> onTheWay(String jobId) =>
@@ -410,6 +518,14 @@ class WfHelpDesk {
   /// (GET /crm/products?q=); otherwise typed.
   static Future<bool> productsOn() => WfFeatures.on('crmProducts');
 
+  /// v10.10 (run 1, H6): keeps a copy of the product list while online, so parts can be picked
+  /// offline later (the list was only saved when the picker had been opened online).
+  static Future<void> warmProducts() async {
+    try {
+      if (await productsOn()) await products(null);
+    } catch (_) {}
+  }
+
   static Future<List<Map<String, dynamic>>> products(String? q) async {
     final query = _q({'q': q});
     final prefs = await SharedPreferences.getInstance();
@@ -432,8 +548,9 @@ class WfHelpDesk {
   static Future<FoResult> removePart(String jobId, String partId) async {
     final r = await WfFieldOps.submitQueued('hd_job', '$_base/jobs/$jobId/parts/$partId/remove',
         _withRecordedAt({'clientRef': WfApi.newRef()}), const [], label: 'Remove part', afterQueued: await _waiting(jobId));
+    if (r.queued) await _rememberOffline(jobId, WfApi.utcIso(DateTime.now()));
     final c = await cachedJob(jobId);
-    if (c != null) await _saveJob(jobId, applyLocalStep(c, 'part-removed', {'partId': partId}));
+    if (c != null) await _saveJob(jobId, applyLocalStep(c, 'part-removed', {'partId': partId, if (r.queued) 'recordedAt': WfApi.utcIso(DateTime.now())}));
     return r;
   }
 
@@ -530,6 +647,48 @@ class WfHelpDesk {
     return [for (final raw in mine) '${(jsonDecode(raw) as Map)['message']}'];
   }
 
+  /// Pure (v10.10 run 1, H5): when a job was finished (checked out), or null.
+  static DateTime? finishedAt(Map j) {
+    for (final k in const ['checked_out_at', 'completed_at', 'finished_at', 'done_at', 'closed_at']) {
+      final d = DateTime.tryParse('${j[k] ?? ''}');
+      if (d != null) return d.toLocal();
+    }
+    return null;
+  }
+
+  /// Pure (H5): Done / Not done list by the day the job was finished, inside [from]..[to] (local
+  /// days). A row without a finish time falls back to its planned date.
+  static List<Map<String, dynamic>> finishedIn(List<Map<String, dynamic>> rows, DateTime from, DateTime to) {
+    final a = DateTime(from.year, from.month, from.day), b = DateTime(to.year, to.month, to.day + 1);
+    bool inside(DateTime d) => !d.isBefore(a) && d.isBefore(b);
+    return [
+      for (final j in rows)
+        if (() {
+          final f = finishedAt(j);
+          if (f != null) return inside(f);
+          final p = DateTime.tryParse('${j['planned_date'] ?? ''}');
+          return p == null || inside(p);
+        }())
+          j,
+    ];
+  }
+
+  /// Pure (H9): a raw key in words — "in_progress" → "In progress", "walk_in" → "Walk in".
+  static String words(dynamic key) {
+    final s = '${key ?? ''}'.trim();
+    if (s.isEmpty) return '';
+    const known = {
+      'new': 'New', 'assigned': 'Assigned', 'in_progress': 'In progress', 'on_hold': 'On hold', 'resolved': 'Resolved',
+      'closed': 'Closed', 'cancelled': 'Cancelled', 'reopened': 'Reopened',
+      'app': 'App', 'walk_in': 'Walk-in', 'phone': 'Phone', 'email': 'E-mail', 'whatsapp': 'WhatsApp', 'web': 'Website',
+      'portal': 'Portal', 'sms': 'SMS', 'social': 'Social media',
+    };
+    final k = known[s.toLowerCase()];
+    if (k != null) return k;
+    final t = s.replaceAll('_', ' ');
+    return t[0].toUpperCase() + t.substring(1);
+  }
+
   // ── field job words (pure, unit-tested) ─────────────────────────────────────
 
   static const jobStatusLabels = {
@@ -592,7 +751,7 @@ class WfHelpDesk {
 
   // ── words the app shows ──────────────────────────────────────────────────
 
-  static String statusLabel(Map t) => '${t['status_label'] ?? t['status'] ?? ''}';
+  static String statusLabel(Map t) => '${t['status_label'] ?? words(t['status'])}';
 
   static bool can(Map t, String action) {
     final c = t['can'];

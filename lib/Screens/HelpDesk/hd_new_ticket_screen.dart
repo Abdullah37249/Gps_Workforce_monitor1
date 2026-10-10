@@ -74,9 +74,15 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
         parentId: _category(_categoryId)?['parentId']?.toString());
   }
 
+  void _clearWhenValid(String key, String v) {
+    if (_errors.containsKey(key) && v.trim().length >= 3) setState(() => _errors.remove(key));
+  }
+
   Future<void> _pickCustomer() async {
+    FocusScope.of(context).unfocus();
     final r = await Get.to<Object?>(() => const HdCustomersScreen(pick: true));
     if (!mounted) return;
+    FocusScope.of(context).unfocus();
     if (r is Map) setState(() { _customer = Map<String, dynamic>.from(r); _errors.remove('customer'); _asset = null; });
   }
 
@@ -108,7 +114,7 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
             ListTile(
               leading: const Icon(Icons.router_rounded),
               title: Text(WfHelpDesk.assetName(a)),
-              subtitle: Text(hdJoin([a['code'], WfHelpDesk.warrantyLabel(a['warranty_state']?.toString()).$1])),
+              subtitle: Text(hdJoin([a['code'], WfHelpDesk.warrantyOf(a).$1])),
               onTap: () => Navigator.pop(ctx, a),
             ),
         ]),
@@ -256,7 +262,7 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
           if (_assetsOn) ...[
             const SizedBox(height: 10),
             CrmPickField(label: 'Equipment', value: _asset == null ? '' : hdJoin([WfHelpDesk.assetName(_asset!),
-                WfHelpDesk.warrantyLabel(_asset!['warranty_state']?.toString()).$1]), onTap: _pickAsset),
+                WfHelpDesk.warrantyOf(_asset!).$1]), onTap: _pickAsset),
           ],
         ]),
         SectionCard(number: 2, title: 'Problem', children: [
@@ -276,11 +282,15 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
             ]),
             const SizedBox(height: 10),
           ],
+          // v10.10 (run 1, H10): an error goes as soon as the field is filled in
           TextField(controller: _subject, maxLength: 200, textCapitalization: TextCapitalization.sentences,
+              onChanged: (v) => _clearWhenValid('subject', v),
               decoration: fieldDecoration('Subject *').copyWith(errorText: _errors['subject'])),
           TextField(controller: _description, maxLength: 8000, minLines: 3, maxLines: 8, textCapitalization: TextCapitalization.sentences,
+              onChanged: (v) => _clearWhenValid('description', v),
+              // H18: the helper wraps instead of being cut next to the 0/8000 counter
               decoration: fieldDecoration('Description *', helper: 'What happened, since when, what the customer asks for.')
-                  .copyWith(errorText: _errors['description'])),
+                  .copyWith(errorText: _errors['description'], helperMaxLines: 3, errorMaxLines: 2)),
         ]),
         if (fields.isNotEmpty)
           SectionCard(number: 3, title: 'Details', children: [

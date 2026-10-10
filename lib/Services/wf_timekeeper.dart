@@ -113,15 +113,29 @@ class WfTimekeeper {
   }
 
   /// §27.2: a person's / request's photo (`photo_url`, a path under /api/v1, or null) on the API
-  /// host, loaded with the bearer token; else the photo route by id.
-  static String? photoUrl(Map row, {bool request = false}) {
-    final u = row['photo_url']?.toString();
-    if (u != null && u.isNotEmpty) return absoluteUrl(u, WfApi.base);
-    if (row['_unsentWager'] == true || row['id'] == null) return null;
-    return request ? '${WfApi.base}/timekeeper/wagers/requests/${row['id']}/photo'
-        : row['pending'] == true ? '${WfApi.base}/timekeeper/wagers/requests/${row['id']}/photo'
-        : '${WfApi.base}/timekeeper/people/${row['id']}/photo';
+  /// host, loaded with the bearer token. v10.10 (run 1, WF #13): `photo_url: null` means "no photo"
+  /// — no address is built then (the photo route answered 404 on every rebuild). Only a row without
+  /// the key at all (an older server) falls back to the photo route by id. An address that failed
+  /// once is not tried again in this run of the app.
+  static String? photoUrl(Map row, {bool request = false, String? apiBase}) {
+    final base = apiBase ?? WfApi.base;
+    final url = photoUrlOf(row, base, request: request);
+    return url == null || failedPhotos.contains(url) ? null : url;
   }
+
+  /// Pure: the photo address of [row] on [apiBase] (see [photoUrl]).
+  static String? photoUrlOf(Map row, String apiBase, {bool request = false}) {
+    final u = row['photo_url']?.toString();
+    if (u != null && u.trim().isNotEmpty) return absoluteUrl(u.trim(), apiBase);
+    if (row.containsKey('photo_url')) return null;   // the server says: no photo
+    if (row['_unsentWager'] == true || row['id'] == null) return null;
+    return request ? '$apiBase/timekeeper/wagers/requests/${row['id']}/photo'
+        : row['pending'] == true ? '$apiBase/timekeeper/wagers/requests/${row['id']}/photo'
+        : '$apiBase/timekeeper/people/${row['id']}/photo';
+  }
+
+  /// Photo addresses that failed to load (404 …) — shown as the initial from then on.
+  static final Set<String> failedPhotos = <String>{};
 
   /// Pure: [url] on the API host ("/api/v1/…" is not prefixed twice; full urls kept).
   static String absoluteUrl(String url, String apiBase) {
@@ -146,16 +160,56 @@ class WfTimekeeper {
   /// A GET answered 403 NOT_TIMEKEEPER: the screens are hidden (the queue is kept).
   static bool isRoleEnded(Object e) => e is WfApiError && e.code == 'NOT_TIMEKEEPER';
 
-  static Future<T> _read<T>(Future<T> Function() f) async {
+  /// [today] false (an earlier day of the crew list): a 403 NOT_TIMEKEEPER only means "not a
+  /// timekeeper on that day" (v10.10 run 1, T1 / WF #15) — the screens stay; the day is remembered
+  /// so the day chips start from the role's first day.
+  static Future<T> _read<T>(Future<T> Function() f, {bool today = true}) async {
     final prefs = await SharedPreferences.getInstance();
     try {
       final v = await f();
-      if (prefs.getBool(_kOff) ?? false) await prefs.remove(_kOff);
+      if (today && (prefs.getBool(_kOff) ?? false)) await prefs.remove(_kOff);
       return v;
     } on WfApiError catch (e) {
-      if (isRoleEnded(e)) await prefs.setBool(_kOff, true);
+      if (isRoleEnded(e) && today) await prefs.setBool(_kOff, true);
       rethrow;
     }
+  }
+
+  // ── v10.10 (run 1, T1 / WF #15): day chips only from the role's first day ──
+
+  static const String _kFirstDay = 'wf_tk_first_day';
+
+  /// The first day I am a timekeeper: home.timekeeper.since (when the server sends it), else the day
+  /// after the latest earlier day the server refused with NOT_TIMEKEEPER (remembered on the phone).
+  static Future<DateTime?> firstDay([Map? home]) async {
+    final tk = home?['timekeeper'];
+    final since = tk is Map ? DateTime.tryParse('${tk['since'] ?? tk['from'] ?? ''}') : null;
+    if (since != null) return DateTime(since.year, since.month, since.day);
+    final raw = (await SharedPreferences.getInstance()).getString(_kFirstDay);
+    final d = raw == null ? null : DateTime.tryParse(raw);
+    return d == null ? null : DateTime(d.year, d.month, d.day);
+  }
+
+  /// The server said I was not a timekeeper on [d]: the chips start the day after.
+  static Future<DateTime> notTimekeeperOn(DateTime d) async {
+    final prefs = await SharedPreferences.getInstance();
+    final next = DateTime(d.year, d.month, d.day + 1);
+    final cur = DateTime.tryParse(prefs.getString(_kFirstDay) ?? '');
+    if (cur == null || next.isAfter(cur)) {
+      await prefs.setString(_kFirstDay, day(next));
+      return next;
+    }
+    return cur;
+  }
+
+  /// Pure: the days shown as chips — today back to [maxBack] days, never before [first].
+  static List<DateTime> dayChips(DateTime today, DateTime? first, {int maxBack = 7}) {
+    final t = DateTime(today.year, today.month, today.day);
+    final f = first == null ? null : DateTime(first.year, first.month, first.day);
+    return [
+      for (var i = 0; i <= maxBack; i++)
+        if (i == 0 || f == null || !DateTime(t.year, t.month, t.day - i).isBefore(f)) DateTime(t.year, t.month, t.day - i),
+    ];
   }
 
   static String day(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
@@ -193,7 +247,8 @@ class WfTimekeeper {
     Map<String, dynamic> j;
     try {
       final qs = [if (q.isNotEmpty) 'q=${Uri.encodeQueryComponent(q)}', if (dd != null) 'day=$dd'];
-      j = await _read(() async => WfFieldOps.decode(await WfApi.get('/timekeeper/crew${qs.isEmpty ? '' : '?${qs.join('&')}'}'), module: 'Timekeeper'));
+      j = await _read(() async => WfFieldOps.decode(await WfApi.get('/timekeeper/crew${qs.isEmpty ? '' : '?${qs.join('&')}'}'), module: 'Timekeeper'),
+          today: isToday);
       if (isToday && q.isEmpty) await prefs.setString(_kCrew, jsonEncode(j));
     } on SocketException {
       final raw = prefs.getString(_kCrew);
@@ -263,6 +318,45 @@ class WfTimekeeper {
   /// Pure: who "Mark all present" marks in — people not marked yet (pending wagers too).
   static List<Map<String, dynamic>> notMarked(List<Map<String, dynamic>> rows) =>
       rows.where((r) => r['state'] == 'not_marked' && r['_waiting'] != true).toList();
+
+  /// Pure (v10.10 run 1, T4): the state shown for a row — on an earlier day a person marked in and
+  /// never marked out is "out_missing", not a green "In".
+  static String shownState(Map row, {required bool isToday}) {
+    final s = '${row['state'] ?? ''}';
+    if (!isToday && s == 'in' && row['out_at'] == null) return 'out_missing';
+    return s;
+  }
+
+  /// Pure (T3): time between in and out ("7h 30m"), '' when either is missing.
+  static String hoursText(dynamic inAt, dynamic outAt) {
+    final a = DateTime.tryParse('${inAt ?? ''}'), b = DateTime.tryParse('${outAt ?? ''}');
+    if (a == null || b == null || b.isBefore(a)) return '';
+    final m = b.difference(a).inMinutes;
+    if (m < 1) return 'under 1m';
+    final h = m ~/ 60, min = m % 60;
+    return h == 0 ? '${min}m' : min == 0 ? '${h}h' : '${h}h ${min}m';
+  }
+
+  /// Pure (T6): the crew as it looks right after marks the server accepted (or kept on the phone),
+  /// before the list is read again — no stale "Not marked" for 2–4 s.
+  static List<Map<String, dynamic>> applyMarks(List<Map<String, dynamic>> rows, List<TkMark> marks, List<TkResult> results) {
+    final ok = {for (final r in results) if (r.ok) r.clientRef: r};
+    final byId = <String, TkMark>{for (final m in marks) if (ok.containsKey(m.clientRef)) m.person.id: m};
+    return [
+      for (final r in rows)
+        if (byId['${r['id']}'] case final m?)
+          {
+            ...r,
+            'state': m.kind == 'out' ? 'out' : 'in',
+            if (m.kind == 'in') 'in_at': WfApi.utcIso(m.recordedAt),
+            if (m.kind == 'in') 'out_at': null,
+            if (m.kind == 'out') 'out_at': WfApi.utcIso(m.recordedAt),
+            if (ok[m.clientRef]!.queued) '_waiting': true,
+          }
+        else
+          r,
+    ];
+  }
 
   /// Pure: the actions allowed for a person in [state].
   static bool canMarkIn(String state) => state == 'not_marked' || state == 'out';
@@ -415,9 +509,124 @@ class WfTimekeeper {
     }
   }
 
-  static Future<FoResult> leave(Map<String, dynamic> body, String personName) =>
-      WfFieldOps.submitQueued('tk_leave', '/timekeeper/leave', body, const [], label: 'Leave for $personName');
+  static Future<FoResult> leave(Map<String, dynamic> body, String personName) async {
+    final r = await WfFieldOps.submitQueued('tk_leave', '/timekeeper/leave', body, const [], label: 'Leave for $personName');
+    await _rememberRequest(sentRequest('leave', body, personName, r));
+    return r;
+  }
 
-  static Future<FoResult> terminate(Map<String, dynamic> body, String personName) =>
-      WfFieldOps.submitQueued('tk_term', '/timekeeper/terminations', body, const [], label: 'Termination of $personName');
+  static Future<FoResult> terminate(Map<String, dynamic> body, String personName) async {
+    final r = await WfFieldOps.submitQueued('tk_term', '/timekeeper/terminations', body, const [], label: 'Termination of $personName');
+    await _rememberRequest(sentRequest('termination', body, personName, r));
+    return r;
+  }
+
+  // ── v10.10 (run 1, T5 / T8): leave and termination requests made for my crew ──
+  // The server has no list of them for the timekeeper yet; the phone keeps what it sent (90 days)
+  // so My requests and the crew rows can show them. Leave statuses are refreshed from
+  // GET /timekeeper/leave?personId= (its items carry code + status).
+
+  static const String _kSent = 'wf_tk_sent_requests';
+
+  /// Pure: the record kept for a request just sent (or kept on the phone).
+  static Map<String, dynamic> sentRequest(String kind, Map<String, dynamic> body, String personName, FoResult r, {DateTime? now}) => {
+        'kind': kind,
+        'clientRef': '${body['clientRef']}',
+        'personId': '${body['personId']}',
+        'personName': personName,
+        if (body['from'] != null) 'from': body['from'],
+        if (body['to'] != null) 'to': body['to'],
+        if (body['halfDay'] != null) 'halfDay': body['halfDay'],
+        if (body['lastWorkingDay'] != null) 'lastWorkingDay': body['lastWorkingDay'],
+        if (r.answer?['code'] != null) 'code': '${r.answer!['code']}',
+        if (r.answer?['id'] != null) 'id': '${r.answer!['id']}',
+        'status': r.queued ? 'waiting' : '${r.answer?['status'] ?? 'pending'}',
+        'at': WfApi.utcIso(now ?? DateTime.now()),
+      };
+
+  static Future<void> _rememberRequest(Map<String, dynamic> rec) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final l = _decodeList(prefs.getString(_kSent));
+      l.removeWhere((e) => e['clientRef'] == rec['clientRef']);
+      l.insert(0, rec);
+      await prefs.setString(_kSent, jsonEncode(keepRecent(l, DateTime.now())));
+    } catch (_) {}
+  }
+
+  static List<Map<String, dynamic>> _decodeList(String? raw) {
+    if (raw == null) return [];
+    try {
+      return [for (final e in jsonDecode(raw) as List) if (e is Map) Map<String, dynamic>.from(e)];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Pure: at most 200 records of the last 90 days, newest first.
+  static List<Map<String, dynamic>> keepRecent(List<Map<String, dynamic>> l, DateTime now) {
+    final cut = now.subtract(const Duration(days: 90));
+    final out = [for (final e in l) if ((DateTime.tryParse('${e['at']}') ?? now).isAfter(cut)) e];
+    out.sort((a, b) => '${b['at']}'.compareTo('${a['at']}'));
+    return out.take(200).toList();
+  }
+
+  /// The leave / termination requests sent from this phone, newest first; ones still in the queue
+  /// say "waiting"; sent ones keep the last status seen.
+  static Future<List<Map<String, dynamic>>> sentRequests() async {
+    final l = _decodeList((await SharedPreferences.getInstance()).getString(_kSent));
+    final queued = {
+      for (final q in await WfFieldOps.queuedItems())
+        if ((q['kind'] == 'tk_leave' || q['kind'] == 'tk_term') && q['body'] is Map) '${(q['body'] as Map)['clientRef']}',
+    };
+    return [for (final e in l) {...e, if (queued.contains(e['clientRef'])) 'status': 'waiting' else if (e['status'] == 'waiting') 'status': 'pending'}];
+  }
+
+  /// Reads the leave statuses of the people in [sent] (online; errors are skipped) and keeps them.
+  static Future<List<Map<String, dynamic>>> refreshLeaveStatuses(List<Map<String, dynamic>> sent) async {
+    var out = sent;
+    final people = {for (final e in sent) if (e['kind'] == 'leave' && e['status'] != 'waiting') '${e['personId']}'}.take(20);
+    for (final id in people) {
+      try {
+        final info = await leaveInfo(id);
+        if (info['_cached'] == true) continue;
+        out = mergeLeaveStatus(out, id, [for (final i in (info['items'] as List? ?? const [])) if (i is Map) i]);
+      } catch (_) {}
+    }
+    try {
+      await (await SharedPreferences.getInstance()).setString(_kSent, jsonEncode(out));
+    } catch (_) {}
+    return out;
+  }
+
+  /// Pure: [sent] with the status of person [personId]'s leave requests taken from the server's
+  /// [items] (matched by code, else client_ref, else the same dates).
+  static List<Map<String, dynamic>> mergeLeaveStatus(List<Map<String, dynamic>> sent, String personId, List<Map> items) => [
+        for (final e in sent)
+          if (e['kind'] == 'leave' && '${e['personId']}' == personId && e['status'] != 'waiting')
+            () {
+              final hit = items.cast<Map?>().firstWhere(
+                  (i) => (e['code'] != null && '${i!['code']}' == '${e['code']}') ||
+                      (i!['client_ref'] != null && '${i['client_ref']}' == '${e['clientRef']}') ||
+                      (e['code'] == null && '${i['from']}'.startsWith('${e['from']}') && '${i['to']}'.startsWith('${e['to']}')),
+                  orElse: () => null);
+              return hit == null ? e : {...e, 'status': '${hit['status'] ?? e['status']}', if (hit['code'] != null) 'code': '${hit['code']}',
+                if ('${hit['decision_note'] ?? ''}'.isNotEmpty) 'note': '${hit['decision_note']}'};
+            }()
+          else
+            e,
+      ];
+
+  /// Pure (T8): the open request shown on a crew row: 'leave' (a pending leave that has not ended
+  /// before [today]), 'termination' (pending), or null.
+  static String? openRequestFor(List<Map<String, dynamic>> sent, String personId, DateTime today) {
+    final t = day(today);
+    bool open(Map e) => e['status'] == 'pending' || e['status'] == 'waiting';
+    for (final e in sent) {
+      if ('${e['personId']}' != personId || !open(e)) continue;
+      if (e['kind'] == 'termination') return 'termination';
+      if (e['kind'] == 'leave' && '${e['to'] ?? e['from'] ?? t}'.compareTo(t) >= 0) return 'leave';
+    }
+    return null;
+  }
 }

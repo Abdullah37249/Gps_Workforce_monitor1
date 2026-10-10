@@ -88,7 +88,8 @@ class _HdHubScreenState extends State<HdHubScreen> {
         else ...[
           StatStrip(items: [
             StatItem('${_n('mine_open')}', 'My open'),
-            StatItem('${_n('mine_new')}', 'New', color: _n('mine_new') > 0 ? AppColors.warning : null),
+            // v10.10 (run 1, H13): mine_new counts new AND assigned tickets nobody has started yet
+            StatItem('${_n('mine_new')}', 'Not started', color: _n('mine_new') > 0 ? AppColors.warning : null),
             StatItem('${_n('queue')}', 'Queue'),
           ]),
           if (h['_cached'] == true)
@@ -106,7 +107,7 @@ class _HdHubScreenState extends State<HdHubScreen> {
             crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.15,
             children: [
               _HubCard(icon: Icons.support_agent_rounded, title: 'My tickets',
-                  caption: '${_n('mine_new')} new · ${_n('mine_in_progress')} in progress · ${_n('mine_on_hold')} on hold',
+                  caption: '${_n('mine_new')} not started · ${_n('mine_in_progress')} in progress · ${_n('mine_on_hold')} on hold',
                   badge: _n('mine_open'), warn: _n('mine_new') > 0, onTap: () => _open(const HdTicketsScreen())),
               _HubCard(icon: Icons.groups_rounded, title: 'Team queue', caption: 'Not taken yet',
                   badge: _n('queue'), warn: _n('queue') > 0, onTap: () => _open(const HdTicketsScreen(initialTab: 1))),

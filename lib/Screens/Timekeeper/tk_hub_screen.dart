@@ -78,11 +78,11 @@ class _TkHubScreenState extends State<TkHubScreen> {
             _count('In', c['in'], AppColors.success),
             _count('Out', c['out'], AppColors.textSecondary),
             _count('On leave', c['onLeave'], AppColors.info),
-            _count('Requests', c['pendingRequests'], AppColors.textSecondary),
+            _count('Wager requests', c['pendingRequests'], AppColors.textSecondary),   // run 1 T5: only wager requests
           ])),
           _tile(Icons.groups_rounded, 'My crew', 'Mark in and out, leave, termination', () => _open(const TkCrewScreen())),
           _tile(Icons.person_add_alt_1_rounded, 'Add wager', 'Waits for HR approval', () => _open(const TkWagerFormScreen())),
-          _tile(Icons.assignment_rounded, 'My requests', 'New wagers you asked for', () => _open(const TkRequestsScreen())),
+          _tile(Icons.assignment_rounded, 'My requests', 'New wagers, leave and termination you asked for', () => _open(const TkRequestsScreen())),
           if (sites.isNotEmpty)
             SectionCard(title: 'My sites', children: [
               for (final s in sites) if (s is Map)
