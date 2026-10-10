@@ -41,6 +41,11 @@ class WfVisitActions {
 
   static bool _syncing = false;
 
+  /// v10.11 (run 1 SC8): the server's code when the last result was refused for good
+  /// (409 VISIT_NOT_YET / VISIT_DAY_PASSED / VISIT_CANCELLED …), '' otherwise — for the screen's
+  /// message. Those 409s are not hold codes (WfApi.isHold), so the action leaves the queue.
+  static String lastRefusedCode = '';
+
   /// [type] 'start' | 'complete'. [result] for complete: {outcome, reason, notes, photos: [base64 …]}.
   /// Returns true when everything of this action reached the server now.
   static Future<bool> record({
@@ -52,6 +57,7 @@ class WfVisitActions {
     double? lng,
   }) async {
     final id = WfApi.newRef();
+    lastRefusedCode = '';
     final photos = <String>[];
     var i = 0;
     for (final b64 in (result?['photos'] as List? ?? const [])) {
@@ -132,6 +138,7 @@ class WfVisitActions {
       if (r.statusCode >= 400) {
         await WfRefused.add(stream: 'Visits', what: type == 'VISIT_START' ? 'Visit start' : 'Visit done',
             status: r.statusCode, code: WfApi.codeOf(r.body), message: WfApi.messageOf(r.body), at: at);
+        lastRefusedCode = WfApi.codeOf(r.body);
         return false;
       }
       if (a['type'] == 'start') return true;
@@ -171,6 +178,7 @@ class WfVisitActions {
     } on WfApiError catch (e) {
       if (_later(e.status, e.code)) return null;
       await WfRefused.add(stream: 'Visits', what: 'Visit result', status: e.status, code: e.code, message: e.message, at: at);
+      lastRefusedCode = e.code;
       return false;
     }
   }

@@ -9,6 +9,7 @@
 //   • requests()           GET  /timekeeper/wagers/requests
 //   • leaveInfo / leave()  GET / POST /timekeeper/leave
 //   • terminate()          POST /timekeeper/terminations
+//   • crewRequests(kind)   GET  /timekeeper/requests?kind=leave|termination&status=   (v10.11)
 //
 // Writes go through the Field Operations queue (clientRef + recordedAt, camera photos first as
 // POST /files kind tk_photo): sent now, or kept on the phone and sent later in order. Marks kept on
@@ -213,6 +214,32 @@ class WfTimekeeper {
   }
 
   static String day(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+
+  /// Pure (v10.11 (run 1 T1)): home.timekeeper.crewDays — the last 7 days I was a timekeeper,
+  /// newest first, as dates. null when the server does not send the field (older server).
+  static List<DateTime>? crewDays(Map? home) {
+    final tk = home?['timekeeper'];
+    final raw = tk is Map ? tk['crewDays'] : null;
+    if (raw is! List) return null;
+    final out = <DateTime>[];
+    for (final e in raw) {
+      final d = DateTime.tryParse('$e');
+      if (d == null) continue;
+      final dd = DateTime(d.year, d.month, d.day);
+      if (!out.contains(dd)) out.add(dd);
+    }
+    out.sort((a, b) => b.compareTo(a));
+    return out;
+  }
+
+  /// Pure (v10.11 (run 1 T1)): the day chips — only the server's crewDays when it sends them
+  /// (none after [today]), else [dayChips] from the role's first day.
+  static List<DateTime> crewDayChips(DateTime today, DateTime? first, List<DateTime>? crewDays) {
+    final t = DateTime(today.year, today.month, today.day);
+    if (crewDays == null || crewDays.isEmpty) return dayChips(today, first);
+    final l = crewDays.where((d) => !d.isAfter(t)).toList();
+    return l.isEmpty ? dayChips(today, first) : l;
+  }
 
   // ── reads ────────────────────────────────────────────────────────────────
 
@@ -519,6 +546,32 @@ class WfTimekeeper {
     final r = await WfFieldOps.submitQueued('tk_term', '/timekeeper/terminations', body, const [], label: 'Termination of $personName');
     await _rememberRequest(sentRequest('termination', body, personName, r));
     return r;
+  }
+
+  // ── v10.11 (run 1 T5/T8): the server's list of the leave / termination requests I raised ──
+
+  /// GET /timekeeper/requests?kind=leave|termination&status= → {kind, counts, items}. Leave items:
+  /// id, code, client_ref, person_id/code/name, type, from, to, day_part, days, reason, status
+  /// pending|approved|rejected|cancelled, decided_at, decided_by_label, decision_note, cancelled_at,
+  /// cancel_reason, created_at. Termination items: the person fields, last_working_day, reason,
+  /// status pending|confirmed|rejected, the decision fields, recorded_at, created_at.
+  static Future<Map<String, dynamic>> crewRequests(String kind, {String? status}) async => _read(() async =>
+      WfFieldOps.decode(await WfApi.get('/timekeeper/requests?kind=$kind${status == null ? '' : '&status=$status'}'), module: 'Timekeeper'));
+
+  /// Pure (v10.11 (run 1 T5)): the status chips of [kind] — (status, label).
+  static List<(String, String)> requestStatuses(String kind) => kind == 'termination'
+      ? const [('pending', 'Pending'), ('confirmed', 'Confirmed'), ('rejected', 'Rejected')]
+      : const [('pending', 'Pending'), ('approved', 'Approved'), ('rejected', 'Rejected'), ('cancelled', 'Cancelled')];
+
+  /// Pure (v10.11 (run 1 T5)): requests of [kind] still in the phone's queue ("waiting") and not in
+  /// [server] yet (matched by client_ref / code).
+  static List<Map<String, dynamic>> unlistedSent(List<Map<String, dynamic>> sent, List<Map<String, dynamic>> server, String kind) {
+    final refs = {for (final s in server) '${s['client_ref']}'};
+    final codes = {for (final s in server) if (s['code'] != null) '${s['code']}'};
+    return [
+      for (final e in sent)
+        if (e['kind'] == kind && e['status'] == 'waiting' && !refs.contains('${e['clientRef']}') && !(e['code'] != null && codes.contains('${e['code']}'))) e
+    ];
   }
 
   // ── v10.10 (run 1, T5 / T8): leave and termination requests made for my crew ──

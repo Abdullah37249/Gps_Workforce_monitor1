@@ -79,6 +79,7 @@ class _TaskScreenState extends State<TaskScreen> {
   bool _following = false;   // v9: watching=true
   bool _blocked = false;     // v9: blocked=true
   bool _topLevel = false;    // v9: topLevel=true
+  bool _doneWeek = false;    // v10.11 (run 1 TK4): Done tab kept to done=week (the "Done this week" tile)
   bool _loading = true;
   Object? _error;
   Map<String, dynamic>? _summary;
@@ -105,10 +106,11 @@ class _TaskScreenState extends State<TaskScreen> {
       final (status, due) = switch (_tab) {
         1 => ('open', 'overdue'),
         2 => ('open', 'today'),
-        3 => ('done', null),
+        3 => ('done', null),   // done=week added below when _doneWeek
         _ => ('board', null),
       };
-      Future<List<Map<String, dynamic>>> list(String status, String? due) => WfTasks.list(status: status, due: due, mine: _mine,
+      Future<List<Map<String, dynamic>>> list(String status, String? due) => WfTasks.list(status: status, due: due,
+          done: status == 'done' && _doneWeek ? 'week' : null, mine: _mine,
           projectId: widget.projectId, watching: _following, blocked: _blocked, topLevel: _topLevel);
       final results = await Future.wait([
         // "Done this week" still comes from the summary; a failure there leaves only that tile empty
@@ -252,14 +254,42 @@ class _TaskScreenState extends State<TaskScreen> {
       children: disabled
           ? [const AppEmptyState(icon: Icons.lock_outline_rounded, title: 'Not part of your plan', message: 'Task Manager is not enabled for your company.')]
           : [
-              StatStrip(items: [
-                StatItem('${board?.open ?? '–'}', 'Open'),
-                StatItem('${board?.overdue ?? '–'}', 'Overdue', color: AppColors.error),
-                StatItem('${board?.dueToday ?? '–'}', 'Due today', color: AppColors.warning),
-                StatItem('${tiles['done_week'] ?? '–'}', 'Done this week', color: AppColors.success),
+              // v10.11 (run 1 TK4): tapping "Done this week" opens the Done list with done=week,
+              // the same set the server counts for tiles.done_week
+              Stack(children: [
+                StatStrip(items: [
+                  StatItem('${board?.open ?? '–'}', 'Open'),
+                  StatItem('${board?.overdue ?? '–'}', 'Overdue', color: AppColors.error),
+                  StatItem('${board?.dueToday ?? '–'}', 'Due today', color: AppColors.warning),
+                  StatItem('${tiles['done_week'] ?? '–'}', 'Done this week', color: AppColors.success),
+                ]),
+                Positioned.fill(
+                  child: Row(children: [
+                    const Spacer(flex: 3),
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        label: 'Show tasks done this week',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(AppUi.rCard),
+                          onTap: () {
+                            setState(() {
+                              _tab = 3;
+                              _doneWeek = true;
+                            });
+                            _load();
+                          },
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
               ]),
               AppFilterChips(labels: _tabs, index: _tab, onChanged: (i) {
-                setState(() => _tab = i);
+                setState(() {
+                  _tab = i;
+                  _doneWeek = false;   // v10.11 (run 1 TK4): a tab tap shows the whole list again
+                });
                 _load();
               }),
               // v10.10 (run 1, TK2): the chips wrap to a second line instead of "Main tasks only"
@@ -269,6 +299,7 @@ class _TaskScreenState extends State<TaskScreen> {
                 _chip('Following', _following, (v) => _following = v),
                 _chip('Blocked', _blocked, (v) => _blocked = v),
                 _chip('Main tasks only', _topLevel, (v) => _topLevel = v),
+                if (_tab == 3) _chip('This week', _doneWeek, (v) => _doneWeek = v),   // v10.11 (run 1 TK4)
               ]),
               if (_error != null)
                 AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)

@@ -189,6 +189,17 @@ class WfFieldOps {
   static Future<Map<String, dynamic>> visits(DateTime from, DateTime to) async =>
       _json(await WfApi.get('/field-ops/visits${_q({'from': day(from), 'to': day(to)})}'));
 
+  /// v10.11 (run 1 F7): one visit of mine — the visit's fields, flagLabels,
+  /// photos[{fileId, url, reused}] (url needs the bearer header), delivery (null or {…totals,
+  /// lines[…]}; totals null when prices are hidden) and orders[{id, code, status, total, created_at}].
+  /// Another employee's visit / an unknown id: 404 (WfApiError).
+  static Future<Map<String, dynamic>> visit(String id) async =>
+      _json(await WfApi.get('/field-ops/visits/${Uri.encodeComponent(id)}'));
+
+  /// Pure: a visit photo's url as an absolute address on our server ([base] = WfApi.base).
+  static String photoUrl(String url, String base) =>
+      url.startsWith('http://') || url.startsWith('https://') ? url : '$base${url.startsWith('/') ? '' : '/'}$url';
+
   /// v10.1 (D-99): {date, off, shops:[{shop_id, code, name, latitude, longitude, radius_m, area_name,
   ///  beat_code, beat_name, position, visited, visitedAt}], planned, visited, coverage, unplanned}.
   /// The last answer for today is kept for offline use.

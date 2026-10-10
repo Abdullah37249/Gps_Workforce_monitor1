@@ -354,12 +354,21 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
     }
   }
 
+  /// v10.11 (run 1 T1): crewDays can skip days, so the label is from the date, not the position.
+  static String _chipLabel(DateTime d, DateTime today) {
+    final ds = WfTimekeeper.day(d);
+    if (ds == WfTimekeeper.day(today)) return 'Today';
+    if (ds == WfTimekeeper.day(DateTime(today.year, today.month, today.day - 1))) return 'Yesterday';
+    return foDay(d);
+  }
+
   @override
   Widget build(BuildContext context) {
     final rows = WfTimekeeper.items(_crew ?? const {});
     final notMarked = WfTimekeeper.notMarked(rows).length;
     final today = DateTime.now();
-    final chips = WfTimekeeper.dayChips(today, _first);
+    // v10.11 (run 1 T1): only the days I was a timekeeper (home.timekeeper.crewDays) when sent
+    final chips = WfTimekeeper.crewDayChips(today, _first, WfTimekeeper.crewDays(_home));
     final searching = _search.text.trim().isNotEmpty;
     final beforeRole = _crew == null && _error != null && WfTimekeeper.isRoleEnded(_error!) && !_isToday;
     return BannerScaffold(
@@ -373,11 +382,11 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
         SizedBox(
           height: 40,
           child: ListView(scrollDirection: Axis.horizontal, children: [
-            for (final (i, d) in chips.indexed)
+            for (final d in chips)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: ChoiceChip(
-                  label: Text(i == 0 ? 'Today' : i == 1 ? 'Yesterday' : foDay(d)),
+                  label: Text(_chipLabel(d, today)),
                   selected: WfTimekeeper.day(_day) == WfTimekeeper.day(d),
                   onSelected: (_) { setState(() { _day = d; _crew = null; _error = null; }); _load(); },
                 ),

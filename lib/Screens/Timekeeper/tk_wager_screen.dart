@@ -333,11 +333,10 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
 
   Future<void> _load() async {
     await WfFieldOps.syncQueue();
-    WfTimekeeper.sentRequests().then((l) async {
-      if (mounted) setState(() => _sent = l);
-      final fresh = await WfTimekeeper.refreshLeaveStatuses(l);
-      if (mounted) setState(() => _sent = fresh);
-    });
+    // v10.11 (run 1 T5/T8): the server lists leave / termination now; the phone's copy only adds
+    // what is still waiting to send (and stands in when the list cannot be read)
+    WfTimekeeper.sentRequests().then((l) { if (mounted) setState(() => _sent = l); });
+    _loadCrewRequests();
     final q = await WfFieldOps.queuedItems();
     final local = [for (final i in q) if (i['kind'] == 'tk_wager') Map<String, dynamic>.from(i['body'] as Map)];
     try {
@@ -412,38 +411,123 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
     );
   }
 
-  /// T5: leave and termination requests sent from this phone for my crew (the server has no list
-  /// for the timekeeper yet; leave statuses are read per person).
-  List<Widget> _crewRequests() {
-    final l = _sent;
-    if (l == null) return const [Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))];
-    if (l.isEmpty) {
-      return const [AppEmptyState(icon: Icons.assignment_rounded, title: 'No requests',
-          message: 'Leave and termination requests you send for your crew show here.')];
+  // ── v10.11 (run 1 T5/T8): leave and termination from GET /timekeeper/requests ──
+
+  String _reqKind = 'leave';            // leave | termination
+  String? _reqStatus;                   // null = all
+  final Map<String, Map<String, dynamic>> _reqData = {};
+  final Map<String, Object> _reqError = {};
+
+  Future<void> _loadCrewRequests() async {
+    final kind = _reqKind;
+    try {
+      final r = await WfTimekeeper.crewRequests(kind);
+      if (mounted) setState(() { _reqData[kind] = r; _reqError.remove(kind); });
+    } catch (e) {
+      if (mounted) setState(() => _reqError[kind] = e);
     }
+  }
+
+  String _personLine(Map r) => [r['person_name'] ?? r['personName'], r['person_code']]
+      .where((e) => e != null && '$e'.trim().isNotEmpty).join(' · ');
+
+  /// T5: the leave and termination requests I raised for my crew — the server's list with counts
+  /// and decisions; ones still on this phone are shown on top as "Waiting to send". Without the
+  /// server's list (offline, older server) the copy kept on the phone is shown as before.
+  List<Widget> _crewRequests() {
+    final kind = _reqKind;
+    final data = _reqData[kind], err = _reqError[kind];
+    final items = [for (final e in (data?['items'] as List? ?? const [])) if (e is Map) Map<String, dynamic>.from(e)];
+    final c = data?['counts'] is Map ? data!['counts'] as Map : const {};
+    final shown = _reqStatus == null ? items : items.where((i) => i['status'] == _reqStatus).toList();
+    final waiting = WfTimekeeper.unlistedSent(_sent ?? const [], items, kind);
+    final total = c['total'] ?? c['all'] ?? items.length;
     return [
-      for (final r in l)
-        AppCard(child: Row(children: [
-          Icon(r['kind'] == 'termination' ? Icons.person_off_rounded : Icons.beach_access_rounded, color: AppColors.tealLight),
-          const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${r['personName'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
-            Text([
-              r['kind'] == 'termination' ? 'Termination' : 'Leave',
-              if (r['code'] != null) r['code'],
-              if (r['kind'] == 'termination' && r['lastWorkingDay'] != null) 'last day ${niceDate(r['lastWorkingDay'])}',
-              if (r['kind'] == 'leave' && r['from'] != null)
-                r['to'] == null || r['to'] == r['from'] ? niceDate(r['from']) : '${niceDate(r['from'])} – ${niceDate(r['to'])}',
-            ].join(' · '), style: AppUi.caption),
-            Text('Sent ${niceDate(r['at'], withTime: true)}', style: AppUi.caption),
-            if ('${r['note'] ?? ''}'.isNotEmpty) Text('HR: ${r['note']}', style: AppUi.caption),
-          ])),
-          r['status'] == 'waiting'
-              ? const StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded)
-              : stateChip('${r['status']}'),
+      AppTabs(labels: const ['Leave', 'Termination'], index: kind == 'leave' ? 0 : 1, onChanged: (i) {
+        setState(() { _reqKind = i == 0 ? 'leave' : 'termination'; _reqStatus = null; });
+        _loadCrewRequests();
+      }),
+      const SizedBox(height: 10),
+      if (data != null)
+        SizedBox(height: 40, child: ListView(scrollDirection: Axis.horizontal, children: [
+          Padding(padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(label: Text('All $total'), selected: _reqStatus == null, onSelected: (_) => setState(() => _reqStatus = null))),
+          for (final s in WfTimekeeper.requestStatuses(kind))
+            Padding(padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(label: Text('${s.$2} ${c[s.$1] ?? 0}'), selected: _reqStatus == s.$1, onSelected: (_) => setState(() => _reqStatus = s.$1))),
         ])),
+      if (_reqStatus == null || _reqStatus == 'pending')
+        for (final w in waiting) _sentCard(w),
+      if (data == null && err == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+      if (data == null && err != null) ...[
+        AppInfoBanner(icon: Icons.cloud_off_rounded, message: 'Could not load the list: ${errorText(err)}', tone: InfoTone.warning),
+        for (final r in (_sent ?? const <Map<String, dynamic>>[]))
+          if (r['kind'] == kind && r['status'] != 'waiting') _sentCard(r),
+      ],
+      if (data != null && shown.isEmpty && waiting.isEmpty)
+        AppEmptyState(icon: Icons.assignment_rounded, title: 'No requests',
+            message: kind == 'leave' ? 'Leave you ask for your crew shows here.' : 'Terminations you send for your crew show here.'),
+      for (final r in shown) _serverCard(r, kind),
     ];
   }
+
+  Widget _serverCard(Map r, String kind) {
+    final status = '${r['status'] ?? ''}';
+    final part = '${r['day_part'] ?? ''}';
+    final days = r['days'];
+    return AppCard(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(kind == 'termination' ? Icons.person_off_rounded : Icons.beach_access_rounded, color: AppColors.tealLight),
+      const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(_personLine(r), style: AppUi.title.copyWith(fontSize: 15)),
+        Text([
+          r['code'],
+          if (kind == 'leave' && r['type'] != null) r['type'],
+          if (kind == 'leave' && r['from'] != null)
+            r['to'] == null || '${r['to']}'.startsWith('${r['from']}') ? niceDate(r['from']) : '${niceDate(r['from'])} – ${niceDate(r['to'])}',
+          if (kind == 'leave' && (part == 'first' || part == 'second')) '$part half',
+          if (kind == 'leave' && days != null) '$days ${days == 1 ? 'day' : 'days'}',
+          if (kind == 'termination' && r['last_working_day'] != null) 'last day ${niceDate(r['last_working_day'])}',
+        ].where((e) => e != null && '$e'.trim().isNotEmpty).join(' · '), style: AppUi.caption),
+        if ('${r['reason'] ?? ''}'.isNotEmpty) Text('Reason: ${r['reason']}', style: AppUi.caption),
+        Text('Sent ${niceDate(r['recorded_at'] ?? r['created_at'], withTime: true)}', style: AppUi.caption),
+        if (r['decided_at'] != null)
+          Text('Decided ${niceDate(r['decided_at'], withTime: true)}${r['decided_by_label'] == null ? '' : ' by ${r['decided_by_label']}'}',
+              style: AppUi.caption),
+        if ('${r['decision_note'] ?? ''}'.isNotEmpty)
+          Text('Note from the office: ${r['decision_note']}',
+              style: AppUi.caption.copyWith(color: status == 'rejected' ? AppColors.error : null)),
+        if (status == 'cancelled')
+          Text('Cancelled${r['cancelled_at'] == null ? '' : ' ${niceDate(r['cancelled_at'], withTime: true)}'}'
+              '${'${r['cancel_reason'] ?? ''}'.isEmpty ? '' : ': ${r['cancel_reason']}'}', style: AppUi.caption),
+      ])),
+      // a confirmed termination looks like an approval ("Confirmed", not the raw word)
+      status == 'confirmed'
+          ? StatusChip(label: 'Confirmed', tone: toneOfState('approved'), icon: iconOfState('approved'))
+          : stateChip(status),
+    ]));
+  }
+
+  /// A request kept on this phone (still waiting to send, or the offline copy).
+  Widget _sentCard(Map r) => AppCard(child: Row(children: [
+        Icon(r['kind'] == 'termination' ? Icons.person_off_rounded : Icons.beach_access_rounded, color: AppColors.tealLight),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${r['personName'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
+          Text([
+            r['kind'] == 'termination' ? 'Termination' : 'Leave',
+            if (r['code'] != null) r['code'],
+            if (r['kind'] == 'termination' && r['lastWorkingDay'] != null) 'last day ${niceDate(r['lastWorkingDay'])}',
+            if (r['kind'] == 'leave' && r['from'] != null)
+              r['to'] == null || r['to'] == r['from'] ? niceDate(r['from']) : '${niceDate(r['from'])} – ${niceDate(r['to'])}',
+          ].join(' · '), style: AppUi.caption),
+          Text('Sent ${niceDate(r['at'], withTime: true)}', style: AppUi.caption),
+          if ('${r['note'] ?? ''}'.isNotEmpty) Text('Note from the office: ${r['note']}', style: AppUi.caption),
+        ])),
+        r['status'] == 'waiting'
+            ? const StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded)
+            : stateChip('${r['status']}'),
+      ]));
 }
 
 /// Pure (v10.10 run 1, T10): why the rate cannot be sent (null = fine). Empty → "Enter the …";

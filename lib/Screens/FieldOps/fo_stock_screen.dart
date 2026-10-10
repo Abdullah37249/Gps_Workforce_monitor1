@@ -88,6 +88,13 @@ class _FoStockScreenState extends State<FoStockScreen> {
         if (u.isNotEmpty) return u;
       }
     }
+    // v10.11 (run 1 F3): a product at 0 has no balance row — its packs from the position row
+    for (final r in _stock == null ? const <Map<String, dynamic>>[] : WfFoStock.position(_stock!)) {
+      if (WfFoStock.productId(r) == productId) {
+        final u = WfFoStock.unitsOfBalance(r);
+        if (u.isNotEmpty) return u;
+      }
+    }
     return _units[productId] ?? const [];
   }
 
@@ -200,8 +207,10 @@ class _FoStockScreenState extends State<FoStockScreen> {
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(WfFoStock.productName(p), style: AppUi.title),
+          // v10.11 (run 1 F3): the day table is built from `position` (never from `balances`, which
+          // leaves out a product at 0) — opening, issued, delivered and closing always show
           for (final (k, label) in keys)
-            if (p.containsKey(k)) InfoRow(label, v(k)),
+            if (p.containsKey(k) || const {'opening', 'issued', 'delivered', 'closing'}.contains(k)) InfoRow(label, v(k)),
         ]),
       ),
     );

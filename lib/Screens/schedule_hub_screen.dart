@@ -595,7 +595,10 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         final success = await WfVisitActions.record(
             type: 'start', visitId: scheduleNo, name: name, lat: pos.latitude, lng: pos.longitude);
 
-        if (success) {
+        // v10.11 (run 1 SC8): refused for good (dropped from the queue) — say why, keep the status
+        if (WfVisitActions.lastRefusedCode.isNotEmpty) {
+          _showVisitRefused(name, WfVisitActions.lastRefusedCode);
+        } else if (success) {
           _showStatusSnackBar(
             title: 'Started Successfully',
             subtitle: 'You have checked in at "$name" at ${DateFormat('h:mm a').format(DateTime.now())}.',
@@ -674,7 +677,13 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     // v7: the employee gives the visit's result (done / not done / rescheduled,
     // reason, notes, photos); it goes to our server with the completion.
     if (!mounted) return;
-    final result = await showVisitResultSheet(context, name);
+    // v10.11 (run 1 SC8): a past visit is reported not done / rescheduled; Done only on its day
+    final rel = visitDayRelation(_getRawScheduleDate(loc), DateTime.now());
+    if (rel > 0) {
+      _showVisitRefused(name, 'VISIT_NOT_YET');
+      return;
+    }
+    final result = await showVisitResultSheet(context, name, allowDone: rel == 0);
     if (result == null) return;
 
     final action = <String, dynamic>{...result};
@@ -691,6 +700,12 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     final success = await WfVisitActions.record(
         type: 'complete', visitId: scheduleNo, name: name, result: result, lat: cLat, lng: cLng);
 
+    // v10.11 (run 1 SC8): 409 VISIT_NOT_YET / VISIT_DAY_PASSED / VISIT_CANCELLED are final
+    if (WfVisitActions.lastRefusedCode.isNotEmpty) {
+      _showVisitRefused(name, WfVisitActions.lastRefusedCode);
+      await _fetchLocationStatuses();
+      return;
+    }
     if (success) {
       _showStatusSnackBar(
         title: 'Completed Successfully',
@@ -719,6 +734,17 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
       }
       debugPrint('💾 [COMPLETE] Saved offline: $scheduleNo');
     }
+  }
+
+  /// v10.11 (run 1 SC8): the server refused the visit action for good — in plain words.
+  void _showVisitRefused(String name, String code) {
+    _showStatusSnackBar(
+      title: 'Not saved',
+      subtitle: visitRefusalText(code) ?? 'The server did not accept this for "$name" ($code).',
+      icon: Icons.event_busy_rounded,
+      color: AppColors.error,
+      duration: const Duration(seconds: 5),
+    );
   }
 
   void _updateLocationStatus(Map<String, dynamic> loc, String newStatus) {
@@ -1056,8 +1082,12 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
           final isCompleted = status.toLowerCase() == 'completed';
           final isApproved = status.toLowerCase() == 'approved';
 
-          final showStart = !isStarted && !isCompleted && !isApproved;
-          final showComplete = isStarted && !isCompleted && !isApproved;
+          // v10.11 (run 1 SC8): Start / Done only on the visit's day; a past visit not yet
+          // reported can still be given a result (Not done / Rescheduled only); a future day: nothing
+          final dayRel = visitDayRelation(_getRawScheduleDate(loc), DateTime.now());
+          final reported = isCompleted || isApproved || kVisitOutcomes.values.contains(status) || status.toLowerCase() == 'cancelled';
+          final showStart = dayRel == 0 && !isStarted && !reported;
+          final showComplete = !reported && (dayRel == 0 ? isStarted : dayRel < 0);
 
           // Approved timeline rail: status node + connector beside each site card
           final Color nodeColor = isCompleted

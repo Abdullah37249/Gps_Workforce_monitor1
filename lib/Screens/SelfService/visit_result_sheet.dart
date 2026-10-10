@@ -18,27 +18,46 @@ import 'self_service_ui.dart';
 
 const Map<String, String> kVisitOutcomes = {'done': 'Done', 'not_done': 'Not done', 'rescheduled': 'Rescheduled'};
 
+/// v10.11 (run 1 SC8): where a visit's day is against today — -1 past, 0 today, 1 future
+/// (null day = today: the server decides).
+int visitDayRelation(DateTime? day, DateTime now) {
+  if (day == null) return 0;
+  final d = DateTime(day.year, day.month, day.day), t = DateTime(now.year, now.month, now.day);
+  return d.isBefore(t) ? -1 : d.isAfter(t) ? 1 : 0;
+}
+
+/// v10.11 (run 1 SC8): POST /visits/:id/result 'done' is taken only on the visit's day. The
+/// server's 409 codes in plain words (null for any other code).
+String? visitRefusalText(String code) => switch (code) {
+      'VISIT_NOT_YET' => 'This visit is for a later day. You can mark it done only on its day.',
+      'VISIT_DAY_PASSED' => "This visit's day has passed, so it can't be marked done. Report it as not done or rescheduled.",
+      'VISIT_CANCELLED' => 'This visit was cancelled by your office.',
+      _ => null,
+    };
+
 /// Returns {outcome, reason, notes, photos: [base64 JPEG…]} or null when cancelled.
-Future<Map<String, dynamic>?> showVisitResultSheet(BuildContext context, String placeName) {
+/// v10.11 (run 1 SC8): [allowDone] false (a past visit) offers only Not done / Rescheduled.
+Future<Map<String, dynamic>?> showVisitResultSheet(BuildContext context, String placeName, {bool allowDone = true}) {
   return showModalBottomSheet<Map<String, dynamic>>(
     context: context,
     isScrollControlled: true,
     builder: (c) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(c).viewInsets.bottom),
-      child: _VisitResultForm(placeName: placeName),
+      child: _VisitResultForm(placeName: placeName, allowDone: allowDone),
     ),
   );
 }
 
 class _VisitResultForm extends StatefulWidget {
   final String placeName;
-  const _VisitResultForm({required this.placeName});
+  final bool allowDone;
+  const _VisitResultForm({required this.placeName, this.allowDone = true});
   @override
   State<_VisitResultForm> createState() => _VisitResultFormState();
 }
 
 class _VisitResultFormState extends State<_VisitResultForm> {
-  String _outcome = 'done';
+  late String _outcome = widget.allowDone ? 'done' : 'not_done';
   final _reason = TextEditingController();
   final _notes = TextEditingController();
   final List<String> _photos = [];   // base64 JPEG (kept with the queued action when offline)
@@ -81,7 +100,7 @@ class _VisitResultFormState extends State<_VisitResultForm> {
             Text(widget.placeName, style: AppUi.caption),
             const SizedBox(height: 12),
             SegmentedButton<String>(
-              segments: [for (final e in kVisitOutcomes.entries) ButtonSegment(value: e.key, label: Text(e.value))],
+              segments: [for (final e in kVisitOutcomes.entries) if (widget.allowDone || e.key != 'done') ButtonSegment(value: e.key, label: Text(e.value))],
               selected: {_outcome},
               onSelectionChanged: (s) => setState(() { _outcome = s.first; _error = null; }),
             ),

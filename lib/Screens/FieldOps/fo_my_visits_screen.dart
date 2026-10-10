@@ -7,7 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_auth.dart';
 import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_fo_stock.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_shop_detail_screen.dart';
@@ -103,25 +106,71 @@ class _FoMyVisitsScreenState extends State<FoMyVisitsScreen> {
   }
 }
 
-/// One visit (test run 1 F7): what the visit list knows about it — time, distance, purpose,
-/// remarks, flags, delivery / order — and the shop. The photos stay with the office: the server
-/// has no visit-photo route for the phone yet.
-class FoVisitDetailScreen extends StatelessWidget {
+/// One visit (test run 1 F7). v10.11 (run 1 F7): loaded from GET /field-ops/visits/:id — the
+/// visit's fields and flags, its photos (each fetched with the bearer header), the delivery
+/// lines and the orders. The list row shows until the answer comes (and stays when offline);
+/// prices are left out when the server hides them (null). 404 → "Visit not found".
+class FoVisitDetailScreen extends StatefulWidget {
   final Map<String, dynamic> visit;
   const FoVisitDetailScreen({super.key, required this.visit});
+  @override
+  State<FoVisitDetailScreen> createState() => _FoVisitDetailScreenState();
+}
+
+class _FoVisitDetailScreenState extends State<FoVisitDetailScreen> {
+  Map<String, dynamic>? _full;
+  Map<String, String>? _headers;
+  Object? _error;
+  bool _notFound = false;
+
+  String get _id => '${widget.visit['id'] ?? ''}';
+
+  @override
+  void initState() {
+    super.initState();
+    WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (_id.isEmpty) return;
+    try {
+      final r = await WfFieldOps.visit(_id);
+      if (mounted) setState(() { _full = r; _error = null; _notFound = false; });
+    } on WfApiError catch (e) {
+      if (mounted) setState(() { _error = e; _notFound = e.status == 404; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final v = visit;
+    final v = {...widget.visit, ...?_full};
     final flags = (v['flagLabels'] as List?) ?? const [];
-    final photos = v['photo_count'] ?? v['photoCount'] ?? (v['photos'] is List ? (v['photos'] as List).length : null);
+    final photoList = [for (final p in (_full?['photos'] as List? ?? const [])) if (p is Map && p['url'] != null) p];
+    final photos = _full != null ? photoList.length
+        : v['photo_count'] ?? v['photoCount'] ?? (v['photos'] is List ? (v['photos'] as List).length : null);
+    final delivery = _full?['delivery'] is Map ? Map<String, dynamic>.from(_full!['delivery'] as Map) : null;
+    final orders = [for (final o in (_full?['orders'] as List? ?? const [])) if (o is Map) o];
     final cancelled = v['status'] == 'cancelled';
     String? t(dynamic x) => x == null || '$x'.trim().isEmpty ? null : '$x';
+    if (_notFound) {
+      return BannerScaffold(
+        banner: selfBanner(context, eyebrow: 'VISIT', title: '${widget.visit['code'] ?? 'Visit'}'),
+        children: const [AppEmptyState(icon: Icons.search_off_rounded, title: 'Visit not found',
+            message: 'This visit is not on the server, or it is not one of yours.')],
+      );
+    }
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'VISIT', title: '${v['code'] ?? 'Visit'}', subtitle: t(v['shop_name'])),
+      onRefresh: _load,
       bottomBar: v['shop_id'] == null ? null : AppBottomBar(child: AppButton(label: 'Open the shop', icon: Icons.storefront_rounded,
           kind: AppButtonKind.secondary, onPressed: () => Get.to(() => FoShopDetailScreen(shopId: '${v['shop_id']}'), preventDuplicates: false))),
       children: [
+        if (_error != null && _full == null)
+          AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning,
+              message: 'Could not load the whole visit (${errorText(_error!)}). Pull down to try again.'),
         AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(child: Text('VISIT DETAILS', style: AppUi.overline)),
@@ -142,7 +191,7 @@ class FoVisitDetailScreen extends StatelessWidget {
             ('Area', t(v['area_name'])),
             ('Kind', v['kind'] == 'stock_delivery' ? 'Stock delivery' : null),
             ('Delivery', t(v['delivery_code'])),
-            ('Orders', v['order_codes'] is List ? (v['order_codes'] as List).join(', ') : t(v['order_code'])),
+            ('Orders', orders.isNotEmpty ? null : v['order_codes'] is List ? (v['order_codes'] as List).join(', ') : t(v['order_code'])),
             ('Photos', photos == null ? null : foCount(photos, 'photo')),
             ('Remarks', t(v['remarks'])),
             ('Reason', cancelled ? t(v['cancel_reason']) : null),
@@ -150,8 +199,63 @@ class FoVisitDetailScreen extends StatelessWidget {
             if (value != null && value.isNotEmpty) InfoRow(label, value),
         ])),
         if (flags.isNotEmpty) SectionCard(title: 'Flags', children: [FoFlagChips(flags)]),
-        Text('Visit photos are kept with your office.', style: AppUi.caption),
+        if (photoList.isNotEmpty)
+          SectionCard(title: 'Photos', trailing: Text('${photoList.length}', style: AppUi.caption), children: [
+            Wrap(spacing: 8, runSpacing: 8, children: [for (final p in photoList) _photo(p)]),
+          ]),
+        if (delivery != null) _delivery(delivery, v['currency']),
+        if (orders.isNotEmpty)
+          SectionCard(title: 'Orders', children: [
+            for (final o in orders)
+              InfoRow('${o['code'] ?? 'Order'}${o['status'] != null ? ' · ${o['status']}' : ''}',
+                  [if (o['total'] != null) money(o['total'], o['currency'] ?? v['currency']), if (o['created_at'] != null) foWhen(o['created_at'])].join(' · ')),
+          ]),
+        if (_full == null && _error == null && _id.isNotEmpty) const AppLoadingList(count: 1),
       ],
     );
+  }
+
+  Widget _photo(Map p) {
+    final url = WfFieldOps.photoUrl('${p['url']}', WfApi.base);
+    const size = 96.0;
+    if (_headers == null) return const SizedBox(width: size, height: size);
+    Widget img(BoxFit fit, {double? w}) => Image.network(url, headers: _headers, width: w, height: w, fit: fit,
+        errorBuilder: (_, __, ___) => SizedBox(width: w, height: w, child: const Icon(Icons.broken_image_outlined)));
+    return GestureDetector(
+      onTap: () => showDialog(context: context, builder: (_) => Dialog(child: InteractiveViewer(child: img(BoxFit.contain)))),
+      child: Stack(children: [
+        ClipRRect(borderRadius: BorderRadius.circular(8), child: img(BoxFit.cover, w: size)),
+        if (p['reused'] == true)
+          const Positioned(left: 4, bottom: 4, child: StatusChip(label: 'Reused', tone: ChipTone.warning)),
+      ]),
+    );
+  }
+
+  /// Delivery lines; a price / total only when the server sent one (null = prices hidden).
+  Widget _delivery(Map<String, dynamic> d, dynamic currency) {
+    final lines = [for (final l in (d['lines'] as List? ?? const [])) if (l is Map) l];
+    // the totals sit in `totals` or on the delivery itself (…totals); null = prices hidden
+    final Map totals = d['totals'] is Map ? d['totals'] as Map : d;
+    final cur = d['currency'] ?? totals['currency'] ?? currency;
+    return SectionCard(title: 'Delivery', trailing: Text('${lines.length}', style: AppUi.caption), children: [
+      for (final l in lines)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${l['product_name'] ?? ''}', style: AppUi.body.copyWith(fontWeight: FontWeight.w600)),
+            Text([
+              '${FoQty.text(FoQty.parse(l['qty']) ?? 0)} ${l['unit_name'] ?? ''}'.trim(),
+              if (l['unit_price'] != null) '@ ${money(l['unit_price'], cur)}',
+              if ((FoQty.parse(l['discount_pct']) ?? 0) > 0) '${FoQty.text(FoQty.parse(l['discount_pct'])!)}% off',
+              if (l['total'] != null) money(l['total'], cur),
+              if (l['order_code'] != null) 'Order ${l['order_code']}',
+            ].join(' · '), style: AppUi.caption),
+            if (l['over_base'] != null && (FoQty.parse(l['over_base']) ?? 0) > 0)
+              Text('More than held: ${FoQty.text(FoQty.parse(l['over_base'])!)}', style: AppUi.caption.copyWith(color: AppColors.warning)),
+          ]),
+        ),
+      for (final (k, label) in const [('subtotal', 'Subtotal'), ('discount', 'Discount'), ('tax', 'Tax'), ('total', 'Total')])
+          if (totals[k] != null) InfoRow(label, money(totals[k], cur)),
+    ]);
   }
 }

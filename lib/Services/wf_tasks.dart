@@ -134,10 +134,11 @@ class WfTasks {
   static Future<Map<String, dynamic>> options() => _get('/tasks/options');
 
   /// status: open|todo|in_progress|on_hold|done|cancelled; due: overdue|today|week|stuck
-  static Future<List<Map<String, dynamic>>> list({String? status, String? due, bool mine = false, String? q,
+  /// v10.11 (run 1 TK4): done: week = the tasks the summary's tiles.done_week counts
+  static Future<List<Map<String, dynamic>>> list({String? status, String? due, String? done, bool mine = false, String? q,
           String? projectId, String? parentId, bool topLevel = false, bool watching = false, bool blocked = false}) async =>
       rows(await _get('/tasks${_q({
-        'status': status, 'due': due, 'mine': mine ? 'true' : null, 'q': q, 'projectId': projectId, 'parentId': parentId,
+        'status': status, 'due': due, 'done': done, 'mine': mine ? 'true' : null, 'q': q, 'projectId': projectId, 'parentId': parentId,
         'topLevel': topLevel ? 'true' : null, 'watching': watching ? 'true' : null, 'blocked': blocked ? 'true' : null,
       })}'));
 

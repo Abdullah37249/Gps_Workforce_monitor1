@@ -154,7 +154,9 @@ class _TaskPerformanceScreenState extends State<TaskPerformanceScreen> {
         StatItem(_pct(me?['onTimeRate']), 'On time'),
         StatItem(_pct(me?['completionRate']), 'Completed'),
         StatItem('${me?['late'] ?? 0}', 'Late', color: AppColors.warning),
-        StatItem('${me?['overdueOpen'] ?? 0}', 'Overdue now', color: AppColors.error),
+        // v10.11 (run 1 TK4): overdueNow = every open overdue task (the list's set); overdueOpen
+        // is the period score's count and stays only in the score. Older servers: overdueOpen.
+        StatItem('${overdueNow(me)}', 'Overdue now', color: AppColors.error),
         StatItem(me?['avgDelayH'] == null ? '–' : '${me!['avgDelayH']} h', 'Avg delay'),
       ]);
 
@@ -238,7 +240,7 @@ class _TaskPerformanceScreenState extends State<TaskPerformanceScreen> {
     final score = int.tryParse('${p['score'] ?? ''}');
     final (label, color) = bandOf(score == null ? 'too_few' : '${p['band']}');
     final change = int.tryParse('${p['change'] ?? ''}');
-    final overdue = int.tryParse('${p['overdueOpen'] ?? 0}') ?? 0;
+    final overdue = overdueNow(p);   // v10.11 (run 1 TK4)
     return InkWell(
       onTap: () => _openPerson(p),
       child: Padding(
@@ -256,7 +258,7 @@ class _TaskPerformanceScreenState extends State<TaskPerformanceScreen> {
               const SizedBox(height: 2),
               Text([
                 if (change != null) '${change >= 0 ? '↑' : '↓'} ${change.abs()}',
-                if (overdue > 0) '$overdue overdue',
+                if (overdue > 0) '$overdue overdue now',
                 '${p['due'] ?? 0} due',
               ].join(' · '), style: AppUi.caption.copyWith(color: overdue > 0 ? AppColors.error : null)),
             ]),
@@ -302,3 +304,7 @@ class _TaskPerformanceScreenState extends State<TaskPerformanceScreen> {
     );
   }
 }
+
+/// v10.11 (run 1 TK4): current overdue count of a performance row (me or a team line):
+/// overdueNow when the server sends it, else the older overdueOpen (pure).
+int overdueNow(Map<String, dynamic>? row) => int.tryParse('${row?['overdueNow'] ?? row?['overdueOpen'] ?? 0}') ?? 0;

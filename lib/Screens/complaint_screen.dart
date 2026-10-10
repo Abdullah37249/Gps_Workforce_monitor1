@@ -8,8 +8,13 @@
 //       attachments: POST /mobile/files kind=complaint_file (PDF / JPG / PNG ≤ 5 MB)
 //   • GET /mobile/complaints         {summary, items}
 //   • GET /mobile/complaints/:id     status history (HR's internal notes are never sent)
+//   • POST /mobile/complaints/:id/withdraw {reason ≥ 3}  → {id, code, status:'cancelled'}
+//       v10.11 (run 1 R8): own complaint, only while open / in_progress; else 409 NOT_OPEN.
 // HR answers in the portal; the employee gets an inbox message at each status change.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:convert';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 
 import '../AppColors.dart';
@@ -103,7 +108,11 @@ class _ComplaintScreenState extends State<ComplaintScreen> {
         else
           for (final c in _items)
             AppCard(
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ComplaintDetailScreen(id: '${c['id']}'))),
+              // v10.11 (run 1 R8): a withdrawn complaint refreshes the list on the way back
+              onTap: () async {
+                final changed = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => ComplaintDetailScreen(id: '${c['id']}')));
+                if (changed == true && mounted) _load();
+              },
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(child: Text('${c['subject']}', style: AppUi.title)),
@@ -244,6 +253,9 @@ class ComplaintDetailScreen extends StatefulWidget {
 class _ComplaintDetailScreenState extends State<ComplaintDetailScreen> {
   Map<String, dynamic>? _c;
   Object? _error;
+  // v10.11 (run 1 R8): withdraw — _busy blocks a double tap; _changed tells the list to reload
+  bool _busy = false;
+  bool _changed = false;
 
   @override
   void initState() {
@@ -260,13 +272,54 @@ class _ComplaintDetailScreenState extends State<ComplaintDetailScreen> {
     }
   }
 
+  bool get _canWithdraw => _c != null && const {'open', 'in_progress'}.contains('${_c!['status']}');
+
+  Future<void> _withdraw() async {
+    if (_busy) return;
+    setState(() => _busy = true);   // v10.11 (run 1 R8): set before the dialog — a 2nd tap does nothing
+    try {
+      final reason = await _askWithdrawReason(context);
+      if (reason == null || !mounted) return;
+      // v10.11 (run 1 R8): online only — nothing is queued for later
+      if (!await _online()) {
+        if (mounted) showError(context, const WfApiError(0, 'OFFLINE', 'No internet connection. Please try again when you are online.'));
+        return;
+      }
+      final r = await _complaintWithdraw(widget.id, reason);
+      _changed = true;
+      if (mounted) showDone(context, 'Complaint ${r['code'] ?? ''} withdrawn'.replaceAll('  ', ' '));
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      // v10.11 (run 1 R8): 409 NOT_OPEN in plain words, then show the current status
+      if (e is WfApiError && e.status == 409 && e.code == 'NOT_OPEN') {
+        showError(context, const WfApiError(409, 'NOT_OPEN', 'This complaint can no longer be withdrawn — HR has already resolved or closed it.'));
+        _changed = true;
+        await _load();
+      } else {
+        showError(context, e);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = _c;
     final history = [for (final h in (c?['history'] as List? ?? const [])) Map<String, dynamic>.from(h as Map)];
-    return BannerScaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.pop(context, _changed);
+      },
+      child: BannerScaffold(
       banner: AppBanner(eyebrow: 'Complaint', title: c == null ? 'Complaint' : '${c['subject']}', subtitle: c == null ? null : '${c['code']}',
-          leading: const BannerBackButton()),
+          leading: BannerBackButton(onTap: () => Navigator.pop(context, _changed))),
+      // v10.11 (run 1 R8): Withdraw while HR has not finished it
+      bottomBar: _canWithdraw
+          ? AppBottomBar(child: AppButton(label: 'Withdraw complaint', icon: Icons.undo_rounded, kind: AppButtonKind.danger, loading: _busy, onPressed: _busy ? null : _withdraw))
+          : null,
       onRefresh: _load,
       children: _error != null
           ? [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)]
@@ -306,6 +359,75 @@ class _ComplaintDetailScreenState extends State<ComplaintDetailScreen> {
                       ),
                   ]),
                 ],
+      ),
     );
   }
+}
+
+// v10.11 (run 1 R8): POST /complaints/:id/withdraw — same answer handling as WfSelf's helpers
+// (kept here: wf_api.dart is not changed for this screen).
+Future<Map<String, dynamic>> _complaintWithdraw(String id, String reason) async {
+  final r = await WfApi.post('/complaints/$id/withdraw', {'reason': reason});
+  dynamic j;
+  try {
+    j = r.body.isEmpty ? {} : jsonDecode(r.body);
+  } catch (_) {
+    j = {};
+  }
+  if (r.statusCode >= 200 && r.statusCode < 300) return j is Map ? Map<String, dynamic>.from(j) : <String, dynamic>{};
+  final code = j is Map && j['code'] is String ? j['code'] as String : 'HTTP_${r.statusCode}';
+  var msg = j is Map && j['message'] != null ? j['message'].toString() : '';
+  if (j is Map && j['message'] is List) msg = (j['message'] as List).join('\n');
+  if (msg.isEmpty) msg = 'Something went wrong (${r.statusCode}). Please try again.';
+  throw WfApiError(r.statusCode, code, msg);
+}
+
+Future<bool> _online() async {
+  try {
+    final r = await Connectivity().checkConnectivity();
+    return r.any((x) => x != ConnectivityResult.none);
+  } catch (_) {
+    return true;   // unknown — let the request itself decide
+  }
+}
+
+/// v10.11 (run 1 R8): asks for the reason (at least 3 characters); null when kept.
+Future<String?> _askWithdrawReason(BuildContext context) async {
+  final ctrl = TextEditingController();
+  final reason = await showDialog<String>(
+    context: context,
+    barrierDismissible: false,   // the 2nd tap of a double tap must not close it
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) {
+        final ok = ctrl.text.trim().length >= 3;
+        return AlertDialog(
+          title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            IconTile(icon: Icons.undo_rounded, color: AppColors.error, background: AppColors.errorBg, size: 56),
+            const SizedBox(height: 12),
+            const Text('Withdraw this complaint?'),
+          ]),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('HR will stop working on it. You can send a new complaint later.', style: AppUi.caption),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              maxLength: 300,
+              onChanged: (_) => set(() {}),
+              decoration: const InputDecoration(labelText: 'Reason', helperText: 'At least 3 characters', border: OutlineInputBorder()),
+            ),
+          ]),
+          actions: [
+            Row(children: [
+              Expanded(child: AppButton(label: 'Keep it', kind: AppButtonKind.secondary, height: 48, onPressed: () => Navigator.pop(c))),
+              const SizedBox(width: 10),
+              Expanded(child: AppButton(label: 'Withdraw', kind: AppButtonKind.danger, height: 48, onPressed: ok ? () => Navigator.pop(c, ctrl.text.trim()) : null)),
+            ]),
+          ],
+        );
+      },
+    ),
+  );
+  ctrl.dispose();
+  return reason;
 }
