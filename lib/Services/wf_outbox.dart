@@ -192,6 +192,11 @@ class WfOutbox {
     if (method != 'POST' || !isCaptured(path)) {
       throw const SocketException('capturing: not a record');   // the queue keeps it; deleted by the wipe
     }
+    // an empty batch is no record (the server refuses it, 400)
+    if (body is Map && ((body['events'] is List && (body['events'] as List).isEmpty) ||
+        (body['points'] is List && (body['points'] as List).isEmpty))) {
+      return http.Response('{"results":[],"accepted":0}', 200, headers: {'content-type': 'application/json'});
+    }
     _capture.add({'path': path, 'body': body});
     return http.Response('{"captured":true,"results":[],"accepted":0}', 200, headers: {'content-type': 'application/json'});
   }
