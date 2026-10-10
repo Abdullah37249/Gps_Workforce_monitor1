@@ -7,6 +7,7 @@
 //   My shops · My summary
 // Badges from GET /field-ops/home (counts); items made offline are sent from here too.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -56,6 +57,8 @@ class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> {
       final st = await WfFoStock.stockOn();
       final or = await WfFoStock.ordersOn();
       if (mounted) setState(() { _home = h; _stockOn = st; _ordersOn = or; _error = null; if (refused.isNotEmpty) _refused = refused; });
+      // test run 1 #11: shops, plan, catalogue and stock saved now, so the first visit works offline
+      if (h['offline'] != true) unawaited(WfFieldOps.warmCache(force: true, homeFresh: true));
     } catch (e) {
       final cached = await WfFieldOps.cachedHome();
       final st = await WfFoStock.stockOn();

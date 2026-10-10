@@ -77,10 +77,28 @@ class FoQty {
     return s == '-0' ? '0' : s;
   }
 
-  /// "58 Piece (2 Carton + 10)" with the largest pack that fits; just "58 Piece" when none does.
+  /// Pure (test run 1 F11): a unit name for [n] of it — "1 Piece", "20 Pieces", "2 Boxes".
+  /// Codes in capitals (PCS, KG) and names that already end in s stay as they are.
+  static String unit(num n, String name) {
+    final u = name.trim();
+    if (u.isEmpty || (n - 1).abs() < 1e-9) return u;
+    final last = u.split(' ').last;
+    if (last.length < 2 || last == last.toUpperCase() || RegExp(r'[sS.]$').hasMatch(last) || _abbr.contains(last.toLowerCase())) return u;
+    if (RegExp(r'(x|ch|sh|z)$', caseSensitive: false).hasMatch(last)) return '${u}es';
+    if (RegExp(r'[^aeiou]y$', caseSensitive: false).hasMatch(last)) return '${u.substring(0, u.length - 1)}ies';
+    return '${u}s';
+  }
+
+  /// Measures written short: never given a plural ending.
+  static const Set<String> _abbr = {'kg', 'g', 'gm', 'mg', 'l', 'ml', 'ltr', 'm', 'cm', 'mm', 'km', 'lb', 'oz', 'pc', 'dz', 'doz', 'ft', 'in', 'sqft', 'cft'};
+
+  /// "20 Pieces", "1 Piece".
+  static String qtyUnit(num n, String name) => '${text(n)} ${unit(n, name)}'.trim();
+
+  /// "58 Pieces (2 Cartons + 10)" with the largest pack that fits; just "58 Pieces" when none does.
   static String packs(dynamic qtyBase, String baseUnit, List<FoUnit> units) {
     final q = parse(qtyBase) ?? 0;
-    final head = '${text(q)} $baseUnit'.trim();
+    final head = qtyUnit(q, baseUnit);
     final packs = units.where((u) => u.id != null && u.size > 1).toList()..sort((a, b) => b.size.compareTo(a.size));
     final abs = q.abs();
     for (final u in packs) {
@@ -88,7 +106,7 @@ class FoQty {
       final n = (abs / u.size + 1e-9).floor();
       final rest = abs - n * u.size;
       final restText = rest.abs() < 1e-9 ? '' : ' + ${text(rest)}';
-      return '$head ($n ${u.name}$restText)';
+      return '$head ($n ${unit(n, u.name)}$restText)';
     }
     return head;
   }
@@ -176,7 +194,38 @@ class WfFoStock {
   }
 
   static List<Map<String, dynamic>> balances(Map<String, dynamic> s) => _items(s, 'balances');
-  static List<Map<String, dynamic>> position(Map<String, dynamic> s) => _items(s, 'position');
+  /// Today's movement per product. Test run 1 #19: read every shape the answer may use (a list,
+  /// or {items|rows}; camelCase or snake_case keys), and never drop a product that moved today.
+  static List<Map<String, dynamic>> position(Map<String, dynamic> s) => positionRows(s);
+
+  /// Pure: the position rows with the keys the screen shows (opening, issued, returned, transferIn,
+  /// transferOut, adjusted, delivered, closing), merged by product from `position` and
+  /// `todayPosition` / `today_position` / `movements`.
+  static List<Map<String, dynamic>> positionRows(Map<String, dynamic> s) {
+    const alias = {
+      'transfer_in': 'transferIn', 'transfer_out': 'transferOut',
+      'opening_base': 'opening', 'issued_base': 'issued', 'returned_base': 'returned', 'adjusted_base': 'adjusted',
+      'delivered_base': 'delivered', 'closing_base': 'closing', 'deliveredBase': 'delivered', 'issuedBase': 'issued',
+      'product_id': 'productId', 'product_name': 'productName', 'base_unit': 'baseUnit',
+    };
+    final byProduct = <String, Map<String, dynamic>>{};
+    final order = <String>[];
+    for (final key in const ['position', 'todayPosition', 'today_position', 'movements']) {
+      var v = s[key];
+      if (v is Map) v = v['items'] ?? v['rows'];
+      if (v is! List) continue;
+      for (final e in v) {
+        if (e is! Map) continue;
+        final row = <String, dynamic>{};
+        e.forEach((k, val) => row[alias['$k'] ?? '$k'] = val);
+        final id = productId(row).isNotEmpty ? productId(row) : productName(row);
+        if (id.isEmpty) continue;
+        if (!byProduct.containsKey(id)) order.add(id);
+        byProduct[id] = {...?byProduct[id], ...row};
+      }
+    }
+    return [for (final id in order) byProduct[id]!];
+  }
   static List<Map<String, dynamic>> toReceive(Map<String, dynamic> s) => _items(s, 'toReceive');
 
   static String productId(Map m) => '${m['productId'] ?? m['product_id'] ?? ''}';
@@ -214,9 +263,14 @@ class WfFoStock {
   }
 
   /// Received (no body). Works offline through the queue; captured at a sign-out (§20.6).
+  /// Test run 1 (WF #10): `recordedAt` = the tap, so the trusted-time evidence has a time to check.
   static Future<FoResult> receive(String docId) => WfFieldOps.submitQueued(
-      'fo_receive', '/field-ops/stock/docs/$docId/receive', {'clientRef': 'receive-$docId'}, const [],
+      'fo_receive', '/field-ops/stock/docs/$docId/receive', receiveBody(docId, DateTime.now()), const [],
       label: 'Stock received');
+
+  /// Pure: the body of a "Received" tap.
+  static Map<String, dynamic> receiveBody(String docId, DateTime at) =>
+      {'clientRef': 'receive-$docId', 'recordedAt': WfApi.utcIso(at)};
 
   static Future<List<Map<String, dynamic>>> docs(DateTime from, DateTime to) async =>
       _items(_ok(await WfApi.get('/field-ops/stock/docs?from=${WfFieldOps.day(from)}&to=${WfFieldOps.day(to)}')));
@@ -272,6 +326,36 @@ class WfFoStock {
 
   static List<Map<String, dynamic>> catalogItems(Map<String, dynamic> c) => _items(c);
   static bool showPrices(Map<String, dynamic> c) => c['showPrices'] == true;
+
+  /// Test run 1 F11: the catalogue's currency ("PKR"); else the last one an order answer named.
+  static String? currency(Map<String, dynamic>? c) {
+    final v = c?['currency'] ?? c?['currencyCode'];
+    return v == null || '$v'.trim().isEmpty ? _lastCurrency : '$v'.trim();
+  }
+
+  static String? _lastCurrency;
+  static const String _kCurrency = 'wf_fo_currency';
+
+  /// Remembers the currency of an order / stock answer (shown next to catalogue prices).
+  static Future<void> noteCurrency(dynamic v) async {
+    final c = v == null ? '' : '$v'.trim();
+    if (c.isEmpty || c == _lastCurrency) return;
+    _lastCurrency = c;
+    try { await (await SharedPreferences.getInstance()).setString(_kCurrency, c); } catch (_) {}
+  }
+
+  /// The saved currency (after a restart).
+  static Future<String?> savedCurrency() async {
+    if (_lastCurrency != null) return _lastCurrency;
+    try { _lastCurrency = (await SharedPreferences.getInstance()).getString(_kCurrency); } catch (_) {}
+    if (_lastCurrency == null) {
+      final raw = (await SharedPreferences.getInstance()).getString(_kCatalog);
+      if (raw != null) {
+        try { final c = jsonDecode(raw) as Map; if (c['currency'] != null) _lastCurrency = '${c['currency']}'; } catch (_) {}
+      }
+    }
+    return _lastCurrency;
+  }
   static double maxDiscount(Map<String, dynamic> c) => FoQty.parse(c['maxDiscountPct']) ?? 0;
 
   /// The units of a catalogue item, base unit first.
@@ -328,11 +412,19 @@ class WfFoStock {
       _items(_ok(await WfApi.get('/field-ops/shops/$shopId/orders')));
 
   /// {counts, items[]} (snake_case items).
-  static Future<Map<String, dynamic>> myOrders(DateTime from, DateTime to) async =>
-      _ok(await WfApi.get('/field-ops/orders?from=${WfFieldOps.day(from)}&to=${WfFieldOps.day(to)}'));
+  static Future<Map<String, dynamic>> myOrders(DateTime from, DateTime to) async {
+    final j = _ok(await WfApi.get('/field-ops/orders?from=${WfFieldOps.day(from)}&to=${WfFieldOps.day(to)}'));
+    final first = _items(j).where((o) => o['currency'] != null).firstOrNull;
+    if (first != null) await noteCurrency(first['currency']);
+    return j;
+  }
   static List<Map<String, dynamic>> orderItems(Map<String, dynamic> j) => _items(j);
 
-  static Future<Map<String, dynamic>> order(String id) async => _ok(await WfApi.get('/field-ops/orders/$id'));
+  static Future<Map<String, dynamic>> order(String id) async {
+    final j = _ok(await WfApi.get('/field-ops/orders/$id'));
+    await noteCurrency(j['currency']);
+    return j;
+  }
 
   static Future<Map<String, dynamic>> withdrawOrder(String id, String reason) async =>
       _ok(await WfApi.post('/field-ops/orders/$id/withdraw', {'reason': reason}));

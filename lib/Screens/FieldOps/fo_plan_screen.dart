@@ -16,7 +16,9 @@ import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
+import 'fo_my_visits_screen.dart';
 import 'fo_shop_detail_screen.dart';
+import 'fo_stock_widgets.dart';
 import 'fo_visit_form_screen.dart';
 import 'fo_widgets.dart';
 
@@ -88,6 +90,12 @@ class _FoPlanScreenState extends State<FoPlanScreen> {
         ]),
         if (r?['offline'] == true)
           const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning, message: 'Offline — showing the plan as last downloaded.'),
+        // F14: unplanned visits are not plan rows — they open in My visits for this day
+        if ((int.tryParse('${r?['unplanned'] ?? 0}') ?? 0) > 0)
+          AppInfoBanner(icon: Icons.fact_check_rounded, tone: InfoTone.info,
+              message: '${foCount(r!['unplanned'], 'visit')} to shops outside the plan on this day.',
+              actionLabel: 'See them',
+              onAction: () => Get.to(() => FoMyVisitsScreen(from: _date, to: _date), preventDuplicates: false)),
         if (_error != null && r == null)
           AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load the plan', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
         else if (_loading && r == null)
@@ -129,9 +137,10 @@ class _PlanTile extends StatelessWidget {
         ),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(foName(p), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppUi.title),
+          // F14: two lines before the text is cut (the full text is on the shop page)
+          Text(foName(p), maxLines: 2, overflow: TextOverflow.ellipsis, style: AppUi.title),
           Text([p['code'], p['area_name'], p['beat_name']].where((e) => e != null && '$e'.isNotEmpty).join(' · '),
-              maxLines: 1, overflow: TextOverflow.ellipsis, style: AppUi.caption),
+              maxLines: 2, overflow: TextOverflow.ellipsis, style: AppUi.caption),
           if (done) Text('Visited ${foWhen(p['visitedAt'])}', style: AppUi.caption.copyWith(color: AppColors.success, fontWeight: FontWeight.w700)),
           // Distance on its own line under the address, so nothing is squeezed.
           if (!done && distance != null)

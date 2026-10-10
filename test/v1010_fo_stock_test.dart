@@ -18,25 +18,25 @@ void main() {
       expect(FoQty.text(FoQty.parse('0.125')!), '0.125');
     });
 
-    test('largest pack first: 58 Piece (2 Carton + 10)', () {
-      expect(FoQty.packs('58.000', 'Piece', units), '58 Piece (2 Carton + 10)');
+    test('largest pack first: 58 Pieces (2 Cartons + 10)', () {
+      expect(FoQty.packs('58.000', 'Piece', units), '58 Pieces (2 Cartons + 10)');
     });
 
     test('exact packs have no remainder', () {
-      expect(FoQty.packs('48', 'Piece', units), '48 Piece (2 Carton)');
+      expect(FoQty.packs('48', 'Piece', units), '48 Pieces (2 Cartons)');
     });
 
     test('below the largest pack uses the next one', () {
-      expect(FoQty.packs('13', 'Piece', units), '13 Piece (2 Box + 1)');
+      expect(FoQty.packs('13', 'Piece', units), '13 Pieces (2 Boxes + 1)');
     });
 
     test('smaller than every pack, or no packs', () {
-      expect(FoQty.packs('5', 'Piece', units), '5 Piece');
+      expect(FoQty.packs('5', 'Piece', units), '5 Pieces');
       expect(FoQty.packs('500', 'Kg', const [FoUnit(null, 'Kg', 1)]), '500 Kg');
     });
 
     test('negative balance keeps its sign', () {
-      expect(FoQty.packs('-30', 'Piece', units), '-30 Piece (1 Carton + 6)');
+      expect(FoQty.packs('-30', 'Piece', units), '-30 Pieces (1 Carton + 6)');
     });
   });
 
@@ -132,7 +132,7 @@ void main() {
 
   test('balance units {name,size} largest first give the pack text', () {
     final u = WfFoStock.unitsOfBalance({'units': [{'name': 'Carton', 'size': '24.000'}, {'name': 'Piece', 'size': '1.000'}]});
-    expect(FoQty.packs('58.000', 'Piece', u), '58 Piece (2 Carton + 10)');
+    expect(FoQty.packs('58.000', 'Piece', u), '58 Pieces (2 Cartons + 10)');
   });
 
   test('catalogue units: base unit added and sorted by size', () {

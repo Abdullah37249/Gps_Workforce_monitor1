@@ -17,33 +17,80 @@ String foQty(dynamic base, String baseUnit, List<FoUnit> units) => FoQty.packs(b
 
 /// Picks a product from the catalogue, then its unit, quantity and discount. Null = cancelled.
 /// [onlyProducts] limits the list (e.g. a return can only name products the employee holds).
-Future<FoLine?> foPickLine(BuildContext context, {Set<String>? onlyProducts, bool allowDiscount = true}) async {
+/// [held] (a return, test run 1 F6/F11): what the employee holds per product in base units — the
+/// list shows it instead of the price and the quantity cannot go above it.
+Future<FoLine?> foPickLine(BuildContext context, {Set<String>? onlyProducts, bool allowDiscount = true, Map<String, double>? held}) async {
   final item = await showModalBottomSheet<Map<String, dynamic>>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => _CatalogSheet(onlyProducts: onlyProducts),
+    builder: (_) => _CatalogSheet(onlyProducts: onlyProducts, held: held),
   );
   if (item == null || !context.mounted) return null;
-  return foEditLine(context, productId: '${item['id']}', productName: '${item['name'] ?? ''}',
+  final id = '${item['id']}';
+  return foEditLine(context, productId: id, productName: '${item['name'] ?? ''}',
       units: WfFoStock.unitsOf(item), maxDiscount: allowDiscount ? (FoQty.parse(item['_maxDiscount']) ?? 0) : 0,
-      showPrices: item['_showPrices'] == true);
+      showPrices: held == null && item['_showPrices'] == true, currency: item['_currency']?.toString(), maxBase: held?[id]);
 }
 
-/// Quantity / unit / discount for one product. [openBase] caps an order line (§20.9).
+/// Quantity / unit / discount for one product. [openBase] caps an order line (§20.9);
+/// [maxBase] caps a return at the stock held (base units).
 Future<FoLine?> foEditLine(BuildContext context, {required String productId, required String productName,
     required List<FoUnit> units, double maxDiscount = 0, bool showPrices = false, FoLine? current,
-    String? orderLineId, double? openBase}) {
+    String? orderLineId, double? openBase, String? currency, double? maxBase}) {
   return showModalBottomSheet<FoLine>(
     context: context,
     isScrollControlled: true,
     builder: (_) => _LineSheet(productId: productId, productName: productName, units: units, maxDiscount: maxDiscount,
-        showPrices: showPrices, current: current, orderLineId: orderLineId, openBase: openBase),
+        showPrices: showPrices, current: current, orderLineId: orderLineId, openBase: openBase, currency: currency, maxBase: maxBase),
   );
+}
+
+/// Pure (F11): "PKR 15 per Piece" / "15 per Piece" when the currency is not known.
+String foPriceText(double price, String unit, String? currency) =>
+    '${currency == null || currency.isEmpty ? '' : '$currency '}${FoQty.text(price)} per $unit';
+
+/// Pure (F6): the error for a return line above the stock held, or null.
+String? foOverHeldError(FoLine line, double? heldBase, String baseUnit) {
+  if (heldBase == null || line.base <= heldBase + 1e-9) return null;
+  return heldBase <= 1e-9 ? 'You hold none of this product.' : 'You hold only ${FoQty.qtyUnit(heldBase, baseUnit)}.';
+}
+
+/// Withdraw a stock return or an order (F13: the office is told, not HR). Reason or null.
+/// The dialog is never closed by a tap outside it (G4: a double tap must not answer for the user).
+Future<String?> foConfirmWithdraw(BuildContext context, String what) async {
+  final ctrl = TextEditingController();
+  final ok = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (c) => AlertDialog(
+      title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        IconTile(icon: Icons.undo_rounded, color: AppColors.error, background: AppColors.errorBg, size: 56),
+        const SizedBox(height: 12),
+        Text('Withdraw $what?'),
+      ]),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Your office will see that you withdrew it. You can send a new one later.', style: AppUi.caption),
+        const SizedBox(height: 10),
+        TextField(controller: ctrl, maxLength: 300, decoration: fieldDecoration('Reason (optional)')),
+      ]),
+      actions: [
+        Row(children: [
+          Expanded(child: AppButton(label: 'Keep it', kind: AppButtonKind.secondary, height: 48, onPressed: () => Navigator.pop(c, false))),
+          const SizedBox(width: 10),
+          Expanded(child: AppButton(label: 'Withdraw', kind: AppButtonKind.danger, height: 48, onPressed: () => Navigator.pop(c, true))),
+        ]),
+      ],
+    ),
+  );
+  final reason = ctrl.text.trim();
+  Future.delayed(const Duration(milliseconds: 500), ctrl.dispose);
+  return ok == true ? reason : null;
 }
 
 class _CatalogSheet extends StatefulWidget {
   final Set<String>? onlyProducts;
-  const _CatalogSheet({this.onlyProducts});
+  final Map<String, double>? held;
+  const _CatalogSheet({this.onlyProducts, this.held});
   @override
   State<_CatalogSheet> createState() => _CatalogSheetState();
 }
@@ -54,10 +101,12 @@ class _CatalogSheetState extends State<_CatalogSheet> {
   Map<String, dynamic>? _cat;
   Object? _error;
   bool _loading = true;
+  String? _currency;
 
   @override
   void initState() {
     super.initState();
+    WfFoStock.savedCurrency().then((c) { if (mounted && c != null) setState(() => _currency = c); });
     _load();
   }
 
@@ -85,6 +134,7 @@ class _CatalogSheetState extends State<_CatalogSheet> {
     final c = _cat;
     var items = c == null ? const <Map<String, dynamic>>[] : WfFoStock.catalogItems(c);
     if (widget.onlyProducts != null) items = items.where((i) => widget.onlyProducts!.contains('${i['id']}')).toList();
+    final cur = WfFoStock.currency(c) ?? _currency;
     return SafeArea(child: Padding(
       padding: EdgeInsets.fromLTRB(16, 4, 16, 12 + MediaQuery.of(context).viewInsets.bottom),
       child: SizedBox(height: MediaQuery.of(context).size.height * 0.75, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -115,18 +165,25 @@ class _CatalogSheetState extends State<_CatalogSheet> {
                         itemBuilder: (_, i) {
                           final it = items[i];
                           final units = WfFoStock.unitsOf(it);
+                          final held = widget.held?['${it['id']}'];
                           return ListTile(
                             contentPadding: EdgeInsets.zero,
                             title: Text('${it['name'] ?? ''}', style: AppUi.body.copyWith(fontWeight: FontWeight.w600)),
                             subtitle: Text([
                               if (it['code'] != null) '${it['code']}',
-                              units.map((u) => u.id == null ? u.name : '${u.name} (${FoQty.text(u.size)})').join(' · '),
-                              if (c != null && WfFoStock.showPrices(c) && units.isNotEmpty && units.first.price != null)
-                                '${FoQty.text(units.first.price!)} per ${units.first.name}',
+                              // a return shows what I hold, not the price (F11)
+                              if (widget.held != null)
+                                'You hold ${FoQty.packs(held ?? 0, units.isEmpty ? '' : units.first.name, units)}'
+                              else ...[
+                                units.map((u) => u.id == null ? u.name : '${u.name} (${FoQty.text(u.size)})').join(' · '),
+                                if (c != null && WfFoStock.showPrices(c) && units.isNotEmpty && units.first.price != null)
+                                  foPriceText(units.first.price!, units.first.name, cur),
+                              ],
                             ].join(' · '), style: AppUi.caption),
                             trailing: const Icon(Icons.chevron_right_rounded),
                             onTap: () => Navigator.pop(context, {...it,
                               '_showPrices': c != null && WfFoStock.showPrices(c),
+                              '_currency': cur,
                               '_maxDiscount': c == null ? 0 : WfFoStock.maxDiscount(c)}),
                           );
                         })),
@@ -143,8 +200,10 @@ class _LineSheet extends StatefulWidget {
   final FoLine? current;
   final String? orderLineId;
   final double? openBase;
+  final String? currency;
+  final double? maxBase;
   const _LineSheet({required this.productId, required this.productName, required this.units, required this.maxDiscount,
-      required this.showPrices, this.current, this.orderLineId, this.openBase});
+      required this.showPrices, this.current, this.orderLineId, this.openBase, this.currency, this.maxBase});
   @override
   State<_LineSheet> createState() => _LineSheetState();
 }
@@ -154,6 +213,7 @@ class _LineSheetState extends State<_LineSheet> {
   late final _qty = TextEditingController(text: widget.current == null ? '' : FoQty.text(widget.current!.qty));
   late final _disc = TextEditingController(text: widget.current?.discountPct == null ? '' : FoQty.text(widget.current!.discountPct!));
   String? _error;
+  bool _closing = false;   // F2: the second tap of a double tap on Add does nothing
 
   @override
   void dispose() {
@@ -163,6 +223,7 @@ class _LineSheetState extends State<_LineSheet> {
   }
 
   void _done() {
+    if (_closing) return;
     final q = FoQty.parse(_qty.text);
     if (q == null || q <= 0) { setState(() => _error = 'Enter a quantity above 0'); return; }
     final d = FoQty.parse(_disc.text);
@@ -177,6 +238,11 @@ class _LineSheetState extends State<_LineSheet> {
       setState(() => _error = 'Only ${foQty(widget.openBase, base.name, widget.units)} is still open on this order');
       return;
     }
+    final base = widget.units.firstWhere((u) => u.id == null, orElse: () => widget.units.first);
+    final over = foOverHeldError(line, widget.maxBase, base.name);
+    if (over != null) { setState(() => _error = over); return; }
+    _closing = true;
+    FocusScope.of(context).unfocus();
     Navigator.pop(context, line);
   }
 
@@ -189,6 +255,8 @@ class _LineSheetState extends State<_LineSheet> {
         Text(widget.productName, style: AppUi.title.copyWith(fontSize: 18, fontWeight: FontWeight.w800)),
         if (widget.openBase != null)
           Text('Open on the order: ${foQty(widget.openBase, widget.units.first.name, widget.units)}', style: AppUi.caption),
+        if (widget.maxBase != null)
+          Text('You hold ${foQty(widget.maxBase, widget.units.first.name, widget.units)}', style: AppUi.caption),
         const SizedBox(height: 12),
         if (widget.units.length > 1)
           Wrap(spacing: 8, runSpacing: 8, children: [
@@ -212,7 +280,7 @@ class _LineSheetState extends State<_LineSheet> {
               decoration: fieldDecoration('Discount % (optional)', helper: 'Up to ${FoQty.text(widget.maxDiscount)}%')),
         ],
         if (widget.showPrices && price != null && widget.orderLineId == null)
-          Padding(padding: const EdgeInsets.only(top: 8), child: Text('List price ${FoQty.text(price)} per ${_unit.name}', style: AppUi.caption)),
+          Padding(padding: const EdgeInsets.only(top: 8), child: Text('List price ${foPriceText(price, _unit.name, widget.currency)}', style: AppUi.caption)),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: AppUi.caption.copyWith(color: AppColors.error))),
         const SizedBox(height: 14),
         AppButton(label: 'Add', icon: Icons.check_rounded, onPressed: _done),
@@ -229,7 +297,8 @@ class FoLineList extends StatelessWidget {
   final Map<String, double> shortfall;
   /// Show the list price of extra lines (catalogue showPrices); order lines use the order's price.
   final bool showPrices;
-  const FoLineList({super.key, required this.lines, required this.onEdit, required this.onRemove, this.shortfall = const {}, this.showPrices = false});
+  final String? currency;
+  const FoLineList({super.key, required this.lines, required this.onEdit, required this.onRemove, this.shortfall = const {}, this.showPrices = false, this.currency});
 
   @override
   Widget build(BuildContext context) {
@@ -246,11 +315,11 @@ class FoLineList extends StatelessWidget {
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(lines[i].productName, style: AppUi.body.copyWith(fontWeight: FontWeight.w600)),
                 Text([
-                  '${FoQty.text(lines[i].qty)} ${lines[i].unit.name}',
+                  FoQty.qtyUnit(lines[i].qty, lines[i].unit.name),
                   if (lines[i].discountPct != null && lines[i].discountPct! > 0) '${FoQty.text(lines[i].discountPct!)}% off',
                   if (lines[i].orderLineId != null) 'fills an order',
                   if (showPrices && lines[i].orderLineId == null && lines[i].unit.price != null)
-                    '≈ ${FoQty.text(lines[i].qty * lines[i].unit.price! * (1 - (lines[i].discountPct ?? 0) / 100))}',
+                    '≈ ${currency == null || currency!.isEmpty ? '' : '${currency!} '}${FoQty.text(lines[i].qty * lines[i].unit.price! * (1 - (lines[i].discountPct ?? 0) / 100))}',
                   if (shortfall.containsKey(lines[i].productId)) 'more than you hold',
                 ].join(' · '), style: AppUi.caption),
               ])),

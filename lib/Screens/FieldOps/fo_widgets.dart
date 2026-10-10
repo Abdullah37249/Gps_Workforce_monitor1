@@ -198,3 +198,147 @@ class FoMapLoadingUnderlay extends StatelessWidget {
         ]),
       );
 }
+
+// ── Test run 1 (10 Oct 2026) ────────────────────────────────────────────────
+
+/// G3: Back on a Field Operations form with something typed or photographed asks first
+/// (Keep editing / Discard). A save that ends with Navigator.pop is not held back.
+class FoLeaveGuard extends StatefulWidget {
+  final bool Function() isDirty;
+  final Widget child;
+  /// Text fields of the form: typing in them is seen at once (no rebuild of the form needed).
+  final List<Listenable> fields;
+  const FoLeaveGuard({super.key, required this.isDirty, required this.child, this.fields = const []});
+  @override
+  State<FoLeaveGuard> createState() => _FoLeaveGuardState();
+}
+
+class _FoLeaveGuardState extends State<FoLeaveGuard> {
+  bool _asking = false, _leaving = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.fields.isEmpty) return _scope(context);
+    return ListenableBuilder(listenable: Listenable.merge(widget.fields), builder: (c, _) => _scope(c));
+  }
+
+  Widget _scope(BuildContext context) {
+    return PopScope<Object?>(
+      canPop: _leaving || !widget.isDirty(),
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || _asking) return;
+        _asking = true;
+        final go = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,   // a second tap of a double tap must not answer
+          builder: (c) => AlertDialog(
+            title: const Text('Discard what you entered?'),
+            content: Text('This is not saved yet. If you leave now, what you entered and the photos you took are lost.', style: AppUi.caption),
+            actions: [
+              Row(children: [
+                Expanded(child: AppButton(label: 'Keep editing', kind: AppButtonKind.secondary, height: 46, onPressed: () => Navigator.pop(c, false))),
+                const SizedBox(width: 10),
+                Expanded(child: AppButton(label: 'Discard', kind: AppButtonKind.danger, height: 46, onPressed: () => Navigator.pop(c, true))),
+              ]),
+            ],
+          ),
+        );
+        _asking = false;
+        if (go != true || !mounted) return;
+        setState(() => _leaving = true);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) Navigator.of(context).pop();
+        });
+      },
+      child: widget.child,
+    );
+  }
+}
+
+/// F2: a bottom sheet (product, quantity, purpose) is open or has just closed. While true the
+/// form's main button (Book order / Save visit / Send request) does nothing: the second tap of a
+/// double tap on the sheet's "Add" falls through the closing sheet onto that button.
+mixin FoSheetGuard<T extends StatefulWidget> on State<T> {
+  bool _sheetBusy = false;
+  Timer? _sheetTimer;
+
+  /// How long after a sheet closes the main button stays off (a double tap is < 500 ms).
+  static const Duration settle = Duration(milliseconds: 700);
+
+  bool get sheetBusy => _sheetBusy;
+
+  Future<R?> guardSheet<R>(Future<R?> Function() open) async {
+    _sheetTimer?.cancel();
+    if (mounted) setState(() => _sheetBusy = true);
+    try {
+      return await open();
+    } finally {
+      _sheetTimer = Timer(settle, () { if (mounted) setState(() => _sheetBusy = false); });
+    }
+  }
+
+  @override
+  void dispose() {
+    _sheetTimer?.cancel();
+    super.dispose();
+  }
+}
+
+/// F9: scrolls the widget with [key] into view (an error under the fold or behind the button).
+/// A list builds only what is near the screen: when [key] is not built yet, the list that holds
+/// [anchor] (any widget of the form that is built) first jumps to its end ([atEnd]) or start.
+void foScrollTo(GlobalKey key, {GlobalKey? anchor, bool atEnd = true}) {
+  void show() {
+    final c = key.currentContext;
+    if (c == null || !c.mounted) return;
+    Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 350), curve: Curves.easeOut, alignment: 0.3);
+  }
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (key.currentContext != null) return show();
+    final a = anchor?.currentContext;
+    final pos = a == null || !a.mounted ? null : Scrollable.maybeOf(a)?.position;
+    if (pos == null) return;
+    pos.jumpTo(atEnd ? pos.maxScrollExtent : pos.minScrollExtent);
+    WidgetsBinding.instance.addPostFrameCallback((_) => show());
+  });
+}
+
+/// F5: the result of a booking / visit, with its code — stays until the employee taps Done
+/// (never closed by a tap outside it).
+Future<void> foResultDialog(BuildContext context, {required bool queued, required String title, required String code, String? detail}) {
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (c) => AppDialog(
+      icon: queued ? Icons.schedule_send_rounded : Icons.check_circle_rounded,
+      tone: queued ? ChipTone.info : ChipTone.success,
+      title: queued ? 'Saved on this phone' : title,
+      message: [
+        if (queued) 'It will be sent when you are online.' else if (code.isNotEmpty) code,
+        if (detail != null && detail.isNotEmpty) detail,
+      ].join('\n'),
+      actions: [AppButton(label: 'Done', onPressed: () => Navigator.pop(c))],
+    ),
+  );
+}
+
+/// F10: the distance a visit may be logged from — "100 m + GPS 19 m = 119 m" (radius plus the
+/// smaller of the company's tolerance and the GPS accuracy, the server's rule).
+String foAllowedText(double radius, double tolerance, double? accuracy) {
+  final extra = accuracy == null ? tolerance : (accuracy < tolerance ? accuracy : tolerance);
+  return 'shop ${foDistance(radius)} + GPS ${foDistance(extra)} = ${foDistance(radius + extra)}';
+}
+
+/// F12 (pure): for each point, how many earlier points lie within [nearM] metres — the map
+/// shifts a pin by that many steps so pins at the same place do not hide each other.
+List<int> foPinSteps(List<(double, double)> pts, {double nearM = 25}) {
+  final out = <int>[];
+  for (var i = 0; i < pts.length; i++) {
+    var n = 0;
+    for (var j = 0; j < i; j++) {
+      if (WfFieldOps.distanceM(pts[i].$1, pts[i].$2, pts[j].$1, pts[j].$2) <= nearM) n++;
+    }
+    out.add(n);
+  }
+  return out;
+}

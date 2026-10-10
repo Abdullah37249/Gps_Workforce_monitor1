@@ -45,6 +45,9 @@ class _FoAddShopScreenState extends State<FoAddShopScreen> {
   String? _fixError;
   final List<FoPhoto> _shopPhoto = [], _ownerPhoto = [];
   final Map<String, String> _errors = {};
+  // F9: the first error is scrolled into view
+  final _nameKey = GlobalKey(), _ownerKey = GlobalKey(), _gpsKey = GlobalKey(), _photoKey = GlobalKey(), _topKey = GlobalKey();
+  bool _done = false;
   /// v10.4 (§23.1): the company's ID / phone formats (cached; Pakistan until the first config).
   IdentityRules _id = WfIdentity.rules;
 
@@ -104,12 +107,18 @@ class _FoAddShopScreenState extends State<FoAddShopScreen> {
       if (err != null) { _errors[key] = err; } else { c.text = v; }
     }
     setState(() {});
+    final first = _errors.containsKey('name') ? _nameKey
+        : _errors.containsKey('ownerCnic') || _errors.containsKey('phone') || _errors.containsKey('whatsapp') ? _ownerKey
+        : _errors.containsKey('gps') ? _gpsKey
+        : _errors.containsKey('photo') ? _photoKey : null;
+    if (first != null) foScrollTo(first, anchor: _topKey, atEnd: first == _gpsKey || first == _photoKey);
     return _errors.isEmpty;
   }
 
   String? _t(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
 
   Future<void> _save() async {
+    FocusScope.of(context).unfocus();
     if (_saving || !_validate()) return;
     setState(() => _saving = true);
     try {
@@ -117,7 +126,7 @@ class _FoAddShopScreenState extends State<FoAddShopScreen> {
       try {
         final dups = await WfFieldOps.duplicates(name: _name.text.trim(), phone: _t(_phone), whatsapp: _t(_whatsapp), ownerCnic: _t(_cnic), lat: _fix!.lat, lng: _fix!.lng);
         if (dups.isNotEmpty && mounted) {
-          final go = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+          final go = await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => AlertDialog(
             title: const Text('This shop may already exist'),
             content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               for (final d in dups.take(5))
@@ -159,12 +168,15 @@ class _FoAddShopScreenState extends State<FoAddShopScreen> {
         actions: [AppButton(label: 'OK', onPressed: () => Navigator.pop(context))],
       ));
       _clientRef = WfApi.newRef();
+      _done = true;
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (e is WfApiError && e.status == 400) {
         // v10.4: the server names the field (fields[0].path) — the message goes under it
         const shown = {'name', 'ownerCnic', 'phone', 'whatsapp'};
-        setState(() => _errors[e.field != null && shown.contains(e.field) ? e.field! : 'server'] = e.message);
+        final f = e.field != null && shown.contains(e.field) ? e.field! : 'server';
+        setState(() => _errors[f] = e.message);
+        foScrollTo(f == 'name' ? _nameKey : f == 'server' ? _topKey : _ownerKey, anchor: _topKey, atEnd: false);
       }
       if (mounted) showError(context, e);
     } finally {
@@ -177,17 +189,22 @@ class _FoAddShopScreenState extends State<FoAddShopScreen> {
     final types = _list('types'), cities = _list('cities');
     final areas = [for (final a in _list('areas')) if (_cityId == null || a['cityId'] == _cityId) a];
     String nameOf(List<Map> l, String? id) => foName(l.cast<Map?>().firstWhere((e) => e?['id'] == id, orElse: () => null));
-    return BannerScaffold(
+    // G3: Back with something typed or photographed asks first
+    return FoLeaveGuard(
+      isDirty: () => !_done && ([_name, _owner, _cnic, _phone, _whatsapp, _address, _notes].any((c) => c.text.trim().isNotEmpty)
+          || _shopPhoto.isNotEmpty || _ownerPhoto.isNotEmpty || _typeId != null || _cityId != null || _areaId != null || _dob != null),
+      fields: [_name, _owner, _cnic, _phone, _whatsapp, _address, _notes],
+      child: BannerScaffold(
       banner: selfBanner(context, eyebrow: 'FIELD OPERATIONS', title: 'Add shop', subtitle: 'Register a new shop at your location'),
       bottomBar: AppBottomBar(child: AppButton(label: 'Save shop', icon: Icons.check_rounded, loading: _saving, onPressed: _save)),
       children: [
         if (_errors['server'] != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _errors['server']!),
-        SectionCard(number: 1, title: 'Shop', children: [
-          TextField(controller: _name, maxLength: 160, textCapitalization: TextCapitalization.words,
+        SectionCard(key: _topKey, number: 1, title: 'Shop', children: [
+          TextField(key: _nameKey, controller: _name, maxLength: 160, textCapitalization: TextCapitalization.words,
               decoration: fieldDecoration('Shop name *').copyWith(errorText: _errors['name'])),
           _PickField(label: 'Shop type', value: nameOf(types, _typeId), onTap: () => _pickFromList('Shop type', types, _typeId, (v) => setState(() => _typeId = v))),
         ]),
-        SectionCard(number: 2, title: 'Owner', children: [
+        SectionCard(key: _ownerKey, number: 2, title: 'Owner', children: [
           TextField(controller: _owner, maxLength: 120, textCapitalization: TextCapitalization.words, decoration: fieldDecoration('Owner name')),
           // v10.4: the company's national ID (CNIC, Emirates ID, Saudi ID / Iqama …), typed into its mask
           TextField(controller: _cnic,
@@ -225,6 +242,7 @@ class _FoAddShopScreenState extends State<FoAddShopScreen> {
         ]),
         SectionCard(number: 4, title: 'Location & photo', children: [
           AppCard(
+            key: _gpsKey,
             color: _fix == null ? AppColors.warningBg : AppColors.successBg,
             borderColor: Colors.transparent,
             onTap: _locating ? null : _locate,
@@ -236,16 +254,23 @@ class _FoAddShopScreenState extends State<FoAddShopScreen> {
                     : _fix != null ? '${_fix!.lat.toStringAsFixed(6)}, ${_fix!.lng.toStringAsFixed(6)} · accuracy ${_fix!.accuracy.round()} m${_fix!.mock ? ' · mock GPS' : ''}'
                     : (_fixError ?? _errors['gps'] ?? 'Capture the shop location'),
                 style: AppUi.body.copyWith(fontSize: 13))),
-              Text(_locating ? '' : 'Refresh', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.tealLight)),
+              // F18: a gap and an icon so the text never runs into "Refresh"
+              const SizedBox(width: 10),
+              if (!_locating)
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.refresh_rounded, size: 16, color: AppColors.tealLight),
+                  const SizedBox(width: 3),
+                  Text('Refresh', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.tealLight)),
+                ]),
             ]),
           ),
           Text('Stand at the shop when you capture the location.', style: AppUi.caption),
           Text(_rules['shopPhotoRequired'] == false ? 'Shop photo (optional)' : 'Shop photo *', style: AppUi.caption),
-          FoPhotoStrip(photos: _shopPhoto, max: 1, label: 'Shop', onChanged: () => setState(() => _errors.remove('photo')), fix: () => _fix),
+          FoPhotoStrip(key: _photoKey, photos: _shopPhoto, max: 1, label: 'Shop', onChanged: () => setState(() => _errors.remove('photo')), fix: () => _fix),
           if (_errors['photo'] != null) Text(_errors['photo']!, style: TextStyle(color: AppColors.error, fontSize: 12)),
         ]),
       ],
-    );
+    ));
   }
 }
 
@@ -291,7 +316,8 @@ class _SearchListState extends State<_SearchList> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: TextField(autofocus: true, onChanged: (v) => setState(() => _q = v),
+              // F17: the keyboard opens by itself only for a long list (it covered half of a short one)
+              child: TextField(autofocus: widget.items.length > 12, onChanged: (v) => setState(() => _q = v),
                   decoration: fieldDecoration('Search ${widget.title.toLowerCase()}…', suffix: const Icon(Icons.search_rounded))),
             ),
             if (widget.current != null)

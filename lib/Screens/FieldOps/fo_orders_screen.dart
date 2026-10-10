@@ -12,7 +12,6 @@ import 'package:get/get.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_fo_stock.dart';
-import '../../ui/app_toast.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_stock_widgets.dart';
@@ -46,9 +45,11 @@ class FoOrderFormScreen extends StatefulWidget {
   State<FoOrderFormScreen> createState() => _FoOrderFormScreenState();
 }
 
-class _FoOrderFormScreenState extends State<FoOrderFormScreen> {
+class _FoOrderFormScreenState extends State<FoOrderFormScreen> with FoSheetGuard {
   final List<FoLine> _lines = [];
   bool _showPrices = false;
+  String? _currency;
+  final _errorKey = GlobalKey(), _topKey = GlobalKey();
   final _note = TextEditingController();
   String _clientRef = WfApi.newRef();
   DateTime? _wanted;
@@ -69,7 +70,8 @@ class _FoOrderFormScreenState extends State<FoOrderFormScreen> {
 
   Future<void> _loadPrices() async {
     final v = await WfFoStock.savedShowPrices();
-    if (mounted) setState(() => _showPrices = v);
+    final c = await WfFoStock.savedCurrency();
+    if (mounted) setState(() { _showPrices = v; _currency = c; });
   }
 
   @override
@@ -79,8 +81,8 @@ class _FoOrderFormScreenState extends State<FoOrderFormScreen> {
   }
 
   Future<void> _add() async {
-    final l = await foPickLine(context);
-    if (l != null) setState(() { _lines.add(l); _error = null; });
+    final l = await guardSheet(() => foPickLine(context));
+    if (l != null && mounted) setState(() { _lines.add(l); _error = null; });
   }
 
   Future<void> _pickDate() async {
@@ -90,9 +92,44 @@ class _FoOrderFormScreenState extends State<FoOrderFormScreen> {
     if (d != null) setState(() => _wanted = d);
   }
 
+  void _fail(String msg) {
+    setState(() => _error = msg);
+    foScrollTo(_errorKey, anchor: _topKey);
+  }
+
+  /// F2: the order is booked only after the employee checks it here (never by a stray tap).
+  Future<bool> _confirm() async {
+    FocusScope.of(context).unfocus();
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (c) => AlertDialog(
+        title: Text('Book this order?', style: AppUi.title.copyWith(fontSize: 18, fontWeight: FontWeight.w800)),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(foName(widget.shop), style: AppUi.body.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          for (final l in _lines)
+            Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(
+                '${l.productName} · ${FoQty.qtyUnit(l.qty, l.unit.name)}'
+                '${l.discountPct != null && l.discountPct! > 0 ? ' · ${FoQty.text(l.discountPct!)}% off' : ''}', style: AppUi.caption)),
+          if (_wanted != null) Text('Wanted ${foDay(_wanted!)}', style: AppUi.caption),
+        ])),
+        actions: [
+          Row(children: [
+            Expanded(child: AppButton(label: 'Check again', kind: AppButtonKind.secondary, height: 46, onPressed: () => Navigator.pop(c, false))),
+            const SizedBox(width: 10),
+            Expanded(child: AppButton(label: 'Book', height: 46, onPressed: () => Navigator.pop(c, true))),
+          ]),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> _save() async {
-    if (_saving) return;
-    if (_lines.isEmpty) { setState(() => _error = 'Add at least one product'); return; }
+    if (_saving || sheetBusy) return;
+    if (_lines.isEmpty) { _fail('Add at least one product'); return; }
+    if (!await _confirm() || !mounted) return;
     setState(() { _saving = true; _error = null; });
     try {
       final body = WfFoStock.orderBody(clientRef: _clientRef, shopId: '${widget.shop['id']}', visitId: widget.visitId,
@@ -101,15 +138,16 @@ class _FoOrderFormScreenState extends State<FoOrderFormScreen> {
       if (!mounted) return;
       _clientRef = WfApi.newRef();
       final a = r.answer ?? const {};
-      final msg = r.queued
-          ? 'Order saved on the phone, sends when online'
-          : 'Order ${a['code'] ?? ''} ${foOrderStatus('${a['status'] ?? 'booked'}').toLowerCase()}';
-      // close the screen first: a toast shown before the pop was closed with it
-      Navigator.pop(context, true);
-      AppToast.show(msg, tone: ToastTone.success);
+      // F5: the result with its code stays on screen until Done (a toast was easy to miss)
+      await foResultDialog(context, queued: r.queued,
+          title: 'Order ${foOrderStatus('${a['status'] ?? 'booked'}').toLowerCase()}',
+          code: '${a['code'] ?? ''}${a['code'] != null ? ' · ' : ''}${foName(widget.shop)}',
+          detail: a['total'] != null ? 'Total ${money(a['total'], a['currency'])}' : null);
+      _done = true;
+      if (mounted) Navigator.pop(context, true);
     } on WfApiError catch (e) {
       if (mounted) {
-        setState(() => _error = e.field == 'visitId'
+        _fail(e.field == 'visitId'
             ? 'An order needs your visit to this shop. Log the visit first.'
             : e.field == 'wantedDate' ? 'The wanted date cannot be before today.' : e.message);
       }
@@ -120,13 +158,18 @@ class _FoOrderFormScreenState extends State<FoOrderFormScreen> {
     }
   }
 
+  bool _done = false;
+  bool get _dirty => !_done && (_lines.isNotEmpty || _note.text.trim().isNotEmpty);
+
   @override
   Widget build(BuildContext context) {
     final open = _open;
-    return BannerScaffold(
+    return FoLeaveGuard(isDirty: () => _dirty, fields: [_note], child: BannerScaffold(
       banner: selfBanner(context, eyebrow: 'BOOK ORDER', title: foName(widget.shop),
           subtitle: [widget.shop['code'], widget.shop['area_name']].where((e) => e != null).join(' · ')),
-      bottomBar: AppBottomBar(child: AppButton(label: 'Book order', icon: Icons.check_rounded, loading: _saving, onPressed: _save)),
+      // F2: off while a product sheet is open or has just closed
+      bottomBar: AppBottomBar(child: AppButton(label: 'Book order', icon: Icons.check_rounded, loading: _saving,
+          onPressed: sheetBusy ? null : _save)),
       children: [
         if (widget.visitId == null)
           const AppInfoBanner(icon: Icons.info_outline_rounded, tone: InfoTone.warning,
@@ -144,19 +187,20 @@ class _FoOrderFormScreenState extends State<FoOrderFormScreen> {
                 ]),
               ),
           ]),
-        SectionCard(number: 1, title: 'Products', trailing: TextButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('Add')), children: [
+        SectionCard(key: _topKey, number: 1, title: 'Products', trailing: TextButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('Add')), children: [
           FoLineList(
             lines: _lines,
             showPrices: _showPrices,
+            currency: _currency,
             onEdit: (i) async {
               final l = _lines[i];
               final units = await WfFoStock.savedUnits(l.productId);
               final maxD = await WfFoStock.savedMaxDiscount();
               final prices = await WfFoStock.savedShowPrices();
               if (!context.mounted) return;
-              final n = await foEditLine(context, productId: l.productId, productName: l.productName,
-                  units: units.isEmpty ? [l.unit] : units, current: l, maxDiscount: maxD, showPrices: prices);
-              if (n != null) setState(() => _lines[i] = n);
+              final n = await guardSheet(() => foEditLine(context, productId: l.productId, productName: l.productName,
+                  units: units.isEmpty ? [l.unit] : units, current: l, maxDiscount: maxD, showPrices: prices, currency: _currency));
+              if (n != null && mounted) setState(() => _lines[i] = n);
             },
             onRemove: (i) => setState(() => _lines.removeAt(i)),
           ),
@@ -169,9 +213,9 @@ class _FoOrderFormScreenState extends State<FoOrderFormScreen> {
           ),
           TextField(controller: _note, maxLength: 500, minLines: 2, maxLines: 4, decoration: fieldDecoration('Note (optional)')),
         ]),
-        if (_error != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _error!),
+        if (_error != null) AppInfoBanner(key: _errorKey, icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _error!),
       ],
-    );
+    ));
   }
 }
 
@@ -274,7 +318,7 @@ class _FoOrderScreenState extends State<FoOrderScreen> {
 
   Future<void> _withdraw() async {
     if (_busy) return;
-    final reason = await confirmWithdraw(context, 'this order');
+    final reason = await foConfirmWithdraw(context, 'this order');
     if (reason == null) return;
     setState(() => _busy = true);
     try {

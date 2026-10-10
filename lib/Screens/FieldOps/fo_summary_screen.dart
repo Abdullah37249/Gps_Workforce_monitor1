@@ -47,6 +47,12 @@ class _FoSummaryScreenState extends State<FoSummaryScreen> {
     }
   }
 
+  /// F16: "1 Oct 2026", not "2026-10-01".
+  static String _day(dynamic v) {
+    final d = DateTime.tryParse('${v ?? ''}');
+    return d == null ? '${v ?? ''}' : foDay(d);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cur = (_r?['current'] as Map?) ?? const {};
@@ -71,7 +77,7 @@ class _FoSummaryScreenState extends State<FoSummaryScreen> {
 
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'FIELD OPERATIONS', title: 'My summary',
-          subtitle: _r == null ? null : '${_r!['from']} – ${_r!['to']} · vs. previous period'),
+          subtitle: _r == null ? null : '${_day(_r!['from'])} – ${_day(_r!['to'])} · vs. previous period'),
       onRefresh: _load,
       children: [
         AppFilterChips(labels: const ['Today', 'This month', 'Last 30 days'], index: _period, onChanged: (i) { setState(() => _period = i); _load(); }),

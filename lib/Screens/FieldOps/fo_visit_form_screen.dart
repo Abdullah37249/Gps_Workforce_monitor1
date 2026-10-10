@@ -32,8 +32,12 @@ class FoVisitFormScreen extends StatefulWidget {
   State<FoVisitFormScreen> createState() => _FoVisitFormScreenState();
 }
 
-class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
+class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard {
   final _remarks = TextEditingController();
+  final _errorKey = GlobalKey(), _gpsKey = GlobalKey(), _reasonKey = GlobalKey();
+  /// Test run 1 #9: the trusted-time evidence of the GPS fix (the visit's `at`), not of the Save tap.
+  Map<String, dynamic>? _evidence;
+  bool _done = false;
   final List<FoPhoto> _photos = [];
   String _clientRef = WfApi.newRef();   // one per draft
   Map<String, dynamic>? _home;
@@ -113,7 +117,8 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
     setState(() { _locating = true; _error = null; });
     try {
       final f = await FoFix.take();
-      if (mounted) setState(() => _fix = f);
+      final ev = await WfFieldOps.evidenceForFix(f.at);
+      if (mounted) setState(() { _fix = f; _evidence = ev; });
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     } finally {
@@ -121,15 +126,23 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
     }
   }
 
+  /// F9: the message is shown where the problem is, and scrolled into view.
+  void _fail(String msg, {GlobalKey? at}) {
+    setState(() => _error = msg);
+    foScrollTo(at ?? _errorKey, anchor: _gpsKey, atEnd: at != _gpsKey);
+  }
+
   Future<void> _save() async {
-    if (_saving) return;
-    if (_fix == null) { setState(() => _error = 'Capture your location first'); return; }
-    if (_photos.length < _min) { setState(() => _error = _min == 1 ? 'Take a photo of the visit' : 'Take at least $_min photos'); return; }
-    if (_delivery && _lines.isEmpty) { setState(() => _error = 'Add the products you delivered'); return; }
+    if (_saving || sheetBusy) return;
+    FocusScope.of(context).unfocus();
+    if (_fix == null) { _fail('Capture your location first', at: _gpsKey); return; }
+    if (_photos.length < _min) { _fail(_min == 1 ? 'Take a photo of the visit' : 'Take at least $_min photos'); return; }
+    if (_delivery && _lines.isEmpty) { _fail('Add the products you delivered'); return; }
     if (_delivery) {
       await _recheck();
+      if (!mounted) return;
       if (_short.isNotEmpty && _overReason.text.trim().isEmpty) {
-        setState(() => _error = 'You are delivering more than the stock on record. Write the reason.');
+        _fail('You are delivering more than the stock on record. Write the reason.', at: _reasonKey);
         return;
       }
     }
@@ -138,6 +151,7 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
       final ref = _clientRef;
       final r = await WfFieldOps.logVisit({
         'clientRef': ref, 'shopId': widget.shop['id'], 'at': WfApi.utcIso(_fix!.at),
+        if (_evidence != null) 'evidence': _evidence,
         'lat': _fix!.lat, 'lng': _fix!.lng, 'accuracy': _fix!.accuracy, 'mock': _fix!.mock,
         'purposeId': _purposeId, 'remarks': _remarks.text.trim().isEmpty ? null : _remarks.text.trim(),
         // never a `kind` without the stock feature (403 FEATURE_NOT_ENTITLED)
@@ -147,6 +161,7 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
       if (!mounted) return;
       if (r.queued && _delivery) await WfFoStock.rememberQueuedDelivery(ref, _lines);
       _clientRef = WfApi.newRef();
+      _done = true;
       final book = await _result(r, ref);
       if (!mounted) return;
       if (book) {
@@ -159,16 +174,14 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
         final (pid, bal) = WfFoStock.overBalanceOf(e);
         final name = _lines.where((l) => l.productId == pid).map((l) => l.productName).firstOrNull ?? 'A product';
         if (mounted) {
-          setState(() {
-            _short = {if (pid != null) pid: -1};
-            _error = '$name: you hold only ${FoQty.text(FoQty.parse(bal) ?? 0)}. Nothing was saved — change the quantity.';
-          });
+          setState(() => _short = {if (pid != null) pid: -1});
+          _fail('$name: you hold only ${FoQty.text(FoQty.parse(bal) ?? 0)}. Nothing was saved — change the quantity.');
         }
       } else if (e.code == 'OUTSIDE_SHOP_RADIUS') {
         await _outside(e.message);
       } else {
         if (!mounted) return;   // v10.5: the screen may be closed by now
-        setState(() => _error = e.message);
+        _fail(e.message);
       }
     } catch (e) {
       if (mounted) showError(context, e);
@@ -185,6 +198,8 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
     final filled = [for (final o in (dl?['orders'] as List? ?? const [])) if (o is Map) o];
     final book = await showModalBottomSheet<bool>(
       context: context,
+      isDismissible: false,   // F5: the code stays until Done / Book an order
+      enableDrag: false,
       builder: (_) => SafeArea(child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -246,12 +261,17 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
     final inside = d != null && d <= _allowed;
     final purposes = [for (final e in ((_home?['lists'] as Map?)?['purposes'] as List? ?? const [])) e as Map];
     final purpose = purposes.cast<Map?>().firstWhere((e) => e?['id'] == _purposeId, orElse: () => null);
-    return BannerScaffold(
+    return FoLeaveGuard(
+      isDirty: () => !_done && (_photos.isNotEmpty || _remarks.text.trim().isNotEmpty || _lines.isNotEmpty),
+      fields: [_remarks],
+      child: BannerScaffold(
       banner: selfBanner(context, eyebrow: 'LOG VISIT', title: foName(widget.shop),
           subtitle: [widget.shop['code'], widget.shop['area_name']].where((e) => e != null).join(' · ')),
-      bottomBar: AppBottomBar(child: AppButton(label: 'Save visit', icon: Icons.check_rounded, loading: _saving, onPressed: _save)),
+      bottomBar: AppBottomBar(child: AppButton(label: 'Save visit', icon: Icons.check_rounded, loading: _saving,
+          onPressed: sheetBusy ? null : _save)),
       children: [
         AppCard(
+          key: _gpsKey,
           lifted: true,
           color: d == null ? AppColors.cardBg : inside ? AppColors.successBg : AppColors.warningBg,
           onTap: _locating ? null : _locate,
@@ -262,10 +282,11 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(_locating ? 'Getting your location…' : d == null ? (_error ?? 'Tap to capture your location') : '${foDistance(d)} from the shop',
                   style: AppUi.title),
-              Text(d == null ? 'Allowed within ${foDistance(_allowed)}'
-                  : inside ? 'Inside the allowed ${foDistance(_allowed)}'
-                  : (_rules['outsideAction'] == 'refuse' ? 'Outside the allowed ${foDistance(_allowed)} — the visit will be refused online'
-                      : 'Outside the allowed ${foDistance(_allowed)} — the visit will be flagged'),
+              // F10: one wording everywhere — the shop's radius plus the GPS allowance
+              Text(d == null ? 'Allowed: ${foAllowedText(_radius, _tolerance, null)}'
+                  : inside ? 'Inside the allowed ${foAllowedText(_radius, _tolerance, _fix!.accuracy)}'
+                  : (_rules['outsideAction'] == 'refuse' ? 'Outside the allowed ${foAllowedText(_radius, _tolerance, _fix!.accuracy)} — the visit will be refused online'
+                      : 'Outside the allowed ${foAllowedText(_radius, _tolerance, _fix!.accuracy)} — the visit will be flagged'),
                   style: AppUi.caption),
               if (_fix != null) Text('GPS accuracy ${_fix!.accuracy.round()} m${_fix!.mock ? ' · mock GPS detected' : ''}', style: AppUi.caption.copyWith(fontSize: 11.5)),
             ])),
@@ -284,8 +305,8 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
           if (purposes.isNotEmpty)
             InkWell(
               onTap: () async {
-                final v = await foPickFromList(context, 'Purpose', purposes, _purposeId);
-                if (v != null) setState(() => _purposeId = v.isEmpty ? null : v);
+                final v = await guardSheet(() => foPickFromList(context, 'Purpose', purposes, _purposeId));
+                if (v != null && mounted) setState(() => _purposeId = v.isEmpty ? null : v);
               },
               child: InputDecorator(decoration: fieldDecoration('Purpose', suffix: const Icon(Icons.expand_more_rounded)),
                   child: Text(purpose == null ? 'Choose' : foName(purpose), style: purpose == null ? AppUi.caption : AppUi.body)),
@@ -294,9 +315,9 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
               decoration: fieldDecoration('Remarks (optional)', hint: 'e.g. stock checked, display arranged')),
         ]),
         if (_stockOn) ..._deliveryUi(),
-        if (_error != null && _fix != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _error!),
+        if (_error != null && _fix != null) AppInfoBanner(key: _errorKey, icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _error!),
       ],
-    );
+    ));
   }
 
   List<Widget> _deliveryUi() {
@@ -315,8 +336,8 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
           ]),
         SectionCard(title: 'Products delivered', trailing: TextButton.icon(
             onPressed: () async {
-              final l = await foPickLine(context);
-              if (l != null) { setState(() => _lines.add(l)); _recheck(); }
+              final l = await guardSheet(() => foPickLine(context));
+              if (l != null && mounted) { setState(() => _lines.add(l)); _recheck(); }
             },
             icon: const Icon(Icons.add_rounded), label: const Text('Add')), children: [
           FoLineList(
@@ -328,10 +349,10 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
               final units = _units[l.productId] ?? await WfFoStock.savedUnits(l.productId);
               final maxD = await WfFoStock.savedMaxDiscount();
               if (!mounted) return;
-              final n = await foEditLine(context, productId: l.productId, productName: l.productName,
+              final n = await guardSheet(() => foEditLine(context, productId: l.productId, productName: l.productName,
                   units: units.isEmpty ? [l.unit] : units, current: l, maxDiscount: maxD,
-                  orderLineId: l.orderLineId, openBase: l.openBase);
-              if (n != null) { setState(() => _lines[i] = n); _recheck(); }
+                  orderLineId: l.orderLineId, openBase: l.openBase));
+              if (n != null && mounted) { setState(() => _lines[i] = n); _recheck(); }
             },
             onRemove: (i) { setState(() => _lines.removeAt(i)); _recheck(); },
           ),
@@ -341,7 +362,7 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
             const AppInfoBanner(icon: Icons.warning_amber_rounded, tone: InfoTone.warning,
                 message: 'This is more than the stock on record for you. It will be flagged for the office.'),
             const SizedBox(height: 8),
-            TextField(controller: _overReason, maxLength: 300, minLines: 1, maxLines: 3,
+            TextField(key: _reasonKey, controller: _overReason, maxLength: 300, minLines: 1, maxLines: 3,
                 decoration: fieldDecoration('Reason (required)', hint: 'e.g. stock received today, not yet on the phone')),
           ],
         ]),
@@ -366,9 +387,9 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> {
         ])),
         TextButton(
           onPressed: () async {
-            final n = await foEditLine(context, productId: pid, productName: '${l['productName'] ?? ''}', units: units,
-                current: picked, orderLineId: olId, openBase: open);
-            if (n == null) return;
+            final n = await guardSheet(() => foEditLine(context, productId: pid, productName: '${l['productName'] ?? ''}', units: units,
+                current: picked, orderLineId: olId, openBase: open));
+            if (n == null || !mounted) return;
             setState(() { _lines.removeWhere((x) => x.orderLineId == olId); _lines.add(n); });
             _recheck();
           },
@@ -400,6 +421,6 @@ Widget _popIcon(IconData icon, Color color) => Container(
       width: 56,
       height: 56,
       margin: const EdgeInsets.only(bottom: 14),
-      decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(18)),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(18)),
       child: Icon(icon, size: 28, color: color),
     );

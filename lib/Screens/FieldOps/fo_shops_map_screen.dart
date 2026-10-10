@@ -5,6 +5,8 @@
 // The map: POST /maps/open once, flutter_map with our server's OpenStreetMap tiles (v10.4:
 // OpenStreetMap only, §23.2).
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:get/get.dart';
@@ -26,13 +28,20 @@ class FoShopsMapScreen extends StatefulWidget {
 }
 
 class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
-  final MapController _map = MapController();
+  MapController _map = MapController();
   WfMapSession? _session;
   FoFix? _fix;
   List<Map<String, dynamic>>? _shops;
   Map<String, dynamic>? _selected;
   Object? _error;
   bool _list = false;
+  // F1 (test run 1): the map stayed blank until "my location" was tapped (no camera move after the
+  // map was ready), or never loaded. Now: centred once ready and again when the position comes;
+  // a map with no tile after [_tileWait] offers "Try again" (new map session) and the list.
+  int _mapGen = 0;
+  bool _mapReady = false, _tilesOk = false, _mapStuck = false;
+  Timer? _watch;
+  static const Duration _tileWait = Duration(seconds: 15);
 
   @override
   void initState() {
@@ -41,21 +50,40 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _watch?.cancel();
+    super.dispose();
+  }
+
   void _openMap() {
-    setState(() => _session = null);
-    WfMaps.open().then((m) { if (mounted) setState(() => _session = m); });
+    _watch?.cancel();
+    setState(() { _session = null; _mapReady = false; _tilesOk = false; _mapStuck = false; _mapGen++; _map = MapController(); });
+    WfMaps.open().then((m) {
+      if (!mounted) return;
+      setState(() => _session = m);
+      _watch = Timer(_tileWait, () { if (mounted && !_tilesOk && !_list) setState(() => _mapStuck = true); });
+    });
   }
 
   Future<void> _load() async {
     try {
       _fix = await FoFix.take();
+      if (_mapReady) _recenter();
     } catch (_) {}
     try {
       final r = await WfFieldOps.shops(lat: _fix?.lat, lng: _fix?.lng, limit: 1000);
       if (mounted) setState(() { _shops = r; _error = null; });
+      if (_mapReady && _fix == null) _recenter();
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
+  }
+
+  /// Refresh: the shops and, when the map is not showing, a new map session.
+  Future<void> _refresh() async {
+    if (!_tilesOk) _openMap();
+    await _load();
   }
 
   LatLng get _center {
@@ -73,15 +101,30 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
   Color _color(Map s) => s['status'] == 'pending' ? AppColors.warning : AppColors.tealLight;
 
   Widget _osmMap(List<Map<String, dynamic>> shops) {
+    // F12: pins at (almost) the same place are shifted so each name can be read
+    final steps = foPinSteps([for (final s in shops) ((s['latitude'] as num).toDouble(), (s['longitude'] as num).toDouble())]);
     return FlutterMap(
+      key: ValueKey('fo-map-$_mapGen'),
       mapController: _map,
-      options: MapOptions(backgroundColor: Colors.transparent, initialCenter: _center, initialZoom: 15, onTap: (_, __) => setState(() => _selected = null)),
+      options: MapOptions(backgroundColor: Colors.transparent, initialCenter: _center, initialZoom: 15,
+          onMapReady: () {
+            _mapReady = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) => _recenter());
+          },
+          onTap: (_, __) => setState(() => _selected = null)),
       children: [
         TileLayer(
           urlTemplate: _session!.tileUrl,
           tileProvider: NetworkTileProvider(headers: _session!.headers, silenceExceptions: true),
           userAgentPackageName: 'com.metaxperts.gps_workforce',
           maxZoom: 19,
+          tileBuilder: (context, tileWidget, tile) {
+            if (!_tilesOk && tile.loadFinishedAt != null && !tile.loadError) {
+              _tilesOk = true;
+              if (_mapStuck) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _mapStuck = false); });
+            }
+            return tileWidget;
+          },
         ),
         CircleLayer(circles: [
           for (final s in shops)
@@ -95,11 +138,13 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
             ),
         ]),
         MarkerLayer(markers: [
-          for (final s in shops)
+          for (final (i, s) in shops.indexed)
             Marker(
               point: LatLng((s['latitude'] as num).toDouble(), (s['longitude'] as num).toDouble()),
               width: 150, height: 58, alignment: Alignment.topCenter,
-              child: GestureDetector(
+              child: Transform.translate(
+                offset: Offset(steps[i] * 18.0, steps[i] * -26.0),
+                child: GestureDetector(
                 onTap: () => setState(() => _selected = s),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Container(
@@ -111,7 +156,7 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
                   ),
                   Icon(Icons.location_on_rounded, color: _color(s), size: 30),
                 ]),
-              ),
+              )),
             ),
           if (_fix != null)
             Marker(point: LatLng(_fix!.lat, _fix!.lng), width: 22, height: 22,
@@ -144,7 +189,7 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
         foregroundColor: Colors.white,
         actions: [
           IconButton(tooltip: _list ? 'Map' : 'List', icon: Icon(_list ? Icons.map_rounded : Icons.list_rounded), onPressed: () => setState(() => _list = !_list)),
-          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _load),
+          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _refresh),
         ],
       ),
       body: _list
@@ -180,6 +225,21 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
                 heroTag: 'fo-recenter', backgroundColor: AppColors.cardBg, onPressed: _recenter,
                 child: Icon(Icons.my_location_rounded, color: AppColors.tealLight))),
               if (_shops == null && _error == null) const Positioned(top: 70, left: 0, right: 0, child: Center(child: CircularProgressIndicator())),
+              if (_mapStuck && sel == null)
+                Positioned(left: 12, right: 12, bottom: 16, child: AppCard(
+                  lifted: true,
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('The map is not showing', style: AppUi.title.copyWith(fontSize: 16)),
+                    Text('The internet may be slow. Try again, or see the shops as a list (nearest first).', style: AppUi.caption),
+                    const SizedBox(height: 10),
+                    Row(children: [
+                      Expanded(child: AppButton(label: 'Show list', kind: AppButtonKind.secondary, height: 44,
+                          onPressed: () => setState(() { _list = true; _mapStuck = false; }))),
+                      const SizedBox(width: 10),
+                      Expanded(child: AppButton(label: 'Try again', icon: Icons.refresh_rounded, height: 44, onPressed: _openMap)),
+                    ]),
+                  ]),
+                )),
               if (sel != null)
                 Positioned(left: 12, right: 12, bottom: 16, child: AppCard(
                   lifted: true,

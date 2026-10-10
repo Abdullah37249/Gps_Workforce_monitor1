@@ -165,7 +165,8 @@ class _ShopTile extends StatelessWidget {
                     style: AppUi.mono.copyWith(fontSize: 14, color: inside ? AppColors.success : AppColors.warning)),
               ),
               if (allowed != null)
-                Text('within ${foDistance(allowed)}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                // F10: "allowed", not "within" (a shop 950 km away is not within 130 m)
+                Text('allowed ${foDistance(allowed)}', maxLines: 1, overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.right, style: AppUi.caption.copyWith(fontSize: 11)),
             ]),
           ),

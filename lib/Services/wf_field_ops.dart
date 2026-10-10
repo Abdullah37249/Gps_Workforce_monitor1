@@ -44,6 +44,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
 import 'wf_evidence.dart';
+import 'wf_fo_stock.dart';
 import 'wf_refused.dart';
 import 'wf_vault.dart';
 import 'wf_identity.dart';
@@ -217,6 +218,78 @@ class WfFieldOps {
   /// {from, to, current{…}, previous{…}, rank{rank, of}|null}
   static Future<Map<String, dynamic>> summary(DateTime from, DateTime to) async =>
       _json(await WfApi.get('/field-ops/summary${_q({'from': day(from), 'to': day(to)})}'));
+
+  // ── offline copies (v10.10, test run 1 #11) ─────────────────────────────
+  // The first visit of the day must work without internet: the shops, the forms' lists, today's
+  // plan, the catalogue and the stock snapshot are saved when the hub opens and, after a sign-in,
+  // by the heartbeat (through [syncQueue]) — at most every [warmEvery] per employee.
+
+  static const String _kWarm = 'wf_fo_warm';
+  static const Duration warmEvery = Duration(hours: 3);
+  static bool _warming = false;
+
+  /// Pure: is a new download of the offline copies due? [last] = '<employeeId>|<utc iso>' or null.
+  static bool warmDue(String? last, String? employeeId, DateTime nowUtc, {Duration every = warmEvery}) {
+    if (employeeId == null || employeeId.isEmpty) return false;
+    if (last == null || last.isEmpty) return true;
+    final i = last.lastIndexOf('|');
+    if (i < 0 || last.substring(0, i) != employeeId) return true;
+    final at = DateTime.tryParse(last.substring(i + 1));
+    return at == null || nowUtc.difference(at.toUtc()) >= every;
+  }
+
+  /// Downloads the copies the Field Operations forms use offline. [force] (the hub) skips the
+  /// time limit. Without internet nothing is noted, so the next heartbeat tries again.
+  /// [homeFresh]: the caller has just downloaded /field-ops/home (not asked again).
+  static Future<void> warmCache({bool force = false, bool homeFresh = false}) async {
+    if (_warming || WfOutbox.capturing) return;
+    final emp = WfIds.employeeId;
+    if (emp == null) return;
+    try {
+      if (!await WfFeatures.on('fieldOps')) return;
+      final prefs = await SharedPreferences.getInstance();
+      final now = DateTime.now().toUtc();
+      if (!force && !warmDue(prefs.getString(_kWarm), emp, now)) return;
+      _warming = true;
+      try {
+        if (!homeFresh) await home();
+      } on SocketException {
+        return;   // offline: try again at the next heartbeat
+      } on WfApiError {
+        await prefs.setString(_kWarm, '$emp|${now.toIso8601String()}');   // module off: not every minute
+        return;
+      }
+      try { await shops(); } catch (_) {}
+      try { await plan(); } catch (_) {}
+      if (await WfFoStock.stockOn() || await WfFoStock.ordersOn()) {
+        try { await WfFoStock.catalog(); } catch (_) {}
+      }
+      if (await WfFoStock.stockOn()) {
+        try { await WfFoStock.stock(); } catch (_) {}
+      }
+      await prefs.setString(_kWarm, '$emp|${now.toIso8601String()}');
+    } catch (e) {
+      debugPrint('⚠️ [FIELD OPS] offline copies: $e');
+    } finally {
+      _warming = false;
+    }
+  }
+
+  /// Pure (test run 1 #9): the trusted-time evidence of a moment [age] before it was captured —
+  /// a visit's evidence belongs to its GPS fix (the visit's `at`), not to the Save tap.
+  static Map<String, dynamic> evidenceAged(Map<String, dynamic> e, Duration age) {
+    final ms = e['elapsedMs'];
+    if (ms is! num || age <= Duration.zero) return e;
+    final v = ms.toInt() - age.inMilliseconds;
+    return {...e, 'elapsedMs': v < 0 ? 0 : v};
+  }
+
+  /// The evidence for a GPS fix taken at [fixAt] (null when the phone cannot give one).
+  static Future<Map<String, dynamic>?> evidenceForFix(DateTime fixAt) async {
+    final e = await WfEvidence.capture();
+    if (e == null) return null;
+    return evidenceAged(e, DateTime.now().difference(fixAt));
+  }
 
   // ── writes (sent now, or kept on the phone when offline) ─────────────────
 
@@ -617,7 +690,9 @@ class WfFieldOps {
           // accepted, module switched off for now; only a validation refusal deletes the item
           final code = WfApi.errorCode(r);
           if (WfApi.isLater(r.statusCode) ||
-              code == 'CONSENT_REQUIRED' || code == 'MODULE_DISABLED' || (r.statusCode == 403 && code != 'NOT_TIMEKEEPER')) break;
+              code == 'CONSENT_REQUIRED' || code == 'MODULE_DISABLED' || (r.statusCode == 403 && code != 'NOT_TIMEKEEPER')) {
+            break;
+          }
           // §27: NOT_TIMEKEEPER on a write = made after the role ended → refused (dropped below)
           if (r.statusCode >= 400) {
             String msg = 'Refused';
@@ -667,6 +742,8 @@ class WfFieldOps {
     } finally {
       _syncing = false;
       await count();
+      // test run 1 #11: the heartbeat runs this after a sign-in — keep the offline copies fresh
+      unawaited(warmCache());
     }
   }
 

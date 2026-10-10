@@ -3,6 +3,7 @@
 // Details, photo, my visits there (with flags), "Log visit here" and "Fix shop location"
 // (a correction that waits for a manager; the point moves only when approved).
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -11,8 +12,11 @@ import 'package:get/get.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_fo_stock.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
+import 'fo_my_visits_screen.dart';
+import 'fo_orders_screen.dart';
 import 'fo_visit_form_screen.dart';
 import 'fo_widgets.dart';
 
@@ -65,6 +69,10 @@ class _FoShopDetailScreenState extends State<FoShopDetailScreen> {
   Map<String, dynamic>? _r;
   Uint8List? _photo;
   Object? _error;
+  // F8: the shop's open orders (check / withdraw), with the orders feature
+  bool _ordersOn = false;
+  List<Map<String, dynamic>>? _orders;
+  double? _tolerance;
 
   @override
   void initState() {
@@ -72,7 +80,18 @@ class _FoShopDetailScreenState extends State<FoShopDetailScreen> {
     _load();
   }
 
+  Future<void> _loadOrders() async {
+    final on = await WfFoStock.ordersOn();
+    if (!on) return;
+    List<Map<String, dynamic>> o = const [];
+    try { o = await WfFoStock.shopOrders(widget.shopId); } catch (_) {}
+    if (mounted) setState(() { _ordersOn = true; _orders = o; });
+  }
+
   Future<void> _load() async {
+    unawaited(_loadOrders());
+    final h = await WfFieldOps.cachedHome();
+    _tolerance = num.tryParse('${(h?['rules'] as Map?)?['toleranceM'] ?? ''}')?.toDouble();
     try {
       final r = await WfFieldOps.shop(widget.shopId);
       if (mounted) setState(() { _r = r; _error = null; });
@@ -118,7 +137,9 @@ class _FoShopDetailScreenState extends State<FoShopDetailScreen> {
             for (final row in [
               ('Type', s['type_name']), ('Owner', s['owner_name']), ('Phone', s['phone']), ('WhatsApp', s['whatsapp']),
               ('Area', [s['area_name'], s['city_name']].where((e) => e != null).join(', ')), ('Address', s['address']),
-              ('Radius', s['radius_m'] == null ? null : '${s['radius_m']} m'),
+              // F10: the same wording as the visit form (radius + GPS allowance)
+              ('Radius', s['radius_m'] == null ? null
+                  : '${foDistance(s['radius_m'])}${_tolerance == null ? '' : ' + up to ${foDistance(_tolerance)} for GPS accuracy'}'),
             ])
               if (row.$2 != null && '${row.$2}'.isNotEmpty)
                 Padding(padding: const EdgeInsets.only(top: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -132,12 +153,37 @@ class _FoShopDetailScreenState extends State<FoShopDetailScreen> {
           else
             AppButton(label: 'Fix shop location', icon: Icons.edit_location_alt_rounded, kind: AppButtonKind.secondary,
                 onPressed: () async { await foFixLocation(context, s); _load(); }),
+          if (_ordersOn) ...[
+            Text('OPEN ORDERS OF THIS SHOP', style: AppUi.overline),
+            if (_orders == null)
+              const AppLoadingList(count: 1)
+            else if (_orders!.isEmpty)
+              Text('No open orders.', style: AppUi.caption)
+            else
+              for (final o in _orders!)
+                AppCard(
+                  onTap: () async {
+                    final changed = await Get.to(() => FoOrderScreen(id: '${o['id']}'), preventDuplicates: false);
+                    if (changed == true) _loadOrders();
+                  },
+                  child: Row(children: [
+                    const IconTile(icon: Icons.receipt_long_rounded, size: 36),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text('${o['code'] ?? ''} · ${niceDate(o['local_date'])}', style: AppUi.body)),
+                    StatusChip(label: foOrderStatus('${o['status'] ?? ''}'), tone: foOrderTone('${o['status'] ?? ''}')),
+                  ]),
+                ),
+          ],
           Text('MY VISITS HERE', style: AppUi.overline),
           if (visits.isEmpty)
             Text('You have not visited this shop yet.', style: AppUi.caption)
           else
             for (final v in visits.cast<Map>())
-              AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              AppCard(
+                  // F7: a visit opens the visit
+                  onTap: () => Get.to(() => FoVisitDetailScreen(visit: {...Map<String, dynamic>.from(v), 'shop_name': foName(s)}),
+                      preventDuplicates: false),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(child: Text('${v['code']} · ${foWhen(v['visited_at'])}', style: AppUi.title.copyWith(fontSize: 13.5))),
                   if (v['status'] == 'cancelled') const StatusChip(label: 'Cancelled', tone: ChipTone.danger),
@@ -173,6 +219,6 @@ Widget _popIcon(IconData icon, Color color) => Container(
       width: 56,
       height: 56,
       margin: const EdgeInsets.only(bottom: 14),
-      decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(18)),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(18)),
       child: Icon(icon, size: 28, color: color),
     );

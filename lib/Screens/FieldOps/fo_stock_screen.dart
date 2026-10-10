@@ -12,7 +12,6 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_fo_stock.dart';
-import '../../ui/app_toast.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_stock_widgets.dart';
@@ -51,7 +50,8 @@ class _FoStockScreenState extends State<FoStockScreen> {
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
-    if (_tab == 1) _loadDocs();
+    // F4: a list seen before is refreshed too (a return just sent shows at once)
+    if (_tab == 1 || _docs != null) _loadDocs();
   }
 
   Future<void> _loadDocs() async {
@@ -98,7 +98,8 @@ class _FoStockScreenState extends State<FoStockScreen> {
       banner: selfBanner(context, eyebrow: 'FIELD OPERATIONS', title: 'My stock',
           subtitle: s == null ? null : 'Today · ${foDay(DateTime.tryParse('${s['today'] ?? ''}') ?? foToday())}'),
       onRefresh: _load,
-      bottomBar: _tab == 0 && s != null && s['_cached'] != true
+      // F6: only when something is held to return
+      bottomBar: _tab == 0 && s != null && s['_cached'] != true && WfFoStock.balances(s).any((b) => WfFoStock.balanceOf(b) > 1e-9)
           ? AppBottomBar(child: AppButton(label: 'Request return', icon: Icons.assignment_return_rounded, kind: AppButtonKind.secondary,
               onPressed: () async {
                 final ok = await Get.to(() => FoReturnScreen(stock: s), preventDuplicates: false);
@@ -310,7 +311,7 @@ class _FoStockDocScreenState extends State<FoStockDocScreen> {
     } else if (d != null && can['withdraw'] == true) {
       bar = AppBottomBar(child: AppButton(label: 'Withdraw return', icon: Icons.undo_rounded, kind: AppButtonKind.danger, loading: _busy,
           onPressed: () async {
-            final reason = await confirmWithdraw(context, 'this return');
+            final reason = await foConfirmWithdraw(context, 'this return');
             if (reason == null) return;
             await _act(() async { await WfFoStock.withdrawDoc(widget.id, reason.isEmpty ? 'Withdrawn by the employee' : reason); });
           }));
@@ -367,8 +368,10 @@ class FoReturnScreen extends StatefulWidget {
   State<FoReturnScreen> createState() => _FoReturnScreenState();
 }
 
-class _FoReturnScreenState extends State<FoReturnScreen> {
+class _FoReturnScreenState extends State<FoReturnScreen> with FoSheetGuard {
   final List<FoLine> _lines = [];
+  final _errorKey = GlobalKey(), _topKey = GlobalKey();
+  bool _done = false;
   final _note = TextEditingController();
   bool _saving = false;
   String? _error;
@@ -392,30 +395,47 @@ class _FoReturnScreenState extends State<FoReturnScreen> {
   /// A line changed: the server's last refusal no longer applies to it.
   void _changed() { _overProduct = null; _error = null; }
 
+  /// The base unit name of a held product (for "You hold only 20 Pieces").
+  String _baseUnit(String productId) {
+    for (final b in WfFoStock.balances(widget.stock)) {
+      if (WfFoStock.productId(b) == productId) return WfFoStock.baseUnit(b);
+    }
+    return '';
+  }
+
   Future<void> _add() async {
-    final l = await foPickLine(context, onlyProducts: _held, allowDiscount: false);
-    if (l != null) setState(() { _lines.removeWhere((x) => x.productId == l.productId); _lines.add(l); _changed(); });
+    final l = await guardSheet(() => foPickLine(context, onlyProducts: _held, allowDiscount: false, held: _balances));
+    if (l != null && mounted) setState(() { _lines.removeWhere((x) => x.productId == l.productId); _lines.add(l); _changed(); });
+  }
+
+  void _fail(String msg) {
+    setState(() => _error = msg);
+    foScrollTo(_errorKey, anchor: _topKey);
   }
 
   Future<void> _save() async {
-    if (_saving) return;
-    if (_lines.isEmpty) { setState(() => _error = 'Add at least one product'); return; }
+    if (_saving || sheetBusy) return;
+    if (_lines.isEmpty) { _fail('Add at least one product'); return; }
+    // F6: never more than the stock held (the server refuses it too)
+    for (final l in _lines) {
+      final over = foOverHeldError(l, _balances[l.productId] ?? 0, _baseUnit(l.productId));
+      if (over != null) { _fail('${l.productName}: $over Change the quantity.'); return; }
+    }
     setState(() { _saving = true; _error = null; _overProduct = null; });
     try {
       final r = await WfFoStock.requestReturn(_lines, note: _note.text);
       if (!mounted) return;
-      final msg = r.queued ? 'Saved on the phone, sends when online' : 'Return ${r.answer?['code'] ?? ''} sent to the office';
-      Navigator.pop(context, true);
-      AppToast.show(msg, tone: ToastTone.success);
+      _done = true;
+      await foResultDialog(context, queued: r.queued, title: 'Return sent to the office',
+          code: '${r.answer?['code'] ?? ''}', detail: 'The office confirms or rejects it.');
+      if (mounted) Navigator.pop(context, true);
     } on WfApiError catch (e) {
       if (e.code == 'OVER_BALANCE') {
         final (pid, bal) = WfFoStock.overBalanceOf(e);
         final name = _lines.where((l) => l.productId == pid).map((l) => l.productName).firstOrNull ?? 'A product';
-        if (mounted) setState(() { _overProduct = pid; _error = '$name: you hold only ${FoQty.text(FoQty.parse(bal) ?? 0)}.'; });
-      } else if (e.code == 'AFTER_SIGN_OUT') {
-        if (mounted) setState(() => _error = e.message);
+        if (mounted) { setState(() => _overProduct = pid); _fail('$name: you hold only ${FoQty.qtyUnit(FoQty.parse(bal) ?? 0, _baseUnit('$pid'))}.'); }
       } else if (mounted) {
-        setState(() => _error = e.message);
+        _fail(e.message);
       }
     } catch (e) {
       if (mounted) showError(context, e);
@@ -426,11 +446,15 @@ class _FoReturnScreenState extends State<FoReturnScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BannerScaffold(
+    return FoLeaveGuard(
+      isDirty: () => !_done && (_lines.isNotEmpty || _note.text.trim().isNotEmpty),
+      fields: [_note],
+      child: BannerScaffold(
       banner: selfBanner(context, eyebrow: 'MY STOCK', title: 'Request return', subtitle: 'The office confirms or rejects it'),
-      bottomBar: AppBottomBar(child: AppButton(label: 'Send request', icon: Icons.send_rounded, loading: _saving, onPressed: _save)),
+      bottomBar: AppBottomBar(child: AppButton(label: 'Send request', icon: Icons.send_rounded, loading: _saving,
+          onPressed: sheetBusy ? null : _save)),
       children: [
-        SectionCard(number: 1, title: 'Products', trailing: TextButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('Add')), children: [
+        SectionCard(key: _topKey, number: 1, title: 'Products', trailing: TextButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('Add')), children: [
           FoLineList(
             lines: _lines,
             shortfall: _shortfall,
@@ -438,9 +462,9 @@ class _FoReturnScreenState extends State<FoReturnScreen> {
               final l = _lines[i];
               final units = await WfFoStock.savedUnits(l.productId);
               if (!context.mounted) return;
-              final n = await foEditLine(context, productId: l.productId, productName: l.productName,
-                  units: units.isEmpty ? [l.unit] : units, current: l);
-              if (n != null) setState(() { _lines[i] = n; _changed(); });
+              final n = await guardSheet(() => foEditLine(context, productId: l.productId, productName: l.productName,
+                  units: units.isEmpty ? [l.unit] : units, current: l, maxBase: _balances[l.productId] ?? 0));
+              if (n != null && mounted) setState(() { _lines[i] = n; _changed(); });
             },
             onRemove: (i) => setState(() { _lines.removeAt(i); _changed(); }),
           ),
@@ -448,15 +472,15 @@ class _FoReturnScreenState extends State<FoReturnScreen> {
             if (_shortfall.containsKey(l.productId) && l.productId != _overProduct)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
-                child: Text('${l.productName}: you hold ${FoQty.text(_shortfall[l.productId]!)} on the last stock count. The office checks it.',
-                    style: AppUi.caption.copyWith(color: AppColors.warning)),
+                child: Text('${l.productName}: you hold only ${FoQty.qtyUnit(_shortfall[l.productId]!, _baseUnit(l.productId))}. Change the quantity.',
+                    style: AppUi.caption.copyWith(color: AppColors.error)),
               ),
         ]),
         SectionCard(number: 2, title: 'Note', children: [
           TextField(controller: _note, maxLength: 500, minLines: 2, maxLines: 4, decoration: fieldDecoration('Note (optional)', hint: 'e.g. damaged cartons')),
         ]),
-        if (_error != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _error!),
+        if (_error != null) AppInfoBanner(key: _errorKey, icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _error!),
       ],
-    );
+    ));
   }
 }
