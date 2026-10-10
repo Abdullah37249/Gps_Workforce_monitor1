@@ -233,7 +233,14 @@ class LocationBulkTracker {
       // v10.5 (audit 12): the last good fix for the screens and the live feed (no second GPS stream)
       await prefs.setString(prefLastFix, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
         'acc': position.accuracy, 'mock': position.isMocked, 'atMs': position.timestamp.millisecondsSinceEpoch}));
-      if (!position.isMocked) await _addDistance(prefs, position);
+      // Run 1 S6: the distance bookkeeping can never cost the point
+      if (!position.isMocked) {
+        try {
+          await _addDistance(prefs, position);
+        } catch (e) {
+          debugPrint('⚠️ [BULK] distance not updated: $e');
+        }
+      }
 
       // moving / turning → a point every interval; standing still → a heartbeat every heartbeatSeconds
       final last = _readLast(prefs);
@@ -281,19 +288,21 @@ class LocationBulkTracker {
   /// steps under 10 m (jitter) are skipped, jumps faster than 70 m/s are ignored.
   Future<void> _addDistance(SharedPreferences prefs, Position p) async {
     final ci = prefs.getString('clockInTime') ?? '';
-    Map j = {};
-    try { j = jsonDecode(prefs.getString(_prefDistance) ?? '{}') as Map; } catch (_) {}
-    if (j['clockIn'] != ci) j = {'clockIn': ci, 'm': 0.0};
+    // Run 1 S6: typed as Map<String, dynamic> (a bare `Map j = {...}` literal is
+    // Map<dynamic, dynamic> and the addAll below threw "is not a subtype of Map<String, dynamic>")
+    Map<String, dynamic> j = <String, dynamic>{};
+    try { j = Map<String, dynamic>.from(jsonDecode(prefs.getString(_prefDistance) ?? '{}') as Map); } catch (_) {}
+    if (j['clockIn'] != ci) j = <String, dynamic>{'clockIn': ci, 'm': 0.0};
     final lat = (j['lat'] as num?)?.toDouble(), lng = (j['lng'] as num?)?.toDouble();
     final atMs = (j['atMs'] as num?)?.toInt();
     if (lat == null || lng == null || atMs == null) {
-      j.addAll({'lat': p.latitude, 'lng': p.longitude, 'atMs': p.timestamp.millisecondsSinceEpoch});
+      j.addAll(<String, dynamic>{'lat': p.latitude, 'lng': p.longitude, 'atMs': p.timestamp.millisecondsSinceEpoch});
     } else {
       final d = Geolocator.distanceBetween(lat, lng, p.latitude, p.longitude);
       final secs = (p.timestamp.millisecondsSinceEpoch - atMs) / 1000;
       if (d < 10) return;
       if (secs > 0 && d / secs <= 70) j['m'] = ((j['m'] as num?) ?? 0) + d;
-      j.addAll({'lat': p.latitude, 'lng': p.longitude, 'atMs': p.timestamp.millisecondsSinceEpoch});
+      j.addAll(<String, dynamic>{'lat': p.latitude, 'lng': p.longitude, 'atMs': p.timestamp.millisecondsSinceEpoch});
     }
     await prefs.setString(_prefDistance, jsonEncode(j));
   }

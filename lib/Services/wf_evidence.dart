@@ -2,8 +2,10 @@
 // wf_evidence.dart — v10.10 (audit week 2): trusted time for records made on the phone.
 //
 // Every break, visit, delivery, order, stock request, Timekeeper mark and Help Desk step carries
-//   evidence: { bootId, elapsedMs, anchor?: { serverTime, elapsedMs } }
+//   evidence: { bootId, elapsedMs, phoneTime, anchor?: { serverTime, elapsedMs, bootId } }
 //   • elapsedMs = SystemClock.elapsedRealtime when the record was MADE (the user cannot change it);
+//   • phoneTime = the phone's own clock (UTC ISO 8601, `Z`) read at the same moment as elapsedMs
+//                 (§28.1) — the server compares it with the rebuilt true time;
 //   • bootId    = which boot that counter belongs to (Settings.Global.BOOT_COUNT);
 //   • anchor    = the server's clock (HTTP Date header) and the phone's elapsedMs at the last
 //                 successful reply in the same boot.
@@ -31,13 +33,15 @@ class WfEvidence {
   static const String kAnchor = 'wf_time_anchor';
   static DateTime? _lastAnchorAt;
 
-  /// The phone's monotonic clock now: {bootId, elapsedMs}, or null where the native side is not
-  /// reachable (a headless background engine, a test).
+  /// The phone's monotonic clock now: {bootId, elapsedMs, phoneTime}, or null where the native
+  /// side is not reachable (a headless background engine, a test). phoneTime (§28.1) is the wall
+  /// clock read on the same reply as elapsedMs (the channel call's return).
   static Future<Map<String, dynamic>?> _clock() async {
     try {
       final m = await _ch.invokeMapMethod<String, dynamic>('clockEvidence');
+      final wall = DateTime.now();
       if (m == null || m['elapsedMs'] == null || m['bootId'] == null) return null;
-      return {'bootId': '${m['bootId']}', 'elapsedMs': (m['elapsedMs'] as num).toInt()};
+      return {'bootId': '${m['bootId']}', 'elapsedMs': (m['elapsedMs'] as num).toInt(), 'phoneTime': phoneTimeIso(wall)};
     } catch (_) {
       return null;
     }
@@ -72,10 +76,19 @@ class WfEvidence {
     return {...body, 'recordedAt': at.toUtc().toIso8601String()};
   }
 
+  /// Pure: the phone clock as the evidence writes it — UTC ISO 8601 ending in `Z`.
+  static String phoneTimeIso(DateTime t) => t.toUtc().toIso8601String();
+
   /// Pure: the evidence object. The anchor is used only when it belongs to the same boot and is
-  /// not later than now.
-  static Map<String, dynamic> build(Map<String, dynamic> now, Map<String, dynamic>? anchor) {
-    final out = <String, dynamic>{'bootId': now['bootId'], 'elapsedMs': now['elapsedMs']};
+  /// not later than now. §28.1: every object carries `phoneTime` — the one read with elapsedMs
+  /// ([now]'s), or [phoneNow] / the clock now when [now] has none.
+  static Map<String, dynamic> build(Map<String, dynamic> now, Map<String, dynamic>? anchor, {DateTime? phoneNow}) {
+    final pt = now['phoneTime'];
+    final out = <String, dynamic>{
+      'bootId': now['bootId'],
+      'elapsedMs': now['elapsedMs'],
+      'phoneTime': pt is String && pt.isNotEmpty ? pt : phoneTimeIso(phoneNow ?? DateTime.now()),
+    };
     if (anchor != null &&
         anchor['bootId'] == now['bootId'] &&
         anchor['elapsedMs'] is num &&
@@ -149,7 +162,7 @@ class WfEvidence {
   //                  record's own fields: clientRef, at, lat, lng, accuracy, mock, deviceId,
   //                  bootId, elapsedMs (null where unknown);
   //   evidenceHash = SHA-256 of that text, lower-case hex;
-  //   timeEvidence = the trusted-time object ({bootId, elapsedMs, anchor?}).
+  //   timeEvidence = the trusted-time object ({bootId, elapsedMs, phoneTime, anchor?}).
   // The server can rebuild the hash from the text and chain/compare punches. Everything comes
   // from what was saved with the record, so a re-send gives the same text and hash.
 

@@ -19,7 +19,8 @@ void main() {
       expect(WfEvidence.build(now, {'bootId': 'b42', 'elapsedMs': 120000, 'serverTime': 'x'}).containsKey('anchor'), isFalse);
     });
     test('no anchor yet', () {
-      expect(WfEvidence.build(now, null), {'bootId': 'b42', 'elapsedMs': 100000});
+      expect(WfEvidence.build(now, null, phoneNow: DateTime.utc(2026, 10, 10, 9, 0)),
+          {'bootId': 'b42', 'elapsedMs': 100000, 'phoneTime': '2026-10-10T09:00:00.000Z'});   // §28.1
     });
     test('HTTP date parsed as UTC', () {
       expect(WfEvidence.parseHttpDate('Thu, 08 Oct 2026 11:05:00 GMT'), DateTime.utc(2026, 10, 8, 11, 5));
