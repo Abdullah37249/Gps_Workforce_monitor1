@@ -1504,6 +1504,9 @@ class LocationMonitorService : Service() {
             .setAutoCancel(true).setContentIntent(pendingIntent)
             .setVibrate(longArrayOf(0, 1000, 500, 1000)).setLights(android.graphics.Color.RED, 1000, 500)
             .build()
+        // v10.12 (Pixel shift-end): the shift-end alarm keeps ringing until it is opened
+        // (tap = auto-cancel; opening the app cancels id 9999 in TimerCard).
+        if (isShiftEnd) notification.flags = notification.flags or Notification.FLAG_INSISTENT
         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(9999, notification)
 
         // ── POST notification log to API (offline-safe) ───────────────────

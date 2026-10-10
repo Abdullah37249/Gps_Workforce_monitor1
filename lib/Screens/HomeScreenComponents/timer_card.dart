@@ -421,6 +421,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       color: Colors.red,
       fullScreenIntent: true,
       autoCancel: true,
+      // v10.12 (Pixel shift-end): FLAG_INSISTENT (4) — rings until the notification is opened
+      additionalFlags: Int32List.fromList(<int>[4]),
     );
 
     const DarwinNotificationDetails iosDetails = DarwinNotificationDetails(
@@ -435,6 +437,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       iOS: iosDetails,
     );
 
+    _shiftEndAlarmId = _notificationId;   // v10.12 (Pixel shift-end): silenced when the app opens
     await flutterLocalNotificationsPlugin.show(
       _notificationId,
       title,
@@ -463,7 +466,20 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // CRITICAL EVENT HANDLING
   // ══════════════════════════════════════════════════════════════════════════
 
+  /// v10.12 (Pixel shift-end): opening the app stops the insistent shift-end alarm
+  /// (the native one is id 9999, LocationMonitorService.showCriticalNotification).
+  int? _shiftEndAlarmId;
+  Future<void> _silenceShiftEndAlarm() async {
+    try {
+      await flutterLocalNotificationsPlugin.cancel(9999);
+      final id = _shiftEndAlarmId;
+      if (id != null) await flutterLocalNotificationsPlugin.cancel(id);
+      _shiftEndAlarmId = null;
+    } catch (_) {}
+  }
+
   Future<void> _checkAndProcessCriticalEvent() async {
+    unawaited(_silenceShiftEndAlarm());
     // v10.6 (audit 4): one clock-out at a time — the automatic clock-out and the native
     // service's critical event never both write one
     if (_criticalEventProcessing || _autoClockOutInProgress) return;
