@@ -84,6 +84,13 @@ class WfApi {
     // v9.4 (D-94): at a sign-out the queues' requests are kept for the send-only sender
     final captured = WfOutbox.captureJson(method, path, body);
     if (captured != null) return captured;
+    // Work-Force finding #2 (D-86): while the consent notice is not accepted the server answers
+    // every call except consent / password / sign-out with 409 CONSENT_REQUIRED. Those calls are
+    // answered here, without the network (queues hold them as they do for the server's 409).
+    if (!consentFreePath(path) && await consentPending()) {
+      unawaited(WfAuthState.consentNeeded());
+      return consentHoldResponse();
+    }
     final h = await WfAuth.headers();
     if (extra != null) h.addAll(extra);
     final uri = Uri.parse('$base$path');
@@ -120,6 +127,26 @@ class WfApi {
     WfNetwork.noteOk();
     await _afterResponse(r, path);
     return r;
+  }
+
+  /// Pure: calls allowed while consent is outstanding (the server's own exceptions: the notice,
+  /// its answer, "shown", the password change; sign-in / sign-out don't go through [_send]).
+  static bool consentFreePath(String path) {
+    final p = path.split('?').first;
+    return p == '/consent' || p == '/consent/shown' || p == '/auth/password' || p.startsWith('/auth/sign-');
+  }
+
+  /// The local answer for a call held back while consent is outstanding (same shape as the server's).
+  static http.Response consentHoldResponse() => http.Response(
+      '{"code":"CONSENT_REQUIRED","message":"Please accept the location and selfie notice to continue.","local":true}', 409,
+      headers: {'content-type': 'application/json'});
+
+  static Future<bool> consentPending() async {
+    try {
+      return !WfConsent.allowed(await SharedPreferences.getInstance());
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<http.Response> post(String path, Object? body) => _send('POST', path, body: body ?? {});
@@ -887,6 +914,8 @@ class WfApi {
         if (lat != null && lng != null && !(lat == 0 && lng == 0)) 'lng': lng.toString(),
       }, '$kind.jpg');
     }
+    // Work-Force finding #2: no upload while consent is outstanding (callers keep their queue)
+    if (await consentPending()) throw const SocketException('consent required');
     final h = await WfAuth.headers();
     h.remove('Content-Type');
     final req = http.MultipartRequest('POST', Uri.parse('$base/files'))
@@ -2298,6 +2327,9 @@ class WfSelf {
   /// kind: expense_receipt | leave_document | complaint_file | visit_photo. Returns the fileId.
   static Future<String> uploadDocument(Uint8List bytes, {required String kind, required String fileName}) async {
     if (bytes.length > 5 * 1024 * 1024) throw const WfApiError(413, 'FILE_TOO_LARGE', 'The file must be 5 MB or smaller.');
+    if (await WfApi.consentPending()) {
+      throw const WfApiError(409, 'CONSENT_REQUIRED', 'Please accept the location and selfie notice to continue.');
+    }
     final h = await WfAuth.headers();
     h.remove('Content-Type');
     final req = http.MultipartRequest('POST', Uri.parse('${WfApi.base}/files'))

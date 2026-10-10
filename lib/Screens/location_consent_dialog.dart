@@ -12,6 +12,8 @@ import '../Services/wf_api.dart';
 import '../Services/wf_auth.dart';
 import '../Services/wf_wipe.dart';
 import '../Services/battery_sync.dart';
+import '../Services/attendance_sync_service.dart';
+import '../Services/wf_sync_scheduler.dart';
 
 import '../ui/app_toast.dart';
 import '../ui/app_ui.dart';
@@ -43,6 +45,43 @@ const String prefLocationConsentGiven = 'location_consent_given';
 class LocationConsentDialog {
   LocationConsentDialog._();
 
+  /// Work-Force finding #2: ONE notice at a time. The sign-in path and the 409 path both call
+  /// [show]; a second call while one is up (or loading) waits for that one's answer instead of
+  /// opening another (EMP-0009 accepted twice, 2 s apart, from two dialogs).
+  static bool _showing = false;
+  static bool get isShowing => _showing;
+  static final List<VoidCallback> _waiting = [];
+
+  static void _granted() {
+    _showing = false;
+    final l = List<VoidCallback>.of(_waiting);
+    _waiting.clear();
+    for (final f in l) {
+      try { f(); } catch (_) {}
+    }
+  }
+
+  static void _closed() {
+    _showing = false;
+    _waiting.clear();
+  }
+
+  /// After "I Agree": the calls held back while consent was outstanding go out ONCE — /config,
+  /// the server verification and the queues — instead of each owner retrying on its own.
+  static DateTime? _afterAcceptedAt;
+  static void _afterAccepted() {
+    final now = DateTime.now();
+    if (_afterAcceptedAt != null && now.difference(_afterAcceptedAt!) < const Duration(seconds: 5)) return;   // once per answer
+    _afterAcceptedAt = now;
+    // v10.5 (audit LOW): /config is read again now — before consent it was held back, so Home
+    // started with default shift / geofence values. Then the verification and the queues, once.
+    unawaited(() async {
+      try { await WfConfig.load(force: true); } catch (_) {}
+      unawaited(AttendanceSyncService.instance.verify());
+      unawaited(WfSyncScheduler.runNow('consent'));
+    }());
+  }
+
   static Future<void> show(
     BuildContext context, {
     required VoidCallback onConsentGranted,
@@ -53,14 +92,12 @@ class LocationConsentDialog {
     final VoidCallback inner = onConsentGranted;
     onConsentGranted = () {
       prefs.setBool(prefIsAuthenticated, true);
-      // v10.5 (audit LOW): /config is read again now — before consent it answered 409, so Home
-      // started with default shift / geofence values
-      WfConfig.load(force: true);
       // v10.5: battery events for the employee who just signed in
       BatteryLifecycleWatcher.startFor(
           empId: prefs.getString('wf_employee_code') ?? '${prefs.get('emp_id') ?? ''}',
           empName: prefs.getString(prefUserName) ?? '',
           companyCode: prefs.getString(prefCompanyCode) ?? '');
+      _afterAccepted();
       inner();
     };
     // Set by sign-in from the server's answer (consentRequired).
@@ -71,20 +108,30 @@ class LocationConsentDialog {
       return;
     }
 
+    if (_showing) {   // one notice at a time: this caller continues when that one is accepted
+      _waiting.add(onConsentGranted);
+      return;
+    }
+    _showing = true;
+    _waiting.add(onConsentGranted);
     final notice = await WfApi.consentNotice();
     if (notice == null) {
+      _closed();
       AppToast.getSnackbar('No connection', 'Could not load the consent notice. Check the internet and sign in again.',
           snackPosition: SnackPosition.BOTTOM);
       return; // stay on the sign-in screen
     }
     if (notice['accepted'] == true) {
       await _markAccepted(prefs);
-      onConsentGranted();
+      _granted();
       return;
     }
 
-    if (!context.mounted) return;
-    _showNotice(context, notice, onConsentGranted: onConsentGranted);
+    if (!context.mounted) {
+      _closed();
+      return;
+    }
+    _showNotice(context, notice, onConsentGranted: _granted);
     unawaited(WfApi.consentShown('${notice['version'] ?? ''}'));
   }
 
@@ -217,6 +264,7 @@ class LocationConsentDialog {
                       : () async {
                           setState(() => busy = true);
                           await _refuse(notice);
+                          _closed();
                           if (dialogContext.mounted) Navigator.of(dialogContext).pop();
                           // v10.5 (audit 8, D-86): refusing signs out — everything of the employee
                           // leaves the phone (also when refused later, during a shift)

@@ -38,6 +38,29 @@ class WfAuthState {
   static VoidCallback? onUpdateRequired;
 
   static bool _signingOut = false, _consentOpen = false;
+  static DateTime? _consentAskedAt;
+
+  /// Consent is outstanding (a server 409 CONSENT_REQUIRED, or a call the app held back for it):
+  /// shows the notice once. Never while one is on screen (LocationConsentDialog.isShowing), never
+  /// on the sign-in screens (sign-in shows it itself) and at most every 10 s, so a burst of held
+  /// calls doesn't open it again and again (Work-Force finding #2).
+  static Future<void> consentNeeded() async {
+    if (_consentOpen || LocationConsentDialog.isShowing) return;
+    final now = DateTime.now();
+    if (_consentAskedAt != null && now.difference(_consentAskedAt!) < const Duration(seconds: 10)) return;
+    final ctx = Get.context;
+    if (ctx == null || Get.currentRoute.contains('login') || await WfAuth.token() == null) return;
+    _consentAskedAt = now;
+    _consentOpen = true;
+    Timer(const Duration(milliseconds: 300), () async {
+      try {
+        final c = Get.context;
+        if (c != null && c.mounted) await LocationConsentDialog.show(c, onConsentGranted: () {});
+      } finally {
+        _consentOpen = false;
+      }
+    });
+  }
   static DateTime? _frozenShown, _blockedShown;
   static const blocked = {'EMPLOYEE_INACTIVE', 'APP_ACCESS_OFF', 'TENANT_DEACTIVATED'};
 
@@ -71,17 +94,7 @@ class WfAuthState {
       return;
     }
     if (r.statusCode == 409 && code == 'CONSENT_REQUIRED') {
-      final ctx = Get.context;
-      if (_consentOpen || ctx == null || Get.currentRoute.contains('login')) return;
-      _consentOpen = true;
-      Timer(const Duration(milliseconds: 300), () async {
-        try {
-          final c = Get.context;
-          if (c != null && c.mounted) await LocationConsentDialog.show(c, onConsentGranted: () {});
-        } finally {
-          _consentOpen = false;
-        }
-      });
+      await consentNeeded();
       return;
     }
     if (r.statusCode == 403 && blocked.contains(code)) {

@@ -242,6 +242,15 @@ class LoginRepository extends GetxService {
 
       final emp = signIn.employee!;
 
+      // v10.10 (D-86): with consent outstanding nothing is recorded until it is accepted. Set
+      // before any other call: while it is set the app sends nothing but the consent calls
+      // (Work-Force finding #2: /config and /attendance/verify went out and got 409s).
+      if (signIn.consentRequired) {
+        await WfConsent.markRequired(prefs);
+      } else {
+        await prefs.setBool(WfConsent.kRequired, false);
+      }
+
       // GET /config right after sign-in (guide B.3.5): shift, overtime,
       // geofencing, tracking — written to the old cached_* prefs as well.
       final cfg = await WfConfig.load(force: true);
@@ -274,12 +283,6 @@ class LoginRepository extends GetxService {
       await prefs.setString('wf_employee_code', emp['code']?.toString() ?? userId);
       await prefs.setString('wf_employee_department', emp['department']?.toString() ?? '');
       await prefs.setBool('wf_must_change_password', signIn.mustChangePassword);
-      // v10.10 (D-86): with consent outstanding nothing is recorded until it is accepted
-      if (signIn.consentRequired) {
-        await WfConsent.markRequired(prefs);
-      } else {
-        await prefs.setBool(WfConsent.kRequired, false);
-      }
       if (user.image_url != null && user.image_url!.isNotEmpty) {
         await prefs.setString(prefCachedImageUrl, user.image_url!);
       }
