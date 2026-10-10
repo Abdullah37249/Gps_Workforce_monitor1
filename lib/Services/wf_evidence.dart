@@ -225,7 +225,50 @@ class WfEvidence {
     return _deviceIdCache;
   }
 
-  /// The signed punch for a record: {evidence, evidenceHash}.
+  // ── Punch chain (MOBILE_API §7.7) ──────────────────────────────────────────
+  // Each signed punch carries seq (+1 per punch on this install, never reset or reused),
+  // prevHash (evidenceHash of the previous punch, "0"×64 for the first), serverOffsetMs and
+  // lastSyncAt. A record gets its link ONCE (kept by clientRef), so a re-send sends the same text
+  // and hash; the chain head moves only when a new record is linked.
+  static const String kChain = 'wf_punch_chain';
+  static const String zeroHash = '0000000000000000000000000000000000000000000000000000000000000000';
+  static const int _chainKeep = 300;
+  static Future<void> _chainLock = Future.value();
+
+  /// Pure: the chain fields from the last anchor {serverTime, phoneTime} (null where unknown).
+  static Map<String, dynamic> syncFields(Map<String, dynamic>? anchor) {
+    final st = DateTime.tryParse('${anchor?['serverTime'] ?? ''}');
+    final pt = DateTime.tryParse('${anchor?['phoneTime'] ?? ''}');
+    return {
+      'serverOffsetMs': (st != null && pt != null) ? pt.difference(st).inMilliseconds : null,
+      'lastSyncAt': st?.toUtc().toIso8601String(),
+    };
+  }
+
+  /// Pure: links [fields] into [chain] for [clientRef] → (signed, newChain). An already linked
+  /// record keeps its link (same text, same hash).
+  static (Map<String, String>, Map<String, dynamic>) link(
+      Map<String, dynamic> chain, String clientRef, Map<String, dynamic> fields, Map<String, dynamic> sync) {
+    final byRef = Map<String, dynamic>.from((chain['byRef'] as Map?) ?? const {});
+    final kept = byRef[clientRef];
+    if (kept is Map) {
+      return (signedText({...fields, ...Map<String, dynamic>.from(kept)}), chain);
+    }
+    final seq = ((chain['next'] as num?) ?? 1).toInt();
+    final linkFields = <String, dynamic>{
+      'seq': seq,
+      'prevHash': (chain['lastHash'] as String?) ?? zeroHash,
+      ...sync,
+    };
+    final signed = signedText({...fields, ...linkFields});
+    byRef[clientRef] = linkFields;
+    while (byRef.length > _chainKeep) {
+      byRef.remove(byRef.keys.first);
+    }
+    return (signed, {'next': seq + 1, 'lastHash': signed['evidenceHash'], 'byRef': byRef});
+  }
+
+  /// The signed punch for a record: {evidence, evidenceHash}, linked into this install's chain.
   static Future<Map<String, String>> punch({
     required String clientRef,
     required String atUtc,
@@ -234,11 +277,29 @@ class WfEvidence {
     double? accuracy,
     bool? mock,
     Map<String, dynamic>? timeEvidence,
-  }) async =>
-      signedText(punchFields(
-        clientRef: clientRef, atUtc: atUtc, lat: lat, lng: lng, accuracy: accuracy, mock: mock,
-        deviceId: await deviceId(), timeEvidence: timeEvidence,
-      ));
+  }) async {
+    final fields = punchFields(
+      clientRef: clientRef, atUtc: atUtc, lat: lat, lng: lng, accuracy: accuracy, mock: mock,
+      deviceId: await deviceId(), timeEvidence: timeEvidence,
+    );
+    final done = Completer<Map<String, String>>();
+    _chainLock = _chainLock.then((_) async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.reload();
+        Map<String, dynamic> chain;
+        try { chain = Map<String, dynamic>.from(jsonDecode(prefs.getString(kChain) ?? '{}') as Map); } catch (_) { chain = {}; }
+        Map<String, dynamic>? anchor;
+        try { anchor = Map<String, dynamic>.from(jsonDecode(prefs.getString(kAnchor) ?? '') as Map); } catch (_) {}
+        final (signed, next) = link(chain, clientRef, fields, syncFields(anchor));
+        if (!identical(next, chain)) await prefs.setString(kChain, jsonEncode(next));
+        done.complete(signed);
+      } catch (e) {
+        done.complete(signedText(fields));
+      }
+    });
+    return done.future;
+  }
 
   // ── The fix of a clock-in / clock-out (Work-Force #6) ───────────────────────
   // An offline clock-in reached the server without accuracyM: when it was sent later the phone's
@@ -332,6 +393,7 @@ class WfEvidence {
         'serverTime': server.toUtc().toIso8601String(),
         'elapsedMs': clock['elapsedMs'],
         'bootId': clock['bootId'],
+        'phoneTime': now.toUtc().toIso8601String(),   // §7.7 serverOffsetMs = phone − server
       }));
     } catch (e) {
       debugPrint('⚠️ [Evidence] anchor not saved: $e');
