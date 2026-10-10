@@ -129,7 +129,11 @@ class _TaskCommentsTabState extends State<TaskCommentsTab> {
   Future<void> _send() async {
     if (_sending) return;   // v10.10: a fast double tap posted the comment twice
     final body = _text.text.trim();
-    if (body.isEmpty && _files.isEmpty) return;
+    if (body.isEmpty && _files.isEmpty) {
+      // v10.11 (run 1 TK20): say why nothing was sent
+      showError(context, const WfApiError(400, 'EMPTY', 'Write a comment or attach a file first.'));
+      return;
+    }
     setState(() => _sending = true);
     try {
       // only names still in the text count as mentions
@@ -361,6 +365,8 @@ class _TaskActivityTabState extends State<TaskActivityTab> {
     }
   }
 
+  static const _hiddenFields = {'code', 'id', 'task_id'};
+
   static const _icons = {'change': Icons.edit_note_rounded, 'comment': Icons.comment_rounded, 'file': Icons.attach_file_rounded, 'time': Icons.timer_rounded};
 
   /// "status: To do → In progress" lines from a change's {field: {before, after}}.
@@ -368,22 +374,24 @@ class _TaskActivityTabState extends State<TaskActivityTab> {
     final d = a['detail'];
     if (d is! Map) return '';
     if (a['kind'] == 'time') {
-      return '${hm(d['minutes'])} ${kWorkKinds['${d['kind']}'] ?? ''}${d['removed'] == true ? ' (removed)' : ''}';
+      final m = int.tryParse('${d['minutes'] ?? 0}') ?? 0;
+      return '${m == 0 ? 'Less than a minute' : hm(m)} · ${kWorkKinds['${d['kind']}'] ?? ''}${d['removed'] == true ? ' (removed)' : ''}';
     }
     if (a['kind'] == 'change') {
-      return d.entries.map((e) {
+      // v10.11 (run 1 TK11): readable labels and dates; the task code is in the header already
+      return d.entries.where((e) => !_hiddenFields.contains('${e.key}')).map((e) {
         final v = e.value;
         if (v is Map) {
           // Display only: "user:Afaq" → "Afaq"; an empty "before" shows just the new value.
           String f(dynamic x) => x == null
               ? ''
               : (kTaskStatus['$x'] ?? kTaskPriority['$x'] ?? (x is List ? x.join(', ') : '$x').replaceAll(RegExp(r'\buser:'), ''));
-          final label = '${e.key}'.replaceAll('_', ' ');
-          final before = f(v['before']), after = f(v['after']);
+          final label = activityFieldLabel('${e.key}');
+          final before = humanizeDatesIn(f(v['before'])), after = humanizeDatesIn(f(v['after']));
           if (before.isEmpty) return '$label: ${after.isEmpty ? '—' : after}';
           return '$label: $before → ${after.isEmpty ? '—' : after}';
         }
-        return '${e.key}: $v';
+        return '${activityFieldLabel('${e.key}')}: ${humanizeDatesIn(kTaskStatus['$v'] ?? kTaskPriority['$v'] ?? '$v')}';
       }).join('\n');
     }
     return d.entries.map((e) => '${e.value}').where((x) => x.isNotEmpty && x != 'null').join(' · ');
@@ -422,7 +430,7 @@ class _TaskActivityTabState extends State<TaskActivityTab> {
                       child: Padding(
                         padding: const EdgeInsets.only(bottom: 14),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('${a['who'] ?? ''} · ${'${a['action'] ?? ''}'.replaceAll('_', ' ')}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                          Text('${a['who'] ?? ''} · ${activityActionLabel('${a['action'] ?? ''}')}', style: const TextStyle(fontWeight: FontWeight.w700)),
                           Text(niceDate(a['at'], withTime: true), style: AppUi.caption),
                           if (detail.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(detail, style: AppUi.body)),
                         ]),

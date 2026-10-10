@@ -126,7 +126,7 @@ class _TaskSearchScreenState extends State<TaskSearchScreen> {
               contentPadding: EdgeInsets.zero,
               leading: AppAvatar(name: '${p['full_name']}', size: 34),
               title: Text('${p['full_name']}'),
-              subtitle: Text('${p['code']}${p['department_name'] != null ? ' · ${p['department_name']}' : ''} · ${p['open_tasks'] ?? 0} open task(s)', style: AppUi.caption),
+              subtitle: Text(tidyPlurals('${p['code']}${p['department_name'] != null ? ' · ${p['department_name']}' : ''} · ${p['open_tasks'] ?? 0} open task(s)'), style: AppUi.caption),
               onTap: () => _filtered(assigneeId: '${p['id']}', label: '${p['full_name']}'),
             )),
       ],

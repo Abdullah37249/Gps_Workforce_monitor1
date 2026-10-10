@@ -13,6 +13,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:open_file/open_file.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
@@ -136,10 +137,44 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     }
   }
 
+  /// v10.11 (run 1 TK6): starting a task clock while not clocked in asks first —
+  /// the time would be recorded on the task but the day has no attendance.
+  Future<bool> _okToStartClock() async {
+    var clockedIn = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      clockedIn = prefs.getBool('isClockedIn') ?? false;
+    } catch (_) {}
+    if (clockedIn || !mounted) return mounted;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min,
+            children: [_popIcon(Icons.timer_off_rounded, AppColors.warning), const Text('You are not clocked in')]),
+        content: const Text('Time on this task will be recorded, but your attendance shows no work today. Clock in on Home first, or start anyway.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
+          FilledButton(style: _popPrimary, onPressed: () => Navigator.pop(ctx, true), child: const Text('Start anyway')),
+        ],
+      ),
+    );
+    return ok == true && mounted;
+  }
+
+  Future<void> _toggleClock() async {
+    if (_busy) return;
+    if (!_running && !await _okToStartClock()) return;
+    await _run(() => WfTasks.timer('${_mine?['id'] ?? widget.id}', !_running), _running ? 'Clock paused' : 'Clock started');
+  }
+
   /// [target]: the task the action is for (default this one; on a group: my assignment).
   Future<void> _move(String action, {Map<String, dynamic>? target}) async {
     final t = target ?? _t!;
     final targetId = '${t['id'] ?? widget.id}';
+    if (_busy) return;
+    if ((action == 'start' || action == 'resume') && !await _okToStartClock()) return;
+    if (!mounted) return;
     String? note;
     if (action == 'hold' || action == 'cancel' || action == 'reopen') {
       note = await askText(context, title: switch (action) { 'hold' => 'Why on hold?', 'cancel' => 'Why cancel?', _ => 'Why reopen?' });
@@ -286,7 +321,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
             const SizedBox(width: 10),
             Expanded(child: Text(_running ? 'The clock is running on this task' : 'The clock is paused', style: AppUi.body)),
             TextButton(
-              onPressed: _busy ? null : () => _run(() => WfTasks.timer('${_mine?['id'] ?? widget.id}', !_running), _running ? 'Clock paused' : 'Clock started'),
+              onPressed: _busy ? null : _toggleClock,
               child: Text(_running ? 'Pause' : 'Start clock'),
             ),
           ]),
@@ -369,7 +404,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         ];
         if (mine.isNotEmpty) {
           return AppBottomBar(
-            summary: mb ? Text('Your part waits for ${m['blocked_by_open']} open task(s)', style: AppUi.caption.copyWith(color: AppColors.error)) : null,
+            summary: mb ? Text(tidyPlurals('Your part waits for ${m['blocked_by_open']} open task(s)'), style: AppUi.caption.copyWith(color: AppColors.error)) : null,
             child: Row(children: [for (var i = 0; i < mine.length; i++) ...[if (i > 0) const SizedBox(width: 8), Expanded(child: mine[i])]]),
           );
         }
@@ -388,7 +423,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     ];
     if (buttons.isEmpty) return null;
     return AppBottomBar(
-      summary: blocked ? Text('Waits for ${t['blocked_by_open']} open task(s) — see "Waits for"', style: AppUi.caption.copyWith(color: AppColors.error)) : null,
+      summary: blocked ? Text(tidyPlurals('Waits for ${t['blocked_by_open']} open task(s) — see "Waits for"'), style: AppUi.caption.copyWith(color: AppColors.error)) : null,
       child: Row(children: [
         for (var i = 0; i < buttons.length; i++) ...[if (i > 0) const SizedBox(width: 8), Expanded(child: buttons[i])],
       ]),
@@ -440,7 +475,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         ),
       if (openWaits > 0)
         AppInfoBanner(icon: Icons.block_rounded, tone: InfoTone.danger,
-            message: 'Blocked: this task waits for $openWaits open task(s). Start and Done are available once they are finished.'),
+            message: tidyPlurals('Blocked: this task waits for $openWaits open task(s). Start and Done are available once they are finished.')),
       if (t['is_group'] == true && _mine != null) _yourPart(_mine!),
       if (t['is_group'] == true)
         SectionCard(
@@ -528,7 +563,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           if (m['started_at'] != null) InfoRow('Started', niceDate(m['started_at'], withTime: true)),
           if (m['completed_at'] != null) InfoRow('Completed', niceDate(m['completed_at'], withTime: true)),
           if ((int.tryParse('${m['blocked_by_open'] ?? 0}') ?? 0) > 0)
-            Text('Waits for ${m['blocked_by_open']} open task(s).', style: AppUi.caption.copyWith(color: AppColors.error)),
+            Text(tidyPlurals('Waits for ${m['blocked_by_open']} open task(s).'), style: AppUi.caption.copyWith(color: AppColors.error)),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(

@@ -37,6 +37,7 @@ class _ChatsScreenState extends State<ChatsScreen>
   Object? _error;
   String _q = '';
   Timer? _poll;
+  Timer? _typing;   // v10.11 (run 1 TK13): search as you type
 
   @override
   void initState() {
@@ -76,6 +77,7 @@ class _ChatsScreenState extends State<ChatsScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);  // v10.10 (audit M14)
     _poll?.cancel();
+    _typing?.cancel();
     super.dispose();
   }
 
@@ -119,8 +121,8 @@ class _ChatsScreenState extends State<ChatsScreen>
       'image' => '$who📷 Photo',
       'file' => '$who📎 File',
       'location' => '$who📍 Location',
-      'system' => '${c['last_text'] ?? ''}',
-      _ => '$who${c['last_text'] ?? ''}',
+      'system' => humanizeDatesIn('${c['last_text'] ?? ''}'),
+      _ => '$who${humanizeDatesIn('${c['last_text'] ?? ''}')}',
     };
   }
 
@@ -150,7 +152,17 @@ class _ChatsScreenState extends State<ChatsScreen>
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 child: TextField(
                   decoration: const InputDecoration(border: InputBorder.none, icon: Icon(Icons.search_rounded), hintText: 'Search chats'),
+                  textInputAction: TextInputAction.search,
+                  onChanged: (v) {
+                    _typing?.cancel();
+                    _typing = Timer(const Duration(milliseconds: 400), () {
+                      if (!mounted || v.trim() == _q) return;
+                      _q = v.trim();
+                      _load();
+                    });
+                  },
                   onSubmitted: (v) {
+                    _typing?.cancel();
                     _q = v.trim();
                     _load();
                   },
@@ -165,7 +177,12 @@ class _ChatsScreenState extends State<ChatsScreen>
               else if (_loading && _chats.isEmpty)
                 const AppLoadingList(count: 5)
               else if (_chats.isEmpty)
-                const AppEmptyState(icon: Icons.forum_outlined, title: 'No chats yet', message: 'Every task has its own chat. Open a task and write to your lead.')
+                // v10.11 (run 1 TK13): the empty text matches the search / filter
+                _q.isNotEmpty
+                    ? AppEmptyState(icon: Icons.search_off_rounded, title: 'No matches', message: 'No chat matches "$_q".')
+                    : _unreadOnly
+                        ? const AppEmptyState(icon: Icons.mark_chat_read_rounded, title: 'All caught up', message: 'You have no unread messages.')
+                        : const AppEmptyState(icon: Icons.forum_outlined, title: 'No chats yet', message: 'Every task has its own chat. Open a task and write to your lead.')
               else
                 AppCard(
                   padding: EdgeInsets.zero,
@@ -201,8 +218,10 @@ class _ChatsScreenState extends State<ChatsScreen>
         Text(_when(c['last_message_at']), style: AppUi.caption.copyWith(color: unread > 0 ? AppColors.tealLight : null)),
       ]),
       subtitle: Row(children: [
-        if (c['code'] != null) Text('${c['code']} · ', style: AppUi.caption),
-        Expanded(child: Text(_preview(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppUi.caption)),
+        // v10.11 (run 1 TK12): no dangling "TSK-00013 · " when there is no message yet
+        Expanded(child: Text(
+            [if (c['code'] != null && '${c['code']}'.isNotEmpty) '${c['code']}', if (_preview(c).trim().isNotEmpty) _preview(c)].join(' · '),
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: AppUi.caption)),
         if (c['muted'] == true) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(Icons.volume_off_rounded, size: 14, color: AppColors.textMuted)),
         if (unread > 0)
           Container(

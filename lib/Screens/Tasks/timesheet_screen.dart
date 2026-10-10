@@ -8,6 +8,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_tasks.dart';
@@ -27,6 +28,9 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
   Map<String, dynamic>? _s;
   Object? _error;
   bool _busy = false;
+  // v10.11 (run 1 TK1/TK6): the phone's own attendance state (the server counts closed sessions only)
+  bool _clockedIn = false;
+  DateTime? _clockIn;
 
   static DateTime _d(DateTime x) => DateTime(x.year, x.month, x.day);
 
@@ -38,9 +42,22 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
     _load();
   }
 
+  Future<void> _readClock() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      _clockedIn = prefs.getBool('isClockedIn') ?? false;
+      _clockIn = DateTime.tryParse(prefs.getString('clockInTime') ?? '');
+    } catch (_) {
+      _clockedIn = false;
+      _clockIn = null;
+    }
+  }
+
   Future<void> _load() async {
     try {
       final s = await WfTasks.timesheet(_weekStart, _weekStart.add(const Duration(days: 6)));
+      await _readClock();
       if (!mounted) return;
       setState(() {
         _s = s;
@@ -88,6 +105,8 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
     final future = _day.isAfter(_d(DateTime.now()));
     final week = days.fold<int>(0, (n, x) => n + (int.tryParse('${x['minutes'] ?? 0}') ?? 0));
     final noEmployee = s != null && s['employee'] == null;
+    final clocked = liveClockedMinutes(serverMinutes: d?['clocked_minutes'], day: _day, clockIn: _clockIn, clockedIn: _clockedIn, now: DateTime.now());
+    final runningNotClocked = s != null && s['running'] is Map && !_clockedIn && _dayKey == WfTasks.day(DateTime.now());
     return BannerScaffold(
       banner: const AppBanner(eyebrow: 'Task Manager', title: 'My timesheet', subtitle: 'Time on tasks is recorded automatically', leading: BannerBackButton()),
       onRefresh: _load,
@@ -116,8 +135,8 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
                   : [
                       StatStrip(items: [
                         StatItem(hm(d?['minutes']), 'This day'),
-                        StatItem(d?['clocked_minutes'] == null ? '–' : hm(d!['clocked_minutes']), 'Clocked in',
-                            color: d?['clocked_minutes'] == null ? AppColors.textMuted : null),
+                        StatItem(clocked == null ? '–' : hm(clocked), 'Clocked in',
+                            color: clocked == null ? AppColors.textMuted : null),
                         StatItem(hm(week), 'This week'),
                         StatItem(s['running'] is Map ? '${(s['running'] as Map)['code'] ?? (s['running'] as Map)['task_code'] ?? ''}' : '–', 'Running',
                   color: s['running'] is Map ? AppColors.success : AppColors.textMuted),
@@ -136,6 +155,10 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
                           ]),
                         ]),
                       ),
+                      // v10.11 (run 1 TK6): a task clock running while not clocked in is called out
+                      if (runningNotClocked)
+                        const AppInfoBanner(icon: Icons.timer_off_rounded, tone: InfoTone.warning,
+                            message: 'A task clock is running but you are not clocked in. Clock in on Home, or pause the task.'),
                       if (d?['status'] == 'returned')
                         AppInfoBanner(icon: Icons.undo_rounded, tone: InfoTone.warning, message: 'Sent back by ${d!['returned_by_label'] ?? ''}: ${d['return_note'] ?? ''}'),
                       if (submitted) const AppInfoBanner(icon: Icons.check_circle_rounded, tone: InfoTone.success, message: 'This day is submitted.'),
@@ -201,10 +224,33 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
         if (canEdit && !running)
           IconButton(
             icon: Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 20),
-            onPressed: () => _run(() => WfTasks.removeWork('${e['id']}'), 'Entry removed'),
+            tooltip: 'Remove',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: _busy ? null : () => _confirmRemove(e),   // v10.11 (run 1 TK18): ask first
           ),
       ]),
     );
+  }
+
+  Future<void> _confirmRemove(Map<String, dynamic> e) async {
+    final what = e['task_code'] != null ? '${e['task_code']}' : kWorkKinds['${e['kind']}'] ?? '${e['kind']}';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove this entry?'),
+        content: Text('$what · ${hm(e['minutes'])} will be taken off ${DateFormat('EEE d MMM').format(_day)}.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _run(() => WfTasks.removeWork('${e['id']}'), 'Entry removed');
   }
 
   Future<void> _addWork() async {
@@ -224,6 +270,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
     var kind = 'meeting';
     String? taskId;
     var hours = 0, minutes = 30;
+    String? problem;   // v10.11 (run 1 TK5): shown in the sheet instead of a silent no-op
     final note = TextEditingController();
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -236,7 +283,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 4, children: [
               for (final k in kWorkKinds.entries)
-                ChoiceChip(label: Text(k.value), selected: kind == k.key, selectedColor: AppColors.tealDarkLt, labelStyle: TextStyle(fontWeight: FontWeight.w600, color: AppColors.mintText), onSelected: (_) => set(() => kind = k.key)),
+                ChoiceChip(label: Text(k.value), selected: kind == k.key, selectedColor: AppColors.tealDarkLt, labelStyle: TextStyle(fontWeight: FontWeight.w600, color: AppColors.mintText), onSelected: (_) => set(() { kind = k.key; problem = null; })),
             ]),
             if (kind == 'task')
               DropdownButtonFormField<String>(
@@ -244,7 +291,10 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Task *'),
                 items: [for (final t in tasks) DropdownMenuItem(value: '${t['id']}', child: Text('${t['code']} · ${t['title']}', overflow: TextOverflow.ellipsis))],
-                onChanged: (v) => set(() => taskId = v),
+                onChanged: (v) => set(() {
+                  taskId = v;
+                  problem = null;
+                }),
               ),
             const SizedBox(height: 8),
             Row(children: [
@@ -252,7 +302,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
                 child: DropdownButtonFormField<int>(
                   value: hours, decoration: const InputDecoration(labelText: 'Hours'),
                   items: [for (var h = 0; h <= 12; h++) DropdownMenuItem(value: h, child: Text('$h'))],
-                  onChanged: (v) => set(() => hours = v ?? 0),
+                  onChanged: (v) => set(() { hours = v ?? 0; problem = null; }),
                 ),
               ),
               const SizedBox(width: 12),
@@ -260,16 +310,33 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
                 child: DropdownButtonFormField<int>(
                   value: minutes, decoration: const InputDecoration(labelText: 'Minutes'),
                   items: [for (var m = 0; m < 60; m += 5) DropdownMenuItem(value: m, child: Text('$m'))],
-                  onChanged: (v) => set(() => minutes = v ?? 0),
+                  onChanged: (v) => set(() { minutes = v ?? 0; problem = null; }),
                 ),
               ),
             ]),
-            TextField(controller: note, maxLength: 500, decoration: InputDecoration(labelText: kind == 'task' ? 'Note (optional)' : 'What did you do? *')),
+            TextField(
+              controller: note,
+              maxLength: 500,
+              onChanged: (_) {
+                if (problem != null) set(() => problem = null);
+              },
+              decoration: InputDecoration(
+                labelText: kind == 'task' ? 'Note (optional)' : 'What did you do? *',
+                errorText: problem != null && kind != 'task' && note.text.trim().isEmpty ? problem : null,
+              ),
+            ),
+            if (problem != null && !(kind != 'task' && note.text.trim().isEmpty))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(problem!, style: TextStyle(color: AppColors.error, fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ),
             const SizedBox(height: 8),
             AppButton(label: 'Add', icon: Icons.check_rounded, onPressed: () {
-              if (hours * 60 + minutes <= 0) return;
-              if (kind == 'task' && taskId == null) return;
-              if (kind != 'task' && note.text.trim().isEmpty) return;
+              final err = addWorkError(kind: kind, taskId: taskId, minutes: hours * 60 + minutes, note: note.text);
+              if (err != null) {
+                set(() => problem = err);
+                return;
+              }
               Navigator.pop(ctx, true);
             }),
           ]),

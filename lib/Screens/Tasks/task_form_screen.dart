@@ -217,7 +217,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(_template == null ? 'From a template' : '${_template!['code']} · ${_template!['name']}',
                                 style: const TextStyle(fontWeight: FontWeight.w700)),
-                            Text(_template == null ? '${_templates.length} template(s) from your company'
+                            Text(_template == null ? tidyPlurals('${_templates.length} template(s) from your company')
                                 : '${_template!['description'] ?? 'Title, details, checklist and subtasks come from the template.'}', style: AppUi.caption),
                           ]),
                         ),

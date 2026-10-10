@@ -60,11 +60,14 @@ class _TaskPerformanceScreenState extends State<TaskPerformanceScreen> {
   Widget build(BuildContext context) {
     final r = _r;
     final me = r?['me'] is Map ? Map<String, dynamic>.from(r!['me'] as Map) : null;
+    // v10.11 (run 1 TK4): team lines ("0 person(s) have …") only for a lead, plain plurals
+    final findings = r == null ? const <Map<String, dynamic>>[] : WfTasks.rows(r, 'findings').where((f) => showFinding(f, isLead: r['isLead'] == true)).toList();
     return BannerScaffold(
       banner: AppBanner(
         eyebrow: 'Task Manager',
         title: 'My performance',
-        subtitle: r == null ? null : r['period'] is Map ? '${(r['period'] as Map)['from']} – ${(r['period'] as Map)['to']}' : '',
+        // v10.11 (run 1 TK4): "1 – 10 Oct 2026", not the raw ISO range
+        subtitle: r == null ? null : r['period'] is Map ? periodRangeText((r['period'] as Map)['from'], (r['period'] as Map)['to']) : '',
         leading: const BannerBackButton(),
         action: r == null ? null : BannerIconButton(icon: Icons.help_outline_rounded, tooltip: 'How the score works', onTap: () => _howItWorks(r)),
       ),
@@ -89,8 +92,8 @@ class _TaskPerformanceScreenState extends State<TaskPerformanceScreen> {
         else ...[
           _scoreCard(me, r),
           _tiles(me),
-          if ((r['findings'] as List? ?? const []).isNotEmpty)
-            SectionCard(title: 'What this means', children: [for (final f in WfTasks.rows(r, 'findings')) _finding(f)]),
+          if (findings.isNotEmpty)
+            SectionCard(title: 'What this means', children: [for (final f in findings) _finding(f)]),
           if ((r['trend'] as List? ?? const []).isNotEmpty) SectionCard(title: 'Week by week', children: [_trend(WfTasks.rows(r, 'trend'))]),
           if (r['isLead'] == true) ...[
             if ((r['attention'] as List? ?? const []).isNotEmpty)
@@ -130,7 +133,7 @@ class _TaskPerformanceScreenState extends State<TaskPerformanceScreen> {
         if (score == null)
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Text('A score needs at least ${r['minTasks'] ?? 3} tasks due in the period (you have ${me?['due'] ?? 0}).',
+            child: Text(tidyPlurals('A score needs at least ${r['minTasks'] ?? 3} task(s) due in the period (you have ${me?['due'] ?? 0}).'),
                 textAlign: TextAlign.center, style: AppUi.caption),
           ),
         if (change != null) ...[
@@ -170,8 +173,8 @@ class _TaskPerformanceScreenState extends State<TaskPerformanceScreen> {
         const SizedBox(width: 8),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${f['title']}', style: TextStyle(fontWeight: FontWeight.w700, color: color)),
-            if ((f['detail'] ?? '').toString().isNotEmpty) Text('${f['detail']}', style: AppUi.caption),
+            Text(tidyPlurals('${f['title']}'), style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+            if ((f['detail'] ?? '').toString().isNotEmpty) Text(tidyPlurals(humanizeDatesIn('${f['detail']}')), style: AppUi.caption),
           ]),
         ),
       ]),
@@ -269,7 +272,7 @@ class _TaskPerformanceScreenState extends State<TaskPerformanceScreen> {
         dense: true,
         leading: Icon(Icons.warning_amber_rounded, color: AppColors.error),
         title: Text('${a['name']}'),
-        subtitle: Text('${a['reason'] ?? ''}${a['department'] != null ? ' · ${a['department']}' : ''}', style: AppUi.caption),
+        subtitle: Text('${tidyPlurals('${a['reason'] ?? ''}')}${a['department'] != null ? ' · ${a['department']}' : ''}', style: AppUi.caption),
         trailing: const Icon(Icons.chevron_right_rounded),
         onTap: a['type'] == 'employee' && a['id'] != null ? () => _openPerson(a) : null,
       );

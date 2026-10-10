@@ -334,7 +334,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
   @override
   Widget build(BuildContext context) {
     final group = _members.length > 2;
-    final list = _msgs.reversed.toList();
+    // v10.11 (run 1 TK3): a system line repeated back to back is shown once
+    final list = dedupeSystemMessages(_msgs).reversed.toList();
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
@@ -372,7 +373,14 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
                           reverse: true,
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                           itemCount: list.length,
-                          itemBuilder: (_, i) => _Bubble(chatId: widget.chatId, m: list[i], showSender: group, onLongPress: () => _menu(list[i])),
+                          itemBuilder: (_, i) {
+                            final bubble = _Bubble(chatId: widget.chatId, m: list[i], showSender: group, onLongPress: () => _menu(list[i]));
+                            // v10.11 (run 1 TK7): a day line above the first message of each day
+                            final at = DateTime.tryParse('${list[i]['created_at']}')?.toLocal();
+                            final older = i + 1 < list.length ? DateTime.tryParse('${list[i + 1]['created_at']}')?.toLocal() : null;
+                            if (at == null || !startsNewDay(older, at)) return bubble;
+                            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_DaySeparator(chatDayLabel(at, DateTime.now())), bubble]);
+                          },
                         ),
         ),
         if (_replyTo != null)
@@ -442,6 +450,27 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
   }
 }
 
+/// v10.11 (run 1 TK7): "Today" / "Yesterday" / "Thu 1 Oct" between days.
+class _DaySeparator extends StatelessWidget {
+  final String label;
+  const _DaySeparator(this.label);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(children: [
+          Expanded(child: Divider(color: AppColors.divider)),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(color: AppColors.cardBg, borderRadius: BorderRadius.circular(999), border: Border.all(color: AppColors.divider)),
+            child: Text(label, style: AppUi.caption.copyWith(fontWeight: FontWeight.w700)),
+          ),
+          Expanded(child: Divider(color: AppColors.divider)),
+        ]),
+      );
+}
+
 class _Bubble extends StatelessWidget {
   final String chatId;
   final Map<String, dynamic> m;
@@ -459,7 +488,7 @@ class _Bubble extends StatelessWidget {
           margin: const EdgeInsets.symmetric(vertical: 6),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(color: AppColors.tealDarkLt, borderRadius: BorderRadius.circular(999)),
-          child: Text('${m['body'] ?? ''}', textAlign: TextAlign.center, style: AppUi.caption.copyWith(color: AppColors.textPrimary)),
+          child: Text(humanizeDatesIn('${m['body'] ?? ''}'), textAlign: TextAlign.center, style: AppUi.caption.copyWith(color: AppColors.textPrimary)),
         ),
       );
     }

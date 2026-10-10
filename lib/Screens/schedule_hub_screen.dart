@@ -256,12 +256,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
 
   String _getScheduleDate(Map<String, dynamic> r) {
     final raw = r['SCHEDULE_DATE'] ?? r['schedule_date'] ?? '';
-    if (raw.toString().isEmpty) return '—';
-    final s = raw.toString();
-    if (s.contains('T')) {
-      return s.substring(0, 10);
-    }
-    return s.length >= 10 ? s.substring(0, 10) : s;
+    return scheduleDayText(raw);   // v10.11 (run 1 SC7): "Fri 9 Oct", not "2026-10-09"
   }
 
   String _getLocationTimeRange(Map<String, dynamic> r) {
@@ -603,7 +598,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         if (success) {
           _showStatusSnackBar(
             title: 'Started Successfully',
-            subtitle: 'You have checked in at "$name" on ${DateTime.now().toString().substring(0, 19)}.',
+            subtitle: 'You have checked in at "$name" at ${DateFormat('h:mm a').format(DateTime.now())}.',
             icon: Icons.check_circle_rounded,
             color: AppColors.tealLight,
           );
@@ -634,7 +629,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
           _showStatusSnackBar(
             title: 'Outside Location Range',
             subtitle: 'You must be within ${geoRadius.toStringAsFixed(0)} m of "$name" to start. '
-                'You are currently ${distanceM.toStringAsFixed(0)} m away.',
+                'You are currently ${distanceText(distanceM)} away.',   // v10.11 (run 1 SC11): km when far
             icon: Icons.wrong_location_rounded,
             color: AppColors.error,
             duration: const Duration(seconds: 4),
@@ -775,17 +770,12 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
             child: _buildViewToggle(),
           ),
           const SizedBox(height: 16),
-          if (_routesActive && (_selectedPeriod == 'Weekly' || _selectedPeriod == 'Monthly')) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: _buildCalendarPicker(),
-            ),
-            const SizedBox(height: 16),
-          ],
+          // v10.11 (run 1 SC2): the calendar scrolls with the route list (header), as on Locations
           Expanded(
             child: _routesActive
                 ? ScheduleScreen(
               showAppBar: false,
+              header: _listHeader(),
               periodFilter: _selectedPeriod,
               referenceDate: _selectedFilterDate,
               pickedDay: _pickedDay,   // v9.1: a tapped day filters routes too
@@ -886,7 +876,8 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     return DateTime.tryParse(raw.toString());
   }
 
-  // ---------- Modified: constrain calendar height so it doesn't push content ----------
+  // v10.11 (run 1 SC1): no fixed height — every week of the month is shown (the last
+  // row, 25–31 Oct, was cut off by a 260 px box); the calendar scrolls with the list.
   Widget _buildCalendarPicker() {
     final markedDates = <DateTime>{};
     for (final loc in _locations) {
@@ -898,25 +889,28 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
       if (d != null) markedDates.add(DateTime(d.year, d.month, d.day));
     }
 
-    // Constrain calendar height so it doesn't push the list content out of view
-    return SizedBox(
-      height: 260, // tuned to be compact but usable; adjust if desired
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.cardBg,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: AppColors.divider),
-          boxShadow: AppColors.cardShadow,
-        ),
-        child: _MiniCalendar(
-          selectedDate: _selectedFilterDate,
-          markedDates: markedDates,
-          onDateSelected: (date) => setState(() {
-            _selectedFilterDate = date;
-            // tapping the picked day again shows the whole week / month again
-            _pickedDay = (_pickedDay != null && _isSameDay(_pickedDay!, date)) ? null : date;
-          }),
-        ),
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.divider),
+        boxShadow: AppColors.cardShadow,
+      ),
+      child: _MiniCalendar(
+        reference: _selectedFilterDate,
+        pickedDay: _pickedDay,
+        weekMode: _selectedPeriod == 'Weekly',   // v10.11 (run 1 SC6): Weekly shows one week
+        markedDates: markedDates,
+        onDateSelected: (date) => setState(() {
+          _selectedFilterDate = date;
+          // tapping the picked day again shows the whole week / month again
+          _pickedDay = (_pickedDay != null && _isSameDay(_pickedDay!, date)) ? null : date;
+        }),
+        // the arrows move the week / month the list shows, not only the grid
+        onReferenceChanged: (date) => setState(() {
+          _selectedFilterDate = date;
+          _pickedDay = null;
+        }),
       ),
     );
   }
@@ -932,7 +926,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: InputChip(
-              label: Text('Showing ${_pickedDay!.day}/${_pickedDay!.month}/${_pickedDay!.year} only'),
+              label: Text('Showing ${scheduleDayText(_pickedDay!.toIso8601String())} only'),
               onDeleted: () => setState(() => _pickedDay = null),
             ),
           ),
@@ -1056,6 +1050,8 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
             status = loc['_local_status'] ?? _savedStatus[_getScheduleNo(loc)] ?? 'Pending';
           }
 
+          // v10.11 (run 1 SC8): still pending on a past day → "Missed"
+          status = visitStatusForDisplay(status, _getRawScheduleDate(loc), DateTime.now());
           final isStarted = status.toLowerCase() == 'started';
           final isCompleted = status.toLowerCase() == 'completed';
           final isApproved = status.toLowerCase() == 'approved';
@@ -1259,6 +1255,11 @@ class _LocationCard extends StatelessWidget {
         statusBg = AppColors.warningBg;
         statusFg = AppColors.warning;
         statusLabel = 'Pending';
+        break;
+      case 'missed':
+        statusBg = AppColors.errorBg;
+        statusFg = AppColors.error;
+        statusLabel = 'Missed';
         break;
       case 'rejected':
         statusBg = AppColors.errorBg;
@@ -1596,112 +1597,137 @@ class _PageIndicator extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 // Mini Calendar
 // ─────────────────────────────────────────────────────────────────────────────
-class _MiniCalendar extends StatefulWidget {
-  final DateTime selectedDate;
+class _MiniCalendar extends StatelessWidget {
+  /// The week (weekMode) or month the list shows.
+  final DateTime reference;
+  /// The tapped day filtering the list (highlighted); null = whole week / month.
+  final DateTime? pickedDay;
+  final bool weekMode;
   final Set<DateTime> markedDates;
   final ValueChanged<DateTime> onDateSelected;
+  final ValueChanged<DateTime> onReferenceChanged;
 
   const _MiniCalendar({
-    required this.selectedDate,
+    required this.reference,
+    required this.pickedDay,
+    required this.weekMode,
     required this.markedDates,
     required this.onDateSelected,
+    required this.onReferenceChanged,
   });
 
-  @override
-  State<_MiniCalendar> createState() => _MiniCalendarState();
-}
-
-class _MiniCalendarState extends State<_MiniCalendar> {
   static Color get _teal => AppColors.tealLight;
-  static Color get _tealDark => AppColors.tealLight;
+  static const _weekdayLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];   // Monday first, like the Weekly filter
 
-  static const _monthNames = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December',
-  ];
-  static const _weekdayLabels = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  bool _isSameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
-  late DateTime _visibleMonth;
+  bool _hasEvent(DateTime day) => markedDates.any((d) => _isSameDay(d, day));
 
-  @override
-  void initState() {
-    super.initState();
-    _visibleMonth =
-        DateTime(widget.selectedDate.year, widget.selectedDate.month, 1);
-  }
-
-  @override
-  void didUpdateWidget(covariant _MiniCalendar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedDate.year != widget.selectedDate.year ||
-        oldWidget.selectedDate.month != widget.selectedDate.month) {
-      _visibleMonth =
-          DateTime(widget.selectedDate.year, widget.selectedDate.month, 1);
+  void _move(int dir) {
+    if (weekMode) {
+      onReferenceChanged(DateTime(reference.year, reference.month, reference.day + 7 * dir));
+    } else {
+      final m = DateTime(reference.year, reference.month + dir, 1);
+      final now = DateTime.now();
+      onReferenceChanged(m.year == now.year && m.month == now.month ? DateTime(now.year, now.month, now.day) : m);
     }
   }
 
-  void _goToPrevMonth() => setState(() {
-    _visibleMonth = DateTime(_visibleMonth.year, _visibleMonth.month - 1, 1);
-  });
-
-  void _goToNextMonth() => setState(() {
-    _visibleMonth = DateTime(_visibleMonth.year, _visibleMonth.month + 1, 1);
-  });
-
-  bool _isSameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
-
-  bool _hasEvent(DateTime day) {
-    for (final d in widget.markedDates) {
-      if (_isSameDay(d, day)) return true;
-    }
-    return false;
+  String get _title {
+    if (!weekMode) return DateFormat('MMMM yyyy').format(reference);
+    final days = weekDaysOf(reference);
+    final a = days.first, b = days.last;
+    return a.month == b.month
+        ? '${a.day} – ${DateFormat('d MMM yyyy').format(b)}'
+        : '${DateFormat('d MMM').format(a)} – ${DateFormat('d MMM yyyy').format(b)}';
   }
 
   @override
   Widget build(BuildContext context) {
-    final firstOfMonth = DateTime(_visibleMonth.year, _visibleMonth.month, 1);
-    final daysInMonth =
-        DateTime(_visibleMonth.year, _visibleMonth.month + 1, 0).day;
-    final leadingBlanks = firstOfMonth.weekday % 7;
-    final totalCells = leadingBlanks + daysInMonth;
-    final rows = (totalCells / 7).ceil();
+    final rows = weekMode ? [weekDaysOf(reference).cast<DateTime?>()] : monthGrid(reference);
     final today = DateTime.now();
 
-    // Use Flexible + SingleChildScrollView for the day grid to avoid RenderFlex overflow
+    Widget cell(DateTime? day) {
+      if (day == null) return const Expanded(child: SizedBox(height: 40));
+      final isSelected = pickedDay != null && _isSameDay(day, pickedDay!);
+      final isToday = _isSameDay(day, today);
+      final hasEvent = _hasEvent(day);
+      final outside = weekMode && day.month != reference.month;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: isSelected,
+          label: DateFormat('EEEE d MMMM').format(day),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onDateSelected(day),
+            child: Container(
+              height: 40,
+              margin: const EdgeInsets.symmetric(vertical: 2, horizontal: 1),
+              decoration: BoxDecoration(
+                gradient: isSelected
+                    ? const LinearGradient(colors: [Color(0xFF0B6B57), Color(0xFF083C32)], begin: Alignment.topLeft, end: Alignment.bottomRight)
+                    : null,
+                color: (!isSelected && isToday) ? AppColors.tealDarkLt : null,
+                shape: BoxShape.circle,
+              ),
+              child: Stack(alignment: Alignment.center, children: [
+                MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.3,
+                  child: Text(
+                    '${day.day}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                      color: isSelected ? Colors.white : (isToday ? _teal : outside ? AppColors.textMuted : AppColors.textPrimary),
+                    ),
+                  ),
+                ),
+                if (hasEvent)
+                  Positioned(
+                    bottom: 3,
+                    child: Container(
+                      width: 5, height: 5,
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: isSelected ? Colors.white : _teal),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
       child: Column(
-        // allow Column to take available height inside the fixed SizedBox parent
-        mainAxisSize: MainAxisSize.max,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Row(
             children: [
               IconButton(
-                onPressed: _goToPrevMonth,
+                onPressed: () => _move(-1),
+                tooltip: weekMode ? 'Previous week' : 'Previous month',
                 icon: const Icon(Icons.chevron_left_rounded),
-                color: _tealDark,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                color: _teal,
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               ),
               Expanded(
                 child: Center(
                   child: Text(
-                    '${_monthNames[_visibleMonth.month - 1]} ${_visibleMonth.year}',
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
-                    ),
+                    _title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
                   ),
                 ),
               ),
               IconButton(
-                onPressed: _goToNextMonth,
+                onPressed: () => _move(1),
+                tooltip: weekMode ? 'Next week' : 'Next month',
                 icon: const Icon(Icons.chevron_right_rounded),
-                color: _tealDark,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                color: _teal,
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               ),
             ],
           ),
@@ -1709,102 +1735,14 @@ class _MiniCalendarState extends State<_MiniCalendar> {
           Row(
             children: _weekdayLabels
                 .map((d) => Expanded(
-              child: Center(
-                child: Text(
-                  d,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ),
-            ))
+                      child: Center(
+                        child: Text(d, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
+                      ),
+                    ))
                 .toList(),
           ),
           const SizedBox(height: 2),
-
-          // Make the grid flexible and scrollable if needed to avoid overflow on small heights
-          Flexible(
-            child: SingleChildScrollView(
-              physics: const ClampingScrollPhysics(),
-              child: Column(
-                children: List.generate(rows, (row) {
-                  return Row(
-                    children: List.generate(7, (col) {
-                      final cellIndex = row * 7 + col;
-                      final dayNumber = cellIndex - leadingBlanks + 1;
-
-                      if (dayNumber < 1 || dayNumber > daysInMonth) {
-                        return const Expanded(child: SizedBox(height: 36));
-                      }
-
-                      final cellDate = DateTime(
-                          _visibleMonth.year, _visibleMonth.month, dayNumber);
-                      final isSelected =
-                      _isSameDay(cellDate, widget.selectedDate);
-                      final isToday = _isSameDay(cellDate, today);
-                      final hasEvent = _hasEvent(cellDate);
-
-                      return Expanded(
-                        child: GestureDetector(
-                          onTap: () => widget.onDateSelected(cellDate),
-                          child: Container(
-                            height: 36,
-                            margin: const EdgeInsets.symmetric(
-                                vertical: 2, horizontal: 1),
-                            decoration: BoxDecoration(
-                              gradient: isSelected
-                                  ? const LinearGradient(
-                                colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              )
-                                  : null,
-                              color: (!isSelected && isToday) ? AppColors.tealDarkLt : null,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Text(
-                                  '$dayNumber',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: isSelected
-                                        ? FontWeight.w800
-                                        : FontWeight.w600,
-                                    color: isSelected
-                                        ? Colors.white
-                                        : (isToday
-                                        ? _tealDark
-                                        : AppColors.textPrimary),
-                                  ),
-                                ),
-                                if (hasEvent)
-                                  Positioned(
-                                    bottom: 3,
-                                    child: Container(
-                                      width: 5,
-                                      height: 5,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color:
-                                        isSelected ? Colors.white : _teal,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
-                  );
-                }),
-              ),
-            ),
-          ),
+          for (final row in rows) Row(children: [for (final d in row) cell(d)]),
         ],
       ),
     );

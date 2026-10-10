@@ -64,13 +64,23 @@ class TaskCard extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Text('${t['code']}', style: AppUi.mono),
-                  const SizedBox(width: 8),
-                  Text(kTaskPriority[p] ?? p, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: priorityColor(p))),
-                  const Spacer(),
-                  statusChip(t),
-                ]),
+                // v10.11 (run 1 TK2): at a larger text size the status chip moves under the
+                // code instead of overflowing the card ("RIGHT OVERFLOWED BY 31 PIXELS")
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      Flexible(child: Text('${t['code']}', style: AppUi.mono, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      const SizedBox(width: 8),
+                      Flexible(child: Text(kTaskPriority[p] ?? p, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: priorityColor(p)))),
+                    ]),
+                    FittedBox(fit: BoxFit.scaleDown, child: statusChip(t)),
+                  ],
+                ),
                 const SizedBox(height: 6),
                 Text('${t['title']}', style: AppUi.title.copyWith(fontSize: 15)),
                 // v9.2 (D-92): a group appears once — everyone's progress plus my own part
@@ -112,9 +122,10 @@ class TaskCard extends StatelessWidget {
       Row(children: [
         Icon(Icons.groups_rounded, size: 15, color: AppColors.tealLight),
         const SizedBox(width: 4),
-        Expanded(child: Text('Group task · $total people · $done done', style: AppUi.caption.copyWith(fontWeight: FontWeight.w700))),
+        Expanded(child: Text('Group task · $total people · $done done', maxLines: 2, overflow: TextOverflow.ellipsis, style: AppUi.caption.copyWith(fontWeight: FontWeight.w700))),
         if (mine != null)
-          Text('You: ${kTaskStatus['${mine['status']}'] ?? mine['status']}', style: AppUi.caption.copyWith(color: AppColors.tealLight, fontWeight: FontWeight.w700)),
+          Flexible(child: Text('You: ${kTaskStatus['${mine['status']}'] ?? mine['status']}', maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: AppUi.caption.copyWith(color: AppColors.tealLight, fontWeight: FontWeight.w700))),
       ]),
       const SizedBox(height: 4),
       LinearProgressIndicator(value: total == 0 ? 0 : done / total, minHeight: 4, color: AppColors.tealLight, backgroundColor: AppColors.tealSurface),
@@ -131,22 +142,34 @@ class TaskCard extends StatelessWidget {
 /// Asks for a short text (hold / cancel reason, checklist item …); null = cancelled.
 Future<String?> askText(BuildContext context, {required String title, String hint = '', bool required = true}) async {
   final c = TextEditingController();
+  String? problem;   // v10.11 (run 1 TK20): a too-short reason says so instead of a silent no-op
   final out = await showDialog<String>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(title),
-      content: TextField(controller: c, autofocus: true, maxLines: 3, minLines: 1, decoration: InputDecoration(hintText: hint)),
-      actions: [
-        TextButton(style: _popCancel, onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-        FilledButton(
-          style: _popPrimary,
-          onPressed: () {
-            if (required && c.text.trim().length < 2) return;
-            Navigator.pop(ctx, c.text.trim());
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: c, autofocus: true, maxLines: 3, minLines: 1,
+          onChanged: (_) {
+            if (problem != null) set(() => problem = null);
           },
-          child: const Text('OK'),
+          decoration: InputDecoration(hintText: hint, errorText: problem),
         ),
-      ],
+        actions: [
+          TextButton(style: _popCancel, onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            style: _popPrimary,
+            onPressed: () {
+              if (required && c.text.trim().length < 2) {
+                set(() => problem = 'Write at least 2 characters.');
+                return;
+              }
+              Navigator.pop(ctx, c.text.trim());
+            },
+            child: const Text('OK'),
+          ),
+        ],
+      ),
     ),
   );
   // v10.10 (audit M15): dispose the per-call controller once the dialog has

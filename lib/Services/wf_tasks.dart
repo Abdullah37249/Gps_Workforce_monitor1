@@ -296,3 +296,121 @@ String hm(dynamic minutes) {
   final m = int.tryParse('${minutes ?? 0}') ?? 0;
   return '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')}';
 }
+
+// ── v10.11 (test run 1): pure helpers for the task / timesheet / chat screens ──
+
+/// "Clocked in" minutes for [day] on My timesheet (TK1). The server counts only
+/// closed attendance sessions, so it says 0:00 while the employee is clocked in.
+/// The phone adds the open session (from its clock-in, clipped to [day] and [now]).
+/// Never adds the two up: the larger wins, so a server that later counts the open
+/// session too is not doubled. null = nothing to show ("–").
+int? liveClockedMinutes({required dynamic serverMinutes, required DateTime day, DateTime? clockIn,
+    required bool clockedIn, required DateTime now}) {
+  final server = serverMinutes == null ? null : int.tryParse('$serverMinutes');
+  var open = 0;
+  if (clockedIn && clockIn != null) {
+    final start = DateTime(day.year, day.month, day.day);
+    final end = start.add(const Duration(days: 1));
+    final from = clockIn.isAfter(start) ? clockIn : start;
+    final to = now.isBefore(end) ? now : end;
+    if (to.isAfter(from)) open = to.difference(from).inMinutes;
+  }
+  if (server == null && open == 0) return null;
+  final s = server ?? 0;
+  return s > open ? s : open;
+}
+
+/// Add work (timesheet) check — the message shown under the sheet, null = OK (TK5).
+String? addWorkError({required String kind, String? taskId, required int minutes, required String note}) {
+  if (minutes <= 0) return 'Choose how long you worked.';
+  if (kind == 'task' && (taskId == null || taskId.isEmpty)) return 'Choose the task.';
+  if (kind != 'task' && note.trim().isEmpty) return 'Write what you did.';
+  return null;
+}
+
+/// The same system line twice in a row ("The task is overdue …") is shown once (TK3).
+List<Map<String, dynamic>> dedupeSystemMessages(List<Map<String, dynamic>> msgs) {
+  final out = <Map<String, dynamic>>[];
+  for (final m in msgs) {
+    final prev = out.isEmpty ? null : out.last;
+    if (prev != null && m['kind'] == 'system' && prev['kind'] == 'system' && '${m['body']}' == '${prev['body']}') continue;
+    out.add(m);
+  }
+  return out;
+}
+
+DateTime _dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
+
+/// Chat day separator label: Today · Yesterday · Thu 1 Oct · 1 Oct 2025 (TK7).
+String chatDayLabel(DateTime d, DateTime now) {
+  final diff = _dayOf(now).difference(_dayOf(d)).inDays;
+  if (diff == 0) return 'Today';
+  if (diff == 1) return 'Yesterday';
+  if (d.year == now.year) return DateFormat('EEE d MMM').format(d);
+  return DateFormat('d MMM yyyy').format(d);
+}
+
+/// True when [cur] starts a new day after [prev] (local time). [prev] null = first message.
+bool startsNewDay(DateTime? prev, DateTime cur) => prev == null || _dayOf(prev.toLocal()) != _dayOf(cur.toLocal());
+
+/// Server text with raw "2026-10-10 16:21" / "2026-10-10T16:21" / "2026-10-10" → "10 Oct, 4:21 PM" / "10 Oct 2026" (TK11/TK12).
+String humanizeDatesIn(String text, {DateTime? now}) {
+  final year = (now ?? DateTime.now()).year;
+  var s = text.replaceAllMapped(RegExp(r'\b(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?\b'), (m) {
+    final d = DateTime.tryParse(m.group(0)!.replaceFirst(' ', 'T'));
+    if (d == null) return m.group(0)!;
+    final l = m.group(6) != null ? d.toLocal() : d;
+    return DateFormat(l.year == year ? 'd MMM, h:mm a' : 'd MMM yyyy, h:mm a').format(l);
+  });
+  s = s.replaceAllMapped(RegExp(r'\b(\d{4})-(\d{2})-(\d{2})\b'), (m) {
+    final d = DateTime.tryParse(m.group(0)!);
+    return d == null ? m.group(0)! : DateFormat('d MMM yyyy').format(d);
+  });
+  return s;
+}
+
+/// "3 task(s)" → "3 tasks", "1 task(s)" → "1 task", "2 person(s)" → "2 people" (TK4).
+String tidyPlurals(String text) {
+  var s = text.replaceAllMapped(RegExp(r'\b(\d+)(\s+)person\(s\)'), (m) => '${m[1]}${m[2]}${m[1] == '1' ? 'person' : 'people'}');
+  s = s.replaceAllMapped(RegExp(r'\b(\d+)(\s+)(\w+)\(s\)'), (m) => '${m[1]}${m[2]}${m[3]}${m[1] == '1' ? '' : 's'}');
+  return s.replaceAll('person(s)', 'people').replaceAllMapped(RegExp(r'(\w+)\(s\)'), (m) => '${m[1]}s');
+}
+
+/// A performance finding meant for a lead ("0 person(s) have 3 or more overdue") is
+/// not shown on an employee's own page, and a lead's team line with 0 people is dropped (TK4).
+bool showFinding(Map<String, dynamic> f, {required bool isLead}) {
+  final t = '${f['title'] ?? ''} ${f['detail'] ?? ''}';
+  final team = RegExp(r'person\(s\)|\bpeople\b|\bpersons?\b|\bteam\b', caseSensitive: false).hasMatch(t);
+  if (!team) return true;
+  if (!isLead) return false;
+  return !RegExp(r'^\s*0\s+(person|people)', caseSensitive: false).hasMatch('${f['title'] ?? ''}');
+}
+
+/// "2026-10-01" – "2026-10-10" → "1 – 10 Oct 2026" (TK4).
+String periodRangeText(dynamic from, dynamic to) {
+  final a = DateTime.tryParse('${from ?? ''}'), b = DateTime.tryParse('${to ?? ''}');
+  if (a == null || b == null) return [if (from != null) '$from', if (to != null) '$to'].join(' – ');
+  if (a.year == b.year && a.month == b.month) return '${a.day} – ${DateFormat('d MMM yyyy').format(b)}';
+  if (a.year == b.year) return '${DateFormat('d MMM').format(a)} – ${DateFormat('d MMM yyyy').format(b)}';
+  return '${DateFormat('d MMM yyyy').format(a)} – ${DateFormat('d MMM yyyy').format(b)}';
+}
+
+/// Activity field key → label ("due_at" → "Due", "assignees" → "People") (TK11).
+String activityFieldLabel(String key) {
+  const known = {
+    'due': 'Due', 'due_at': 'Due', 'start': 'Start', 'start_at': 'Start', 'status': 'Status', 'priority': 'Priority',
+    'title': 'Title', 'description': 'Description', 'assignees': 'People', 'project': 'Project', 'project_id': 'Project',
+    'milestone': 'Milestone', 'parent': 'Parent task', 'watchers': 'Followers', 'stage': 'Stage', 'category': 'Category',
+  };
+  final k = known[key];
+  if (k != null) return k;
+  final words = key.replaceAll('_', ' ').trim();
+  return words.isEmpty ? key : '${words[0].toUpperCase()}${words.substring(1)}';
+}
+
+/// Activity action → words ("auto_time" → "time recorded automatically") (TK11).
+String activityActionLabel(String action) => switch (action) {
+      'auto_time' => 'time recorded automatically',
+      'manual_time' => 'time added',
+      _ => action.replaceAll('_', ' '),
+    };

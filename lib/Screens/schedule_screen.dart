@@ -4,6 +4,7 @@
 import '../Services/wf_api.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../ui/app_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../AppColors.dart';
@@ -27,6 +28,59 @@ import '../Services/wf_server.dart';
 //   - GPS View button (always shown)
 //   - Start button (shown only when status is NOT Approved)
 // ═══════════════════════════════════════════════════════════════════════════
+
+// ── v10.11 (test run 1): pure schedule helpers (unit-tested) ─────────────────
+
+/// '2026-10-09' / ISO → 'Fri 9 Oct' ('Fri 9 Oct 2025' in another year); '—' when missing (SC7).
+String scheduleDayText(dynamic raw, {DateTime? now}) {
+  final s = '${raw ?? ''}'.trim();
+  if (s.isEmpty || s == 'null') return '—';
+  final d = DateTime.tryParse(s.length >= 10 ? s.substring(0, 10) : s);
+  if (d == null) return s;
+  return DateFormat(d.year == (now ?? DateTime.now()).year ? 'EEE d MMM' : 'EEE d MMM yyyy').format(d);
+}
+
+/// 850 → '850 m', 1530 → '1.5 km', 109325 → '109 km' (SC11).
+String distanceText(double meters) {
+  if (meters < 1000) return '${meters.round()} m';
+  final km = meters / 1000;
+  return km < 100 ? '${km.toStringAsFixed(1)} km' : '${km.round()} km';
+}
+
+/// Monday of [d]'s week (the same week as the Weekly filter and the timesheet).
+DateTime weekStartOf(DateTime d) => DateTime(d.year, d.month, d.day).subtract(Duration(days: d.weekday - 1));
+
+/// The 7 days (Mon–Sun) of [d]'s week.
+List<DateTime> weekDaysOf(DateTime d) {
+  final s = weekStartOf(d);
+  return [for (var i = 0; i < 7; i++) DateTime(s.year, s.month, s.day + i)];
+}
+
+/// A month as calendar rows of 7, Monday first; null = a blank cell. Every day of the
+/// month is in it (5 or 6 rows when needed — SC1: the last week was cut off).
+List<List<DateTime?>> monthGrid(DateTime month) {
+  final first = DateTime(month.year, month.month, 1);
+  final days = DateTime(month.year, month.month + 1, 0).day;
+  final lead = first.weekday - 1;
+  final rows = ((lead + days) / 7).ceil();
+  return [
+    for (var r = 0; r < rows; r++)
+      [
+        for (var c = 0; c < 7; c++)
+          (() {
+            final n = r * 7 + c - lead + 1;
+            return n < 1 || n > days ? null : DateTime(month.year, month.month, n);
+          })(),
+      ],
+  ];
+}
+
+/// A visit still "Pending" on a day before today is shown as missed (SC8).
+String visitStatusForDisplay(String status, DateTime? day, DateTime now) {
+  if (day == null || status.toLowerCase() != 'pending') return status;
+  final today = DateTime(now.year, now.month, now.day);
+  return DateTime(day.year, day.month, day.day).isBefore(today) ? 'Missed' : status;
+}
 
 class ScheduleScreen extends StatefulWidget {
   /// When false, the screen renders just its body content (no Scaffold /
@@ -58,7 +112,12 @@ class ScheduleScreen extends StatefulWidget {
     this.referenceDate,
     this.onRoutesLoaded,
     this.pickedDay,
+    this.header,
   });
+
+  /// v10.11 (run 1 SC2): the hub's calendar, scrolled with the route list (it was
+  /// fixed above it and left the route cards a 60–250 px strip).
+  final Widget? header;
 
   /// v9.1: the day tapped on the hub's calendar (null = the whole week / month).
   final DateTime? pickedDay;
@@ -181,9 +240,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     final raw = r['SCHEDULE_DATE'] ?? r['schedule_date'] ??
         r['ROUTE_DATE']    ?? r['route_date']    ??
         r['DATE']          ?? r['date']          ?? '';
-    if (raw.toString().isEmpty) return '—';
-    final s = raw.toString();
-    return s.length >= 10 ? s.substring(0, 10) : s;
+    return scheduleDayText(raw);   // v10.11 (run 1 SC7): "Sat 10 Oct", not "2026-10-10"
   }
 
   String _getTimeRange(Map<String, dynamic> r) {
@@ -315,7 +372,36 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     );
   }
 
+  /// With a [ScheduleScreen.header]: the state below the header, all in one scrolling list.
+  Widget _withHeader(Widget child) {
+    final h = widget.header;
+    if (h == null) return child;
+    return RefreshIndicator(
+      color: _teal,
+      onRefresh: _loadEmployeeAndFetch,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        children: [h, child],
+      ),
+    );
+  }
+
   Widget _buildBody() {
+    if (widget.header != null && widget.periodFilter != 'Kanban') {
+      if (_isLoading) return _withHeader(Padding(padding: const EdgeInsets.all(32), child: Center(child: CircularProgressIndicator(color: AppColors.tealLight, strokeWidth: 3))));
+      if (_error != null) {
+        return _withHeader(AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load routes', message: _error!,
+            actionLabel: 'Retry', onAction: _loadEmployeeAndFetch));
+      }
+      if (_routes.isEmpty) return _withHeader(const AppEmptyState(icon: Icons.calendar_today_outlined, title: 'No routes scheduled', message: ''));
+      if (_applyPeriodFilter(_routes).isEmpty) {
+        final label = widget.pickedDay != null && widget.periodFilter != 'Daily'
+            ? 'No routes on ${scheduleDayText(widget.pickedDay!.toIso8601String())}'
+            : 'No routes for this ${switch (widget.periodFilter ?? 'Daily') { 'Weekly' => 'week', 'Monthly' => 'month', _ => 'day' }}';
+        return _withHeader(AppEmptyState(icon: Icons.event_busy_rounded, title: label, message: ''));
+      }
+    }
     if (_isLoading) {
       return Center(
         child: CircularProgressIndicator(
@@ -387,7 +473,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
     if (filtered.isEmpty) {
       final label = widget.pickedDay != null && widget.periodFilter != 'Daily'
-          ? 'No routes on ${widget.pickedDay!.day}/${widget.pickedDay!.month}/${widget.pickedDay!.year}'
+          ? 'No routes on ${scheduleDayText(widget.pickedDay!.toIso8601String())}'
           : 'No routes for this ${switch (widget.periodFilter ?? 'Daily') { 'Weekly' => 'week', 'Monthly' => 'month', _ => 'day' }}';
       // Adapts to the available height (this list is also embedded in the
       // Schedule hub with very little room) — never overflows.
@@ -434,9 +520,12 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       color: _teal,
       onRefresh: _loadEmployeeAndFetch,
       child: ListView.builder(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        itemCount: filtered.length,
-        itemBuilder: (context, index) {
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: widget.header == null ? const EdgeInsets.symmetric(horizontal: 16, vertical: 16) : const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        itemCount: filtered.length + (widget.header == null ? 0 : 1),
+        itemBuilder: (context, i) {
+          if (widget.header != null && i == 0) return widget.header!;
+          final index = widget.header == null ? i : i - 1;
           final r = filtered[index];
           final status     = _getStatus(r);
           final isApproved = _isApproved(status);
@@ -562,7 +651,13 @@ class _RouteCard extends StatelessWidget {
     if (totalDuration.isNotEmpty) statsParts.add(totalDuration);
     final statsLine = statsParts.join(' · ');
 
-    return Container(
+    // v10.11 (run 1 SC2): the card body opens the route map too (it did nothing)
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: route['origin_lat'] == null
+          ? null
+          : () => Navigator.push(context, MaterialPageRoute(builder: (_) => RouteMapScreen(route: route))),
+      child: Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -700,6 +795,7 @@ class _RouteCard extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 

@@ -41,6 +41,20 @@ import '../Services/wf_server.dart';
 
 
 import '../AppColors.dart';
+import '../ui/app_toast.dart';
+
+/// v10.11 (run 1 SC3): a second tap within [gap] of the last accepted one is ignored
+/// (a double tap toggled Start then Stop).
+bool acceptNavTap(DateTime? lastAccepted, DateTime now, {Duration gap = const Duration(milliseconds: 1200)}) =>
+    lastAccepted == null || now.difference(lastAccepted) >= gap || now.isBefore(lastAccepted);
+
+/// v10.11 (run 1 SC10): the stop line — its name, else its address, else its position;
+/// never the "Stop 1" label repeated.
+String stopLineText({required String name, required String address, required double lat, required double lng}) {
+  if (name.trim().isNotEmpty) return name.trim();
+  if (address.trim().isNotEmpty) return address.trim();
+  return '${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}';
+}
 // ─────────────────────────────────────────────────────────────────────────────
 // Waypoint model
 // ─────────────────────────────────────────────────────────────────────────────
@@ -70,7 +84,7 @@ class _Waypoint {
       index:    idx,
       position: LatLng(lat, lng),
       name:     (j['NAME']    ?? j['name']    ?? j['WAYPOINT_NAME'] ??
-          j['waypoint_name'] ?? 'Stop ${idx + 1}').toString(),
+          j['waypoint_name'] ?? '').toString(),   // v10.11 (run 1 SC10): no "Stop 1" under the "Stop 1" label
       address:  (j['ADDRESS'] ?? j['address'] ?? j['WAYPOINT_ADDRESS'] ??
           j['waypoint_address'] ?? '').toString(),
     );
@@ -612,7 +626,10 @@ class _NavigationScreenState extends State<NavigationScreen>
     if (step.streetName.isNotEmpty) return step.streetName;
     // fallback to next waypoint name
     final remaining = _waypoints.where((w) => !w.visited).toList();
-    if (remaining.isNotEmpty) return remaining.first.name;
+    if (remaining.isNotEmpty) {
+      final w = remaining.first;
+      return stopLineText(name: w.name, address: w.address, lat: w.position.latitude, lng: w.position.longitude);
+    }
     return _destAddress.isNotEmpty ? _destAddress : 'Destination';
   }
 
@@ -1059,10 +1076,11 @@ class _NavigationScreenState extends State<NavigationScreen>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           // Duration — bold orange like a map app
+                          // v10.11 (run 1 SC10): no "—" / made-up ETA when the route has no duration
                           Text(
                             _totalDuration.isNotEmpty
                                 ? _totalDuration
-                                : '—',
+                                : _waypoints.isEmpty ? 'Route' : '${_waypoints.length} ${_waypoints.length == 1 ? 'stop' : 'stops'}',
                             style: const TextStyle(
                               color: Color(0xFFE37400),
                               fontSize: 26,
@@ -1075,8 +1093,8 @@ class _NavigationScreenState extends State<NavigationScreen>
                           Text(
                             [
                               if (_totalDistance.isNotEmpty) _totalDistance,
-                              '· ${_etaString()}',
-                            ].join(' '),
+                              if (_totalDuration.isNotEmpty) 'arrive ${_etaString()}',
+                            ].join(' · '),
                             style: TextStyle(
                               color: AppColors.textSecondary,
                               fontSize: 13,
@@ -1090,17 +1108,23 @@ class _NavigationScreenState extends State<NavigationScreen>
 
                   const SizedBox(width: 12),
                   // Route options button
-                  GestureDetector(
-                    onTap: _isLoadingRoute ? null : _fetchOsrmRoute,
-                    child: Container(
-                      width: 46, height: 46,
-                      decoration: BoxDecoration(
-                        color: AppColors.neutralBg,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.divider, width: 1),
+                  // v10.11 (run 1 SC9): spinner while recalculating, then a toast
+                  Tooltip(
+                    message: 'Recalculate route',
+                    child: GestureDetector(
+                      onTap: _isLoadingRoute ? null : _recalculate,
+                      child: Container(
+                        width: 46, height: 46,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: AppColors.neutralBg,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppColors.divider, width: 1),
+                        ),
+                        child: _isLoadingRoute
+                            ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: AppColors.textSecondary))
+                            : Icon(Icons.alt_route_rounded, color: AppColors.textSecondary, size: 22),
                       ),
-                      child: Icon(Icons.alt_route_rounded,
-                          color: AppColors.textSecondary, size: 22),
                     ),
                   ),
                 ],
@@ -1123,6 +1147,104 @@ class _NavigationScreenState extends State<NavigationScreen>
         ),
       ),
     );
+  }
+
+  // v10.11 (run 1 SC3/SC4): one accepted tap per 1.2 s, no start while not clocked in,
+  // and Stop asks first (it ends the on-route record).
+  DateTime? _lastNavTap;
+  bool _navTapBusy = false;
+
+  Future<void> _onActionTap() async {
+    final now = DateTime.now();
+    if (_navTapBusy || !acceptNavTap(_lastNavTap, now)) return;
+    _lastNavTap = now;
+    _navTapBusy = true;
+    try {
+      if (!_navigationStarted) {
+        var clockedIn = false;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.reload();
+          clockedIn = prefs.getBool('isClockedIn') ?? false;
+        } catch (_) {}
+        if (!mounted) return;
+        if (!clockedIn) {
+          AppToast.show('Clock in on Home first, then start the route.', title: 'Not clocked in', tone: ToastTone.warning);
+          return;
+        }
+      } else {
+        final stop = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Stop navigation?'),
+            content: const Text('Your time on and off the route is saved when you stop.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep going')),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Stop'),
+              ),
+            ],
+          ),
+        );
+        if (stop != true || !mounted) return;
+      }
+      _toggleNavigation();
+    } finally {
+      _navTapBusy = false;
+      _lastNavTap = DateTime.now();
+    }
+  }
+
+  void _toggleNavigation() {
+    final wasStarted = _navigationStarted;
+    setState(() {
+      _navigationStarted = !_navigationStarted;
+      if (_navigationStarted) {
+        _followUser  = true;
+        _currentZoom = 16.0;
+        if (_userLocation != null) {
+          _mapCtrl.move(_userLocation!, 16.0);
+        } else {
+          _mapCtrl.move(_origin, 16.0);
+        }
+        // Reset on/off-route tracking for a fresh session
+        _onRouteDuration  = Duration.zero;
+        _offRouteDuration = Duration.zero;
+        _lastOnRouteFlag  = _routeStatus?.isOnRoute;
+        _destinationReached = false;
+        for (final wp in _waypoints) {
+          wp.visited = false;
+        }
+
+        // Start ticking on/off-route durations every second
+        _routeStatusTimer?.cancel();
+        _routeStatusTimer = Timer.periodic(
+          const Duration(seconds: 1),
+              (_) => _tickRouteStatusDuration(),
+        );
+      } else {
+        _fitAll();
+        _routeStatusTimer?.cancel();
+        _routeStatusTimer = null;
+      }
+    });
+
+    // Navigation just stopped → post on-route/off-route summary
+    if (wasStarted && !_navigationStarted) {
+      _postRouteStatusSummary();
+    }
+  }
+
+  Future<void> _recalculate() async {
+    await _fetchOsrmRoute();
+    if (!mounted) return;
+    if (_warningMsg != null) {
+      AppToast.show(_warningMsg!, title: 'Route not recalculated', tone: ToastTone.warning);
+    } else {
+      AppToast.show('The route was recalculated.', tone: ToastTone.success);
+    }
   }
 
   // ETA arrival time string
@@ -1255,7 +1377,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                     // Intermediate waypoints
                     ..._waypoints.map((wp) => _StopRow(
                       label:     'Stop ${wp.index + 1}',
-                      address:   wp.name.isNotEmpty ? wp.name : wp.address,
+                      address:   stopLineText(name: wp.name, address: wp.address, lat: wp.position.latitude, lng: wp.position.longitude),
                       subLabel:  wp.address.isNotEmpty && wp.name.isNotEmpty
                           ? wp.address
                           : null,
@@ -1298,45 +1420,8 @@ class _NavigationScreenState extends State<NavigationScreen>
             color: _navigationStarted
                 ? AppColors.error
                 : _navBlue,
-            onTap: () {
-              final wasStarted = _navigationStarted;
-              setState(() {
-                _navigationStarted = !_navigationStarted;
-                if (_navigationStarted) {
-                  _followUser  = true;
-                  _currentZoom = 16.0;
-                  if (_userLocation != null) {
-                    _mapCtrl.move(_userLocation!, 16.0);
-                  } else {
-                    _mapCtrl.move(_origin, 16.0);
-                  }
-                  // Reset on/off-route tracking for a fresh session
-                  _onRouteDuration  = Duration.zero;
-                  _offRouteDuration = Duration.zero;
-                  _lastOnRouteFlag  = _routeStatus?.isOnRoute;
-                  _destinationReached = false;
-                  for (final wp in _waypoints) {
-                    wp.visited = false;
-                  }
+            onTap: _onActionTap,
 
-                  // Start ticking on/off-route durations every second
-                  _routeStatusTimer?.cancel();
-                  _routeStatusTimer = Timer.periodic(
-                    const Duration(seconds: 1),
-                        (_) => _tickRouteStatusDuration(),
-                  );
-                } else {
-                  _fitAll();
-                  _routeStatusTimer?.cancel();
-                  _routeStatusTimer = null;
-                }
-              });
-
-              // Navigation just stopped → post on-route/off-route summary
-              if (wasStarted && !_navigationStarted) {
-                _postRouteStatusSummary();
-              }
-            },
           ),
         ],
       ),
