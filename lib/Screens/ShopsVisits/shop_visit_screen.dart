@@ -57,10 +57,11 @@ class _ShopVisitScreenState extends State<ShopVisitScreen>
   static const _divider   = AppColors.divider;
   static const _danger    = AppColors.error;
 
-  // GET endpoint for shops (company-code passed as query param).
-  static String _shopsGetUrl(String companyCode) =>
+  // GET endpoint for shops (filtered by company-code and emp_id).
+  static String _shopsGetUrl(String companyCode, String empId) =>
       'http://oracle.metaxperts.net/ords/gps_workforce/gpsaddshop/shops'
-          '?company_code=${Uri.encodeQueryComponent(companyCode)}';
+          '?company_code=${Uri.encodeQueryComponent(companyCode)}'
+          '&emp_id=${Uri.encodeQueryComponent(empId)}';
 
   // GET endpoint for the stock assigned to the employee.
   static String _productStockGetUrl(String empId, String companyCode) =>
@@ -227,7 +228,7 @@ class _ShopVisitScreenState extends State<ShopVisitScreen>
     // 2) Refresh from server when possible; keep cache if offline.
     try {
       final res = await http
-          .get(Uri.parse(_shopsGetUrl(_companyCode)),
+          .get(Uri.parse(_shopsGetUrl(_companyCode, _empId)),
           headers: {'Content-Type': 'application/json'})
           .timeout(const Duration(seconds: 20));
 
