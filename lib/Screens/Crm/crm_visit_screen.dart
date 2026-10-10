@@ -115,7 +115,19 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
     }
   }
 
+  bool _checkingOut = false;   // a second tap while the location / sheet is open is ignored
+
   Future<void> _checkOut() async {
+    if (_checkingOut) return;
+    setState(() => _checkingOut = true);
+    try {
+      await _checkOutFlow();
+    } finally {
+      if (mounted) setState(() => _checkingOut = false);
+    }
+  }
+
+  Future<void> _checkOutFlow() async {
     await _locate();
     if (!mounted) return;
     if (_fix == null) { showError(context, WfApiError(400, 'VALIDATION', _fixError ?? 'Capture your location first')); return; }
@@ -161,7 +173,7 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
       final flags = [for (final f in ((_result?['flags'] ?? o['flags']) as List? ?? const [])) WfCrm.flagLabel('$f')];
       return BannerScaffold(
         banner: selfBanner(context, eyebrow: 'CRM · VISIT', title: '${o['customer'] ?? o['subject'] ?? 'Visit'}', subtitle: 'Checked in ${foWhen(o['at'])}'),
-        bottomBar: AppBottomBar(child: AppButton(label: 'Check out', icon: Icons.logout_rounded, onPressed: _checkOut)),
+        bottomBar: AppBottomBar(child: AppButton(label: 'Check out', icon: Icons.logout_rounded, loading: _checkingOut, onPressed: _checkOut)),
         children: [
           AppInfoBanner(icon: Icons.timelapse_rounded, tone: InfoTone.info,
               message: o['id'] == null ? 'Visit in progress (saved on this phone, sent when you are online).' : 'Visit in progress. Check out when you leave.'),
