@@ -85,6 +85,7 @@ class LocationConsentDialog {
 
     if (!context.mounted) return;
     _showNotice(context, notice, onConsentGranted: onConsentGranted);
+    unawaited(WfApi.consentShown('${notice['version'] ?? ''}'));
   }
 
   static String _text(Map<String, dynamic> notice) {

@@ -1405,6 +1405,18 @@ class WfApi {
     }
   }
 
+  /// Owner request (consent records page): tells the server the notice [version] was displayed, so
+  /// "Waiting" means "seen but not answered". Once per version per install; a 404 (route not yet
+  /// deployed) or no network is ignored and retried the next time the notice is shown.
+  static Future<void> consentShown(String version) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (version.isEmpty || prefs.getString('wf_consent_shown_version') == version) return;
+      final r = await post('/consent/shown', {'version': version, 'at': utcIso(DateTime.now())});
+      if (r.statusCode == 200 || r.statusCode == 204) await prefs.setString('wf_consent_shown_version', version);
+    } catch (_) {}
+  }
+
   static bool _draining = false;
 
   /// v10.6 (audit 6): Kotlin appends events to its OWN file `<files>/wf_native_outbox/pending.jsonl`
