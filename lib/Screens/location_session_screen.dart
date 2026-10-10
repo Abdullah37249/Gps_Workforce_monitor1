@@ -49,6 +49,15 @@ class LocationItem {
   }
 }
 
+/// Run 1 (A2/A7): the line above the work-site list. Plain words, real
+/// counts, correct singular/plural (it printed "[] length results found").
+String workSiteCountLabel({required int total, required int matches, required bool searching}) {
+  String sites(int n) => n == 1 ? '1 work site' : '$n work sites';
+  if (!searching) return '${sites(total)} available';
+  if (matches == 0) return 'No work site matches';
+  return matches == 1 ? '1 match' : '$matches matches';
+}
+
 // ══════════════════════════════════════════════════════════════════════════════
 // SCREEN
 // ══════════════════════════════════════════════════════════════════════════════
@@ -267,7 +276,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
           const SizedBox(width: 8),
           const Expanded(
             child: Text(
-              'Offline – showing cached locations',
+              'Offline – showing saved work sites',
               style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ),
@@ -301,9 +310,9 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
     return Center(
       child: SingleChildScrollView(
         child: AppEmptyState(
-          icon: Icons.wifi_off_rounded,
-          title: 'Retry',
-          message: '',
+          icon: _isOffline ? Icons.wifi_off_rounded : Icons.location_off_rounded,
+          title: 'Could not load work sites',
+          message: _error ?? '',
           actionLabel: 'Try Again',
           actionIcon: Icons.refresh_rounded,
           onAction: _fetchLocations,
@@ -314,8 +323,8 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
 
   Widget _buildHeader() {
     return AppBanner(
-      eyebrow: 'Field operations',
-      title: 'Select location',
+      eyebrow: 'Attendance',
+      title: 'Select work site',
       subtitle: 'Choose your work site',
       leading: BannerBackButton(onTap: () => Get.back()),
       action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _fetchLocations),
@@ -356,7 +365,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
                 onChanged: (value) => _searchQuery.value = value,
                 style: TextStyle(fontSize: 14, color: AppColors.textPrimary),
                 decoration: InputDecoration(
-                  hintText: 'Search location...',
+                  hintText: 'Search work site...',
                   hintStyle: TextStyle(color: AppColors.textSecondary.withOpacity(0.6), fontSize: 14),
                   prefixIcon: Icon(Icons.search_rounded, color: AppColors.textSecondary, size: 22),
                   suffixIcon: _searchQuery.value.isNotEmpty
@@ -391,9 +400,11 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
                 // ✅ FIX: Used Expanded so text wraps instead of overflowing
                 Expanded(
                   child: Text(
-                    query.isEmpty
-                        ? '${_locations.length} locations available'
-                        : '$filteredLocations length results found',
+                    workSiteCountLabel(
+                      total: _locations.length,
+                      matches: filteredLocations.length,
+                      searching: query.isNotEmpty,
+                    ),
                     style: TextStyle(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.w500),
                     overflow: TextOverflow.ellipsis, // Optional: adds "..." if still too long
                   ),
@@ -427,7 +438,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
                           children: [
                             Icon(Icons.search_off_rounded, size: 48, color: AppColors.textSecondary.withOpacity(0.3)),
                             const SizedBox(height: 12),
-                            Text('No locations found', style: TextStyle(color: AppColors.textSecondary, fontSize: 14, fontWeight: FontWeight.w500)),
+                            Text('No work site matches "$query"', style: TextStyle(color: AppColors.textSecondary, fontSize: 14, fontWeight: FontWeight.w500)),
                           ],
                         ),
                       ),
@@ -495,22 +506,16 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
                     spacing: 6,
                     runSpacing: 4,
                     children: [
-                      _InfoPill(
-                        icon: Icons.my_location_rounded,
-                        label: '${item.lat.toStringAsFixed(4)}, ${item.lng.toStringAsFixed(4)}',
-                        color: AppColors.cyan,
-                      ),
+                      // Run 1 (A7): raw coordinates and the "circle"/"polygon"
+                      // shape name meant nothing to staff; only the size of
+                      // the allowed area is shown.
                       _InfoPill(
                         icon: Icons.radar_rounded,
-                        label: '${item.radius.toStringAsFixed(0)} m radius',
+                        label: item.shapeType == 'polygon'
+                            ? 'Marked area'
+                            : 'Within ${item.radius.toStringAsFixed(0)} m',
                         color: AppColors.greenTeal,
                       ),
-                      if (item.shapeType != null && item.shapeType!.isNotEmpty)
-                        _InfoPill(
-                          icon: item.shapeType == 'polygon' ? Icons.hexagon_outlined : Icons.radio_button_unchecked_rounded,
-                          label: item.shapeType!,
-                          color: AppColors.textSecondary,
-                        ),
                     ],
                   ),
                 ],

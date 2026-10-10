@@ -150,15 +150,61 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
     }
   }
 
+  /// Run 1 (A4): on Infinix XOS the direct intent ended on the generic App info page (and its
+  /// launch() was not awaited, so a failure escaped the try). Now: the permission request
+  /// (the system "Allow / Deny" dialog) first, then the "Battery optimisation" list, and
+  /// App info only as the last resort.
   Future<void> _openBatterySettings() async {
     try {
-      const AndroidIntent(
+      final st = await Permission.ignoreBatteryOptimizations.request();
+      if (st.isGranted) {
+        await _checkBatteryOptimization();
+        return;
+      }
+    } catch (_) {}
+    try {
+      await const AndroidIntent(
         action: 'android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
         data: 'package:com.metaxperts.GPS_Workforce_Monitor',
       ).launch();
-    } catch (_) {
-      await openAppSettings();
-    }
+      return;
+    } catch (_) {}
+    try {
+      await const AndroidIntent(action: 'android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS').launch();
+      return;
+    } catch (_) {}
+    await openAppSettings();
+  }
+
+  /// Run 1 (A9): "Details ›" opened Android App info with no word of why. It now explains
+  /// each item in the app first; App info is one button away.
+  void _showDetails() {
+    String line(String title, bool good, String goodText, String badText) =>
+        '• $title: ${good ? goodText : badText}';
+    showDialog(
+      context: context,
+      builder: (ctx) => AppDialog(
+        icon: Icons.phone_android_rounded,
+        title: 'Device health',
+        message: 'These phone settings keep your attendance and route tracking working.\n\n'
+            '${line('GPS permission', _gpsGood, 'OK', _gpsEnabled ? 'allow Location for this app' : 'turn on Location')}\n'
+            '${line('Background location', _bgLocationAllowed, 'OK', 'choose "Allow all the time" so the route is recorded with the screen off')}\n'
+            '${line('Battery optimisation', _batteryOptGood, 'off (good)', 'on — the phone may stop tracking in the background; tap the tile to turn it off')}\n'
+            '${line('Internet', _isOnline, 'connected', 'offline — records are kept and sent later')}\n\n'
+            'Tap a red tile to fix it, or open this app\'s Android settings.',
+        actions: [
+          AppButton(label: 'Close', kind: AppButtonKind.secondary, height: 48, onPressed: () => Navigator.of(ctx).pop()),
+          AppButton(
+            label: 'App settings',
+            height: 48,
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              openAppSettings();
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   void _showBatteryInfoDialog() {
@@ -166,7 +212,7 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
       context: context,
       builder: (ctx) => AppDialog(
         icon: Icons.battery_charging_full_rounded,
-        title: 'Info',
+        title: 'Battery optimisation',
         message: 'If battery optimization is enabled, your phone may stop background tracking.\nPlease disable it for better tracking.',
         actions: [
           AppButton(label: 'Got it', height: 48, onPressed: () => Navigator.of(ctx).pop()),
@@ -213,7 +259,7 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
               const Spacer(),
               Flexible(
                 child: GestureDetector(
-                  onTap: () => openAppSettings(),
+                  onTap: _showDetails,
                   child: Text('Details ›',
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12, color: AppColors.tealLight, fontWeight: FontWeight.w700)),

@@ -15,9 +15,56 @@ class CheckOutcome {
   final CheckStatus status;
   final String detail;   // short line shown under the title ("±12 m", "Offline")
   final String? fix;     // what the employee must do (shown only when failed)
-  const CheckOutcome.pass([this.detail = '']) : status = CheckStatus.pass, fix = null;
-  const CheckOutcome.warn(this.detail)        : status = CheckStatus.warn, fix = null;
-  const CheckOutcome.fail(this.detail, this.fix) : status = CheckStatus.fail;
+  /// Run 1 (A3): a button on a failed / warned row that takes the employee
+  /// straight to the fix ("Select work site", "Open settings"). The checks
+  /// run again when it returns.
+  final String? actionLabel;
+  final Future<void> Function()? onAction;
+  const CheckOutcome.pass([this.detail = ''])
+      : status = CheckStatus.pass, fix = null, actionLabel = null, onAction = null;
+  const CheckOutcome.warn(this.detail, {this.actionLabel, this.onAction})
+      : status = CheckStatus.warn, fix = null;
+  const CheckOutcome.fail(this.detail, this.fix, {this.actionLabel, this.onAction})
+      : status = CheckStatus.fail;
+
+  bool get hasAction => onAction != null && (actionLabel ?? '').isNotEmpty;
+}
+
+/// Run 1 (A3): opens a phone Settings page and waits until the employee comes
+/// back to the app, so the re-check that follows sees the new setting. If the
+/// app never leaves the foreground (nothing opened), it returns at once.
+Future<void> openSettingsAndWaitForReturn(Future<void> Function() open,
+    {Duration max = const Duration(minutes: 5)}) async {
+  final back = Completer<void>();
+  bool left = false;
+  final listener = AppLifecycleListener(onStateChange: (st) {
+    if (st == AppLifecycleState.paused || st == AppLifecycleState.hidden) left = true;
+    if (st == AppLifecycleState.resumed && left && !back.isCompleted) back.complete();
+  });
+  try {
+    await open();
+    await Future.delayed(const Duration(milliseconds: 1500));
+    if (left) await back.future.timeout(max, onTimeout: () {});
+  } finally {
+    listener.dispose();
+  }
+}
+
+/// Run 1 (A3): the order rows are shown in. While checking, the natural order
+/// (the list follows the running step). Once done, failed rows first, then
+/// warnings, then passes — each group keeps its original order — so the
+/// problem is at the top instead of below the fold.
+List<int> precheckDisplayOrder(List<CheckStatus?> statuses, {required bool done}) {
+  final idx = List<int>.generate(statuses.length, (i) => i);
+  if (!done) return idx;
+  int rank(CheckStatus? s) => s == CheckStatus.fail ? 0 : s == CheckStatus.warn ? 1 : 2;
+  final sorted = List<int>.of(idx);
+  // stable: List.sort is not guaranteed stable, so tie-break on the index
+  sorted.sort((a, b) {
+    final r = rank(statuses[a]).compareTo(rank(statuses[b]));
+    return r != 0 ? r : a.compareTo(b);
+  });
+  return sorted;
 }
 
 /// One validation step. [run] must never throw for long — the dialog wraps
@@ -29,6 +76,9 @@ class PreCheck {
   final bool mandatory;                 // false → a fail becomes a warning
   final Duration timeout;
   final Future<CheckOutcome> Function() run;
+  /// Run 1 (A3): when no failure/warning carries its own action, this one is offered.
+  final String? actionLabel;
+  final Future<void> Function()? onAction;
   /// v10.10: a live line shown while the step runs (e.g. the GPS countdown "Waiting for GPS · 24 s").
   final ValueListenable<String>? progress;
   const PreCheck({
@@ -39,11 +89,14 @@ class PreCheck {
     this.mandatory = true,
     this.timeout = const Duration(seconds: 15),
     this.progress,
+    this.actionLabel,
+    this.onAction,
   });
 }
 
 /// Animated "Pre-Clock-In Validation" checklist.
-/// Returns `true` only when every mandatory check passed.
+/// Returns `true` only when every mandatory check passed (and, when there
+/// are warnings, the employee tapped Continue after seeing them).
 class PreClockInCheckDialog extends StatefulWidget {
   final List<PreCheck> checks;
   const PreClockInCheckDialog._(this.checks);
@@ -82,13 +135,57 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
   bool _done = false;
   bool _cancelled = false;
   int _generation = 0; // guards against a stale run finishing after Retry
+  bool _actionBusy = false;
+  final ScrollController _scroll = ScrollController();
+  late final List<GlobalKey> _rowKeys;
 
   @override
   void initState() {
     super.initState();
     _rows = List.filled(widget.checks.length, _Row.pending);
     _outcomes = List.filled(widget.checks.length, null);
+    _rowKeys = List.generate(widget.checks.length, (_) => GlobalKey());
     WidgetsBinding.instance.addPostFrameCallback((_) => _runAll());
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  bool get _hasWarnings => _rows.any((r) => r == _Row.warn);
+
+  /// Run 1 (A3): keep the running row on screen (items 9–14 were below the fold).
+  void _reveal(int i) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _rowKeys[i].currentContext;
+      if (!mounted || ctx == null) return;
+      Scrollable.ensureVisible(ctx,
+          duration: const Duration(milliseconds: 200), curve: Curves.easeOut, alignment: 0.5);
+    });
+  }
+
+  void _scrollToTop() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) {
+        _scroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+      }
+    });
+  }
+
+  /// Runs a row's fix ("Select work site", "Open settings"), then checks again.
+  Future<void> _runAction(Future<void> Function() action) async {
+    if (_actionBusy || _running) return;
+    _actionBusy = true;
+    try {
+      await action();
+    } catch (e) {
+      debugPrint('pre-check action: $e');
+    } finally {
+      _actionBusy = false;
+    }
+    if (mounted) await _runAll();
   }
 
   bool get _allOk => !_rows.any((r) => r == _Row.fail);
@@ -117,6 +214,7 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
       if (!mounted || _cancelled || gen != _generation) return;
       final c = widget.checks[i];
       setState(() => _rows[i] = _Row.checking);
+      _reveal(i);
 
       CheckOutcome o;
       try {
@@ -130,7 +228,13 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
 
       // A non-mandatory failure is shown as a warning, never blocks.
       if (o.status == CheckStatus.fail && !c.mandatory) {
-        o = CheckOutcome.warn(o.detail);
+        o = CheckOutcome.warn(o.detail, actionLabel: o.actionLabel, onAction: o.onAction);
+      }
+      // the step's default fix button, when the outcome has none of its own
+      if (o.status != CheckStatus.pass && !o.hasAction && c.onAction != null && (c.actionLabel ?? '').isNotEmpty) {
+        o = o.status == CheckStatus.fail
+            ? CheckOutcome.fail(o.detail, o.fix, actionLabel: c.actionLabel, onAction: c.onAction)
+            : CheckOutcome.warn(o.detail, actionLabel: c.actionLabel, onAction: c.onAction);
       }
       setState(() {
         _outcomes[i] = o;
@@ -141,14 +245,19 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
       // (Developer Options / Auto Time / Time Mismatch / Fake GPS / Time Zone).
       // No combined log here.
       // tiny pause so the employee can follow the list
-      await Future.delayed(const Duration(milliseconds: 180));
+      // (Run 1: 180 → 60 ms; 14 steps spent ~2.5 s just pausing)
+      await Future.delayed(const Duration(milliseconds: 60));
     }
 
     if (!mounted || gen != _generation) return;
     setState(() { _done = true; _running = false; });
     if (!_allOk) AppFeedback.play(FeedbackKind.error);   // v10.10 (feel): clock-in blocked
+    // Run 1 (A3): problems are sorted to the top — show them.
+    if (!_allOk || _hasWarnings) _scrollToTop();
 
-    if (_allOk) {
+    // Run 1 (A3): with warnings it no longer jumps to the camera after ~1 s;
+    // the employee reads them and taps Continue (or fixes them first).
+    if (_allOk && !_hasWarnings) {
       await Future.delayed(const Duration(milliseconds: 550));
       if (mounted && gen == _generation) Navigator.of(context).pop(true);
     }
@@ -178,13 +287,26 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
             children: [
               _header(passed, total),
               Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-                  itemCount: widget.checks.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (_, i) => _tile(i),
-                ),
+                child: Builder(builder: (_) {
+                  final order = precheckDisplayOrder(
+                    [for (final o in _outcomes) o?.status],
+                    done: _done,
+                  );
+                  // a Column (not a lazy ListView) so every row has a context
+                  // for ensureVisible
+                  return SingleChildScrollView(
+                    controller: _scroll,
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                    child: Column(
+                      children: [
+                        for (int k = 0; k < order.length; k++) ...[
+                          if (k > 0) const SizedBox(height: 8),
+                          KeyedSubtree(key: _rowKeys[order[k]], child: _tile(order[k])),
+                        ],
+                      ],
+                    ),
+                  );
+                }),
               ),
               _footer(),
             ],
@@ -227,6 +349,7 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
           const SizedBox(height: 8),
           Text(
             !_done ? 'Checking your device and session…'
+                : _allOk && _hasWarnings ? 'Passed with ${_rows.where((r) => r == _Row.warn).length} warning(s) — shown at the top'
                 : _allOk ? 'All checks passed'
                 : '$_failCount check${_failCount == 1 ? '' : 's'} failed — fix and retry',
             style: TextStyle(fontSize: 13.5, height: 1.5, color: failed ? AppColors.error : AppColors.textSecondary),
@@ -333,6 +456,25 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
               child: Text('→ ${o!.fix}',
                   style: TextStyle(fontSize: 11.5, color: _red, height: 1.3)),
             ),
+          if ((r == _Row.fail || r == _Row.warn) && _done && (o?.hasAction ?? false))
+            Padding(
+              padding: const EdgeInsets.only(top: 8, left: 44),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _actionBusy ? null : () => _runAction(o!.onAction!),
+                  icon: Icon(Icons.arrow_forward_rounded, size: 16, color: fg),
+                  label: Text(o!.actionLabel!,
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: fg)),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    side: BorderSide(color: fg.withOpacity(0.5)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -356,6 +498,32 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
                 kind: AppButtonKind.secondary,
                 height: 48,
                 onPressed: () { _cancelled = true; Navigator.of(context).pop(false); },
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_allOk && _hasWarnings) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+        child: Row(
+          children: [
+            Expanded(
+              child: AppButton(
+                label: 'Cancel',
+                kind: AppButtonKind.secondary,
+                height: 48,
+                onPressed: () => Navigator.of(context).pop(false),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: AppButton(
+                label: 'Continue',
+                icon: Icons.arrow_forward_rounded,
+                height: 48,
+                onPressed: () => Navigator.of(context).pop(true),
               ),
             ),
           ],

@@ -52,57 +52,39 @@ void main() {
 
     WidgetsFlutterBinding.ensureInitialized();
     WfAppSession.markLaunch();   // v10.10: "Time on app" counts from the launch, splash included
+    // Run 1 (#12): the first frame is drawn NOW (a plain screen in the launch-screen colour).
+    // Before, Android's launch screen stayed up until every start-up step below had finished —
+    // one step that never returned (secure storage, the database, Firebase) left a signed-in
+    // Tecno on the splash. Each step now also has a deadline (_bootStep).
+    runApp(const _BootScreen());
     // Portrait only: the screens and pop-ups are designed for a phone held upright
     // (landscape squeezed dialogs such as "Before you start").
-    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]);
+    await _bootStep('orientation', () => SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]));
     AppUsage.instance.start(); // "App usage today" card: screen-time measurement
-    await ThemeController.instance.init(); // Settings › Appearance (dark mode, text size)
+    await _bootStep('theme', ThemeController.instance.init); // Settings › Appearance (dark mode, text size)
     // v10.10: the sign-in token is read from secure storage ONCE, started here so it runs while
     // Firebase and the settings load (each read takes 0.6–0.9 s; start-up used to read it twice, in turn)
     final Future<String?> startToken = WfAuth.token();
-    // v10.10: one splash only — Android's own launch screen stays up until the app's first frame
-    // The second, Flutter-drawn boot splash and its 1.8 s minimum are gone.
 
     // ✅ Initialize Firebase FIRST
-    await Firebase.initializeApp();
-    debugPrint("🔥 Firebase initialized");
-
-    // ✅ FCM: background/terminated data-message handler (top-level fn).
-    // Must be registered before runApp; Firebase is NOT re-initialised here.
-    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-
-    // ✅ Crashlytics + Oracle error handlers
-    FlutterError.onError = (errorDetails) {
-      FirebaseCrashlytics.instance.recordFlutterFatalError(errorDetails);
-      CrashLogService.postCrashToServer(
-        error: errorDetails.exception.toString(),
-        stack: errorDetails.stack.toString(),
-        errorType: 'flutter_error',
-        details: _errorDetailsText(errorDetails),
-        // v10.10: where it happened — route + the widget Flutter names (e.g. "while laying out Row")
-        screenName: '${Get.currentRoute}${errorDetails.context != null ? ' · ${errorDetails.context}' : ''}'
-            '${errorDetails.library != null ? ' · ${errorDetails.library}' : ''}',
-      );
-    };
-    PlatformDispatcher.instance.onError = (error, stack) {
-      FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
-      CrashLogService.postCrashToServer(
-        error: error.toString(),
-        stack: stack.toString(),
-        errorType: 'async_error',
-      );
-      return true;
-    };
-    debugPrint("🛡️ Crashlytics + server crash logging initialized");
+    final Future<FirebaseApp> firebaseInit = Firebase.initializeApp();
+    await _bootStep('Firebase', () => firebaseInit, max: const Duration(seconds: 6));
+    if (Firebase.apps.isNotEmpty) {
+      debugPrint("🔥 Firebase initialized");
+      _installFirebaseHooks();
+    } else {
+      // Run 1 (#12): late Firebase — start-up goes on; the hooks follow when it is ready
+      unawaited(firebaseInit.then((_) => _installFirebaseHooks(), onError: (e) => debugPrint('⚠️ Firebase init: $e')));
+    }
 
     // v10.5: no Firebase Remote Config (every setting comes from our server's /config)
 
     // ── ✅ Capture pending shutdown time ──
-    await _capturePendingShutdownTime();
+    await _bootStep('shutdown time', _capturePendingShutdownTime);
 
     debugPrint("Initializing SharedPreferences main...");
     final prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
+    await _bootStep('prefs reload', prefs.reload);
 
     // ✅ FRESH INSTALL DETECTION - MOVED BEFORE PowerOffService
     // Fresh install = flag missing AND nothing else in prefs. If the flag is
@@ -133,7 +115,7 @@ void main() {
       debugPrint('🏢 Restored company code: $savedCompanyCode');
       // Rows saved before the code was restored have company_code = NULL and
       // would never be picked up by the company-filtered sync queries.
-      await DBHelper().backfillCompanyCode(savedCompanyCode);
+      await _bootStep('company-code backfill', () => DBHelper().backfillCompanyCode(savedCompanyCode));
     }
 
     // ✅ FRESH INSTALL DETECTION
@@ -142,28 +124,31 @@ void main() {
 
     // Register dependencies
     // v9.3: all permanent registrations in app_bindings.dart (also re-run after a sign-out wipe)
-    await WfNetwork.load();   // v10.3 (D-101): the last network settings, also offline
-    await WfIdentity.load();  // v10.4 (§23.1): ID / phone formats, also offline
-    await WfApi.loadRefV2();  // v10.5: clock-in refs unique per record from now on
+    await _bootStep('network settings', WfNetwork.load);   // v10.3 (D-101): the last network settings, also offline
+    await _bootStep('id formats', WfIdentity.load);  // v10.4 (§23.1): ID / phone formats, also offline
+    await _bootStep('ref v2', WfApi.loadRefV2);  // v10.5: clock-in refs unique per record from now on
     // v10.5: the old on-phone geofence-exit queue is gone (the server judges exits); its
     // leftover would count as "not sent" for ever
     await prefs.remove('geofence_failed_posts_queue');
     await prefs.remove('beacon_queue_v1');   // v10.5: the old punch-beacon queue (no-op on our server)
-    await WfIds.load();   // v9.5: employee identity for local ids / client refs, before anything records
+    await _bootStep('ids', WfIds.load);   // v9.5: employee identity for local ids / client refs, before anything records
     final loginVM = registerAppBindings();
     // v9.4 (D-94): records kept at earlier sign-outs are sent whenever there is internet —
     // also on the company-code screen, before anyone signs in
     WfOutbox.startSender();
     // v10.2 (§21.2): points left on the phone (offline, app killed, reboot) are sent at app start
     // and whenever connectivity returns, signed in or not clocked in
-    final bool hasToken = await startToken != null;
+    final boot = await _bootToken(startToken);
+    final bool hasToken = boot.token != null;
     if (hasToken) unawaited(LocationBulkTracker.instance.syncPendingRecords());
 
     // Restore user session if exists
     // v10.5 (audit 8): signed in = the flag AND a token in secure storage. A flag without a token
     // (token removed by a 401 / consent refusal / storage cleared) opens the sign-in screens.
-    bool isAuthenticated = (prefs.getBool(prefIsAuthenticated) ?? false) && hasToken;
-    if (!isAuthenticated && (prefs.getBool(prefIsAuthenticated) ?? false)) await prefs.setBool(prefIsAuthenticated, false);
+    // Run 1 (#12): unless secure storage did not answer in time — then the flag is trusted.
+    final bool signedInFlag = prefs.getBool(prefIsAuthenticated) ?? false;
+    bool isAuthenticated = bootSignedIn(flag: signedInFlag, hasToken: hasToken, tokenKnown: boot.known);
+    if (!isAuthenticated && signedInFlag) await prefs.setBool(prefIsAuthenticated, false);
     if (isAuthenticated) {
       loginVM.currentUser.value = LoginModels(
         emp_id: prefs.getInt('emp_id'),
@@ -181,7 +166,11 @@ void main() {
     // ✅ FCM: install listeners once (foreground / opened / terminated /
     // token refresh). If a session was restored above it also re-syncs the
     // token (PUT if changed) and drains any background signal.
-    unawaited(Get.find<FcmService>().init());
+    if (Firebase.apps.isNotEmpty) {
+      unawaited(Get.find<FcmService>().init());
+    } else {
+      unawaited(firebaseInit.then((_) => Get.find<FcmService>().init(), onError: (_) {}));
+    }
 
     // ✅ FORCE-STOP DETECTION: read how the process died last time and, if it was
     // a deliberate force stop (or OEM kill / crash), post that event to the server.
@@ -228,13 +217,141 @@ void main() {
 
   }, (error, stack) {
     // ✅ Zone-level error catcher — Firebase + Oracle dono
-    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    // Run 1 (#12): Firebase may not be ready yet (slow start-up)
+    try {
+      if (Firebase.apps.isNotEmpty) FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    } catch (_) {}
     CrashLogService.postCrashToServer(
       error: error.toString(),
       stack: stack.toString(),
       errorType: 'zone_error',
     );
   });
+}
+
+/// Run 1 (#12): Crashlytics / FCM hooks — installed once Firebase is ready (at start-up, or
+/// later when Firebase was slow and start-up went on without it).
+bool _firebaseHooksInstalled = false;
+void _installFirebaseHooks() {
+  if (_firebaseHooksInstalled) return;
+  _firebaseHooksInstalled = true;
+  // ✅ FCM: background/terminated data-message handler (top-level fn).
+  // Firebase is NOT re-initialised here.
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
+  // ✅ Crashlytics + Oracle error handlers
+  FlutterError.onError = (errorDetails) {
+    FirebaseCrashlytics.instance.recordFlutterFatalError(errorDetails);
+    CrashLogService.postCrashToServer(
+      error: errorDetails.exception.toString(),
+      stack: errorDetails.stack.toString(),
+      errorType: 'flutter_error',
+      details: _errorDetailsText(errorDetails),
+      // v10.10: where it happened — route + the widget Flutter names (e.g. "while laying out Row")
+      screenName: '${Get.currentRoute}${errorDetails.context != null ? ' · ${errorDetails.context}' : ''}'
+          '${errorDetails.library != null ? ' · ${errorDetails.library}' : ''}',
+    );
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    CrashLogService.postCrashToServer(
+      error: error.toString(),
+      stack: stack.toString(),
+      errorType: 'async_error',
+    );
+    return true;
+  };
+  debugPrint("🛡️ Crashlytics + server crash logging initialized");
+}
+
+/// Run 1 (#12): runs one awaited start-up step with a deadline. Past it, start-up goes on (the
+/// step keeps running in the background); an error is logged, never thrown.
+Future<void> _bootStep(String what, Future<void> Function() step, {Duration max = const Duration(seconds: 4)}) async {
+  final sw = Stopwatch()..start();
+  try {
+    await Future.sync(step).timeout(max);
+  } on TimeoutException {
+    debugPrint('⏱️ [BOOT] "$what" still running after ${max.inSeconds} s — start-up goes on');
+  } catch (e) {
+    debugPrint('⚠️ [BOOT] "$what" failed: $e');
+  }
+  if (sw.elapsedMilliseconds > 700) debugPrint('🐢 [BOOT] "$what" took ${sw.elapsedMilliseconds} ms');
+}
+
+/// Run 1 (#12): the sign-in token for start-up. [known] is false when secure storage did not
+/// answer in time — then the saved "signed in" flag is trusted (never signed out for a slow
+/// keystore); a token that is really missing still opens the sign-in screens.
+Future<({String? token, bool known})> _bootToken(Future<String?> read) async {
+  try {
+    return (token: await read.timeout(const Duration(seconds: 5)), known: true);
+  } on TimeoutException {
+    debugPrint('⏱️ [BOOT] secure storage did not answer in 5 s — the saved sign-in flag is used');
+    return (token: null, known: false);
+  } catch (_) {
+    return (token: null, known: true);
+  }
+}
+
+/// Run 1 (#12): signed in at start-up. A flag without a token opens the sign-in screens — but
+/// only when the token read really answered.
+bool bootSignedIn({required bool flag, required bool hasToken, required bool tokenKnown}) =>
+    flag && (hasToken || !tokenKnown);
+
+/// Run 1 (#12): the app's first frame, drawn at once in the launch-screen colour while start-up
+/// runs. A small spinner appears only when start-up is slow (> 2 s), and a line after 10 s.
+class _BootScreen extends StatefulWidget {
+  const _BootScreen();
+  @override
+  State<_BootScreen> createState() => _BootScreenState();
+}
+
+class _BootScreenState extends State<_BootScreen> {
+  bool _slow = false, _verySlow = false;
+  Timer? _t1, _t2;
+
+  @override
+  void initState() {
+    super.initState();
+    _t1 = Timer(const Duration(seconds: 2), () { if (mounted) setState(() => _slow = true); });
+    _t2 = Timer(const Duration(seconds: 10), () { if (mounted) setState(() => _verySlow = true); });
+  }
+
+  @override
+  void dispose() {
+    _t1?.cancel();
+    _t2?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: ColoredBox(
+        color: const Color(0xFF084A3D),   // @color/splash_background
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_slow)
+                const SizedBox(
+                  width: 28, height: 28,
+                  child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFFBFF2E3)),
+                ),
+              if (_verySlow) ...[
+                const SizedBox(height: 16),
+                const DefaultTextStyle(
+                  style: TextStyle(fontSize: 14, color: Color(0xFFE6FFF7), decoration: TextDecoration.none),
+                  textAlign: TextAlign.center,
+                  child: Text('Starting… this is taking longer than usual'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 // ✅ NEW FUNCTION: Start battery watcher

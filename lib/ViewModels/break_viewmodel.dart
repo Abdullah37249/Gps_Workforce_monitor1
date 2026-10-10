@@ -92,6 +92,10 @@ class BreakViewModel extends GetxController {
   final RxString breakElapsed = '00:00'.obs;
   final Rx<ScheduledBreak?> scheduledBreak = Rx<ScheduledBreak?>(null);
   final RxString scheduledBreakInfo = 'Loading...'.obs;
+  /// Run 1 (B4): Start Lunch Break looked fully enabled outside the window / when not clocked
+  /// in. True only when a tap would start the break (the button still explains why on tap).
+  final RxBool canStartNow = false.obs;
+  Timer? _availabilityTimer;
 
   DateTime? _breakStartTime;
   late String _userId;
@@ -135,13 +139,28 @@ class BreakViewModel extends GetxController {
     });
     ever(isOnBreak, (bool onBreak) {
       if (onBreak) _startElapsedTimer();
+      refreshAvailability();
     });
+    ever(scheduledBreak, (_) => refreshAvailability());
+    _availabilityTimer = Timer.periodic(const Duration(seconds: 20), (_) => refreshAvailability());
+    refreshAvailability();
+  }
+
+  /// Run 1 (B4): recomputes [canStartNow] (clocked in, inside the break window, not on a break).
+  Future<void> refreshAvailability() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final clockedIn = prefs.getBool('isClockedIn') ?? false;
+      canStartNow.value = clockedIn && !isOnBreak.value && _isBreakAllowedNow();
+    } catch (_) {}
   }
 
   @override
   void onClose() {
     _autoStartTimer?.cancel();
     _breakScheduleRefreshTimer?.cancel(); // 🆕 cleanup
+    _availabilityTimer?.cancel();
     super.onClose();
   }
 

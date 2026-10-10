@@ -9,6 +9,7 @@ import '../AppColors.dart';
 import '../ViewModels/break_viewmodel.dart';
 import '../ViewModels/short_break_viewmodel.dart';
 import '../Models/short_break_model.dart';
+import '../Repositories/short_break_repository.dart';
 import 'HomeScreenComponents/app_bottom_navbar.dart';
 import 'HomeScreenComponents/navbar.dart';
 import 'HomeScreenComponents/sidebar_drawer.dart';
@@ -34,7 +35,7 @@ class BreaksScreen extends StatefulWidget {
 }
 
 class _BreaksScreenState extends State<BreaksScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
 
   late final TabController _tabController;
   late final BreakViewModel _breakVM;
@@ -57,7 +58,9 @@ class _BreaksScreenState extends State<BreaksScreen>
     // Fetch short break policies on init
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _shortBreakVM.fetchBreakPolicy();
+      _refreshBreakState();
     });
+    WidgetsBinding.instance.addObserver(this);
 
     SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
       statusBarColor:           Colors.transparent,
@@ -84,8 +87,22 @@ class _BreaksScreenState extends State<BreaksScreen>
     return name[0].toUpperCase();
   }
 
+  /// Run 1 (#18, B4): a break ended elsewhere (expired while the app was in the
+  /// background, a clock-out) is closed on screen; the clocked-in state is re-read.
+  void _refreshBreakState() {
+    _shortBreakVM.syncWithBreakQueue();
+    _shortBreakVM.refreshClockedIn();
+    _breakVM.refreshAvailability();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshBreakState();
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tabController.dispose();
     super.dispose();
   }
@@ -384,6 +401,8 @@ class _LunchBreakTab extends StatelessWidget {
                   label:   'Start Lunch Break',
                   icon:    Icons.play_arrow_rounded,
                   enabled: !isOnBreak && !isLoading,
+                  // Run 1 (B4): looks disabled when it cannot start now; a tap still says why
+                  dimmed:  !vm.canStartNow.value,
                   onTap:   () => vm.startBreak(),
                   gradient: AppColors.primaryButtonGradient,
                 ),
@@ -745,22 +764,27 @@ class _InfoCard extends StatelessWidget {
 class _ActionButton extends StatelessWidget {
   final String        label;
   final IconData      icon;
-  final bool          enabled;
+  final bool          enabled;   // the look (false = outlined, muted)
   final VoidCallback? onTap;
   final Gradient      gradient;
+  /// Run 1 (B4): shown like a disabled button but still tappable (the tap explains why).
+  final bool          dimmed;
 
   const _ActionButton({
     required this.label,
     required this.icon,
-    required this.enabled,
+    required bool enabled,
     required this.onTap,
     required this.gradient,
-  });
+    this.dimmed = false,
+  }) : _tappable = enabled, enabled = enabled && !dimmed;
+
+  final bool _tappable;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: enabled ? onTap : null,
+      onTap: _tappable ? onTap : null,
       child: AnimatedOpacity(
         duration: const Duration(milliseconds: 200),
         opacity: 1.0,
@@ -874,8 +898,11 @@ class _ShortBreaksTab extends StatelessWidget {
                     height: 1.6,
                   ),
                 ),
-                const SizedBox(height: 28),
-                _RefreshButton(vm: vm),
+                // Run 1 (B6): Retry only when loading failed — not when the policy has no short breaks
+                if (!ShortBreakRepository.lastLoadOk) ...[
+                  const SizedBox(height: 28),
+                  _RefreshButton(vm: vm),
+                ],
               ],
             ),
           ),
@@ -942,6 +969,9 @@ class _ShortBreakCard extends StatelessWidget {
   final ShortBreakViewModel  vm;
   const _ShortBreakCard({required this.breakModel, required this.vm});
 
+  /// Run 1 (B2): a double tap opened two stacked "Start break?" dialogs; one at a time now.
+  static bool _opening = false;
+
   @override
   Widget build(BuildContext context) {
     final exhausted = !breakModel.canTakeBreak;
@@ -951,12 +981,14 @@ class _ShortBreakCard extends StatelessWidget {
 
     return Obx(() {
       final loading = vm.isEndingBreak.value;
+      // Run 1 (B4): the Start pill looks disabled when not clocked in (a tap still says why)
+      final startDim = exhausted || !vm.clockedIn.value;
       return Padding(
         padding: const EdgeInsets.only(bottom: 14),
         child: GestureDetector(
           onTap: exhausted || loading
               ? null
-              : () => _showConfirmDialog(context),
+              : () => _onStartTap(context),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 250),
             padding: const EdgeInsets.all(18),
@@ -1046,10 +1078,10 @@ class _ShortBreakCard extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                   decoration: BoxDecoration(
-                    color: exhausted ? AppColors.divider.withOpacity(0.5) : null,
-                    gradient: exhausted ? null : AppColors.primaryButtonGradient,
+                    color: startDim ? AppColors.divider.withOpacity(0.5) : null,
+                    gradient: startDim ? null : AppColors.primaryButtonGradient,
                     borderRadius: BorderRadius.circular(999),
-                    border: exhausted ? Border.all(color: AppColors.divider) : null,
+                    border: startDim ? Border.all(color: AppColors.divider) : null,
                   ),
                   child: Text(
                     exhausted ? 'Limit\nReached' : 'Start',
@@ -1057,7 +1089,7 @@ class _ShortBreakCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: exhausted
+                      color: startDim
                           ? AppColors.textSecondary.withOpacity(0.5)
                           : Colors.white,
                     ),
@@ -1071,9 +1103,23 @@ class _ShortBreakCard extends StatelessWidget {
     });
   }
 
+  /// Run 1 (B2/B5): the start rules are checked first (no dialog when the break cannot
+  /// start), and only one dialog can be open.
+  Future<void> _onStartTap(BuildContext context) async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      if (!await vm.canStart(breakModel)) return;
+      if (!context.mounted) return;
+      await _showConfirmDialog(context);
+    } finally {
+      _opening = false;
+    }
+  }
+
   // ── Confirm dialog ─────────────────────────────────────────────────────────
-  void _showConfirmDialog(BuildContext context) {
-    showDialog(
+  Future<void> _showConfirmDialog(BuildContext context) {
+    return showDialog(
       context: context,
       barrierDismissible: true,
       builder: (ctx) => AppDialog(
@@ -1105,7 +1151,8 @@ class _ShortBreakCard extends StatelessWidget {
     final t = type.toLowerCase();
     if (t.contains('smoke')) return const Color(0xFFFCD34D);
     if (t.contains('tea'))   return AppColors.greenTeal;
-    if (t.contains('prayer')) return AppColors.textSecondary;
+    // Run 1 (B4): Prayer was grey (textSecondary), which read as "disabled" next to the
+    // green Tea chips — it now uses the default colour
     return AppColors.cyan;
   }
 

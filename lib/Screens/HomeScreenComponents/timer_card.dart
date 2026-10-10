@@ -59,6 +59,30 @@ import '../sync_status_card_screen.dart'; // ✅ GPS Fraud Detection
 
 
 
+/// Run 1 (A1): the clock-out reason kept on the row when the employee chose to
+/// clock out without the photo the company asks for. WfApi.mapReason sends it
+/// as 'user' (the server raises SELFIE_MISSING by itself).
+const String kClockOutReasonNoPhoto = 'User - Clockout - no photo (employee chose)';
+
+/// Run 1 (A10): "Today 9:02 AM – 5:10 PM · 8 h 8 m worked" for a session that
+/// ended today; null when there is none (or it ended on another day).
+String? todaySessionSummary(DateTime? inAt, DateTime? outAt, DateTime now) {
+  if (outAt == null) return null;
+  final sameDay = outAt.year == now.year && outAt.month == now.month && outAt.day == now.day;
+  if (!sameDay || outAt.isAfter(now.add(const Duration(minutes: 5)))) return null;
+  final fmt = DateFormat('h:mm a');
+  if (inAt == null || inAt.isAfter(outAt)) return 'Clocked out at ${fmt.format(outAt)}';
+  return 'Today ${fmt.format(inAt)} – ${fmt.format(outAt)} · ${cardDurationLabel(outAt.difference(inAt))} worked';
+}
+
+/// Run 1 (A5): "6 h 3" lost its minutes unit.
+String cardDurationLabel(Duration d) {
+  final m = d.inMinutes.abs();
+  final h = m ~/ 60, r = m % 60;
+  if (h == 0) return '$r min';
+  return r == 0 ? '$h h' : '$h h $r m';
+}
+
 class TimerCard extends StatefulWidget {
   const TimerCard({super.key});
 
@@ -1147,6 +1171,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final double finalDistance = locationViewModel.totalDistance.value;
 
       SharedPreferences prefs = await SharedPreferences.getInstance();
+      await _rememberTodaySession(prefs, _localClockInTime, clockOutTime);   // Run 1 (A10)
       await markClockedOut(prefs);   // v9.5: all flags + native service
       await prefs.setDouble('fastClockOutDistance', finalDistance);
       await prefs.setString('fastClockOutTime', clockOutTime.toIso8601String());
@@ -2335,6 +2360,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       ),
       PreCheck(
         id: 'devopts', title: 'Developer Options', icon: Icons.developer_mode_rounded,
+        actionLabel: 'Open settings', onAction: _openDeveloperSettings,
         run: () async {
           final r = await DeveloperOptionsCheckService.checkAndPost();
           await WfApi.noteCheck('devOptions', r.isDeveloperOptionsEnabled);   // v10.5: sent in `checks`
@@ -2348,6 +2374,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       ),
       PreCheck(
         id: 'autotime', title: 'Automatic Date & Time', icon: Icons.schedule_rounded,
+        actionLabel: 'Open settings', onAction: _openDateSettings,
         run: () async {
           final r = await AutoTimeCheckService.checkAndPost();
           await WfApi.noteCheck('autoTime', r.isAutoTimeEnabled);
@@ -2358,6 +2385,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       ),
       PreCheck(
         id: 'timezone', title: 'Time Zone', icon: Icons.public_rounded,
+        actionLabel: 'Open settings', onAction: _openDateSettings,
         timeout: const Duration(seconds: 3),
         run: () async {
           // v10.5 (audit 6): the company's allowed zones (/config), not a fixed Pakistan offset
@@ -2376,11 +2404,13 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           if (r.isValid) return CheckOutcome.pass('±${(r.differenceMs / 1000).round()} s');
           return CheckOutcome.fail(
               'Off by ${(r.differenceMs / 60000).round()} min',
-              'Device time differs from server. Enable automatic time and re-check.');
+              'Device time differs from server. Enable automatic time and re-check.',
+              actionLabel: 'Open settings', onAction: _openDateSettings);
         },
       ),
       PreCheck(
         id: 'locsvc', title: 'GPS / Location Services', icon: Icons.location_on_rounded,
+        actionLabel: 'Turn on location', onAction: _openLocationSettings,
         timeout: const Duration(seconds: 8),
         run: () async {
           final on = await Geolocator.isLocationServiceEnabled();
@@ -2390,6 +2420,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       ),
       PreCheck(
         id: 'locperm', title: 'Location Permission', icon: Icons.gpp_good_rounded,
+        actionLabel: 'Open settings', onAction: _openAppSettings,
         timeout: const Duration(seconds: 25),
         run: () async {
           final ok = await _checkLocationPermission(context);
@@ -2401,6 +2432,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // Warnings only — the server, not the phone, decides whether a punch counts.
       PreCheck(
         id: 'precise', title: 'Precise Location', icon: Icons.my_location_rounded,
+        actionLabel: 'Open settings', onAction: _openAppSettings,
         mandatory: false, timeout: const Duration(seconds: 5),
         run: () async {
           try {
@@ -2416,6 +2448,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (Platform.isAndroid)
         PreCheck(
           id: 'notif', title: 'Notifications', icon: Icons.notifications_active_rounded,
+          actionLabel: 'Allow',
+          onAction: () async {
+            final st = await ph.Permission.notification.request();
+            if (!st.isGranted) await _openAppSettings();
+          },
           mandatory: false, timeout: const Duration(seconds: 5),
           run: () async {
             final st = await ph.Permission.notification.status;
@@ -2427,6 +2464,13 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (Platform.isAndroid)
         PreCheck(
           id: 'alarms', title: 'Alarms & Reminders', icon: Icons.alarm_rounded,
+          // Run 1 (A3): this warning had no fix button. The request opens the
+          // system "Alarms & reminders" page for this app (Android 12+).
+          actionLabel: 'Allow',
+          onAction: () async {
+            final st = await ph.Permission.scheduleExactAlarm.request();
+            if (!(st.isGranted || st.isLimited)) await _openAppSettings();
+          },
           mandatory: false, timeout: const Duration(seconds: 5),
           run: () async {
             final st = await ph.Permission.scheduleExactAlarm.status;
@@ -2466,6 +2510,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       ),
       PreCheck(
         id: 'mock', title: 'Mock / Fake Location', icon: Icons.shield_rounded,
+        actionLabel: 'Open settings', onAction: _openDeveloperSettings,
         run: () async {
           if (fix?.isMocked == true) {
             // Same table as during tracking (FakeGpsLog → fake-GPS endpoint).
@@ -2483,11 +2528,13 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             return CheckOutcome.fail('Fake GPS', r.reason.isEmpty ? 'Disable fake-GPS apps and re-check.' : r.reason);
           }
           if (r.fraudLevel == 'SUSPICIOUS') return CheckOutcome.warn(r.reason);
-          return CheckOutcome.pass(r.satellitesUsed >= 0 ? '${r.satellitesUsed} satellites' : 'Clean');
+          // Run 1 (A8): "Passed · 5 satellites" read as if satellites were the mock result
+          return const CheckOutcome.pass('No mock location');
         },
       ),
       PreCheck(
-        id: 'geofence', title: 'Designated Location (Geofence)', icon: Icons.fence_rounded,
+        id: 'geofence', title: 'Work Site (Geofence)', icon: Icons.fence_rounded,
+        actionLabel: 'Select work site', onAction: _pickWorkSite,
         timeout: const Duration(seconds: 20),
         run: () async {
           final prefs = await SharedPreferences.getInstance();
@@ -2498,7 +2545,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           final radius = prefs.getDouble('selected_radius');
           final name = prefs.getString('selected_location_name') ?? '';
           if (lat == null || lng == null || radius == null || name.isEmpty) {
-            return const CheckOutcome.fail('No location selected', 'Select your customer / work location first.');
+            return const CheckOutcome.fail('No work site selected', 'Select your work site first.');
           }
           final ok = await _isWithinGeofence(
             allowedLat: lat, allowedLng: lng, radiusMeters: radius,
@@ -2506,11 +2553,74 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             shapeType: prefs.getString('selected_shape_type'),
           );
           return ok ? CheckOutcome.pass('Inside "$name"')
-              : CheckOutcome.fail('Outside "$name"', 'Reach the designated location and re-check.');
+              : CheckOutcome.fail('Outside "$name"', 'Reach the work site and re-check, or select the right work site.');
         },
       ),
     ];
   }
+
+  /// Run 1 (A10): after clock-out the card went fully blank; today's in/out times
+  /// are kept (display only) so the card can still show them until midnight.
+  static const String _kCardLastIn = 'card_last_session_in';
+  static const String _kCardLastOut = 'card_last_session_out';
+  Future<void> _rememberTodaySession(SharedPreferences prefs, DateTime? inAt, DateTime outAt) async {
+    try {
+      if (inAt == null) {
+        await prefs.remove(_kCardLastIn);
+      } else {
+        await prefs.setString(_kCardLastIn, inAt.toIso8601String());
+      }
+      await prefs.setString(_kCardLastOut, outAt.toIso8601String());
+      _cardLastIn = inAt;
+      _cardLastOut = outAt;
+    } catch (e) {
+      debugPrint('⚠️ [CARD] could not keep today\'s session: $e');
+    }
+  }
+
+  /// Opens the work-site picker (Home card and the pre-check's "Select work
+  /// site" button). The picker saves the choice itself; this mirrors it and
+  /// refreshes the card.
+  Future<void> _pickWorkSite() async {
+    final result = await Get.to<Map<String, dynamic>>(
+      () => const LocationSelectionScreen(),
+      transition: Transition.rightToLeft,
+      duration: const Duration(milliseconds: 300),
+    );
+    if (result == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(WfConfig.kSelectedLocationId, '${result['location_id'] ?? ''}');   // v10.5: the uuid
+    await prefs.setString('selected_location_name', result['location_name'] ?? '');
+    await prefs.setDouble('selected_lat', (result['lat'] ?? 0.0).toDouble());
+    await prefs.setDouble('selected_lng', (result['lng'] ?? 0.0).toDouble());
+    await prefs.setDouble('selected_radius', (result['radius'] ?? 100).toDouble());
+    final shapeC = result['shape_coords']?.toString();
+    final shapeT = result['shape_type']?.toString();
+    if (shapeC != null) {
+      await prefs.setString('selected_shape_coords', shapeC);
+    } else {
+      await prefs.remove('selected_shape_coords');
+    }
+    if (shapeT != null) {
+      await prefs.setString('selected_shape_type', shapeT);
+    } else {
+      await prefs.remove('selected_shape_type');
+    }
+    _refreshCardShiftInfo(force: true);
+  }
+
+  // Run 1 (A3): the pre-check's "Open settings" targets.
+  static const _autoTimeChannel = MethodChannel('com.metaxperts.GPS_Workforce_Monitor/auto_time_check');
+  static const _locationChannel = MethodChannel('com.metaxperts.GPS_Workforce_Monitor/location_monitor');
+  Future<void> _openDateSettings() => openSettingsAndWaitForReturn(() async {
+        try { await _autoTimeChannel.invokeMethod('openDateTimeSettings'); } catch (_) { await ph.openAppSettings(); }
+      });
+  Future<void> _openDeveloperSettings() => openSettingsAndWaitForReturn(() async {
+        try { await _locationChannel.invokeMethod('openDeveloperSettings'); } catch (_) { await ph.openAppSettings(); }
+      });
+  Future<void> _openAppSettings() => openSettingsAndWaitForReturn(() async { await ph.openAppSettings(); });
+  Future<void> _openLocationSettings() =>
+      openSettingsAndWaitForReturn(() async { await Geolocator.openLocationSettings(); });
 
   // ── v10.6 (audit 4): ONE owner of the clock-in / clock-out loading dialog ──────────────────
   BuildContext? _loadingCtx;
@@ -3185,26 +3295,50 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // ── CAMERA CAPTURE FOR CLOCK-OUT ─────────────────────────────────────
     // Only when the company's selfie policy asks for it (GET /config → selfie.clockOut).
     final bool clockOutSelfie = await WfConfig.selfieRequired(clockIn: false);
-    final Uint8List? clockOutPhotoBytes = clockOutSelfie ? await _captureClockInPhoto() : null;
+    Uint8List? clockOutPhotoBytes = clockOutSelfie ? await _captureClockInPhoto() : null;
+    bool clockOutWithoutPhoto = false;
 
-    if (clockOutSelfie && (clockOutPhotoBytes == null || clockOutPhotoBytes.isEmpty)) {
-      // v10.5 (audit MEDIUM): clock-out is always allowed (§7.2) — without the photo the employee
-      // is asked, and the server records the clock-out without a selfie
+    // v10.5 (audit MEDIUM): clock-out is always allowed (§7.2) — without the photo the employee
+    // is asked, and the server records the clock-out without a selfie (SELFIE_MISSING).
+    // Run 1 (A1): the choice is explicit — "Take photo" really opens the camera again (it used
+    // to cancel the clock-out), "Clock out without photo" says what the company will see, and
+    // the choice is kept with the clock-out row (its reason) and in prefs.
+    while (clockOutSelfie && (clockOutPhotoBytes == null || clockOutPhotoBytes.isEmpty)) {
       if (!context.mounted) return;
-      final go = await showDialog<bool>(
+      final choice = await showDialog<String>(
         context: context,
         builder: (c) => AppDialog(
           icon: Icons.no_photography_outlined,
           tone: ChipTone.warning,
           title: 'No photo taken',
-          message: 'Your company asks for a photo at clock-out. Clock out without it?',
+          message: 'Your company asks for a photo at clock-out.\n\n'
+              'You can still clock out without it — your manager will see that '
+              'this clock-out has no photo.',
+          // stacked full width: three choices do not fit side by side
           actions: [
-            AppButton(label: 'Take photo', kind: AppButtonKind.secondary, height: 48, onPressed: () => Navigator.pop(c, false)),
-            AppButton(label: 'Clock out', kind: AppButtonKind.danger, height: 48, onPressed: () => Navigator.pop(c, true)),
+            Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              AppButton(label: 'Take photo', icon: Icons.photo_camera_rounded, height: 48,
+                  onPressed: () => Navigator.pop(c, 'retake')),
+              const SizedBox(height: 10),
+              AppButton(label: 'Clock out without photo', kind: AppButtonKind.danger, height: 48,
+                  onPressed: () => Navigator.pop(c, 'skip')),
+              const SizedBox(height: 10),
+              AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 48,
+                  onPressed: () => Navigator.pop(c, 'cancel')),
+            ]),
           ],
         ),
       );
-      if (go != true) return;
+      if (choice == 'retake') {
+        clockOutPhotoBytes = await _captureClockInPhoto();
+        continue;
+      }
+      if (choice != 'skip') {
+        debugPrint('🚫 [CLOCK-OUT] Cancelled at the photo step');
+        return;
+      }
+      clockOutWithoutPhoto = true;
+      break;
     }
 
     debugPrint('📸 [TIMERCARD] clock-out selfie: ${clockOutSelfie ? '${clockOutPhotoBytes?.length} bytes' : 'not required by the policy'}');
@@ -3255,7 +3389,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         clockOutTime: clockOutTime,
         totalDistance: finalDistance,
         isAuto: false,
-        reason: 'User - Clockout',
+        // Run 1 (A1): the no-photo choice is kept with the row (mapReason still sends 'user')
+        reason: clockOutWithoutPhoto ? kClockOutReasonNoPhoto : 'User - Clockout',
         photoBytes: clockOutPhotoBytes,
         clockInTimeStr: clockInTimeStr,
       );
@@ -3272,6 +3407,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       return;
     }
     progress.done(ClockOutStep.save);
+    await _rememberTodaySession(prefs, DateTime.tryParse(clockInTimeStr ?? '') ?? _localClockInTime, clockOutTime);   // Run 1 (A10)
 
     setState(() {
       _localElapsedTime = '00:00:00';
@@ -3536,6 +3672,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   /// two FutureBuilder(SharedPreferences) in build() (a new future on every rebuild).
   bool _cardGeoFencing = true;
   String _cardSiteName = '';
+  DateTime? _cardLastIn;
+  DateTime? _cardLastOut;
 
   /// Reads the card's display values from prefs (never from build()): at start, on the card's
   /// 20-s tick and after a site is picked. [force] skips the 30-s throttle.
@@ -3550,9 +3688,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final otEnd = DateTime.tryParse(p.getString('overtime_session_end_time') ?? '');
       final geo = (p.getString('geoFencing') ?? 'yes').toLowerCase().trim() != 'no';
       final site = p.getString('selected_location_name') ?? '';
+      final lastIn = DateTime.tryParse(p.getString(_kCardLastIn) ?? '');
+      final lastOut = DateTime.tryParse(p.getString(_kCardLastOut) ?? '');
       if (!mounted ||
           (s == _cardShiftStart && e == _cardShiftEnd && ot == _cardOvertime && otEnd == _cardOtEnd &&
-              geo == _cardGeoFencing && site == _cardSiteName)) return;
+              geo == _cardGeoFencing && site == _cardSiteName &&
+              lastIn == _cardLastIn && lastOut == _cardLastOut)) return;
       setState(() {
         _cardShiftStart = s;
         _cardShiftEnd = e;
@@ -3560,6 +3701,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         _cardOtEnd = otEnd;
         _cardGeoFencing = geo;
         _cardSiteName = site;
+        _cardLastIn = lastIn;
+        _cardLastOut = lastOut;
       });
     });
   }
@@ -3581,12 +3724,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     return (start: start, end: end);
   }
 
-  String _cardDuration(Duration d) {
-    final m = d.inMinutes.abs();
-    final h = m ~/ 60, r = m % 60;
-    if (h == 0) return '$r min';
-    return r == 0 ? '$h h' : '$h h $r';
-  }
+  String _cardDuration(Duration d) => cardDurationLabel(d);
 
   @override
   Widget build(BuildContext context) {
@@ -3606,6 +3744,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         }
       }
       final String shiftEndLabel = shift.end != null ? DateFormat('h:mm a').format(shift.end!) : '— : —';
+      // Run 1 (A10): today's finished session, shown while not clocked in
+      final String? todaySummary = isClockedIn ? null : todaySessionSummary(_cardLastIn, _cardLastOut, now);
+      final bool showLastIn = !isClockedIn && todaySummary != null && _cardLastIn != null;
       // Third tile: overtime left (active overtime session), else time left in the
       // shift, else overtime worked past the shift end.
       final bool otAllowed = ['yes', 'y', 'true', '1'].contains(_cardOvertime);
@@ -3778,6 +3919,19 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                 );
                                 }),
                               ),
+                              if (todaySummary != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  todaySummary,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white.withOpacity(0.85),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -3791,13 +3945,15 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                               SizedBox(
                                 width: 84,
                                 height: 84,
-                                child: CircularProgressIndicator(
+                                // Run 1 (A6): the indicator's own value made TalkBack read a
+                                // stray "33, " before the date; the % text below says it
+                                child: ExcludeSemantics(child: CircularProgressIndicator(
                                   value: shiftGone ?? 0,
                                   strokeWidth: 6,
                                   strokeCap: StrokeCap.round,
                                   backgroundColor: Colors.white.withOpacity(0.14),
                                   valueColor: const AlwaysStoppedAnimation<Color>(_ccGreen),
-                                ),
+                                )),
                               ),
                               Column(
                                 mainAxisSize: MainAxisSize.min,
@@ -3838,6 +3994,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                           label: 'Clock in',
                           value: _localClockInTime != null
                               ? DateFormat('h:mm a').format(_localClockInTime!)
+                              : showLastIn ? DateFormat('h:mm a').format(_cardLastIn!)
                               : '— : —',
                         ),
                         const SizedBox(width: 8),
@@ -3871,41 +4028,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                       return Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
                         child: GestureDetector(
-                          onTap: isClockedIn
-                              ? null
-                              : () async {
-                            final result = await Get.to<Map<String, dynamic>>(
-                                  () => const LocationSelectionScreen(),
-                              transition: Transition.rightToLeft,
-                              duration: const Duration(milliseconds: 300),
-                            );
-                            if (result != null) {
-                              final prefs = await SharedPreferences.getInstance();
-                              await prefs.setString(WfConfig.kSelectedLocationId,
-                                '${result['location_id'] ?? ''}');   // v10.5: the uuid
-                              await prefs.setString('selected_location_name',
-                                  result['location_name'] ?? '');
-                              await prefs.setDouble('selected_lat',
-                                  (result['lat'] ?? 0.0).toDouble());
-                              await prefs.setDouble('selected_lng',
-                                  (result['lng'] ?? 0.0).toDouble());
-                              await prefs.setDouble('selected_radius',
-                                  (result['radius'] ?? 100).toDouble());
-                              final shapeC = result['shape_coords']?.toString();
-                              final shapeT = result['shape_type']?.toString();
-                              if (shapeC != null)
-                                await prefs.setString(
-                                    'selected_shape_coords', shapeC);
-                              else
-                                await prefs.remove('selected_shape_coords');
-                              if (shapeT != null)
-                                await prefs.setString(
-                                    'selected_shape_type', shapeT);
-                              else
-                                await prefs.remove('selected_shape_type');
-                              _refreshCardShiftInfo(force: true);
-                            }
-                          },
+                          onTap: isClockedIn ? null : _pickWorkSite,
                           child: Builder(
                             builder: (context) {
                               final name = _cardSiteName;

@@ -18,6 +18,25 @@ import '../Services/wf_breaks.dart';
 
 import '../ui/app_toast.dart';
 import '../Services/wf_policy.dart';
+
+/// Run 1 (B3): the countdown / elapsed pair from the wall clock, so it can never
+/// freeze or drift (a cancelled timer, a sleeping phone).
+({int remaining, int elapsed}) shortBreakClock(DateTime start, int maxSeconds, DateTime now) {
+  var elapsed = now.difference(start).inSeconds;
+  if (elapsed < 0) elapsed = 0;
+  final remaining = maxSeconds - elapsed;
+  return (remaining: remaining < 0 ? 0 : remaining, elapsed: elapsed > maxSeconds ? maxSeconds : elapsed);
+}
+
+/// Run 1 (#18): the screen shows a short break as running, but the break queue
+/// (WfBreaks, which the app-wide "expire if due" also ends) has none — the break
+/// was ended elsewhere and the screen must close it too.
+bool shortBreakEndedElsewhere({required bool screenOnBreak, required bool ending, required Map<String, dynamic>? queueCurrent}) {
+  if (!screenOnBreak || ending) return false;
+  if (queueCurrent == null) return true;
+  return '${queueCurrent['type'] ?? ''}' != 'short';
+}
+
 class ShortBreakViewModel extends GetxController {
   // ── Repository ─────────────────────────────────────────────────────────────
   final _repo = ShortBreakRepository();
@@ -271,23 +290,37 @@ class ShortBreakViewModel extends GetxController {
     }
   }
 
-  Future<void> _startBreak(ShortBreakModel breakModel) async {
+  /// Run 1 (B4): whether the employee is clocked in (Start buttons look disabled when not).
+  final RxBool clockedIn = true.obs;
+
+  Future<void> refreshClockedIn() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      clockedIn.value = prefs.getBool('isClockedIn') ?? false;
+    } catch (_) {}
+  }
+
+  /// Run 1 (B5): the quick start rules, checked BEFORE the "Start break?" dialog
+  /// (it used to open first and stay behind the "Clock in first" message).
+  /// Shows the reason and returns false when the break cannot start.
+  Future<bool> canStart(ShortBreakModel breakModel) async {
     // v10.5: lunch and short breaks never overlap
     if (!isOnShortBreak.value && await WfBreaks.onBreak()) {
       AppToast.getSnackbar('Already on a break', 'End your current break first.', snackPosition: SnackPosition.BOTTOM);
-      return;
+      return false;
     }
     if (isOnShortBreak.value) {
       AppToast.getSnackbar('Already on Break',
           'Please end your current break before starting a new one.',
           snackPosition: SnackPosition.BOTTOM);
-      return;
+      return false;
     }
     if (!breakModel.canTakeBreak) {
       AppToast.getSnackbar('Limit Reached',
           'You have used all ${breakModel.countLimit} ${breakModel.breakType}(s) for today.',
           snackPosition: SnackPosition.BOTTOM);
-      return;
+      return false;
     }
     // §18.11: the company's limit for all breaks of the day together
     final int? dayMax = ShortBreakRepository.maxBreaksPerDay;
@@ -295,7 +328,7 @@ class ShortBreakViewModel extends GetxController {
       final used = breakPolicies.fold<int>(0, (n, p) => n + p.usedCount);
       if (used >= dayMax) {
         AppToast.getSnackbar('Limit Reached', 'You have taken all $dayMax break(s) allowed today.', snackPosition: SnackPosition.BOTTOM);
-        return;
+        return false;
       }
     }
 
@@ -304,6 +337,7 @@ class ShortBreakViewModel extends GetxController {
     // ──────────────────────────────────────────────────────────────────────────
     final prefs = await SharedPreferences.getInstance();
     final bool isClockedIn = prefs.getBool('isClockedIn') ?? false;
+    clockedIn.value = isClockedIn;
 
     if (!isClockedIn) {
       AppToast.getSnackbar(
@@ -316,8 +350,13 @@ class ShortBreakViewModel extends GetxController {
         icon: const Icon(Icons.login_rounded, color: Colors.white),
       );
       debugPrint('❌ [SB-VM] startBreak BLOCKED — user is not clocked in');
-      return;
+      return false;
     }
+    return true;
+  }
+
+  Future<void> _startBreak(ShortBreakModel breakModel) async {
+    if (!await canStart(breakModel)) return;
     // ──────────────────────────────────────────────────────────────────────────
 
     // ── Location validation: user must be inside the assigned work location ──
@@ -383,6 +422,14 @@ class ShortBreakViewModel extends GetxController {
   Future<void> _endBreak({bool captureSelfiee = true}) async {
     if (!isOnShortBreak.value || _activeBreak == null) return;
 
+    // Run 1 (#18): already ended elsewhere (expired, clock-out) — no selfie for a break that is over
+    try {
+      if (shortBreakEndedElsewhere(screenOnBreak: true, ending: false, queueCurrent: await WfBreaks.current())) {
+        await _closeEndedElsewhere();
+        return;
+      }
+    } catch (_) {}
+
     // ── Location check: user must be at break-start location ─────────────────
     // Check BEFORE cancelling timers so break continues if location is wrong.
     if (_startLat != null && _startLng != null &&
@@ -426,6 +473,8 @@ class ShortBreakViewModel extends GetxController {
       if (selfieBase64.isEmpty) {
         isEndingBreak.value = false;
         statusMessage.value = '';
+        // Run 1 (B3): the timers were stopped above; without this the countdown froze
+        _resumeTimers();
         AppToast.getSnackbar(
           'Selfie Required',
           'A selfie is required to end your break. Please try again.',
@@ -597,6 +646,18 @@ class ShortBreakViewModel extends GetxController {
         return;
       }
 
+      // Run 1 (#18): the break was already ended in the break queue (expired on another
+      // path, or a clock-out) — do not show it again
+      final queued = await WfBreaks.current();
+      if (queued == null || '${queued['type'] ?? ''}' != 'short') {
+        debugPrint('🔄 [SB-VM] session saved but the break queue has no short break — clearing');
+        final today = _today();
+        final key = 'sb_cnt_${_empId}_${breakType}_$today';
+        await prefs.setInt(key, (prefs.getInt(key) ?? 0) + 1);   // the break was taken
+        await _clearActiveSession();
+        return;
+      }
+
       // ── Calculate real elapsed time since break started ──────────────────
       final elapsedSinceStart = DateTime.now().difference(startTime).inSeconds;
       final remaining         = maxSeconds - elapsedSinceStart;
@@ -614,6 +675,8 @@ class ShortBreakViewModel extends GetxController {
         // before, only the screen state was cleared and the server never got BREAK_END)
         debugPrint('⚠️ [SB-VM] Break already expired while app was closed — ending at its planned end');
         await WfBreaks.end(when: startTime.add(Duration(seconds: maxSeconds)));
+        final key = 'sb_cnt_${_empId}_${breakType}_${_today()}';
+        await prefs.setInt(key, (prefs.getInt(key) ?? 0) + 1);   // Run 1: the break was taken
         await _clearActiveSession();
         return;
       }
@@ -664,18 +727,85 @@ class ShortBreakViewModel extends GetxController {
   // COUNTDOWN TIMER
   // ═══════════════════════════════════════════════════════════════════════════
   void _startCountdownTimer() {
+    _countdownTimer?.cancel();
+    _tickClock();
     _updateTimerDisplay();
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      _tickClock();
       if (_remainingSeconds > 0) {
-        _remainingSeconds--;
-        _elapsedSeconds++;
         _updateTimerDisplay();
+        // Run 1 (#18): every 10 s, close the screen's break if it was ended elsewhere
+        if (t.tick % 10 == 0) unawaited(syncWithBreakQueue());
       } else {
         t.cancel();
+        _updateTimerDisplay();
+        if (isEndingBreak.value) return;   // the employee is ending it right now
         statusMessage.value = 'Break time expired!';
         _expireBreak();
       }
     });
+  }
+
+  /// Run 1 (B3): remaining / elapsed from the wall clock (it counted ticks, so a stopped
+  /// timer froze the display and a sleeping phone made it drift).
+  void _tickClock() {
+    final start = _breakStartTime;
+    final model = _activeBreak;
+    if (start == null || model == null) return;
+    final c = shortBreakClock(start, model.maxDuration.inSeconds, DateTime.now());
+    _remainingSeconds = c.remaining;
+    _elapsedSeconds = c.elapsed;
+  }
+
+  /// Run 1 (B3): restarts the countdown (and the geofence watch) after an end attempt
+  /// that did not end the break.
+  void _resumeTimers() {
+    if (!isOnShortBreak.value || _activeBreak == null) return;
+    _startCountdownTimer();
+    if (_geofenceEnabled && _fenceLat != 0 && _fenceLng != 0) {
+      _geofenceTimer?.cancel();
+      _startGeofenceWatch();
+    }
+  }
+
+  /// Run 1 (#18): the app-wide "expire if due" (WfApi on resume / heartbeat) or a clock-out
+  /// can end the break in the break queue; this screen kept showing it open. Closes the
+  /// screen's break when the queue has none. Sends nothing (BREAK_END was already queued).
+  Future<void> syncWithBreakQueue() async {
+    Map<String, dynamic>? cur;
+    try {
+      cur = await WfBreaks.current();
+    } catch (_) {
+      return;
+    }
+    if (!shortBreakEndedElsewhere(screenOnBreak: isOnShortBreak.value, ending: isEndingBreak.value || _actionBusy, queueCurrent: cur)) {
+      return;
+    }
+    await _closeEndedElsewhere();
+  }
+
+  Future<void> _closeEndedElsewhere() async {
+    debugPrint('🔄 [SB-VM] the break queue has no short break — closing the screen\'s break');
+    _countdownTimer?.cancel();
+    _geofenceTimer?.cancel();
+    if (_activeBreak != null) {
+      _activeBreak!.usedCount++;
+      await _persistUsedCounts();
+      breakPolicies.refresh();
+    }
+    isOnShortBreak.value  = false;
+    isEndingBreak.value   = false;
+    activeBreakType.value = '';
+    timerDisplay.value    = '';
+    elapsedDisplay.value  = '';
+    statusMessage.value   = 'Your break has ended';
+    _activeBreak    = null;
+    _breakStartTime = null;
+    _startTimestamp = null;
+    _startLat       = null;
+    _startLng       = null;
+    await _clearActiveSession();
+    Future.delayed(const Duration(seconds: 4), () => statusMessage.value = '');
   }
 
   void _updateTimerDisplay() {
