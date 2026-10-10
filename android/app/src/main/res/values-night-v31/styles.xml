@@ -5,8 +5,8 @@
         <!-- Android 12+ system splash: brand teal + the white logo tile (124dp, centred in the
              288dp canvas); the Flutter launch screen draws the same tile in the same place -->
         <item name="android:windowSplashScreenBackground">@color/splash_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_animated</item>
-        <item name="android:windowSplashScreenAnimationDuration">1200</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_radar</item>
+        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_brand</item>
         <item name="android:windowSplashScreenIconBackgroundColor">@color/splash_background</item>
         <item name="android:forceDarkAllowed">false</item>
         <item name="android:windowFullscreen">false</item>

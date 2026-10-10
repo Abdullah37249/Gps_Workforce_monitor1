@@ -46,7 +46,6 @@ import 'Services/attendance_sync_service.dart'; // ✅ daily server verification
 import 'Services/session_beacon_service.dart';   // ✅ shift beacon / recovery
 import 'constants.dart';
 import 'Services/wf_api.dart';
-import 'Screens/boot_splash.dart';
 
 import 'Services/app_usage_service.dart';
 import 'Services/theme_controller.dart';
@@ -64,12 +63,15 @@ void main() {
     await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]);
     AppUsage.instance.start(); // "App usage today" card: screen-time measurement
     await ThemeController.instance.init(); // Settings › Appearance (dark mode, text size)
-    BootSplash.show(); // branded launch + loading screen while start-up runs
+    // v10.10: the sign-in token is read from secure storage ONCE, started here so it runs while
+    // Firebase and the settings load (each read takes 0.6–0.9 s; start-up used to read it twice, in turn)
+    final Future<String?> startToken = WfAuth.token();
+    // v10.10: one splash only — Android's own launch screen stays up until the app's first frame
+    // The second, Flutter-drawn boot splash and its 1.8 s minimum are gone.
 
     // ✅ Initialize Firebase FIRST
     await Firebase.initializeApp();
     debugPrint("🔥 Firebase initialized");
-    BootSplash.step(0.2, 'Starting securely…');
 
     // ✅ FCM: background/terminated data-message handler (top-level fn).
     // Must be registered before runApp; Firebase is NOT re-initialised here.
@@ -104,7 +106,6 @@ void main() {
     // ── ✅ Capture pending shutdown time ──
     await _capturePendingShutdownTime();
 
-    BootSplash.step(0.35, 'Loading your settings…');
     debugPrint("Initializing SharedPreferences main...");
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
@@ -156,18 +157,18 @@ void main() {
     await prefs.remove('beacon_queue_v1');   // v10.5: the old punch-beacon queue (no-op on our server)
     await WfIds.load();   // v9.5: employee identity for local ids / client refs, before anything records
     final loginVM = registerAppBindings();
-    BootSplash.step(0.6, 'Restoring your session…');
     // v9.4 (D-94): records kept at earlier sign-outs are sent whenever there is internet —
     // also on the company-code screen, before anyone signs in
     WfOutbox.startSender();
     // v10.2 (§21.2): points left on the phone (offline, app killed, reboot) are sent at app start
     // and whenever connectivity returns, signed in or not clocked in
-    if (await WfAuth.token() != null) unawaited(LocationBulkTracker.instance.syncPendingRecords());
+    final bool hasToken = await startToken != null;
+    if (hasToken) unawaited(LocationBulkTracker.instance.syncPendingRecords());
 
     // Restore user session if exists
     // v10.5 (audit 8): signed in = the flag AND a token in secure storage. A flag without a token
     // (token removed by a 401 / consent refusal / storage cleared) opens the sign-in screens.
-    bool isAuthenticated = (prefs.getBool(prefIsAuthenticated) ?? false) && await WfAuth.token() != null;
+    bool isAuthenticated = (prefs.getBool(prefIsAuthenticated) ?? false) && hasToken;
     if (!isAuthenticated && (prefs.getBool(prefIsAuthenticated) ?? false)) await prefs.setBool(prefIsAuthenticated, false);
     if (isAuthenticated) {
       loginVM.currentUser.value = LoginModels(
@@ -191,7 +192,7 @@ void main() {
     // ✅ FORCE-STOP DETECTION: read how the process died last time and, if it was
     // a deliberate force stop (or OEM kill / crash), post that event to the server.
     // Additive — reads the OS exit-reason log, dedupes by timestamp, never blocks startup.
-    await ExitReasonService.runOnLaunch();
+    // v10.10: it posts to the server (15 s timeout each), so it now runs after runApp (below).
 
     // Start listening for connectivity changes
     FakeGpsLog.startConnectivityListener();
@@ -201,7 +202,6 @@ void main() {
     PowerOffService.startConnectivityListener();
 
     // Sync any records that were saved during offline session
-    BootSplash.step(0.85, 'Checking unsent records…');
     // v10.10 (audit M12): FakeGpsLog.syncPending() now runs after runApp (unawaited)
 
     // ✅ NEW: Unconditional cold-start drain of the bulk-location SQLite queue.
@@ -223,12 +223,12 @@ void main() {
     unawaited(SessionBeaconService.installId());
 
 
-    await BootSplash.finish();
     debugPrint("Running the app...");
     runApp(const MyApp());
     unawaited(WfAppSession.init());   // v10.10 (§9.2): APP_SESSION — "Time on app"
 
     // v10.10 (audit M12): network posts that used to hold the splash — run once the UI is up
+    unawaited(ExitReasonService.runOnLaunch());
     unawaited(PowerOffService.checkAndPostPowerOffEvent());
     unawaited(FakeGpsLog.syncPending());
 
@@ -326,8 +326,8 @@ Future<void> _capturePendingShutdownTime() async {
     await prefs.remove('pending_shutdown_time');
     debugPrint('🧹 [ShutdownCapture] pending_shutdown_time key clear kar di');
 
-    debugPrint('📡 [ShutdownCapture] Trying to sync pending power-off event(s)...');
-    await PowerOffService.checkAndPostPowerOffEvent();
+    // v10.10: the record is saved above; it is sent right after runApp (main), not while the
+    // splash waits on the network (up to 15 s)
 
   } catch (e, stack) {
     debugPrint('❌ [ShutdownCapture] Error: $e');
@@ -354,8 +354,8 @@ class MyApp extends StatelessWidget {
           child: child ?? const SizedBox.shrink(),
         ),
       ),
-      defaultTransition: Transition.cupertino,
-      transitionDuration: const Duration(milliseconds: 280),
+      defaultTransition: Transition.fade,
+      transitionDuration: const Duration(milliseconds: 220),
       initialRoute: loginVM.currentUser.value != null
           ? loginVM.getHomeRoute()
           : routeCodeScreen,
