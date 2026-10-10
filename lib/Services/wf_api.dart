@@ -445,6 +445,9 @@ class WfApi {
       }
       list.add(m);
     }
+    // Work-Force finding #1: the server needs 1–200 events; an empty batch was posted every
+    // minute and refused (400). Nothing to send = nothing posted.
+    if (list.isEmpty) return _ok({'results': []});
     return post('/events', {'events': list});
   }
 
@@ -1288,6 +1291,8 @@ class WfApi {
       final sid = row.containsKey('session_id') ? row['session_id'] as String? : prefs.getString(kSessionId);
       bySession.putIfAbsent(sid, () => []).add(points[i]);
     }
+    // Work-Force finding #1: never post an empty batch (the server needs ≥ 1 point; 400)
+    if (points.isEmpty) return _ok({'accepted': 0});
     if (bySession.length <= 1) {
       return post('/locations', {'sessionId': bySession.keys.isEmpty ? null : bySession.keys.first, 'points': points});
     }

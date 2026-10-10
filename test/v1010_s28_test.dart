@@ -57,4 +57,10 @@ void main() {
     AppBusy.stop(b);
     expect(AppBusy.longestSince(), isNull);
   });
+
+  test('empty event batch is not posted (no network call, 200 with no results)', () async {
+    final r = await WfApi.sendEvents(const []);
+    expect(r.statusCode, 200);
+    expect(r.body, contains('results'));
+  });
 }
