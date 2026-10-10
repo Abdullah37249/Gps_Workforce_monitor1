@@ -17,6 +17,7 @@ import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../Services/wf_identity.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/unsaved_guard.dart';
 import '../SelfService/self_service_ui.dart';
 import 'hd_tickets_screen.dart' show hdCustomerName, hdJoin;
 
@@ -259,6 +260,9 @@ class _HdCustomerFormScreenState extends State<HdCustomerFormScreen> {
 
   String? _t(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
 
+  /// v10.10 (run 1, G3): Back with something typed asks before the form is closed.
+  bool get _dirty => !_saving && [_name, _phone, _wa, _email, _city, _address, _notes].any((c) => c.text.trim().isNotEmpty);
+
   static final _phoneRe = RegExp(r'^\+?[0-9 ()\-]{6,20}$');
   static final _mailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
@@ -320,7 +324,9 @@ class _HdCustomerFormScreenState extends State<HdCustomerFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BannerScaffold(
+    return UnsavedGuard(
+      isDirty: () => _dirty,
+      child: BannerScaffold(
       banner: selfBanner(context, eyebrow: 'HELP DESK', title: 'Add customer', subtitle: 'Works offline too'),
       bottomBar: AppBottomBar(child: AppButton(label: 'Save customer', icon: Icons.check_rounded, loading: _saving, onPressed: _save)),
       children: [
@@ -341,6 +347,7 @@ class _HdCustomerFormScreenState extends State<HdCustomerFormScreen> {
           TextField(controller: _notes, maxLength: 4000, minLines: 1, maxLines: 4, decoration: fieldDecoration('Notes')),
         ]),
       ],
+      ),
     );
   }
 }

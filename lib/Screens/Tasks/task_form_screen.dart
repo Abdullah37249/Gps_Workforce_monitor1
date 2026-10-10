@@ -13,6 +13,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/unsaved_guard.dart';
 import '../SelfService/self_service_ui.dart';
 import 'task_custom_fields.dart';
 
@@ -56,6 +57,17 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
   final Map<String, dynamic> _custom = {};
   List<Map<String, dynamic>> _templates = [];
   Map<String, dynamic>? _template;   // "From a template" chosen
+  Map<String, String?>? _startValues;   // v10.10 (run 1, G3): the form as it opened (null = still loading)
+
+  /// Every value the person can change, as text (for "has anything changed?").
+  Map<String, String?> _values() => {
+        'title': _title.text, 'desc': _desc.text, 'item': _item.text, 'checklist': _checklist.join('\n'),
+        'priority': _priority, 'due': _due.toIso8601String(), 'start': _start?.toIso8601String(),
+        'people': (_people.toList()..sort()).join(','), 'shared': '$_shared', 'project': _projectId,
+        'template': _template == null ? null : '${_template!['id']}', 'custom': _custom.isEmpty ? null : '$_custom',
+      };
+
+  bool get _dirty => !_busy && _startValues != null && UnsavedGuard.changed(_startValues!, _values());
 
   @override
   void initState() {
@@ -76,6 +88,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
         _opts = o;
         _error = null;
         if (o['employeeId'] != null && _people.isEmpty) _people.add('${o['employeeId']}');
+        _startValues ??= _values();
       });
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -197,7 +210,9 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
   Widget build(BuildContext context) {
     final names = _peopleList.where((p) => _people.contains('${p['id']}')).map((p) => '${p['full_name']}').toList();
     final projects = WfTasks.rows(_opts ?? const {}, 'projects');
-    return BannerScaffold(
+    return UnsavedGuard(
+      isDirty: () => _dirty,
+      child: BannerScaffold(
       banner: AppBanner(eyebrow: widget.parentId == null ? 'Task Manager' : 'Subtask of ${widget.parentLabel ?? ''}',
           title: widget.parentId == null ? 'New task' : 'New subtask', leading: const BannerBackButton()),
       bottomBar: AppBottomBar(child: AppButton(label: 'Create task', icon: Icons.check_rounded, loading: _busy, onPressed: _busy || _opts == null ? null : _save)),
@@ -313,6 +328,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                   ]),
                   const SizedBox(height: 8),
                 ],
+      ),
     );
   }
 

@@ -51,10 +51,19 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   int? _groupSize;
   Map<String, dynamic>? _mine;   // v9.2: my own assignment when this is a group (D-92)
   bool _redirected = false;   // v9.1: people in the group this assignment belongs to (null = the group is not visible to me)
+  // v10.11 (run 1, TK17): the task opens at once from the last copy seen in this session, and the
+  // optional parts (fields, people, reminders, my part, group, clock) load beside it in the background.
+  static final Map<String, Map<String, dynamic>> _cache = {};
+  bool _fresh = false;     // the task itself came from the server on this visit
+  bool _extras = false;    // my part / clock / fields loaded (a group's buttons wait for my part)
+  int _loadGen = 0;        // a newer load wins over an older one still running
+  bool _asking = false;    // v10.11 (run 1, G4): one note dialog at a time
+  bool _loading = false;
 
   @override
   void initState() {
     super.initState();
+    _t = _cache[widget.id];
     _load();
   }
 
@@ -82,45 +91,106 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   }
 
   Future<void> _load() async {
+    final gen = ++_loadGen;
+    _loading = true;   // shown with the next frame (called from initState too, where setState is not allowed)
+    final Map<String, dynamic> t;
     try {
-      final t = await WfTasks.get(widget.id);
-      // v9: field names, people for person fields, my reminders (each optional — a failure leaves the section empty)
-      try { _fields = await WfTasks.fields(projectId: t['project_id']?.toString()); } catch (_) { _fields = []; }
-      try { _people = WfTasks.rows(await WfTasks.options(), 'people'); } catch (_) { _people = []; }
-      try { _reminders = await WfTasks.reminders(widget.id); } catch (_) { _reminders = []; }
-      // v9.2: the inbox opens the group of an assignment
-      if (widget.openGroup && !_redirected && t['parent_is_group'] == true && t['parent_id'] != null && mounted) {
-        _redirected = true;
-        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => TaskDetailScreen(id: '${t['parent_id']}', initialTab: widget.initialTab)));
-        return;
-      }
-      _mine = null;
-      if (t['is_group'] == true && t['my_assignment'] is Map) {
-        try { _mine = await WfTasks.get('${(t['my_assignment'] as Map)['id']}'); } catch (_) { _mine = Map<String, dynamic>.from(t['my_assignment'] as Map); }
-      }
-      _groupSize = null;
-      if (t['parent_is_group'] == true && t['parent_id'] != null) {
-        try {
-          final g = await WfTasks.get('${t['parent_id']}');
-          _groupSize = int.tryParse('${g['subtask_total'] ?? ''}');
-        } catch (_) {}
-      }
-      var running = false;
-      try {
-        final now = DateTime.now();
-        final s = await WfTasks.timesheet(now, now);
-        // v10.5 (audit MEDIUM): for a group task the clock runs on MY assignment
-        running = s['running'] is Map && '${(s['running'] as Map)['task_id']}' == '${_mine?['id'] ?? widget.id}';
-      } catch (_) {}
-      if (!mounted) return;
-      setState(() {
-        _t = t;
-        _running = running;
-        _error = null;
-      });
+      t = await WfTasks.get(widget.id);
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      // a copy is already on screen: keep it and say so; otherwise the error page
+      if (!mounted || gen != _loadGen) return;
+      _loading = false;
+      if (_t != null) {
+        setState(() {});
+        showError(context, e);
+      } else {
+        setState(() => _error = e);
+      }
+      return;
     }
+    if (!mounted || gen != _loadGen) return;
+    // v9.2: the inbox opens the group of an assignment
+    if (widget.openGroup && !_redirected && t['parent_is_group'] == true && t['parent_id'] != null) {
+      _redirected = true;
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => TaskDetailScreen(id: '${t['parent_id']}', initialTab: widget.initialTab)));
+      return;
+    }
+    _cache[widget.id] = t;
+    setState(() {
+      _t = t;
+      _fresh = true;
+      _error = null;
+    });
+    // v9: field names, people for person fields, my reminders, my part of a group, the group's size and
+    // the clock — each optional (a failure leaves its section empty), all at the same time.
+    Future<T?> opt<T>(Future<T> f) => f.then<T?>((v) => v).catchError((Object _) => null);
+    final mineRow = t['is_group'] == true && t['my_assignment'] is Map ? Map<String, dynamic>.from(t['my_assignment'] as Map) : null;
+    final now = DateTime.now();
+    final r = await Future.wait<Object?>([
+      opt(WfTasks.fields(projectId: t['project_id']?.toString())),
+      opt(WfTasks.options()),
+      opt(WfTasks.reminders(widget.id)),
+      mineRow == null ? Future<Object?>.value(null) : opt(WfTasks.get('${mineRow['id']}')),
+      t['parent_is_group'] == true && t['parent_id'] != null ? opt(WfTasks.get('${t['parent_id']}')) : Future<Object?>.value(null),
+      opt(WfTasks.timesheet(now, now)),
+    ]);
+    if (!mounted || gen != _loadGen) return;
+    final mine = mineRow == null ? null : (r[3] as Map<String, dynamic>?) ?? mineRow;
+    final s = r[5] as Map<String, dynamic>?;
+    setState(() {
+      _fields = (r[0] as List<Map<String, dynamic>>?) ?? [];
+      _people = r[1] == null ? [] : WfTasks.rows(r[1] as Map<String, dynamic>, 'people');
+      _reminders = (r[2] as List<Map<String, dynamic>>?) ?? [];
+      _mine = mine;
+      _groupSize = r[4] == null ? null : int.tryParse('${(r[4] as Map)['subtask_total'] ?? ''}');
+      // v10.5 (audit MEDIUM): for a group task the clock runs on MY assignment
+      _running = s != null && s['running'] is Map && '${(s['running'] as Map)['task_id']}' == '${mine?['id'] ?? widget.id}';
+      _extras = true;
+      _loading = false;
+    });
+  }
+
+  /// v10.11 (run 1, G4): the note / reason dialog of a status change. It is not closed by a tap
+  /// outside it, so the 2nd tap of a double tap on Done (or Hold, Cancel, Reopen) cannot dismiss it.
+  /// null = cancelled.
+  Future<String?> _askNote({required String title, String? message, required String okLabel, bool required = true}) async {
+    final c = TextEditingController();
+    String? problem;
+    final out = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: Text(title),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (message != null) ...[Text(message, style: AppUi.caption), const SizedBox(height: 8)],
+            TextField(
+              controller: c, autofocus: true, maxLines: 3, minLines: 1,
+              onChanged: (_) {
+                if (problem != null) set(() => problem = null);
+              },
+              decoration: InputDecoration(hintText: required ? 'Reason' : 'Note (optional)', errorText: problem),
+            ),
+          ]),
+          actions: [
+            TextButton(style: _popCancel, onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              style: _popPrimary,
+              onPressed: () {
+                if (required && c.text.trim().length < 2) {
+                  set(() => problem = 'Write at least 2 characters.');
+                  return;
+                }
+                Navigator.pop(ctx, c.text.trim());
+              },
+              child: Text(okLabel),
+            ),
+          ],
+        ),
+      ),
+    );
+    Future.delayed(const Duration(milliseconds: 500), c.dispose);   // after the dialog's exit animation
+    return out;
   }
 
   Future<void> _run(Future<void> Function() fn, [String? done]) async {
@@ -149,6 +219,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     if (clockedIn || !mounted) return mounted;
     final ok = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,   // v10.11 (run 1, G4): a double tap's 2nd tap must not answer
       builder: (ctx) => AlertDialog(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min,
             children: [_popIcon(Icons.timer_off_rounded, AppColors.warning), const Text('You are not clocked in')]),
@@ -172,19 +243,33 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   Future<void> _move(String action, {Map<String, dynamic>? target}) async {
     final t = target ?? _t!;
     final targetId = '${t['id'] ?? widget.id}';
-    if (_busy) return;
-    if ((action == 'start' || action == 'resume') && !await _okToStartClock()) return;
-    if (!mounted) return;
+    if (_busy || _asking) return;
     String? note;
-    if (action == 'hold' || action == 'cancel' || action == 'reopen') {
-      note = await askText(context, title: switch (action) { 'hold' => 'Why on hold?', 'cancel' => 'Why cancel?', _ => 'Why reopen?' });
-      if (note == null) return;
-    }
-    if (action == 'done') {
+    _asking = true;
+    try {
+      if ((action == 'start' || action == 'resume') && !await _okToStartClock()) return;
       if (!mounted) return;
-      note = await askText(context, title: 'Completion note (optional)', required: false);
-      if (note == null) return;
+      if (action == 'hold' || action == 'cancel' || action == 'reopen') {
+        note = await _askNote(
+          title: switch (action) { 'hold' => 'Why on hold?', 'cancel' => 'Why cancel?', _ => 'Why reopen?' },
+          okLabel: switch (action) { 'hold' => 'Put on hold', 'cancel' => 'Cancel task', _ => 'Reopen' },
+        );
+        if (note == null) return;
+      }
+      if (action == 'done') {
+        // v10.11 (run 1, G4): Done asks first ("Mark ... done?") with an optional completion note
+        note = await _askNote(
+          title: 'Mark this task done?',
+          message: t['require_proof'] == true ? 'Next, take the proof photo at the place.' : null,
+          okLabel: 'Mark done',
+          required: false,
+        );
+        if (note == null) return;
+      }
+    } finally {
+      _asking = false;
     }
+    if (!mounted) return;
     await _run(() async {
       String? proofId;
       double? lat, lng;
@@ -230,8 +315,9 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     final t = _t;
     return BannerScaffold(
       banner: AppBanner(
-        eyebrow: t == null ? 'Task' : '${t['code']}',
-        title: t == null ? 'Task' : '${t['title']}',
+        // v10.11 (run 1, TK17): the banner has one line; the full title is shown (wrapped) in the first card
+        eyebrow: 'Task',
+        title: t == null ? 'Task' : '${t['code'] ?? 'Task'}',
         subtitle: t == null ? null : 'Due ${dueText(t['due_local'])}',
         leading: const BannerBackButton(),
         action: t == null ? null : Row(mainAxisSize: MainAxisSize.min, children: [
@@ -244,12 +330,14 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         ]),
       ),
       onRefresh: _tab == 0 ? _load : null,
-      bottomBar: t == null || _tab != 0 ? null : _actions(t),
+      // the buttons wait for the server's copy (a cached copy may be out of date), and a group's for my part
+      bottomBar: t == null || _tab != 0 || !_fresh || (t['is_group'] == true && !_extras) ? null : _actions(t),
       body: _error != null
           ? ListView(children: [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)])
           : t == null
               ? ListView(children: const [AppLoadingList(count: 3)])
               : Column(children: [
+                  if (_loading) const LinearProgressIndicator(minHeight: 2),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                     child: AppTabs(labels: const ['Details', 'Comments', 'Activity'],
@@ -281,6 +369,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     return [
       AppCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${t['title'] ?? ''}', style: AppUi.title.copyWith(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
+          const SizedBox(height: 10),
           Row(children: [statusChip(t), const Spacer(),
             Text(kTaskPriority['${t['priority']}'] ?? '', style: TextStyle(fontWeight: FontWeight.w700, color: priorityColor('${t['priority']}')))]),
           const SizedBox(height: 10),
@@ -615,6 +705,13 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
 
 // ── Pop-up style (shared look for every dialog in the app) ──────────────────
+final ButtonStyle _popCancel = TextButton.styleFrom(
+  foregroundColor: AppColors.textPrimary,
+  minimumSize: const Size(96, 48),
+  padding: const EdgeInsets.symmetric(horizontal: 20),
+  shape: StadiumBorder(side: BorderSide(color: AppColors.border)),
+  textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+);
 final ButtonStyle _popPrimary = FilledButton.styleFrom(
   backgroundColor: AppColors.tealLight,
   foregroundColor: Colors.white,
