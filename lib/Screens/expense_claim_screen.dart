@@ -16,7 +16,9 @@ import 'package:intl/intl.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
+import 'requests_common.dart';
 
 class _Line {
   String? categoryId;
@@ -169,19 +171,30 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
     }
   }
 
+  /// v10.10 (run 1, G3): Back asks before throwing away typed items.
+  bool get _dirty =>
+      _title.text.trim().isNotEmpty ||
+      _lines.length > 1 ||
+      _lines.any((l) => l.categoryId != null || l.description.text.trim().isNotEmpty || l.amount.text.trim().isNotEmpty || l.receipt != null);
+
   @override
   Widget build(BuildContext context) {
-    return BannerScaffold(
+    final ready = !(_loading || _error != null || _cats.isEmpty);
+    return UnsavedGuard(
+      isDirty: () => !_sending && _dirty,
+      child: BannerScaffold(
       banner: selfBanner(context, eyebrow: 'Expenses', title: 'New expense claim', subtitle: 'Paid with your salary after approval'),
-      bottomBar: _loading || _error != null || _cats.isEmpty
+      bottomBar: !ready
           ? null
           : AppBottomBar(
               summary: Text('Total ${money(_total, _cur)} · ${_lines.length} item${_lines.length == 1 ? '' : 's'}',
                   style: AppUi.title.copyWith(fontSize: 13.5)),
               child: AppButton(label: 'Send for approval', icon: Icons.send_rounded, loading: _sending, onPressed: _sending ? null : _submit),
             ),
-      onRefresh: _load,
-      children: _body(),
+      // v10.10 (run 1, R10): room after the last item, so closing the keyboard does not pull
+      // the form down under the finger (the next tap landed in Description)
+      body: RequestFormList(onRefresh: _load, keepKeyboardRoom: ready, children: _body()),
+      ),
     );
   }
 
@@ -223,12 +236,14 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
             )
           : null,
       children: [
-        DropdownButtonFormField<String>(
-          initialValue: l.categoryId,
-          isExpanded: true,
-          decoration: fieldDecoration('Category'),
-          items: [for (final c in _cats) DropdownMenuItem(value: '${c['id']}', child: Text('${c['name']}', overflow: TextOverflow.ellipsis))],
-          onChanged: (v) => setState(() => l.categoryId = v),
+        FittedDropdown(
+          child: DropdownButtonFormField<String>(
+            initialValue: l.categoryId,
+            isExpanded: true,
+            decoration: fieldDecoration('Category'),
+            items: [for (final c in _cats) DropdownMenuItem(value: '${c['id']}', child: Text('${c['name']}', overflow: TextOverflow.ellipsis))],
+            onChanged: (v) => setState(() => l.categoryId = v),
+          ),
         ),
         InkWell(
           borderRadius: BorderRadius.circular(AppUi.rInput),

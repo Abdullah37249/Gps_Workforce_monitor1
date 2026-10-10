@@ -1,11 +1,74 @@
 
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../Services/wf_api.dart';
 
 import '../AppColors.dart';
+
+// ── v10.10 (test run 1, SC5) — readable route details ──────────────────────
+// The sheet showed the route's raw id ("b3efb74d-…"), the raw mode "DRIVING" and the start /
+// destination as raw lat, lng, and drew 2 pins for a route with 3 stops.
+
+/// "driving" / "DRIVING" → "Driving".
+String routeModeLabel(String? mode) {
+  final m = (mode ?? '').trim().toLowerCase();
+  if (m == 'walking' || m == 'walk') return 'Walking';
+  if (m == 'cycling' || m == 'cycle' || m == 'bicycling') return 'Cycling';
+  if (m == 'two_wheeler' || m == 'motorcycle' || m == 'bike') return 'Motorbike';
+  return 'Driving';
+}
+
+/// The route's code for people ("RTE-0001"); never the internal id. Empty when there is none.
+String routeCodeLabel(Map<String, dynamic> r) {
+  final desc = '${r['route_desc'] ?? r['ROUTE_DESC'] ?? r['code'] ?? ''}'.trim();
+  return desc == 'null' ? '' : desc;
+}
+
+/// A place for people: its address when known, otherwise "lat, lng" with 5 decimals.
+String placeLabel(dynamic address, double lat, double lng) {
+  final a = '${address ?? ''}'.trim();
+  if (a.isNotEmpty && a != 'null') return a;
+  return '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}';
+}
+
+/// One stop between the start and the destination.
+class RouteStop {
+  final String name;
+  final String address;
+  final LatLng point;
+  const RouteStop(this.name, this.address, this.point);
+}
+
+/// The stops of a route row: `waypoints` is a JSON string (or a list) of
+/// {lat, lng, waypoint_name, waypoint_address}. Stops without a position are left out.
+List<RouteStop> routeStops(dynamic waypoints) {
+  dynamic list = waypoints;
+  if (list is String) {
+    try {
+      list = list.trim().isEmpty ? const [] : jsonDecode(list);
+    } catch (_) {
+      return const [];
+    }
+  }
+  if (list is! List) return const [];
+  final out = <RouteStop>[];
+  for (final w in list) {
+    if (w is! Map) continue;
+    final lat = double.tryParse('${w['lat'] ?? w['LAT'] ?? ''}');
+    final lng = double.tryParse('${w['lng'] ?? w['LNG'] ?? ''}');
+    if (lat == null || lng == null) continue;
+    final name = '${w['waypoint_name'] ?? w['name'] ?? ''}'.trim();
+    final address = '${w['waypoint_address'] ?? w['address'] ?? ''}'.trim();
+    out.add(RouteStop(name.isEmpty || name == 'null' ? 'Stop ${out.length + 1}' : name,
+        address == 'null' ? '' : address, LatLng(lat, lng)));
+  }
+  return out;
+}
+
 class RouteMapScreen extends StatefulWidget {
   /// Full route map from API response.
   /// Expected keys: ROUTE_ID, ROUTE_NAME, ORIGIN_LAT, ORIGIN_LNG,
@@ -34,7 +97,10 @@ class _RouteMapScreenState extends State<RouteMapScreen>
   late String  _routeName;
   late String  _empName;
   late String  _travelMode;
-  late String  _routeId;
+  late String  _routeCode;
+  late String  _originName;
+  late String  _destName;
+  late List<RouteStop> _stops;
 
   // ── Routing state ──────────────────────────────────────────────────────
   List<LatLng> _polylinePoints = [];
@@ -71,7 +137,10 @@ class _RouteMapScreenState extends State<RouteMapScreen>
     _routeName  = (r['ROUTE_NAME'] ?? r['route_name'])?.toString()  ?? 'Route';
     _empName    = (r['EMP_NAME'] ?? r['emp_name'])?.toString()    ?? '';
     _travelMode = (r['TRAVEL_MODE'] ?? r['travel_mode'])?.toString() ?? 'DRIVING';
-    _routeId    = (r['ROUTE_ID'] ?? r['route_id'])?.toString()    ?? '';
+    _routeCode  = routeCodeLabel(r);
+    _originName = placeLabel(r['ORIGIN_ADDRESS'] ?? r['origin_address'], _origin.latitude, _origin.longitude);
+    _destName   = placeLabel(r['DEST_ADDRESS'] ?? r['dest_address'], _destination.latitude, _destination.longitude);
+    _stops      = routeStops(r['WAYPOINTS'] ?? r['waypoints']);
   }
 
   double _asDouble(dynamic v) =>
@@ -107,6 +176,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
     try {
       final route = await WfGeo.directions([
         [_origin.latitude, _origin.longitude],
+        for (final s in _stops) [s.point.latitude, s.point.longitude],   // SC5: through every stop
         [_destination.latitude, _destination.longitude],
       ], mode: WfGeo.modeOf(profile));
       if (route.path.length >= 2) {
@@ -144,7 +214,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
   void _useStraightLine(String warn) {
     if (!mounted) return;
     setState(() {
-      _polylinePoints = [_origin, _destination];
+      _polylinePoints = [_origin, for (final s in _stops) s.point, _destination];
       _isLoading      = false;
       _warningMsg     = warn;
     });
@@ -264,6 +334,15 @@ class _RouteMapScreenState extends State<RouteMapScreen>
               alignment: Alignment.center,
               child:     _OriginPin(),
             ),
+            // SC5: every stop, numbered in order
+            for (var i = 0; i < _stops.length; i++)
+              Marker(
+                point:     _stops[i].point,
+                width:     30,
+                height:    30,
+                alignment: Alignment.center,
+                child:     _StopPin(number: i + 1, color: _routeColor),
+              ),
             // Destination
             Marker(
               point:     _destination,
@@ -577,12 +656,17 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                     color: _teal),
               _Chip(
                   icon: _travelIcon,
-                  label: _travelMode.toUpperCase(),
+                  label: routeModeLabel(_travelMode),
                   color: const Color(0xFF0A5F4D)),
-              if (_routeId.isNotEmpty)
+              if (_routeCode.isNotEmpty)
                 _Chip(
                     icon: Icons.confirmation_number_outlined,
-                    label: _routeId,
+                    label: _routeCode,
+                    color: AppColors.textSecondary),
+              if (_stops.isNotEmpty)
+                _Chip(
+                    icon: Icons.place_rounded,
+                    label: '${_stops.length} stop${_stops.length == 1 ? '' : 's'}',
                     color: AppColors.textSecondary),
             ],
           ),
@@ -597,9 +681,28 @@ class _RouteMapScreenState extends State<RouteMapScreen>
             icon:   Icons.my_location_rounded,
             color:  Colors.green.shade600,
             title:  'Start Point',
-            coords: '${_origin.latitude.toStringAsFixed(5)}, '
-                '${_origin.longitude.toStringAsFixed(5)}',
+            coords: _originName,
           ),
+
+          // SC5: the stops between, in order (scrolls when there are many)
+          if (_stops.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 132),
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                itemCount: _stops.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 6),
+                itemBuilder: (_, i) => _LocationRow(
+                  icon: Icons.place_rounded,
+                  color: _routeColor,
+                  title: _stops[i].name,
+                  coords: placeLabel(_stops[i].address, _stops[i].point.latitude, _stops[i].point.longitude),
+                ),
+              ),
+            ),
+          ],
 
           // Dashed connector line
           Padding(
@@ -618,8 +721,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
             icon:   Icons.flag_rounded,
             color:  Colors.red.shade600,
             title:  'Destination',
-            coords: '${_destination.latitude.toStringAsFixed(5)}, '
-                '${_destination.longitude.toStringAsFixed(5)}',
+            coords: _destName,
           ),
 
           const SizedBox(height: 16),
@@ -810,7 +912,7 @@ class _LocationRow extends StatelessWidget {
           child: Icon(icon, size: 13, color: color),
         ),
         const SizedBox(width: 10),
-        Column(
+        Expanded(child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
@@ -824,6 +926,8 @@ class _LocationRow extends StatelessWidget {
             ),
             Text(
               coords,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w500,
@@ -831,8 +935,31 @@ class _LocationRow extends StatelessWidget {
               ),
             ),
           ],
-        ),
+        )),
       ],
+    );
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Stop Pin (numbered, in the route's colour)
+// ═════════════════════════════════════════════════════════════════════════════
+class _StopPin extends StatelessWidget {
+  final int number;
+  final Color color;
+  const _StopPin({required this.number, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 2),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 6)],
+      ),
+      child: Text('$number', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
     );
   }
 }

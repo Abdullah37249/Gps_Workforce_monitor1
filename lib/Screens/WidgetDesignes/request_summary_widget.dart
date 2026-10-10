@@ -1,53 +1,49 @@
 // ══════════════════════════════════════════════════════════════════════════════
 // request_summary_widget.dart — combined Leave + Loan + Expense summary
 //
-// Mobile API stage 2 (D-87): the counts come from the server summaries of
-// GET /leave, /loans and /expenses (only the areas the company's plan has):
-//   Pending  = leave.pending  + loans.pending  + expenses.pending
-//   Approved = leave.approved + loans approved + expenses approved
-//   Rejected = leave.rejected + loans rejected + expenses rejected
-//   Total    = every request
-// (Replaces the old ORDS leave/loan lists.)
+// Mobile API stage 2 (D-87): the lists of GET /leave, /loans and /expenses (only the areas the
+// company's plan has). v10.10 (test run 1, R5): the counts come from the rows by state
+// (RequestCounts), so Total = Pending + Approved + Rejected (+ withdrawn, said under the tiles)
+// and approved / rejected loans and expenses count too; the server summaries of loans and
+// expenses give amounts only, and the hub used to count leave alone for Approved / Rejected.
 // ══════════════════════════════════════════════════════════════════════════════
 
 import 'package:flutter/material.dart';
 
 import '../../AppColors.dart';
 import '../../ui/app_ui.dart';
+import '../requests_common.dart';
 
 class RequestSummaryWidget extends StatelessWidget {
-  final Map<String, dynamic>? leave;
-  final Map<String, dynamic>? loans;
-  final Map<String, dynamic>? expenses;
+  final RequestCounts? counts;
   final bool loading;
 
-  const RequestSummaryWidget({super.key, this.leave, this.loans, this.expenses, this.loading = false});
-
-  static int _n(Map<String, dynamic>? m, String k) => (m?[k] as num?)?.toInt() ?? 0;
-
-  /// Loans and expenses give amounts; the counts are derived from the totals.
-  int get _pending => _n(leave, 'pending') + _n(loans, 'pending') + _n(expenses, 'pending');
-  int get _total => _n(leave, 'total') + _n(loans, 'total') + _n(expenses, 'total');
-  int get _approved => _n(leave, 'approved');
-  int get _rejected => _n(leave, 'rejected');
+  const RequestSummaryWidget({super.key, this.counts, this.loading = false});
 
   @override
   Widget build(BuildContext context) {
-    final none = leave == null && loans == null && expenses == null;
+    final c = counts;
+    final note = loading || c == null ? null : requestTotalsNote(c);
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-      child: loading || none
+      child: loading || c == null
           ? const StatStrip(items: [
               StatItem('–', 'Total'),
               StatItem('–', 'Pending'),
               StatItem('–', 'Approved'),
               StatItem('–', 'Rejected'),
             ])
-          : StatStrip(items: [
-              StatItem('$_total', 'Total'),
-              StatItem('$_pending', 'Pending', color: _pending > 0 ? AppColors.warning : null),
-              StatItem('$_approved', 'Approved', color: AppColors.success),
-              StatItem('$_rejected', 'Rejected', color: _rejected > 0 ? AppColors.error : null),
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              StatStrip(items: [
+                StatItem('${c.total}', 'Total'),
+                StatItem('${c.pending}', 'Pending', color: c.pending > 0 ? AppColors.warning : null),
+                StatItem('${c.approved}', 'Approved', color: AppColors.success),
+                StatItem('${c.rejected}', 'Rejected', color: c.rejected > 0 ? AppColors.error : null),
+              ]),
+              if (note != null) ...[
+                const SizedBox(height: 8),
+                RequestTotalsNote(note),
+              ],
             ]),
     );
   }

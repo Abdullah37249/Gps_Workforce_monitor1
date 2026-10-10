@@ -15,7 +15,9 @@ import 'package:flutter/material.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
+import 'requests_common.dart';
 
 const Map<String, String> kComplaintTypes = {
   'grievance': 'Complaint / grievance',
@@ -96,7 +98,8 @@ class _ComplaintScreenState extends State<ComplaintScreen> {
         else if (_error != null)
           AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
         else if (_items.isEmpty)
-          AppEmptyState(icon: Icons.support_agent_rounded, title: 'No complaints', message: 'Anything you raise with HR shows here.', actionLabel: 'New complaint', onAction: _new)
+          // v10.10 (run 1, R1): one "New complaint" button (the floating one), not two
+          const AppEmptyState(icon: Icons.support_agent_rounded, title: 'No complaints', message: 'Anything you raise with HR shows here.')
         else
           for (final c in _items)
             AppCard(
@@ -111,6 +114,7 @@ class _ComplaintScreenState extends State<ComplaintScreen> {
                     '${c['confidential'] == true ? ' · confidential' : ''}', style: AppUi.caption),
               ]),
             ),
+        const SizedBox(height: 72),   // keeps the last card clear of the floating button
       ],
     );
   }
@@ -162,18 +166,26 @@ class _NewComplaintScreenState extends State<NewComplaintScreen> {
     }
   }
 
+  // v10.10 (run 1, G3): Back asks before throwing away a typed complaint.
+  bool get _dirty => _subject.text.trim().isNotEmpty || _text.text.trim().isNotEmpty || _files.isNotEmpty || _incident != null;
+
   @override
-  Widget build(BuildContext context) => BannerScaffold(
+  Widget build(BuildContext context) => UnsavedGuard(
+        isDirty: () => !_busy && _dirty,
+        child: BannerScaffold(
         banner: selfBanner(context, eyebrow: 'HR', title: 'New complaint', subtitle: 'Only HR can see it'),
         bottomBar: AppBottomBar(child: AppButton(label: 'Send to HR', icon: Icons.send_rounded, loading: _busy, onPressed: _busy ? null : _send)),
         children: [
           AppCard(
             child: Column(children: [
-              DropdownButtonFormField<String>(
-                initialValue: _type,
-                decoration: fieldDecoration('Type'),
-                items: [for (final e in kComplaintTypes.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-                onChanged: (v) => setState(() => _type = v ?? 'grievance'),
+              FittedDropdown(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _type,
+                  isExpanded: true,
+                  decoration: fieldDecoration('Type'),
+                  items: [for (final e in kComplaintTypes.entries) DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis))],
+                  onChanged: (v) => setState(() => _type = v ?? 'grievance'),
+                ),
               ),
               if (_type == 'harassment')
                 const Padding(
@@ -218,6 +230,7 @@ class _NewComplaintScreenState extends State<NewComplaintScreen> {
               ),
           ]),
         ],
+      ),
       );
 }
 

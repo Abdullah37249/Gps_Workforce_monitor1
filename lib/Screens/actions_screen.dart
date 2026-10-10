@@ -16,6 +16,7 @@ import 'leave_report_get_screen.dart';
 import 'complaint_screen.dart';
 import '../Services/wf_api.dart';
 import 'suggestion_screen.dart';
+import 'requests_common.dart';
 import '../ui/app_feedback.dart';
 
 
@@ -52,6 +53,9 @@ class _ActionsScreenState extends State<ActionsScreen> {
   Map<String, dynamic>? _leaveSum;
   Map<String, dynamic>? _loanSum;
   Map<String, dynamic>? _expenseSum;
+  /// v10.10 (run 1, R5): counts by state from the rows of all three lists, so the tiles add up
+  /// and approved / rejected loans and expenses count too (their summaries give amounts only).
+  RequestCounts? _counts;
   bool _sumLoading = true;
   // /config features: cards the company's plan does not have are hidden
   bool _fLeave = false, _fLoans = false, _fExpenses = false, _fComplaints = false, _fSuggestions = false;
@@ -164,7 +168,10 @@ class _ActionsScreenState extends State<ActionsScreen> {
       if (!on) return null;
       try {
         final j = await f();
-        return Map<String, dynamic>.from(j['summary'] as Map? ?? const {});
+        return {
+          ...Map<String, dynamic>.from(j['summary'] as Map? ?? const {}),
+          '_counts': RequestCounts.of(requestItems(j)),
+        };
       } catch (_) {
         return null;
       }
@@ -179,6 +186,8 @@ class _ActionsScreenState extends State<ActionsScreen> {
       _leaveSum = r[0];
       _loanSum = r[1];
       _expenseSum = r[2];
+      final parts = [for (final m in r) if (m?['_counts'] is RequestCounts) m!['_counts'] as RequestCounts];
+      _counts = parts.isEmpty ? null : parts.fold<RequestCounts>(RequestCounts.empty, (a, b) => a + b);
       _sumLoading = false;
     });
   }
@@ -237,10 +246,8 @@ class _ActionsScreenState extends State<ActionsScreen> {
             // ── Summary Card ──────────────────────────────────────────────
             SliverToBoxAdapter(
               child: RequestSummaryWidget(
-                leave:    _leaveSum,
-                loans:    _loanSum,
-                expenses: _expenseSum,
-                loading:  _sumLoading,
+                counts:  _counts,
+                loading: _sumLoading,
               ),
             ),
 
@@ -461,7 +468,8 @@ class _ActionCardWidgetState extends State<_ActionCardWidget> {
     final card = widget.card;
     Widget screen;
     if (card.title == 'Leaves' || card.title == 'Half Day') {
-      screen = const LeaveHistoryScreen();
+      // v10.10 (run 1, R4): the Half Day card's history lists half days only
+      screen = LeaveHistoryScreen(halfDayOnly: card.title == 'Half Day');
     } else if (card.title == 'Loan / Advance') {
       screen = const LoanHistoryScreen();
     } else if (card.title == 'Expense Claim') {
@@ -469,7 +477,7 @@ class _ActionCardWidgetState extends State<_ActionCardWidget> {
     } else if (card.title == 'Complaint') {
       screen = const ComplaintScreen();     // v10.5 (audit MEDIUM): the History button did nothing
     } else if (card.title == 'Suggestion') {
-      screen = const SuggestionScreen();    // the box lists my earlier suggestions too
+      screen = const SuggestionScreen(history: true);   // v10.10 (run 1, R7): my suggestions, not the form
     } else {
       return;
     }
@@ -604,7 +612,8 @@ class _ActionCardWidgetState extends State<_ActionCardWidget> {
                     } else if (card.title == 'Suggestion') {
                       Navigator.push(context, MaterialPageRoute(builder: (_) => const SuggestionScreen()));
                     } else if (card.title == 'Complaint') {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const ComplaintScreen()));
+                      // v10.10 (run 1, R1): New Request opens the form (it opened the list)
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const NewComplaintScreen()));
                     }
                   },
                   child: AnimatedContainer(

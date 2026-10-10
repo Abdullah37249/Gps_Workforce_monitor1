@@ -15,6 +15,7 @@ import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
 import 'SelfService/self_service_ui.dart';
 import 'loan_advance_screen.dart';
+import 'requests_common.dart';
 
 const List<String?> _loanFilters = [null, 'pending', 'approved', 'repaid', 'rejected', 'withdrawn'];
 
@@ -72,7 +73,7 @@ class _LoanHistoryScreenState extends State<LoanHistoryScreen> {
   }
 
   Future<void> _new() async {
-    final sent = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const LoanAdvanceScreen()));
+    final sent = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const LoanAdvanceScreen(fromHistory: true)));
     if (sent == true) _load();
   }
 
@@ -82,6 +83,8 @@ class _LoanHistoryScreenState extends State<LoanHistoryScreen> {
     final shown = state == null ? _items : _items.where((r) => r['state'] == state || (state == 'withdrawn' && r['state'] == 'cancelled')).toList();
     final cur = _summary['currency'];
     final outstanding = double.tryParse('${_summary['outstanding'] ?? ''}') ?? 0;
+    final counts = RequestCounts.of(_items);
+    final note = _loading ? null : requestTotalsNote(counts);
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'Requests', title: 'Loans & advances', subtitle: 'Requests, repayments and decisions'),
       floatingActionButton: FloatingActionButton.extended(
@@ -93,14 +96,22 @@ class _LoanHistoryScreenState extends State<LoanHistoryScreen> {
       ),
       onRefresh: _load,
       children: [
+        // v10.10 (run 1, R6): counts in the tiles (the amounts were scaled down to ~8 sp to fit);
+        // the amounts get their own rows below at a readable size.
         RequestSummaryTiles(
-          total: _loading ? '–' : '${_summary['total'] ?? 0}',
-          approved: _loading ? '–' : money(_summary['approvedAmount'], cur),
-          rejected: _loading ? '–' : money(_summary['rejectedAmount'], cur),
-          pending: _loading ? '–' : '${_summary['pending'] ?? 0}',
-          approvedLabel: 'Approved amount',
-          rejectedLabel: 'Rejected amount',
+          total: _loading ? '–' : '${counts.total}',
+          approved: _loading ? '–' : '${counts.approved}',
+          rejected: _loading ? '–' : '${counts.rejected}',
+          pending: _loading ? '–' : '${counts.pending}',
         ),
+        if (note != null) RequestTotalsNote(note),
+        if (!_loading && _error == null && _items.isNotEmpty)
+          AppCard(
+            child: Column(children: [
+              InfoRow('Approved amount', money(_summary['approvedAmount'], cur), color: AppColors.success),
+              InfoRow('Rejected amount', money(_summary['rejectedAmount'], cur)),
+            ]),
+          ),
         if (!_loading && outstanding > 0)
           AppInfoBanner(icon: Icons.account_balance_wallet_rounded, message: 'Still to repay: ${money(outstanding, cur)}'),
         // Right-edge fade hints that the chips scroll
@@ -121,11 +132,11 @@ class _LoanHistoryScreenState extends State<LoanHistoryScreen> {
             icon: Icons.account_balance_rounded,
             title: 'No loans or advances',
             message: state == null ? 'Your requests will show here.' : 'Nothing ${kStateLabel[state]?.toLowerCase()}.',
-            actionLabel: state == null ? 'Request one' : null,
-            onAction: state == null ? _new : null,
+            // v10.10 (run 1, R1): no second add button — the floating "New Request" is the one
           )
         else
           for (final r in shown) _card(r),
+        const SizedBox(height: 72),   // keeps the last card clear of the floating button
       ],
     );
   }

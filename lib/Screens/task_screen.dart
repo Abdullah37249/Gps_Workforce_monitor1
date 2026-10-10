@@ -12,6 +12,8 @@ import '../Services/wf_api.dart';
 import '../Services/wf_tasks.dart';
 import '../ui/app_ui.dart';
 import 'HomeScreenComponents/app_bottom_navbar.dart';
+import 'HomeScreenComponents/sidebar_drawer.dart';
+import 'notifications_inbox_screen.dart' show NotificationBell;
 import 'SelfService/self_service_ui.dart';
 import 'Tasks/task_detail_screen.dart';
 import 'Tasks/task_form_screen.dart';
@@ -20,6 +22,30 @@ import 'Tasks/timesheet_screen.dart';
 import 'Tasks/chats_screen.dart';
 import 'Tasks/task_search_screen.dart';
 import 'Tasks/task_performance_screen.dart';
+
+/// Open / overdue / due-today counts of the rows the Current list shows (pure).
+///
+/// v10.10 (run 1, TK9): the tiles came from /tasks/summary, which counts a different set (only
+/// your own assignments, e.g. not a group task whose your part is done), so "Open 0 / Overdue 0"
+/// sat over an overdue task in the list. Counted from the same rows and filters as the list,
+/// they always agree with it.
+({int open, int overdue, int dueToday}) taskTiles(Iterable<Map<String, dynamic>> rows, {DateTime? now}) {
+  final n = now ?? DateTime.now();
+  final today = '${n.year.toString().padLeft(4, '0')}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
+  var open = 0, overdue = 0, dueToday = 0;
+  for (final t in rows) {
+    final st = '${t['status'] ?? ''}';
+    if (st == 'done' || st == 'cancelled') continue;
+    open++;
+    if (t['overdue'] == true) overdue++;
+    if ('${t['due_local'] ?? ''}'.startsWith(today)) dueToday++;
+  }
+  return (open: open, overdue: overdue, dueToday: dueToday);
+}
+
+/// Room under the last task card so the floating "New task" button never covers it (TK19):
+/// the button grows with the text size.
+double taskFabRoom(double textScale) => 96 + 40 * (textScale < 1 ? 1 : textScale);
 
 class TaskScreen extends StatefulWidget {
   final int currentIndex;
@@ -57,6 +83,9 @@ class _TaskScreenState extends State<TaskScreen> {
   Object? _error;
   Map<String, dynamic>? _summary;
   List<Map<String, dynamic>> _rows = [];
+  /// The Current list's rows with the same filters, for the Open / Overdue / Due today tiles.
+  List<Map<String, dynamic>>? _boardRows;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
   void initState() {
@@ -79,17 +108,24 @@ class _TaskScreenState extends State<TaskScreen> {
         3 => ('done', null),
         _ => ('board', null),
       };
-      final results = await Future.wait([WfTasks.summary(), WfTasks.list(status: status, due: due, mine: _mine, projectId: widget.projectId,
-          watching: _following, blocked: _blocked, topLevel: _topLevel)]);
+      Future<List<Map<String, dynamic>>> list(String status, String? due) => WfTasks.list(status: status, due: due, mine: _mine,
+          projectId: widget.projectId, watching: _following, blocked: _blocked, topLevel: _topLevel);
+      final results = await Future.wait([
+        // "Done this week" still comes from the summary; a failure there leaves only that tile empty
+        WfTasks.summary().then<Map<String, dynamic>?>((v) => v).catchError((_) => null),
+        list(status, due),
+        // TK9: the tiles count the Current list's rows (already loaded on the Current tab)
+        if (_tab != 0) list('board', null),
+      ]);
       if (!mounted || seq != _loadSeq) return;
+      // v9: a person from Search — the rows the employee may see, kept to that person's tasks
+      List<Map<String, dynamic>> keep(List<Map<String, dynamic>> rows) => widget.assigneeId == null
+          ? rows
+          : rows.where((t) => (t['assignees'] as List? ?? const []).any((a) => '${(a as Map)['id']}' == widget.assigneeId)).toList();
       setState(() {
-        _summary = results[0] as Map<String, dynamic>;
-        var rows = results[1] as List<Map<String, dynamic>>;
-        // v9: a person from Search — the rows the employee may see, kept to that person's tasks
-        if (widget.assigneeId != null) {
-          rows = rows.where((t) => (t['assignees'] as List? ?? const []).any((a) => '${(a as Map)['id']}' == widget.assigneeId)).toList();
-        }
-        _rows = rows;
+        _summary = results[0] as Map<String, dynamic>?;
+        _rows = keep(results[1] as List<Map<String, dynamic>>);
+        _boardRows = _tab == 0 ? _rows : keep(results[2] as List<Map<String, dynamic>>);
         _loading = false;
       });
       WfTasks.refreshState(force: true);
@@ -109,7 +145,15 @@ class _TaskScreenState extends State<TaskScreen> {
 
   Future<void> _new() async {
     final made = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const TaskFormScreen()));
-    if (made == true) _load();
+    if (made != true || !mounted) return;
+    // v10.10 (run 1, TK15): back on the Current list, so the new task is in sight (it came back
+    // to the "Done" list, where a new task never is); filters a new task cannot match go off
+    setState(() {
+      _tab = 0;
+      _blocked = false;
+      _following = false;
+    });
+    _load();
   }
 
   // One chip style for every toggle filter: mint when on, white when off, same check.
@@ -143,25 +187,47 @@ class _TaskScreenState extends State<TaskScreen> {
   @override
   Widget build(BuildContext context) {
     final tiles = Map<String, dynamic>.from((_summary?['tiles'] as Map?) ?? const {});
+    final board = _boardRows == null ? null : taskTiles(_boardRows!);
     final disabled = _error is WfApiError && (_error as WfApiError).code == 'MODULE_DISABLED';
+    final home = widget.filterLabel == null;
     return BannerScaffold(
+      scaffoldKey: _scaffoldKey,
+      drawer: home ? const AppDrawer() : null,
       banner: AppBanner(
         eyebrow: 'Task Manager',
         title: widget.filterLabel ?? 'Tasks',
         subtitle: widget.filterLabel == null ? 'Your work, due dates and follow-up' : 'Filtered from Search',
-        leading: widget.filterLabel == null ? null : const BannerBackButton(),
+        // v10.10 (run 1, TK14): menu and bell like the other tabs; performance, timesheet and
+        // chats moved into a "More" menu so the header has room for them
+        leading: home
+            ? BannerIconButton(icon: Icons.menu_rounded, tooltip: 'Open menu', onTap: () => _scaffoldKey.currentState?.openDrawer())
+            : const BannerBackButton(),
         action: Row(mainAxisSize: MainAxisSize.min, children: [
-          BannerIconButton(icon: Icons.insights_rounded, tooltip: 'My performance',
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TaskPerformanceScreen()))),
-          const SizedBox(width: 8),
+          if (home) ...[const NotificationBell(), const SizedBox(width: 8)],
           BannerIconButton(icon: Icons.search_rounded, tooltip: 'Search',
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TaskSearchScreen()))),
           const SizedBox(width: 8),
-          BannerIconButton(icon: Icons.schedule_rounded, tooltip: 'Timesheet',
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TimesheetScreen()))),
-          const SizedBox(width: 8),
-          BannerIconButton(icon: Icons.forum_rounded, tooltip: 'Chats',
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatsScreen(standalone: true)))),
+          PopupMenuButton<String>(
+            tooltip: 'More',
+            position: PopupMenuPosition.under,
+            onSelected: (v) => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => switch (v) {
+                  'performance' => const TaskPerformanceScreen(),
+                  'timesheet' => const TimesheetScreen(),
+                  _ => const ChatsScreen(standalone: true),
+                },
+              ),
+            ),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'performance', child: ListTile(leading: Icon(Icons.insights_rounded), title: Text('My performance'))),
+              PopupMenuItem(value: 'timesheet', child: ListTile(leading: Icon(Icons.schedule_rounded), title: Text('Timesheet'))),
+              PopupMenuItem(value: 'chats', child: ListTile(leading: Icon(Icons.forum_rounded), title: Text('Chats'))),
+            ],
+            // the popup button handles the tap; the frosted button is only its look
+            child: const IgnorePointer(child: BannerIconButton(icon: Icons.more_vert_rounded)),
+          ),
         ]),
       ),
       onRefresh: _load,
@@ -179,24 +245,23 @@ class _TaskScreenState extends State<TaskScreen> {
           ? [const AppEmptyState(icon: Icons.lock_outline_rounded, title: 'Not part of your plan', message: 'Task Manager is not enabled for your company.')]
           : [
               StatStrip(items: [
-                StatItem('${tiles['open'] ?? '–'}', 'Open'),
-                StatItem('${tiles['overdue'] ?? '–'}', 'Overdue', color: AppColors.error),
-                StatItem('${tiles['due_today'] ?? '–'}', 'Due today', color: AppColors.warning),
+                StatItem('${board?.open ?? '–'}', 'Open'),
+                StatItem('${board?.overdue ?? '–'}', 'Overdue', color: AppColors.error),
+                StatItem('${board?.dueToday ?? '–'}', 'Due today', color: AppColors.warning),
                 StatItem('${tiles['done_week'] ?? '–'}', 'Done this week', color: AppColors.success),
               ]),
               AppFilterChips(labels: _tabs, index: _tab, onChanged: (i) {
                 setState(() => _tab = i);
                 _load();
               }),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(children: [
-                  _chip('Mine', _mine, (v) => _mine = v),
-                  _chip('Following', _following, (v) => _following = v),
-                  _chip('Blocked', _blocked, (v) => _blocked = v),
-                  _chip('Main tasks only', _topLevel, (v) => _topLevel = v),
-                ]),
-              ),
+              // v10.10 (run 1, TK2): the chips wrap to a second line instead of "Main tasks only"
+              // being cut at the screen edge
+              Wrap(runSpacing: 6, children: [
+                _chip('Mine', _mine, (v) => _mine = v),
+                _chip('Following', _following, (v) => _following = v),
+                _chip('Blocked', _blocked, (v) => _blocked = v),
+                _chip('Main tasks only', _topLevel, (v) => _topLevel = v),
+              ]),
               if (_error != null)
                 AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
               else if (_loading && _rows.isEmpty)
@@ -216,7 +281,8 @@ class _TaskScreenState extends State<TaskScreen> {
                 ])
               else
                 ..._rows.map((t) => TaskCard(task: t, onTap: () => _open(t))),
-              const SizedBox(height: 110), // keeps the last card clear of the floating button
+              // keeps the last card clear of the floating button (TK19: it grows with the text size)
+              SizedBox(height: taskFabRoom(MediaQuery.textScalerOf(context).scale(1))),
             ],
     );
   }

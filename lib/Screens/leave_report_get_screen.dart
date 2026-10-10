@@ -15,6 +15,7 @@ import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
 import 'SelfService/self_service_ui.dart';
 import 'leave_screen.dart';
+import 'requests_common.dart';
 
 String leaveSpan(Map<String, dynamic> r) {
   final from = '${r['from'] ?? ''}', to = '${r['to'] ?? ''}';
@@ -32,7 +33,10 @@ String leaveDays(dynamic v) {
 class LeaveHistoryScreen extends StatefulWidget {
   /// Opens this request's details at once (from a notification).
   final String? openId;
-  const LeaveHistoryScreen({super.key, this.openId});
+  /// v10.10 (run 1, R4): opened from the Half Day card — only half-day requests, and
+  /// "New Request" opens the half-day form.
+  final bool halfDayOnly;
+  const LeaveHistoryScreen({super.key, this.openId, this.halfDayOnly = false});
 
   @override
   State<LeaveHistoryScreen> createState() => _LeaveHistoryScreenState();
@@ -82,16 +86,25 @@ class _LeaveHistoryScreenState extends State<LeaveHistoryScreen> {
   }
 
   Future<void> _new() async {
-    final sent = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const LeaveScreen()));
+    final sent = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => LeaveScreen(isHalfDayMode: widget.halfDayOnly)));
     if (sent == true) _load();
   }
 
   @override
   Widget build(BuildContext context) {
     final state = kFilterStates[_filter];
-    final shown = state == null ? _items : _items.where((r) => r['state'] == state || (state == 'withdrawn' && r['state'] == 'cancelled')).toList();
+    final all = widget.halfDayOnly ? _items.where(isHalfDayLeave).toList() : _items;
+    // v10.10 (run 1, R3/R5): the tiles count the rows themselves, so they add up and fit
+    // ("0 · 0 days" was squeezed into one tile); the approved days go in the line below.
+    final counts = RequestCounts.of(all);
+    final days = widget.halfDayOnly ? 0.0 : (double.tryParse('${_summary['approvedDays'] ?? ''}') ?? approvedLeaveDays(all));
+    final note = _loading ? null : requestTotalsNote(counts, extra: days > 0 ? '${leaveDays(days)} of leave approved' : null);
+    final shown = state == null ? all : all.where((r) => r['state'] == state || (state == 'withdrawn' && r['state'] == 'cancelled')).toList();
     return BannerScaffold(
-      banner: selfBanner(context, eyebrow: 'Requests', title: 'My leave', subtitle: 'Requests and decisions'),
+      banner: selfBanner(context,
+          eyebrow: 'Requests',
+          title: widget.halfDayOnly ? 'My half days' : 'My leave',
+          subtitle: widget.halfDayOnly ? 'Half-day requests and decisions' : 'Requests and decisions'),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: AppColors.tealLight,
         foregroundColor: Colors.white,
@@ -102,11 +115,12 @@ class _LeaveHistoryScreenState extends State<LeaveHistoryScreen> {
       onRefresh: _load,
       children: [
         RequestSummaryTiles(
-          total: '${_summary['total'] ?? (_loading ? '–' : 0)}',
-          approved: _loading ? '–' : '${_summary['approved'] ?? 0} · ${leaveDays(_summary['approvedDays'])}',
-          rejected: '${_summary['rejected'] ?? (_loading ? '–' : 0)}',
-          pending: '${_summary['pending'] ?? (_loading ? '–' : 0)}',
+          total: _loading ? '–' : '${counts.total}',
+          approved: _loading ? '–' : '${counts.approved}',
+          rejected: _loading ? '–' : '${counts.rejected}',
+          pending: _loading ? '–' : '${counts.pending}',
         ),
+        if (note != null) RequestTotalsNote(note),
         // Right-edge fade hints that the chips scroll
         ShaderMask(
           blendMode: BlendMode.dstIn,
@@ -123,13 +137,15 @@ class _LeaveHistoryScreenState extends State<LeaveHistoryScreen> {
         else if (shown.isEmpty)
           AppEmptyState(
             icon: Icons.beach_access_rounded,
-            title: 'No leave requests',
-            message: state == null ? 'Your leave requests will show here.' : 'Nothing ${kStateLabel[state]?.toLowerCase()}.',
-            actionLabel: state == null ? 'Apply for leave' : null,
-            onAction: state == null ? _new : null,
+            title: widget.halfDayOnly ? 'No half-day requests' : 'No leave requests',
+            message: state == null
+                ? (widget.halfDayOnly ? 'Your half-day requests will show here.' : 'Your leave requests will show here.')
+                : 'Nothing ${kStateLabel[state]?.toLowerCase()}.',
+            // v10.10 (run 1, R1): no second add button — the floating "New Request" is the one
           )
         else
           for (final r in shown) _card(r),
+        const SizedBox(height: 72),   // keeps the last card clear of the floating button
       ],
     );
   }

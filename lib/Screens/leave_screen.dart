@@ -19,7 +19,9 @@ import 'package:intl/intl.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
+import 'requests_common.dart';
 
 class LeaveScreen extends StatefulWidget {
   /// Opened from the "Half Day" card: half-day types only, one date.
@@ -197,20 +199,26 @@ class _LeaveScreenState extends State<LeaveScreen> {
     }
   }
 
+  /// v10.10 (run 1, G3): Back asks before throwing away a filled form.
+  bool get _dirty => _type != null || _from != null || _reason.text.trim().isNotEmpty || _doc != null;
+
   @override
   Widget build(BuildContext context) {
-    return BannerScaffold(
+    final ready = !(_loading || _loadError != null || _types.isEmpty);
+    return UnsavedGuard(
+      isDirty: () => !_sending && _dirty,
+      child: BannerScaffold(
       banner: selfBanner(context,
           eyebrow: 'Requests',
           title: widget.isHalfDayMode ? 'Apply for half day' : 'Apply for leave',
           subtitle: 'HR approves it in the company portal'),
-      bottomBar: _loading || _loadError != null || _types.isEmpty
+      bottomBar: !ready
           ? null
           : AppBottomBar(
               summary: _preview == null
                   ? null
                   : Text(
-                      '${_fmtDays(_preview!['total'])} ${(_preview!['isPaid'] == true) ? 'paid' : 'unpaid'} leave',
+                      sentenceStart('${_fmtDays(_preview!['total'])} ${(_preview!['isPaid'] == true) ? 'paid' : 'unpaid'} leave'),
                       style: AppUi.title.copyWith(fontSize: 13.5),
                     ),
               child: AppButton(
@@ -220,8 +228,10 @@ class _LeaveScreenState extends State<LeaveScreen> {
                 onPressed: _sending || _previewError != null ? null : _submit,
               ),
             ),
-      onRefresh: _load,
-      children: _body(),
+      // v10.10 (run 1, R12): the form slides under a rounded edge instead of into the banner's
+      // curved corners
+      body: RequestFormList(onRefresh: _load, keepKeyboardRoom: ready, children: _body()),
+      ),
     );
   }
 
@@ -273,7 +283,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
     }
     return [
       SectionCard(number: 1, title: 'Leave type', children: [
-        DropdownButtonFormField<String>(
+        FittedDropdown(child: DropdownButtonFormField<String>(
           initialValue: _type?['id']?.toString(),
           isExpanded: true,
           decoration: fieldDecoration('Leave type'),
@@ -291,7 +301,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
             });
             _schedulePreview();
           },
-        ),
+        )),
         if (_type != null) _typeInfo(_type!),
       ]),
       SectionCard(number: 2, title: 'Dates', children: [
@@ -430,8 +440,9 @@ class _LeaveScreenState extends State<LeaveScreen> {
       AppInfoBanner(
         icon: Icons.event_available_rounded,
         tone: InfoTone.success,
-        message: '${_fmtDays(p['total'])} will be counted'
-            '${off > 0 ? ' ($off weekly off / holiday day(s) not counted)' : ''}.',
+        // v10.10 (run 1, R11): "Half a day will be counted." (it began in lower case)
+        message: sentenceStart('${_fmtDays(p['total'])} will be counted'
+            '${off > 0 ? ' ($off weekly off / holiday day(s) not counted)' : ''}.'),
       ),
       if (warnings.contains('backdated')) ...[
         const SizedBox(height: 8),

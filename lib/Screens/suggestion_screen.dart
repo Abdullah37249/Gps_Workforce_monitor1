@@ -13,6 +13,7 @@ import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
 import 'SelfService/self_service_ui.dart';
+import 'requests_common.dart';
 
 const Map<String, String> kSuggestionCategories = {
   'workplace': 'Workplace', 'process': 'Process', 'safety': 'Safety', 'wellbeing': 'Wellbeing', 'customer': 'Customers', 'other': 'Other',
@@ -27,8 +28,12 @@ ChipTone _tone(String s) => switch (s) {
       _ => ChipTone.neutral,
     };
 
+/// v10.10 (run 1, R7): "New Request" and "History" opened the same combined screen.
+/// [history] false: the form only (it closes once sent). [history] true: my suggestions with
+/// HR's answers, and a "New suggestion" button.
 class SuggestionScreen extends StatefulWidget {
-  const SuggestionScreen({super.key});
+  final bool history;
+  const SuggestionScreen({super.key, this.history = false});
   @override
   State<SuggestionScreen> createState() => _SuggestionScreenState();
 }
@@ -46,7 +51,7 @@ class _SuggestionScreenState extends State<SuggestionScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    if (widget.history) _load();
   }
 
   @override
@@ -79,6 +84,10 @@ class _SuggestionScreenState extends State<SuggestionScreen> {
       showDone(context, r['duplicate'] == true ? WfSelf.sentText(r, '') : _anonymous ? 'Sent anonymously — thank you' : 'Suggestion ${r['code']} sent — thank you');
       _text.clear();
       setState(() => _draft = WfDraft());
+      if (!widget.history) {
+        Navigator.pop(context, true);
+        return;
+      }
       _load();
     } catch (e) {
       if (mounted) showError(context, e);
@@ -87,18 +96,27 @@ class _SuggestionScreenState extends State<SuggestionScreen> {
     }
   }
 
+  Future<void> _new() async {
+    final sent = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const SuggestionScreen()));
+    if (sent == true) _load();
+  }
+
   @override
-  Widget build(BuildContext context) => BannerScaffold(
+  Widget build(BuildContext context) => widget.history ? _historyView() : _formView();
+
+  Widget _formView() => BannerScaffold(
         banner: selfBanner(context, eyebrow: 'HR', title: 'Suggestion box', subtitle: 'Ideas to make work better'),
-        onRefresh: _load,
         children: [
           AppCard(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              DropdownButtonFormField<String>(
-                initialValue: _category,
-                decoration: fieldDecoration('Category'),
-                items: [for (final e in kSuggestionCategories.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-                onChanged: (v) => setState(() => _category = v ?? 'workplace'),
+              FittedDropdown(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _category,
+                  isExpanded: true,
+                  decoration: fieldDecoration('Category'),
+                  items: [for (final e in kSuggestionCategories.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+                  onChanged: (v) => setState(() => _category = v ?? 'workplace'),
+                ),
               ),
               const SizedBox(height: 12),
               TextField(controller: _text, maxLength: 3000, minLines: 3, maxLines: 8, decoration: fieldDecoration('Your suggestion')),
@@ -107,12 +125,22 @@ class _SuggestionScreenState extends State<SuggestionScreen> {
                 value: _anonymous,
                 onChanged: (v) => setState(() => _anonymous = v),
                 title: const Text('Send anonymously'),
-                subtitle: const Text('HR will not see your name, and it will not appear in your list below.'),
+                subtitle: const Text('HR will not see your name, and it will not appear in My suggestions.'),
               ),
               AppButton(label: 'Send suggestion', icon: Icons.send_rounded, loading: _busy, onPressed: _busy ? null : _send),
             ]),
           ),
-          Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 6), child: Text('My suggestions', style: AppUi.title)),
+        ],
+      );
+
+  Widget _historyView() => BannerScaffold(
+        banner: selfBanner(context, eyebrow: 'HR', title: 'My suggestions', subtitle: 'Your ideas and HR\'s answers'),
+        floatingActionButton: FloatingActionButton.extended(
+          backgroundColor: AppColors.tealLight, foregroundColor: Colors.white, onPressed: _new,
+          icon: const Icon(Icons.add_rounded), label: const Text('New suggestion'),
+        ),
+        onRefresh: _load,
+        children: [
           if (_loading)
             const AppLoadingList(count: 2)
           else if (_error != null)
@@ -137,6 +165,7 @@ class _SuggestionScreenState extends State<SuggestionScreen> {
                   Text('Sent ${niceDate(s['submittedAt'])}', style: AppUi.caption),
                 ]),
               ),
+          const SizedBox(height: 72),   // keeps the last card clear of the floating button
         ],
       );
 }

@@ -15,6 +15,7 @@ import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
 import 'SelfService/self_service_ui.dart';
 import 'expense_claim_screen.dart';
+import 'requests_common.dart';
 
 const List<String?> _expenseFilters = [null, 'pending', 'approved', 'paid', 'rejected', 'withdrawn'];
 
@@ -79,6 +80,8 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
     final state = _expenseFilters[_filter];
     final shown = state == null ? _items : _items.where((r) => r['state'] == state || (state == 'withdrawn' && r['state'] == 'cancelled')).toList();
     final cur = _summary['currency'];
+    final counts = RequestCounts.of(_items);
+    final note = _loading ? null : requestTotalsNote(counts);
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'Expenses', title: 'My expense claims', subtitle: 'Claims, payments and decisions'),
       floatingActionButton: FloatingActionButton.extended(
@@ -90,14 +93,22 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
       ),
       onRefresh: _load,
       children: [
+        // v10.10 (run 1, R6): counts in the tiles (amounts were scaled down to fit); the amounts
+        // get their own rows below at a readable size.
         RequestSummaryTiles(
-          total: _loading ? '–' : '${_summary['total'] ?? 0}',
-          approved: _loading ? '–' : money(_summary['approvedAmount'], cur),
-          rejected: _loading ? '–' : money(_summary['rejectedAmount'], cur),
-          pending: _loading ? '–' : '${_summary['pending'] ?? 0}',
-          approvedLabel: 'Approved amount',
-          rejectedLabel: 'Rejected amount',
+          total: _loading ? '–' : '${counts.total}',
+          approved: _loading ? '–' : '${counts.approved}',
+          rejected: _loading ? '–' : '${counts.rejected}',
+          pending: _loading ? '–' : '${counts.pending}',
         ),
+        if (note != null) RequestTotalsNote(note),
+        if (!_loading && _error == null && _items.isNotEmpty)
+          AppCard(
+            child: Column(children: [
+              InfoRow('Approved amount', money(_summary['approvedAmount'], cur), color: AppColors.success),
+              InfoRow('Rejected amount', money(_summary['rejectedAmount'], cur)),
+            ]),
+          ),
         // Right-edge fade hints that the chips scroll
         ShaderMask(
           blendMode: BlendMode.dstIn,
@@ -116,11 +127,11 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
             icon: Icons.receipt_long_rounded,
             title: 'No expense claims',
             message: state == null ? 'Your expense claims will show here.' : 'Nothing ${kStateLabel[state]?.toLowerCase()}.',
-            actionLabel: state == null ? 'New Request' : null,
-            onAction: state == null ? _new : null,
+            // v10.10 (run 1, R1): no second add button — the floating "New Request" is the one
           )
         else
           for (final r in shown) _card(r),
+        const SizedBox(height: 72),   // keeps the last card clear of the floating button
       ],
     );
   }

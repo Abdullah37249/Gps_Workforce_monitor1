@@ -16,10 +16,15 @@ import 'package:flutter/material.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
+import 'loan_history_screen.dart';
+import 'requests_common.dart';
 
 class LoanAdvanceScreen extends StatefulWidget {
-  const LoanAdvanceScreen({super.key});
+  /// Opened from the loans list: "See my loans" goes back to it instead of opening another.
+  final bool fromHistory;
+  const LoanAdvanceScreen({super.key, this.fromHistory = false});
 
   @override
   State<LoanAdvanceScreen> createState() => _LoanAdvanceScreenState();
@@ -117,9 +122,14 @@ class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> {
     }
   }
 
+  /// v10.10 (run 1, G3): Back asks before throwing away a typed amount or reason.
+  bool get _dirty => _amount.text.trim().isNotEmpty || _reason.text.trim().isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
-    return BannerScaffold(
+    return UnsavedGuard(
+      isDirty: () => !_sending && _dirty,
+      child: BannerScaffold(
       banner: selfBanner(context, eyebrow: 'Requests', title: 'Loan / advance', subtitle: 'Deducted from your salary as agreed'),
       bottomBar: _rules == null || _blocked
           ? null
@@ -134,8 +144,8 @@ class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> {
                   : null,
               child: AppButton(label: 'Send for approval', icon: Icons.send_rounded, loading: _sending, onPressed: _sending ? null : _submit),
             ),
-      onRefresh: _load,
-      children: _body(),
+      body: RequestFormList(onRefresh: _load, keepKeyboardRoom: _rules != null && !_blocked, children: _body()),
+      ),
     );
   }
 
@@ -147,16 +157,26 @@ class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> {
     if (r == null) return const [AppLoadingList(count: 2)];
     final blocked = r['blockedReason'] is Map ? '${(r['blockedReason'] as Map)['message']}' : null;
     return [
-      // Two rows so long amounts have room
-      StatStrip(items: [
-        StatItem(money(r['basicSalary']), 'Basic salary'),
-      ]),
-      StatStrip(items: [
-        StatItem(money(_adv['maxAmount']), 'Max advance', color: AppColors.success),
-        StatItem(money(_loan['maxAmount']), 'Max loan', color: AppColors.success),
-      ]),
-      if (_blocked)
+      // v10.10 (run 1, R6): one row per figure, with the currency, so long amounts never touch
+      // the dividers (three big numbers in tiles did)
+      AppCard(
+        child: Column(children: [
+          InfoRow('Basic salary', money(r['basicSalary'], _cur)),
+          InfoRow('Max advance', money(_adv['maxAmount'], _cur), color: AppColors.success),
+          InfoRow('Max loan', money(_loan['maxAmount'], _cur), color: AppColors.success),
+        ]),
+      ),
+      if (_blocked) ...[
         AppInfoBanner(icon: Icons.lock_outline_rounded, tone: InfoTone.warning, message: blocked ?? 'You cannot send a request now.'),
+        // v10.10 (run 1, R6): a way to the open request the message talks about
+        OutlinedButton.icon(
+          onPressed: () => widget.fromHistory
+              ? Navigator.pop(context)
+              : Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoanHistoryScreen())),
+          icon: const Icon(Icons.history_rounded),
+          label: const Text('See my loans and advances'),
+        ),
+      ],
       if (!_blocked) ...[
         SectionCard(number: 1, title: 'What do you need?', children: [
           SegmentedButton<String>(
