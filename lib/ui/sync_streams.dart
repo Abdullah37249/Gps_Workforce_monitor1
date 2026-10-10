@@ -148,15 +148,25 @@ class SyncStreams {
   // visit actions, the signed-out store, presence checks and the state-event queues, so
   // "Everything is up to date" could show while records still waited.
 
-  static int _listLen(SharedPreferences prefs, String key) => (prefs.getStringList(key) ?? const <String>[]).length;
+  /// Run 1 (S7): a queue kept as a string list OR as JSON text. The clock-in check queue
+  /// (`clockin_validation_queue_v1`) is JSON text; reading it as a string list threw, and the
+  /// throw hid every other queue from the Home card.
+  static int _listLen(SharedPreferences prefs, String key) => queueLength(prefs.get(key));
 
-  static int _jsonLen(SharedPreferences prefs, String key) {
-    try {
-      final v = jsonDecode(prefs.getString(key) ?? '[]');
-      return v is List ? v.length : 0;
-    } catch (_) {
-      return 0;
+  static int _jsonLen(SharedPreferences prefs, String key) => queueLength(prefs.get(key));
+
+  /// Pure: how many entries a stored queue value holds (string list, JSON list text, else 0).
+  static int queueLength(Object? v) {
+    if (v is List) return v.length;
+    if (v is String && v.trim().startsWith('[')) {
+      try {
+        final d = jsonDecode(v);
+        return d is List ? d.length : 0;
+      } catch (_) {
+        return 0;
+      }
     }
+    return 0;
   }
 
   /// Field operations / Help Desk / CRM requests waiting in <documents>/field_ops_queue.
@@ -190,7 +200,8 @@ class SyncStreams {
   }
 
   /// Every queue outside the attendance / location-point tables, by name (only the non-empty
-  /// ones). Used by the home sync card and by [load].
+  /// ones). Used by the home sync card and by [load]. Run 1 (S7): each one is sent by the sync
+  /// scheduler's 'queues' task (WfOutbox.syncQueues), the signed-out store by its 'outbox' task.
   static Future<Map<String, int>> otherQueueCounts() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();

@@ -1,4 +1,5 @@
 import '../Services/power_off_service.dart';
+import '../main.dart' show bootClock, bootLine;
 import '../Services/wf_native_clockout.dart';
 import '../ui/offline_banner.dart';
 import 'dart:async';
@@ -440,6 +441,11 @@ class _HomeScreenState extends State<HomeScreen>
 
     WfAuthState.onUpdateRequired = () { if (mounted) _checkForUpdate(); };   // v10.5: a 426 from any call
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Run 1 (G12): when Home was first drawn, counted from the app's launch
+      debugPrint('⏱️ ${bootLine('first Home frame', bootClock.elapsedMilliseconds)}');
+      // Run 1 (G12): the bell badge after a relaunch — it waited for the next heartbeat. Loaded
+      // in the background after the first frame (one row; the answer carries the unread count).
+      unawaited(WfSelf.notifications(limit: 1).then((_) {}, onError: (_) {}));
       _checkForUpdate();
       _checkConsent();
       _checkDeveloperOptions();

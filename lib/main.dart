@@ -50,6 +50,7 @@ void main() {
   if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
   runZonedGuarded(() async {
 
+    bootClock.start();   // Run 1 (G12): every start-up step is logged with its time since launch
     WidgetsFlutterBinding.ensureInitialized();
     WfAppSession.markLaunch();   // v10.10: "Time on app" counts from the launch, splash included
     // Run 1 (#12): the first frame is drawn NOW (a plain screen in the launch-screen colour).
@@ -57,30 +58,27 @@ void main() {
     // one step that never returned (secure storage, the database, Firebase) left a signed-in
     // Tecno on the splash. Each step now also has a deadline (_bootStep).
     runApp(const _BootScreen());
-    // Portrait only: the screens and pop-ups are designed for a phone held upright
-    // (landscape squeezed dialogs such as "Before you start").
-    await _bootStep('orientation', () => SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]));
-    AppUsage.instance.start(); // "App usage today" card: screen-time measurement
-    await _bootStep('theme', ThemeController.instance.init); // Settings › Appearance (dark mode, text size)
+    _bootMark('boot screen');
+    // Run 1 (G12): the slow steps start together and are awaited only where they are needed —
+    // Firebase (≤ 6 s), the sign-in token (secure storage, 0.6–0.9 s) and the theme ran one after
+    // the other before. Firebase is needed by the app bindings (FcmService), so it is awaited just
+    // before them; the theme just before Home is drawn.
+    final Future<FirebaseApp> firebaseInit = Firebase.initializeApp();
+    unawaited(firebaseInit.then((_) {}, onError: (_) {}));   // a failure is handled where it is awaited
     // v10.10: the sign-in token is read from secure storage ONCE, started here so it runs while
     // Firebase and the settings load (each read takes 0.6–0.9 s; start-up used to read it twice, in turn)
     final Future<String?> startToken = WfAuth.token();
-
-    // ✅ Initialize Firebase FIRST
-    final Future<FirebaseApp> firebaseInit = Firebase.initializeApp();
-    await _bootStep('Firebase', () => firebaseInit, max: const Duration(seconds: 6));
-    if (Firebase.apps.isNotEmpty) {
-      debugPrint("🔥 Firebase initialized");
-      _installFirebaseHooks();
-    } else {
-      // Run 1 (#12): late Firebase — start-up goes on; the hooks follow when it is ready
-      unawaited(firebaseInit.then((_) => _installFirebaseHooks(), onError: (e) => debugPrint('⚠️ Firebase init: $e')));
-    }
+    final Future<void> themeInit = ThemeController.instance.init() // Settings › Appearance (dark mode, text size)
+        .catchError((Object e) => debugPrint('⚠️ [BOOT] theme: $e'));
+    // Portrait only: the screens and pop-ups are designed for a phone held upright
+    // (landscape squeezed dialogs such as "Before you start"). Not awaited (run 1, G12).
+    unawaited(_bootStep('orientation', () => SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.portraitDown])));
+    AppUsage.instance.start(); // "App usage today" card: screen-time measurement
 
     // v10.5: no Firebase Remote Config (every setting comes from our server's /config)
 
-    // ── ✅ Capture pending shutdown time ──
-    await _bootStep('shutdown time', _capturePendingShutdownTime);
+    // Run 1 (G12): the pending shutdown time is saved after Home is drawn (below); it only
+    // writes a power-off row, which is sent after runApp anyway.
 
     debugPrint("Initializing SharedPreferences main...");
     final prefs = await SharedPreferences.getInstance();
@@ -109,13 +107,15 @@ void main() {
     // clear runs above, so ordering with it is unchanged.
 
     // Restore company code on app start
+    Future<void> backfill = Future<void>.value();
     final savedCompanyCode = prefs.getString(prefCompanyCode);
     if (savedCompanyCode != null && savedCompanyCode.isNotEmpty) {
       DBHelper.setCompanyCode(savedCompanyCode);
       debugPrint('🏢 Restored company code: $savedCompanyCode');
       // Rows saved before the code was restored have company_code = NULL and
       // would never be picked up by the company-filtered sync queries.
-      await _bootStep('company-code backfill', () => DBHelper().backfillCompanyCode(savedCompanyCode));
+      // Run 1 (G12): no longer holds Home; the cold-start point drain below waits for it.
+      backfill = _bootStep('company-code backfill', () => DBHelper().backfillCompanyCode(savedCompanyCode), max: const Duration(seconds: 20));
     }
 
     // ✅ FRESH INSTALL DETECTION
@@ -124,23 +124,36 @@ void main() {
 
     // Register dependencies
     // v9.3: all permanent registrations in app_bindings.dart (also re-run after a sign-out wipe)
-    await _bootStep('network settings', WfNetwork.load);   // v10.3 (D-101): the last network settings, also offline
-    await _bootStep('id formats', WfIdentity.load);  // v10.4 (§23.1): ID / phone formats, also offline
-    await _bootStep('ref v2', WfApi.loadRefV2);  // v10.5: clock-in refs unique per record from now on
+    // Run 1 (G12): these read saved settings only; they run together
+    await Future.wait([
+      _bootStep('network settings', WfNetwork.load),   // v10.3 (D-101): the last network settings, also offline
+      _bootStep('id formats', WfIdentity.load),  // v10.4 (§23.1): ID / phone formats, also offline
+      _bootStep('ref v2', WfApi.loadRefV2),  // v10.5: clock-in refs unique per record from now on
+    ]);
     // v10.5: the old on-phone geofence-exit queue is gone (the server judges exits); its
     // leftover would count as "not sent" for ever
     await prefs.remove('geofence_failed_posts_queue');
     await prefs.remove('beacon_queue_v1');   // v10.5: the old punch-beacon queue (no-op on our server)
     await _bootStep('ids', WfIds.load);   // v9.5: employee identity for local ids / client refs, before anything records
+    // ✅ Firebase before the bindings: FcmService reads FirebaseMessaging.instance when it is made
+    await _bootStep('Firebase', () => firebaseInit, max: const Duration(seconds: 6));
+    if (Firebase.apps.isNotEmpty) {
+      debugPrint("🔥 Firebase initialized");
+      _installFirebaseHooks();
+    } else {
+      // Run 1 (#12): late Firebase — start-up goes on; the hooks follow when it is ready
+      unawaited(firebaseInit.then((_) => _installFirebaseHooks(), onError: (e) => debugPrint('⚠️ Firebase init: $e')));
+    }
     final loginVM = registerAppBindings();
+    _bootMark('app bindings');
     // v9.4 (D-94): records kept at earlier sign-outs are sent whenever there is internet —
     // also on the company-code screen, before anyone signs in
     WfOutbox.startSender();
     // v10.2 (§21.2): points left on the phone (offline, app killed, reboot) are sent at app start
     // and whenever connectivity returns, signed in or not clocked in
     final boot = await _bootToken(startToken);
+    _bootMark('sign-in token');
     final bool hasToken = boot.token != null;
-    if (hasToken) unawaited(LocationBulkTracker.instance.syncPendingRecords());
 
     // Restore user session if exists
     // v10.5 (audit 8): signed in = the flag AND a token in secure storage. A flag without a token
@@ -191,7 +204,9 @@ void main() {
     // Level-triggered replacement for the old edge-triggered path (which only
     // fired on an offline→online transition — the reason a reboot "fixed" it).
     // Runs regardless of clock-in; no-ops if offline or the queue is empty.
-    unawaited(LocationBulkTracker.instance.syncPendingRecords());
+    // Run 1 (G12): after the company-code backfill (it no longer holds Home). The second call that
+    // ran here for a signed-in phone was a duplicate (syncPendingRecords skips while one runs).
+    unawaited(backfill.then((_) => LocationBulkTracker.instance.syncPendingRecords()));
 
     // ✅ Server verification on every start: confirm rows marked synced really
     // exist on the server; missing ones are re-queued (never deleted).
@@ -206,13 +221,17 @@ void main() {
     unawaited(SessionBeaconService.installId());
 
 
+    await _bootStep('theme', () => themeInit);   // dark mode / text size of the first frame
     debugPrint("Running the app...");
     runApp(const MyApp());
+    _bootMark('runApp(MyApp)');
     unawaited(WfAppSession.init());   // v10.10 (§9.2): APP_SESSION — "Time on app"
 
     // v10.10 (audit M12): network posts that used to hold the splash — run once the UI is up
     unawaited(ExitReasonService.runOnLaunch());
-    unawaited(PowerOffService.checkAndPostPowerOffEvent());
+    // Run 1 (G12): the shutdown time is saved first, then the power-off row is sent
+    unawaited(_bootStep('shutdown time', _capturePendingShutdownTime)
+        .then((_) => PowerOffService.checkAndPostPowerOffEvent()));
     unawaited(FakeGpsLog.syncPending());
 
   }, (error, stack) {
@@ -264,8 +283,19 @@ void _installFirebaseHooks() {
   debugPrint("🛡️ Crashlytics + server crash logging initialized");
 }
 
+/// Run 1 (G12): time since the app process started its Dart code (started first thing in main).
+/// Read by Home to log when its first frame is drawn.
+final Stopwatch bootClock = Stopwatch();
+
+/// Pure (G12): one start-up log line: "[BOOT] +1234 ms Firebase (812 ms)".
+String bootLine(String what, int sinceLaunchMs, [int? tookMs]) =>
+    '[BOOT] +$sinceLaunchMs ms $what${tookMs == null ? '' : ' ($tookMs ms)'}';
+
+void _bootMark(String what) => debugPrint('⏱️ ${bootLine(what, bootClock.elapsedMilliseconds)}');
+
 /// Run 1 (#12): runs one awaited start-up step with a deadline. Past it, start-up goes on (the
 /// step keeps running in the background); an error is logged, never thrown.
+/// Run 1 (G12): every step is logged with its time since launch and how long it took.
 Future<void> _bootStep(String what, Future<void> Function() step, {Duration max = const Duration(seconds: 4)}) async {
   final sw = Stopwatch()..start();
   try {
@@ -275,7 +305,7 @@ Future<void> _bootStep(String what, Future<void> Function() step, {Duration max 
   } catch (e) {
     debugPrint('⚠️ [BOOT] "$what" failed: $e');
   }
-  if (sw.elapsedMilliseconds > 700) debugPrint('🐢 [BOOT] "$what" took ${sw.elapsedMilliseconds} ms');
+  debugPrint('${sw.elapsedMilliseconds > 700 ? '🐢' : '⏱️'} ${bootLine(what, bootClock.elapsedMilliseconds, sw.elapsedMilliseconds)}');
 }
 
 /// Run 1 (#12): the sign-in token for start-up. [known] is false when secure storage did not

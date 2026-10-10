@@ -53,6 +53,7 @@ import 'wf_field_ops.dart';
 import 'wf_travel.dart';
 import 'wf_breaks.dart';
 import 'wf_visit_actions.dart';
+import 'wf_late_selfie.dart';
 
 /// Connectivity for the queues: "online" while capturing, so their own send code runs.
 class WfNet {
@@ -152,35 +153,61 @@ class WfOutbox {
 
   // ── send everything once (the app's own queues) ───────────────────────────
 
-  static Future<void> syncAll() async {
-    Future<void> run(String name, Future<void> Function() f) async {
-      try {
-        await f().timeout(const Duration(seconds: 90));
-      } catch (e) {
-        debugPrint('⚠️ [OUTBOX] $name: $e');
-      }
+  static Future<void> _run(String name, Future<void> Function() f) async {
+    try {
+      await f().timeout(const Duration(seconds: 90));
+    } catch (e) {
+      debugPrint('⚠️ [OUTBOX] $name: $e');
     }
-    await run('clock-in', () => AttendanceRepository().syncUnposted());
-    await run('clock-out', () async => AttendanceOutRepository().syncUnposted());
-    await run('points', () async => LocationBulkTracker.instance.syncPendingRecords());
-    await run('native', () => WfApi.drainNativeOutbox());
-    await run('fake gps', () => FakeGpsLog.syncPending());
-    await run('battery', () => BatterySyncService.syncPendingBatteryEvents());
-    await run('power off', () => PowerOffService.syncPendingPowerOffEvents());
-    await run('dev options', () => DeveloperOptionsCheckService.syncPendingQueue());
-    await run('auto time', () => AutoTimeCheckService.syncPendingQueue());
-    await run('timezone', () => TimezoneCheckService.syncPendingQueue());
-    await run('clock-in checks', () => ClockInValidationLogService.instance.flushQueue());
-    await run('exit reasons', () => ExitReasonService.flushPending());
-    await run('field operations', () => WfFieldOps.syncQueue());
-    await run('travel', () => WfTravel.syncQueue());
-    await run('breaks', () => WfBreaks.syncQueue());
-    await run('visits', () => WfVisitActions.syncQueue());   // v10.5: Scheduler start / complete / result   // v10.5   // v10.2; both captured into the store at a sign-out
+  }
+
+  static Future<void> syncAll() async {
+    await _run('clock-in', () => AttendanceRepository().syncUnposted());
+    await _run('clock-out', () async => AttendanceOutRepository().syncUnposted());
+    await _run('points', () async => LocationBulkTracker.instance.syncPendingRecords());
+    await _sendQueues();
+  }
+
+  /// Run 1 (S7): every queue except attendance and location points, with the queues' own send
+  /// code. The Home card counts these as "other items"; before, several were only sent by the
+  /// event or screen that made them (an internet edge, the next app start, a missed presence
+  /// check, Settings > Sync now), so one could wait for ever while the phone was online.
+  static Future<void> _sendQueues() async {
+    await _run('native', () => WfApi.drainNativeOutbox());
+    await _run('fake gps', () => FakeGpsLog.syncPending());
+    await _run('battery', () => BatterySyncService.syncPendingBatteryEvents());
+    await _run('power off', () => PowerOffService.syncPendingPowerOffEvents());
+    await _run('dev options', () => DeveloperOptionsCheckService.syncPendingQueue());
+    await _run('auto time', () => AutoTimeCheckService.syncPendingQueue());
+    await _run('timezone', () => TimezoneCheckService.syncPendingQueue());
+    await _run('clock-in checks', () => ClockInValidationLogService.instance.flushQueue());
+    await _run('exit reasons', () => ExitReasonService.flushPending());
+    await _run('field operations', () => WfFieldOps.syncQueue());
+    await _run('travel', () => WfTravel.syncQueue());
+    await _run('breaks', () => WfBreaks.syncQueue());
+    await _run('visits', () => WfVisitActions.syncQueue());   // v10.5: Scheduler start / complete / result; v10.2: both captured into the store at a sign-out
     if (Get.isRegistered<SelfieNotificationPolicyService>()) {
-      await run('shift selfie', () => Get.find<SelfieNotificationPolicyService>().syncPendingSelfieNow());
+      await _run('shift selfie', () => Get.find<SelfieNotificationPolicyService>().syncPendingSelfieNow());
     }
     if (Get.isRegistered<IntervalSelfieService>()) {
-      await run('presence selfies', () => Get.find<IntervalSelfieService>().syncPendingNow());
+      await _run('presence selfies', () => Get.find<IntervalSelfieService>().syncPendingNow());
+    }
+  }
+
+  static bool _queuesRunning = false;
+  static bool _keeping = false;   // a sign-out is keeping the unsent records
+
+  /// Run 1 (S7): the shared scheduler's 'queues' task (after attendance and the home card, before
+  /// the signed-out stores). Not while a sign-out is capturing, not twice at once, not signed out.
+  static Future<void> syncQueues() async {
+    if (capturing || _keeping || _queuesRunning) return;
+    _queuesRunning = true;
+    try {
+      if (await WfAuth.token() == null) return;
+      await _sendQueues();
+      await _run('late selfies', () => WfLateSelfie.drain());   // v10.10 (§7.6), also sent by the heartbeat
+    } finally {
+      _queuesRunning = false;
     }
   }
 
@@ -213,13 +240,19 @@ class WfOutbox {
   /// At a sign-out with records left: capture them into [employeeId]'s store with [token].
   /// Returns how many requests were stored.
   static Future<int> keepUnsent(String employeeId, String token) async {
-    // v10.5 (audit 13): one lock across capture and send — a store being sent is not written
-    await waitWhile(() => _sending);
-    _sending = true;
+    _keeping = true;   // run 1 (S7): no scheduler queue run starts from now on
     try {
-      return await _keepUnsent(employeeId, token);
+      await waitWhile(() => _queuesRunning);   // …and one already running ends first
+      // v10.5 (audit 13): one lock across capture and send — a store being sent is not written
+      await waitWhile(() => _sending);
+      _sending = true;
+      try {
+        return await _keepUnsent(employeeId, token);
+      } finally {
+        _sending = false;
+      }
     } finally {
-      _sending = false;
+      _keeping = false;
     }
   }
 
@@ -274,6 +307,7 @@ class WfOutbox {
   static void startSender() {
     // v10.10 (audit week 3): the shared scheduler replaces the 2-min timer
     WfSyncScheduler.register('outbox', WfSyncOrder.outbox, sendStores);
+    WfSyncScheduler.register('queues', WfSyncOrder.queues, syncQueues);   // run 1 (S7)
     _net ??= Connectivity().onConnectivityChanged.listen((r) {
       if (r.any((x) => x != ConnectivityResult.none)) unawaited(sendStores());
     });

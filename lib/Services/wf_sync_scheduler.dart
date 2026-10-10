@@ -11,12 +11,27 @@
 //
 // Location points are NOT sent from here: the home card's task only asks the tracker to drain its
 // queue exactly as before (LocationBulkTracker.syncPendingRecords); the tracker decides everything.
+//
+// Run 1 (Work-Force #21): attendance goes BEFORE the location points. While the clock-in /
+// clock-out tasks run and a clock-in is still waiting, the scheduler holds the tracker's own upload
+// lease (`wf_points_sync_lease`, shared by the app and the background service), so the tracker's
+// "internet is back" upload waits; right after attendance the lease is let go and the points are
+// sent. The tracker file is not changed: it already skips an upload while another owner holds
+// the lease, and the lease ends by itself after [attendanceFirstMax].
+//
+// Run 1 (S7): every queue the Home card counts as "other items" is sent by the 'queues' task
+// (WfOutbox.syncQueues), not only by the screen or event that made it.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:async';
 
+import 'dart:convert';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../Database/db_helper.dart';
+import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'wf_policy.dart';
 
 /// Fixed run order (lower first): clock-ins before clock-outs, then everything else.
@@ -24,6 +39,8 @@ class WfSyncOrder {
   static const int clockIn = 10;
   static const int clockOut = 20;
   static const int homeCard = 30;
+  /// Run 1 (S7): every other queue (phone status, presence checks, field operations, travel …)
+  static const int queues = 35;
   static const int outbox = 40;
 }
 
@@ -92,6 +109,61 @@ class WfSyncScheduler {
     _life = null;
   }
 
+  // ── Run 1 (Work-Force #21): attendance before the location points ─────────
+
+  /// The longest the points wait for attendance. The lease also ends by itself at this age.
+  static const Duration attendanceFirstMax = Duration(seconds: 45);
+
+  /// The tracker's upload lease (LocationBulkTracker._prefSyncLease): {owner, until (ms epoch)}.
+  static const String kPointsLease = 'wf_points_sync_lease';
+  static const String leaseOwner = 'attendance-first';
+
+  /// Pure: the tasks that must finish before the points are sent (clock-ins and clock-outs).
+  static bool isAttendance(int order) => order <= WfSyncOrder.clockOut;
+
+  /// Pure: the lease text that makes the tracker wait until [until].
+  static String leaseValue(DateTime until) => jsonEncode({'owner': leaseOwner, 'until': until.millisecondsSinceEpoch});
+
+  /// Hooks (replaced in tests): is a clock-in waiting / hold or let go of the points / send them.
+  @visibleForTesting
+  static Future<bool> Function() clockInWaiting = _clockInWaitingDb;
+  @visibleForTesting
+  static Future<void> Function(bool hold) holdPoints = _holdPointsLease;
+  @visibleForTesting
+  static Future<void> Function() sendPoints = _sendPointsNow;
+
+  static Future<bool> _clockInWaitingDb() async {
+    try {
+      final db = await DBHelper().database;
+      final r = await db.rawQuery(
+          'SELECT COUNT(*) c FROM ${DBHelper.attendanceTable} WHERE COALESCE(posted,0) = 0');
+      return ((r.first['c'] as int?) ?? 0) > 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> _holdPointsLease(bool hold) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (hold) {
+        await prefs.setString(kPointsLease, leaseValue(DateTime.now().add(attendanceFirstMax)));
+        return;
+      }
+      await prefs.reload();
+      final raw = prefs.getString(kPointsLease);
+      if (raw != null && (jsonDecode(raw) as Map)['owner'] == leaseOwner) await prefs.remove(kPointsLease);
+    } catch (_) {}
+  }
+
+  static Future<void> _sendPointsNow() async {
+    try {
+      await LocationBulkTracker.instance.syncPendingRecords();
+    } catch (e) {
+      debugPrint('⚠️ [SYNC] points after attendance: $e');
+    }
+  }
+
   /// Runs every task once, in order. A call during a run queues exactly one more run.
   static Future<void> runNow(String reason) async {
     if (_running) {
@@ -103,14 +175,38 @@ class WfSyncScheduler {
       do {
         _again = false;
         final names = orderOf({for (final e in _tasks.entries) e.key: e.value.order});
-        for (final n in names) {
-          final t = _tasks[n];
-          if (t == null) continue;
-          try {
-            await t.run();
-          } catch (e) {
-            debugPrint('⚠️ [SYNC] $n ($reason): $e');
+        // Work-Force #21: the lease is taken FIRST (before the slower database check) so the
+        // tracker's own "internet is back" upload, started at the same moment, finds it.
+        final hasAttendance = names.any((n) => isAttendance(_tasks[n]?.order ?? 999));
+        var holding = false;
+        if (hasAttendance) {
+          await holdPoints(true);
+          holding = true;
+          if (!await clockInWaiting()) {
+            await holdPoints(false);
+            holding = false;
+            // the tracker's own upload may have met the lease in that moment: send now
+            if (reason == 'online') unawaited(sendPoints());
+          } else {
+            debugPrint('🔒 [SYNC] clock-in waiting ($reason): points wait for attendance');
           }
+        }
+        try {
+          for (final n in names) {
+            final t = _tasks[n];
+            if (t == null) continue;
+            if (holding && !isAttendance(t.order)) {
+              holding = false;
+              await _afterAttendance(reason);
+            }
+            try {
+              await t.run();
+            } catch (e) {
+              debugPrint('⚠️ [SYNC] $n ($reason): $e');
+            }
+          }
+        } finally {
+          if (holding) await _afterAttendance(reason);
         }
       } while (_again);
     } finally {
@@ -119,11 +215,21 @@ class WfSyncScheduler {
     }
   }
 
+  /// Attendance is done: the lease is let go and the points waiting are sent now.
+  static Future<void> _afterAttendance(String reason) async {
+    await holdPoints(false);
+    debugPrint('🔓 [SYNC] attendance done ($reason): points are sent now');
+    unawaited(sendPoints());
+  }
+
   @visibleForTesting
   static void resetForTest() {
     _stop();
     _tasks.clear();
     _running = false;
     _again = false;
+    clockInWaiting = () async => false;
+    holdPoints = (_) async {};
+    sendPoints = () async {};
   }
 }
