@@ -48,6 +48,7 @@ import '../Services/background_location_permission.dart';
 
 
 import '../ui/app_toast.dart';
+import '../ui/app_date_fmt.dart';
 import 'HomeScreenComponents/app_usage_card.dart';
 // ── Responsive helper ────────────────────────────────────────────────────────
 extension Responsive on BuildContext {
@@ -342,6 +343,16 @@ class _RequirementTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Run 1 (G2): "press back again to exit" on Home (pure, tested).
+class HomeBack {
+  HomeBack._();
+  static const Duration window = Duration(seconds: 2);
+
+  /// true when this Back press ([now]) follows the previous one ([last]) within [window].
+  static bool shouldExit(DateTime? last, DateTime now) =>
+      last != null && !now.isBefore(last) && now.difference(last) <= window;
 }
 
 class HomeScreen extends StatefulWidget {
@@ -663,7 +674,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
     if (!mounted) return;
     setState(() {
-      _lastSyncTime = DateTime.now().toString().substring(11, 16);
+      _lastSyncTime = AppDateFmt.time(DateTime.now());
     });
   }
 
@@ -687,22 +698,26 @@ class _HomeScreenState extends State<HomeScreen>
         ? '${_nameParts[0][0]}${_nameParts[1][0]}'.toUpperCase()
         : (_nameParts.isEmpty ? '?' : _nameParts[0].substring(0, _nameParts[0].length >= 2 ? 2 : 1).toUpperCase());
 
-    return WillPopScope(
-      onWillPop: () async {
+    // Run 1 (G2): PopScope instead of WillPopScope. With predictive back on (Android 13+ and
+    // enableOnBackInvokedCallback in the manifest) a WillPopScope on the first route is not
+    // reported to the system, so one Back left the app at once (A32, DCODE). PopScope is.
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
         // Back closes the side menu when it is open.
         if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
           _scaffoldKey.currentState?.closeDrawer();
-          return false;
+          return;
         }
         // Otherwise: press back twice within 2 seconds to leave the app.
         final now = DateTime.now();
-        if (_lastBackPress == null || now.difference(_lastBackPress!) > const Duration(seconds: 2)) {
+        if (!HomeBack.shouldExit(_lastBackPress, now)) {
           _lastBackPress = now;
-          AppToast.show('Press back again to exit', tone: ToastTone.info, duration: const Duration(seconds: 2));
-          return false;
+          AppToast.show('Press back again to exit', tone: ToastTone.info, duration: HomeBack.window);
+          return;
         }
         SystemNavigator.pop();
-        return false;
       },
       child: Scaffold(
         key: _scaffoldKey,
@@ -717,7 +732,10 @@ class _HomeScreenState extends State<HomeScreen>
               child: FadeTransition(
                 opacity: _fadeAnim,
                 child: CustomScrollView(
-                  physics: const BouncingScrollPhysics(),
+                  // Run 1 (A11): the platform's own scrolling (was BouncingScrollPhysics, the iOS
+                  // feel, where medium swipes on Infinix did not move the list). Also no empty
+                  // gap above the clock card after a fling to the top (Pixel).
+                  physics: const AlwaysScrollableScrollPhysics(),
                   slivers: [
                     // Space for the fixed banner (minus the lifted overlap)
                     SliverToBoxAdapter(

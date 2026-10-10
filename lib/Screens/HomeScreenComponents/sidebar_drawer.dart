@@ -14,7 +14,7 @@ import '../../ViewModels/login_view_model.dart';
 import '../../ViewModels/attendance_view_model.dart';
 import '../SalarySlipScreen.dart';
 import '../SelfService/team_screen.dart';
-import '../SelfService/announcements_list_screen.dart';
+import '../company_screen.dart';   // run 1 (C4): News & Policies opens the Company screen
 import '../../Services/wf_api.dart';
 import '../../constants.dart'; // v10.10 (audit L6): routeHome
 
@@ -141,13 +141,13 @@ class _AppDrawerState extends State<AppDrawer>
 
   List<_NavSection> get _sections => [
     _NavSection(header: 'MAIN', items: [
-      _NavItem(
+      const _NavItem(
         icon:  Icons.home_rounded,
         label: 'Home',
         // v10.10 (audit L6): return to the existing Home route instead of
         // stacking a fresh HomeScreen (which re-ran its Get.put calls).
         // The drawer itself is already closed by Get.back() before onTap.
-        onTap: () => Get.until((r) => r.isFirst || r.settings.name == routeHome),
+        onTap: _backToHome,
       ),
       _NavItem(
         icon:  Icons.person_rounded,
@@ -226,7 +226,9 @@ class _AppDrawerState extends State<AppDrawer>
         _NavItem(
           icon:  Icons.campaign_rounded,
           label: 'News & Policies',
-          onTap: () => NavGuard.to(() => const AnnouncementsListScreen()),
+          // Run 1 (C4): the same screen as More > Company (News / Policy / Help); it was a second,
+          // different-looking list of the same announcements.
+          onTap: () => NavGuard.to(() => CompanyScreen(currentIndex: 5, onNavTap: (_) => _backToHome())),
         ),
       _NavItem(
         icon:  Icons.settings_rounded,
@@ -255,12 +257,16 @@ class _AppDrawerState extends State<AppDrawer>
   static const _groupOrder = ['ME', 'WORK', 'COMPANY', 'ACCOUNT'];
   static const _groupTitle = {'ME': 'Me', 'WORK': 'Work', 'COMPANY': 'Company', 'ACCOUNT': 'Account'};
 
+  /// Run 1 (G7): Settings first in its group — on a short screen it was below the fold.
+  static const _accountOrder = ['Settings', 'Change Password'];
+
   List<MapEntry<String, List<_NavItem>>> get _groups {
     final all = [for (final sec in _sections) ...sec.items];
     final map = <String, List<_NavItem>>{};
     for (final it in all) {
       map.putIfAbsent(_groupOf[it.label] ?? 'WORK', () => []).add(it);
     }
+    map['ACCOUNT']?.sort((a, b) => _accountOrder.indexOf(a.label).compareTo(_accountOrder.indexOf(b.label)));
     return [for (final g in _groupOrder) if (map[g]?.isNotEmpty ?? false) MapEntry(g, map[g]!)];
   }
 
@@ -312,10 +318,14 @@ class _AppDrawerState extends State<AppDrawer>
                         _buildSectionHeader('Security'),
                         _buildBiometricTile(),
                       ],
+                      // Run 1 (G7): Logout is the last row of the list. Pinned under the list, it
+                      // hid Change Password / News & Policies and pushed Settings and Fingerprint
+                      // Login below the fold on short screens (Infinix, Tecno).
+                      const SizedBox(height: 14),
+                      _buildFooter(),
                     ],
                   ),
                 ),
-                _buildFooter(),
               ],
             ),
           ],
@@ -323,6 +333,13 @@ class _AppDrawerState extends State<AppDrawer>
       ),
     );
   }
+
+  /// Back to the existing Home route (v10.10 audit L6: not a fresh HomeScreen).
+  static void _backToHome() => Get.until(isHomeOrFirst);
+
+  /// Pure: the route Home-bound navigation stops at (Home, or the first route when Home is not
+  /// in the stack — never further).
+  static bool isHomeOrFirst(Route<dynamic> r) => r.isFirst || r.settings.name == routeHome;
 
   // ── Header ────────────────────────────────────────────────────────────────
   // Same look as the home header: brand gradient, ring motif, initials on a mint ring.
@@ -344,6 +361,7 @@ class _AppDrawerState extends State<AppDrawer>
       behavior: HitTestBehavior.opaque,
       onTap: () {
         Get.back();
+        _backToHome();   // run 1 (G10)
         NavGuard.to(() => const EmployeeProfileScreen());
       },
       child: Padding(
@@ -467,10 +485,13 @@ class _AppDrawerState extends State<AppDrawer>
         highlightColor: Colors.white.withOpacity(0.06),
         onTap: () {
           Get.back();
+          // Run 1 (G10): a menu screen opens over Home, also when the menu was opened on a tab
+          // (Tasks, Breaks, Company …) — Back from it then lands on Home, not on that tab.
+          if (item.label != 'Home') _backToHome();
           item.onTap();
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           child: Row(
             children: [
               Icon(_outlineIcon[item.label] ?? item.icon, size: 21, color: const Color(0xFF8FE3C6)),
@@ -813,7 +834,7 @@ class _AppDrawerState extends State<AppDrawer>
   // ── Footer ────────────────────────────────────────────────────────────────
   Widget _buildFooter() {
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 8, 16, 14 + MediaQuery.of(context).padding.bottom),
+      padding: EdgeInsets.fromLTRB(4, 0, 4, 6 + MediaQuery.of(context).padding.bottom),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

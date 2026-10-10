@@ -24,6 +24,21 @@ import '../../ui/app_feedback.dart';
 // TimeKeeper tab shown only when LoginViewModel.isTimekeeper == true.
 // ═══════════════════════════════════════════════════════════════════════════
 
+/// Run 1 (G1, G9, C3): the "More" slot's name and badge (pure, tested).
+class AppBottomNavBarLabels {
+  AppBottomNavBarLabels._();
+
+  /// Always "More" — never the name of the item last opened from it.
+  static const String more = 'More';
+
+  /// Unread chats shown on the Chats tile and on "More" (one number for both).
+  static int chatBadge(int unreadChats, int fallback) => unreadChats > 0 ? unreadChats : (fallback > 0 ? fallback : 0);
+
+  /// "More" shows a badge only when an item inside the sheet (Chats) shows the same one.
+  static int moreBadge({required bool overflowHasChats, required int unreadChats, required int fallback}) =>
+      overflowHasChats ? chatBadge(unreadChats, fallback) : 0;
+}
+
 class AppBottomNavBar extends StatefulWidget {
   final int currentIndex;
   final int chatBadgeCount;
@@ -487,17 +502,27 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
   }
 
   // ── "More": the tabs that do not fit (presentation only — same taps) ──
+  /// Run 1 (G1, C3): the slot is always called "More" with the grid icon. It used to take the
+  /// name and icon of the last item opened from it (Breaks / Company / CRM / Chats), so "More"
+  /// was hard to find and the unread-chats badge looked like a Company badge. It is highlighted
+  /// while one of its items is open.
+  static const String moreLabel = AppBottomNavBarLabels.more;
+
+  int get _chatBadgeNow => AppBottomNavBarLabels.chatBadge(WfTasks.unreadChats.value, widget.chatBadgeCount);
+
   Widget _buildMoreSlot(List<_NavTab> tabs) {
     final overflow = tabs.sublist(4);
-    final current = overflow.where((t) => _allTabs.indexOf(t) == widget.currentIndex).toList();
-    final active = current.isNotEmpty;
-    final badge = overflow.any((t) => t.hasChat)
-        ? (WfTasks.unreadChats.value > 0 ? WfTasks.unreadChats.value : widget.chatBadgeCount)
-        : 0;
+    final active = overflow.any((t) => _allTabs.indexOf(t) == widget.currentIndex);
+    final badge = AppBottomNavBarLabels.moreBadge(
+      overflowHasChats: overflow.any((t) => t.hasChat),
+      unreadChats: WfTasks.unreadChats.value,
+      fallback: widget.chatBadgeCount,
+    );
     return _buildSlot(
-      icon: active ? current.first.icon : Icons.grid_view_rounded,
-      activeIcon: active ? current.first.activeIcon : Icons.grid_view_rounded,
-      label: active ? current.first.label : 'More',
+      icon: Icons.grid_view_rounded,
+      activeIcon: Icons.grid_view_rounded,
+      label: moreLabel,
+      semanticsLabel: badge > 0 ? '$moreLabel, $badge unread chat${badge == 1 ? '' : 's'}' : moreLabel,
       active: active,
       onTap: () => _openMoreSheet(tabs),
       pressIdx: null,
@@ -510,7 +535,12 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF083C32),
-      builder: (sheetCtx) => SafeArea(
+      // Run 1 (G9): built inside Obx so the Chats tile's badge is the live number — the one
+      // on "More" — and not the value of the moment the sheet opened.
+      builder: (sheetCtx) => Obx(() {
+        final unread = _chatBadgeNow;
+        final chatsInSheet = tabs.skip(4).any((t) => t.hasChat);
+        return SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -518,9 +548,16 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(4, 0, 4, 12),
-                child: Text('More', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+                child: Row(children: [
+                  const Text(moreLabel, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white)),
+                  if (chatsInSheet && unread > 0) ...[
+                    const Spacer(),
+                    Text('$unread unread chat${unread == 1 ? '' : 's'}',
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFFFFB4AB))),
+                  ],
+                ]),
               ),
               GridView.count(
                 crossAxisCount: 4,
@@ -534,7 +571,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
                     _moreTile(tabs[i], () {
                       Navigator.of(sheetCtx).pop();
                       _handleTap(i, tabs);
-                    }),
+                    }, badge: tabs[i].hasChat ? unread : 0),
                   if (_fieldOpsOn)
                     _moreTile(const _NavTab(icon: Icons.storefront_outlined, activeIcon: Icons.storefront_rounded, label: 'Field Ops'), () {
                       Navigator.of(sheetCtx).pop();
@@ -550,13 +587,13 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
             ],
           ),
         ),
-      ),
+      );
+      }),
     );
   }
 
-  Widget _moreTile(_NavTab tab, VoidCallback onTap) {
+  Widget _moreTile(_NavTab tab, VoidCallback onTap, {int badge = 0}) {
     final active = _allTabs.indexOf(tab) == widget.currentIndex;
-    final badge = tab.hasChat ? (WfTasks.unreadChats.value > 0 ? WfTasks.unreadChats.value : widget.chatBadgeCount) : 0;
     return Material(
       color: active ? _activeBg : Colors.white.withOpacity(0.08),
       borderRadius: BorderRadius.circular(18),
@@ -593,7 +630,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
       onTap: () => _handleTap(visibleIndex, tabs),
       pressIdx: allTabIndex,
       // v8: the Chats tab shows the unread chat messages (WfTasks.unreadChats, refreshed by the heartbeat)
-      badge: tab.hasChat ? (WfTasks.unreadChats.value > 0 ? WfTasks.unreadChats.value : widget.chatBadgeCount) : 0,
+      badge: tab.hasChat ? _chatBadgeNow : 0,
     );
   }
 
@@ -605,6 +642,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     required VoidCallback onTap,
     required int? pressIdx,
     int badge = 0,
+    String? semanticsLabel,
   }) {
     final content = GestureDetector(
       onTap: onTap,
@@ -612,7 +650,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
       child: Semantics(
         button: true,
         selected: active,
-        label: label,
+        label: semanticsLabel ?? label,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

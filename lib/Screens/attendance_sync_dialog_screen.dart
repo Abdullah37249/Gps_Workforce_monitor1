@@ -9,6 +9,7 @@ import '../ViewModels/attendance_out_view_model.dart';
 import '../ViewModels/attendance_view_model.dart';
 import 'sync_status_card_screen.dart' show SyncController;
 import '../AppColors.dart';
+import '../Services/wf_api.dart' show WfGeoPlace;
 
 import '../ui/app_toast.dart';
 /// Shows every Clock-in → Clock-out session on the device with its sync
@@ -84,7 +85,14 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _load().then((_) {
+      // Run 1 (S9): the server check was older than the last sync and looked stale. When it is,
+      // and something sent is not confirmed yet, check once quietly as the sheet opens.
+      if (!mounted || widget.forClockOut) return;
+      if (SyncSheetText.verifyIsStale(_lastSync, _lastVerified) && _sessions.any((s) => !s.needsSync && !s.isConfirmed)) {
+        _startVerify(silent: true);
+      }
+    });
   }
 
   @override
@@ -376,22 +384,10 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
             ],
           ),
           const SizedBox(height: 6),
-          Row(
-            children: [
-              Icon(Icons.sync_rounded, size: 12, color: _textSec),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text('Last sync: ${_fmt(_lastSync)}',
-                    style: TextStyle(fontSize: 11.5, color: _textSec)),
-              ),
-              Icon(Icons.verified_outlined, size: 12, color: _textSec),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text('Server verified: ${_fmt(_lastVerified)}',
-                    style: TextStyle(fontSize: 11.5, color: _textSec)),
-              ),
-            ],
-          ),
+          // Run 1 (S9): one line each — side by side they were squeezed and wrapped.
+          _metaLine(Icons.sync_rounded, 'Last sync: ${SyncSheetText.when(_lastSync)}'),
+          const SizedBox(height: 2),
+          _metaLine(Icons.verified_outlined, SyncSheetText.verifiedLine(_lastSync, _lastVerified)),
           const SizedBox(height: 6),
           Row(
             children: [
@@ -417,8 +413,13 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
     );
   }
 
-  /// Same format as navbar + Sync Status card: "20 Sep, 01:53 PM".
-  static String _fmt(DateTime? d) => d == null ? 'Sync now' : AppDateFmt.dateTime(d);
+  Widget _metaLine(IconData icon, String text) => Row(
+        children: [
+          Icon(icon, size: 12, color: _textSec),
+          const SizedBox(width: 4),
+          Expanded(child: Text(text, style: TextStyle(fontSize: 11.5, color: _textSec))),
+        ],
+      );
 
   Widget _progressBar() {
     final p = _progress!;
@@ -608,7 +609,7 @@ class _SessionTile extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  s.inDate ?? s.outDate ?? '—',
+                  SyncSheetText.day(s.inDate ?? s.outDate),
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _textPri),
                 ),
               ),
@@ -621,7 +622,8 @@ class _SessionTile extends StatelessWidget {
               Expanded(
                 child: _half(
                   label: 'Clock-in',
-                  time: s.hasIn ? (s.inTime ?? '—') : 'Not recorded',
+                  time: s.hasIn ? SyncSheetText.clock(s.inTime) : 'Not recorded',
+                  localDate: s.inDate, localTime: s.inTime,
                   status: s.inStatus,
                   lat: s.latIn, lng: s.lngIn,
                   selfie: s.hasSelfieIn,
@@ -632,7 +634,8 @@ class _SessionTile extends StatelessWidget {
               Expanded(
                 child: _half(
                   label: 'Clock-out',
-                  time: s.hasOut ? (s.outTime ?? '—') : 'Not recorded',
+                  time: s.hasOut ? SyncSheetText.clock(s.outTime) : 'Not recorded',
+                  localDate: s.outDate ?? s.inDate, localTime: s.outTime,
                   status: s.outStatus,
                   lat: s.latOut, lng: s.lngOut,
                   selfie: s.hasSelfieOut,
@@ -678,6 +681,7 @@ class _SessionTile extends StatelessWidget {
   Widget _half({
     required String label,
     required String time,
+    String? localDate, String? localTime,
     required RecordSync status,
     String? lat, String? lng,
     required bool selfie,
@@ -700,12 +704,18 @@ class _SessionTile extends StatelessWidget {
             ],
           ),
           Text(time, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _textPri)),
-          if (serverTime != null && serverTime.isNotEmpty && serverTime != time)
-            Text('Server: $serverTime',
+          // Run 1 (S4): the server's time in the phone's time and format (was raw ISO UTC,
+          // "2026-10-10T05:58:04.827Z", broken across lines); not shown when it is the same minute.
+          if (SyncSheetText.serverTime(serverTime, localDate: localDate, localTime: localTime) case final st?)
+            Text('Server: $st',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.tealLight)),
-          if (lat != null && lng != null && lat.isNotEmpty)
-            Text('${_short(lat)}, ${_short(lng)}',
-                style: TextStyle(fontSize: 11.5, color: _textSec)),
+          if (SyncSheetText.coords(lat, lng) case final c?)
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(c, maxLines: 1, style: TextStyle(fontSize: 11.5, color: _textSec)),
+            ),
           Row(
             children: [
               Icon(selfie ? Icons.photo_camera_rounded : Icons.no_photography_outlined,
@@ -718,11 +728,6 @@ class _SessionTile extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  static String _short(String v) {
-    final d = double.tryParse(v);
-    return d == null ? v : d.toStringAsFixed(5);
   }
 
   Widget _meta(IconData icon, String text) => Row(
@@ -774,5 +779,91 @@ class _SessionTile extends StatelessWidget {
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
       child: Text(text, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: fg)),
     );
+  }
+}
+// ═══════════════════════════════════════════════════════════════════════════
+// Run 1 (S4, S8, S9): the sheet's texts (pure, tested)
+// ═══════════════════════════════════════════════════════════════════════════
+class SyncSheetText {
+  SyncSheetText._();
+
+  static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  /// "20 Sep, 1:53 PM"; "not yet" when there is none (S8: it showed the button's text, "Sync now").
+  static String when(DateTime? d) => d == null ? 'not yet' : AppDateFmt.dateTime(d);
+
+  /// A verification more than a minute older than the last sync says nothing about that sync.
+  static bool verifyIsStale(DateTime? lastSync, DateTime? lastVerified) =>
+      lastSync != null && (lastVerified == null || lastVerified.isBefore(lastSync.subtract(const Duration(minutes: 1))));
+
+  /// S9: "Server verified: …", saying so when that check was before the last sync.
+  static String verifiedLine(DateTime? lastSync, DateTime? lastVerified) {
+    if (lastVerified == null) return 'Server verified: not yet';
+    final base = 'Server verified: ${when(lastVerified)}';
+    return verifyIsStale(lastSync, lastVerified) ? '$base (before the last sync)' : base;
+  }
+
+  /// The record's local date ("10-Oct-2026", or ISO) as a date; null when unreadable.
+  static DateTime? parseDay(String? raw) {
+    final s = (raw ?? '').trim();
+    if (s.isEmpty) return null;
+    final m = RegExp(r'^(\d{1,2})-([A-Za-z]{3})-(\d{4})').firstMatch(s);
+    if (m != null) {
+      final mi = _months.indexWhere((x) => x.toLowerCase() == m.group(2)!.toLowerCase());
+      if (mi < 0) return null;
+      return DateTime(int.parse(m.group(3)!), mi + 1, int.parse(m.group(1)!));
+    }
+    final d = DateTime.tryParse(s);
+    return d == null ? null : DateTime(d.year, d.month, d.day);
+  }
+
+  /// The record's local time ("10:58:01", "10:58" or a full date-time) as hour and minute.
+  static ({int h, int m})? parseClock(String? raw) {
+    final s = (raw ?? '').trim();
+    if (s.isEmpty) return null;
+    final m = RegExp(r'^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$').firstMatch(s);
+    if (m != null) {
+      final h = int.parse(m.group(1)!), mi = int.parse(m.group(2)!);
+      return (h < 24 && mi < 60) ? (h: h, m: mi) : null;
+    }
+    final d = DateTime.tryParse(s);
+    return d == null ? null : (h: d.hour, m: d.minute);
+  }
+
+  /// "Sat 10 Oct 2026" style header; the raw text when unreadable.
+  static String day(String? raw) {
+    final d = parseDay(raw);
+    if (d == null) return (raw ?? '').trim().isEmpty ? '—' : raw!.trim();
+    return '${AppDateFmt.shortDay(d)} ${d.year}';
+  }
+
+  /// "10:58 AM"; the raw text when unreadable, "—" when missing.
+  static String clock(String? raw) {
+    final c = parseClock(raw);
+    if (c == null) return (raw ?? '').trim().isEmpty ? '—' : raw!.trim();
+    return AppDateFmt.time(DateTime(2000, 1, 1, c.h, c.m));
+  }
+
+  /// S4: the server's time (ISO, usually UTC) in the phone's time zone, as "10:58 AM" — with the
+  /// date when it is another day than the record's. null when missing, or when it is the same
+  /// minute as the phone's own time (nothing to tell). Unreadable text is shown as it is.
+  static String? serverTime(String? raw, {String? localDate, String? localTime}) {
+    final s = (raw ?? '').trim();
+    if (s.isEmpty) return null;
+    final d = DateTime.tryParse(s);
+    if (d == null) return s;
+    final l = d.toLocal();
+    final day = parseDay(localDate);
+    final c = parseClock(localTime);
+    final sameDay = day == null || (day.year == l.year && day.month == l.month && day.day == l.day);
+    if (sameDay && c != null && c.h == l.hour && c.m == l.minute) return null;
+    return sameDay ? AppDateFmt.time(l) : AppDateFmt.dateTime(l);
+  }
+
+  /// "32.501500, 74.497770" (the app's one coordinate format); null when there are none.
+  static String? coords(String? lat, String? lng) {
+    final a = double.tryParse((lat ?? '').trim()), b = double.tryParse((lng ?? '').trim());
+    if (a == null || b == null) return null;
+    return WfGeoPlace.coords(a, b);
   }
 }

@@ -22,7 +22,10 @@ import '../ui/app_toast.dart';
 import '../ui/app_ui.dart';
 import '../ui/keep_running_guide.dart'; // v10.10 (spec X2)
 import 'sync_details_screen.dart'; // v10.10 (spec V1)
-import 'attendance_sync_dialog_screen.dart';
+import '../Services/attendance_sync_service.dart';
+import '../Services/wf_outbox.dart';
+import '../ui/app_date_fmt.dart';
+import '../ui/sync_streams.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -39,6 +42,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   PermissionStatus? _location;
   PermissionStatus? _notifications;
   PermissionStatus? _battery;
+  bool _syncing = false;
+  String? _syncResult;
+  bool _syncAllSent = false;
   bool _vibration = AppFeedback.vibration;
   bool _sounds = AppFeedback.sounds;
 
@@ -77,6 +83,37 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       });
     } catch (_) {}
     await _loadPermissions();
+  }
+
+  /// Run 1 (S11): every queue of the app once (WfOutbox.syncAll — the queues' own send code,
+  /// each guarded against a second run), then the figures of Sync details.
+  Future<void> _syncNow() async {
+    if (_syncing) return;
+    if (!await AttendanceSyncService.instance.isOnline()) {
+      AppToast.show('No internet. Everything stays saved on this phone and is sent when you are back online.',
+          title: 'Not sent', tone: ToastTone.warning);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _syncing = true);
+    int before = 0, after = 0, refused = 0;
+    try {
+      before = SettingsSync.waiting(await SyncStreams.load());
+      await WfOutbox.syncAll();
+      final streams = await SyncStreams.load();
+      after = SettingsSync.waiting(streams);
+      refused = streams.fold<int>(0, (a, x) => a + x.refused) + await SyncStreams.refusedCount();
+    } catch (_) {
+      after = before;
+    }
+    if (!mounted) return;
+    final text = SettingsSync.result(before: before, after: after, refused: refused);
+    setState(() {
+      _syncing = false;
+      _syncAllSent = after == 0 && refused == 0;
+      _syncResult = '$text · ${AppDateFmt.time(DateTime.now())}';
+    });
+    AppToast.show(text, title: 'Sync', tone: _syncAllSent ? ToastTone.success : ToastTone.warning);
   }
 
   Future<void> _loadPermissions() async {
@@ -218,11 +255,16 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
         // ── Data ───────────────────────────────────────────────────────────
         _section('Data', Icons.cloud_sync_rounded, [
+          // Run 1 (S11): sends every queue (attendance, points, events, photos, breaks, field work …)
+          // and says what is left. It only opened the attendance sheet, so nothing showed that the
+          // other queues were sent.
           _tile(
             icon: Icons.sync_rounded,
             title: 'Sync now',
-            status: 'Send records saved on this phone',
-            onTap: () => AttendanceSyncDialog.show(context),
+            status: _syncing ? 'Sending everything saved on this phone…' : (_syncResult ?? 'Send everything saved on this phone'),
+            good: _syncing || _syncResult == null ? null : _syncAllSent,
+            busy: _syncing,
+            onTap: _syncing ? null : _syncNow,
           ),
           _divider(),
           // v10.10 (spec V1): per-stream sync view
@@ -521,6 +563,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     required String status,
     bool? good,
     String? pill,
+    bool busy = false,
     VoidCallback? onTap,
   }) {
     final Color tint = good == null ? AppColors.tealSurface : (good ? AppColors.successBg : AppColors.errorBg);
@@ -535,7 +578,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             width: 38,
             height: 38,
             decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(12)),
-            child: Icon(icon, size: 19, color: fg),
+            child: busy
+                ? Padding(padding: const EdgeInsets.all(10), child: CircularProgressIndicator(strokeWidth: 2, color: fg))
+                : Icon(icon, size: 19, color: fg),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -592,4 +637,21 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         padding: const EdgeInsets.only(left: 50),
         child: Container(height: 1, color: AppColors.divider),
       );
+}
+
+/// Run 1 (S11): the result line of Settings > Sync now (pure, tested).
+class SettingsSync {
+  SettingsSync._();
+
+  static int waiting(List<SyncStream> streams) => streams.fold<int>(0, (a, s) => a + s.waiting);
+
+  static String result({required int before, required int after, required int refused}) {
+    final sent = before > after ? before - after : 0;
+    final sentText = sent == 0 ? '' : 'Sent $sent record${sent == 1 ? '' : 's'}. ';
+    if (after == 0 && refused == 0) return '${sentText}Everything is on the server.';
+    if (after == 0) {
+      return '${sentText}Nothing is waiting. $refused record${refused == 1 ? ' was' : 's were'} not accepted — see Sync details.';
+    }
+    return '$sentText$after record${after == 1 ? ' is' : 's are'} still waiting — see Sync details.';
+  }
 }
