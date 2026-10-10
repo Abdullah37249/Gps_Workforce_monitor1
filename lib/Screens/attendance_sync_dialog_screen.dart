@@ -650,7 +650,7 @@ class _SessionTile extends StatelessWidget {
             runSpacing: 2,
             children: [
               if ((s.totalTime ?? '').isNotEmpty) _meta(Icons.timer_outlined, s.totalTime!),
-              if ((s.totalDistance ?? '').isNotEmpty) _meta(Icons.route_outlined, '${_km(s.totalDistance!)} km'),
+              if ((s.totalDistance ?? '').isNotEmpty) _meta(Icons.route_outlined, '${_km(s.totalDistance!)} km estimated'),   // v10.12 (P2 distance): the app's estimate; Work-Force calculates the official mileage
               if ((s.locationName ?? '').isNotEmpty) _meta(Icons.place_outlined, s.locationName!),
               if ((s.reason ?? '').isNotEmpty && s.reason != 'manual') _meta(Icons.info_outline, s.reason!),
             ],

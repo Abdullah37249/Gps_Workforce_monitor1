@@ -158,6 +158,8 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
         'emergency_name': me['emergencyName'], 'emergency_relation': PlainLabel.of(me['emergencyRelation']), 'emergency_phone': me['emergencyPhone'],
         'attendance_source': PlainLabel.of(me['attendanceSource']), 'geofencing': me['geofencing'] == true ? 'On' : 'Off',
         'teams': (me['teams'] as List? ?? const []).map((t) => '${(t as Map)['name']} (${t['role'] == 'leader' ? 'leader' : 'member'})').join(', '),
+        // v10.12 (P1 profile): Task Manager teams (/me taskTeams [{code, name, role lead|member}])
+        'task_teams': taskTeamsOf(me['taskTeams']),
       };
       // v8.1: the photo comes from GET /me/photo with the sign-in token (null = no photo on file)
       if (me['photoUrl'] != null) {
@@ -418,6 +420,12 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
                   _pair('HIRING DATE', _hiringDate, 'PROBATION ENDS', _probation),
                   _pair('CONFIRMED ON', _confirm,   'TEAMS',         _teams),
                 ]),
+                if (_taskTeams.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  _sectionHeader('Task teams', Icons.groups_rounded, AppColors.tealLight),
+                  const SizedBox(height: 8),
+                  _card([for (final t in _taskTeams) _taskTeamRow(t)]),
+                ],
                 const SizedBox(height: 18),
                 _sectionHeader('Attendance',
                     Icons.access_time_rounded, AppColors.warning),
@@ -436,6 +444,31 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
               ]),
         ),
       ),
+    );
+  }
+
+  // v10.12 (P1 profile): the Task teams list (empty → the section is hidden)
+  List<Map<String, String>> get _taskTeams =>
+      (employee?['task_teams'] as List?)?.cast<Map<String, String>>() ?? const [];
+
+  Widget _taskTeamRow(Map<String, String> t) {
+    final lead = t['role'] == 'lead';
+    final color = lead ? AppColors.tealLight : AppColors.textSecondary;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t['name']!, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+          if (t['code']!.isNotEmpty)
+            Text(t['code']!, style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+        ])),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(999)),
+          child: Text(lead ? 'Lead' : 'Member',
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
+        ),
+      ]),
     );
   }
 
@@ -593,3 +626,15 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
     await WfWipe.signOutAndWipe(tellServer: true);
   }
 }
+
+/// Pure (v10.12 (P1 profile)): /me taskTeams → [{code, name, role lead|member}]; missing / bad → [].
+List<Map<String, String>> taskTeamsOf(Object? raw) => [
+      if (raw is List)
+        for (final t in raw)
+          if (t is Map && '${t['name'] ?? t['code'] ?? ''}'.trim().isNotEmpty)
+            {
+              'code': '${t['code'] ?? ''}'.trim(),
+              'name': '${t['name'] ?? t['code']}'.trim(),
+              'role': '${t['role']}' == 'lead' ? 'lead' : 'member',
+            },
+    ];

@@ -32,6 +32,7 @@ import '../ViewModels/location_view_model.dart';
 import '../Services/wf_tasks.dart';
 import 'SelfService/change_password_screen.dart';
 import 'HomeScreenComponents/DeviceHealthWidget.dart';
+import 'device_health_screen.dart' show maybeAutoShowHealth;
 import 'HomeScreenComponents/app_bottom_navbar.dart';
 import 'actions_screen.dart';
 import 'attendance_sync_dialog_screen.dart';
@@ -456,6 +457,14 @@ class _HomeScreenState extends State<HomeScreen>
       // cleared / reinstalled while clocked in) → offer resume / clock-out.
       Future.delayed(const Duration(seconds: 3), () {
         if (mounted) SessionRecoveryDialog.checkAndShow(context);
+      });
+      // v10.12 (P3): Device Health Check by itself after first sign-in / app or OS update /
+      // permission change, once, only when something needs attention. Waits while any dialog
+      // (setup, clock-in, recovery …) is on top of Home.
+      Future.delayed(const Duration(seconds: 12), () {
+        if (!mounted) return;
+        unawaited(maybeAutoShowHealth(context,
+            busy: () => !mounted || _isDialogShowing || attendanceViewModel.isLoading.value || !(ModalRoute.of(context)?.isCurrent ?? false)));
       });
     });
 

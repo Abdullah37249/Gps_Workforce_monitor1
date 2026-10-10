@@ -670,6 +670,44 @@ class WfTimekeeper {
             e,
       ];
 
+  // v10.12 (P1 timekeeper): the crew-row markers come from the server's pending requests
+  // (GET /timekeeper/requests?status=pending), plus the phone's requests still waiting to send.
+  // Offline / on error, the phone's own copy is used as before.
+
+  /// Pure: the server's pending [leave] / [term] items as crew-row records (the shape
+  /// [openRequestFor] reads), plus the [sent] ones still waiting in the queue and not listed yet.
+  static List<Map<String, dynamic>> crewRowRequests(List<Map<String, dynamic>> leave, List<Map<String, dynamic>> term,
+      List<Map<String, dynamic>> sent) {
+    Map<String, dynamic> row(String kind, Map<String, dynamic> i) => {
+          'kind': kind,
+          'personId': '${i['person_id'] ?? ''}',
+          'status': 'pending',
+          if (i['from'] != null) 'from': '${i['from']}'.length >= 10 ? '${i['from']}'.substring(0, 10) : '${i['from']}',
+          if (i['to'] != null) 'to': '${i['to']}'.length >= 10 ? '${i['to']}'.substring(0, 10) : '${i['to']}',
+          if (i['code'] != null) 'code': '${i['code']}',
+          if (i['client_ref'] != null) 'clientRef': '${i['client_ref']}',
+        };
+    bool pending(Map i) => '${i['status'] ?? 'pending'}' == 'pending';
+    return [
+      for (final i in leave) if (pending(i)) row('leave', i),
+      for (final i in term) if (pending(i)) row('termination', i),
+      ...unlistedSent(sent, leave, 'leave'),
+      ...unlistedSent(sent, term, 'termination'),
+    ];
+  }
+
+  /// The open requests for the crew rows: from the server, else (offline / error) the phone's copy.
+  static Future<List<Map<String, dynamic>>> crewOpenRequests() async {
+    final sent = await sentRequests();
+    try {
+      List<Map<String, dynamic>> items(Map m) => [for (final i in (m['items'] as List? ?? const [])) if (i is Map) Map<String, dynamic>.from(i)];
+      final r = await Future.wait([crewRequests('leave', status: 'pending'), crewRequests('termination', status: 'pending')]);
+      return crewRowRequests(items(r[0]), items(r[1]), sent);
+    } catch (_) {
+      return sent;
+    }
+  }
+
   /// Pure (T8): the open request shown on a crew row: 'leave' (a pending leave that has not ended
   /// before [today]), 'termination' (pending), or null.
   static String? openRequestFor(List<Map<String, dynamic>> sent, String personId, DateTime today) {

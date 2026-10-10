@@ -10,6 +10,7 @@ import '../../AppColors.dart';
 import '../../Services/background_location_permission.dart';
 import '../../Services/wf_health.dart';
 import '../../Services/wf_net_monitor.dart';
+import '../device_health_screen.dart';
 
 import '../../ui/app_ui.dart';
 class DeviceHealthWidget extends StatefulWidget {
@@ -83,34 +84,12 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
     } catch (_) {}
   }
 
-  Future<void> _runFix(HealthFix f) async {
-    String? action;
-    switch (f) {
-      case HealthFix.wifiSettings: action = 'android.settings.WIFI_SETTINGS'; break;
-      case HealthFix.locationSettings: action = 'android.settings.LOCATION_SOURCE_SETTINGS'; break;
-      case HealthFix.dateSettings: action = 'android.settings.DATE_SETTINGS'; break;
-      case HealthFix.storageSettings: action = 'android.settings.INTERNAL_STORAGE_SETTINGS'; break;
-      case HealthFix.notificationSettings:
-        try {
-          await const AndroidIntent(
-            action: 'android.settings.APP_NOTIFICATION_SETTINGS',
-            arguments: {'android.provider.extra.APP_PACKAGE': 'com.metaxperts.GPS_Workforce_Monitor'},
-          ).launch();
-          return;
-        } catch (_) {}
-        await openAppSettings();
-        return;
-      case HealthFix.batterySettings: await _openBatterySettings(); return;
-      case HealthFix.appSettings: await openAppSettings(); return;
-      case HealthFix.retry: await _refreshExtra(); return;
-      case HealthFix.none: return;
-    }
-    try {
-      await AndroidIntent(action: action).launch();
-    } catch (_) {
-      await openAppSettings();
-    }
-  }
+  // v10.12 (P3): the fixes live in device_health_screen.dart, shared with the full screen
+  Future<void> _runFix(HealthFix f) => runHealthFix(context, f, onRetry: _refreshExtra);
+
+  void _openScreen() => Navigator.of(context)
+      .push(MaterialPageRoute(builder: (_) => const DeviceHealthScreen()))
+      .then((_) => _refreshExtra());
 
   Future<void> _initAll() async {
     await Future.wait([
@@ -212,47 +191,8 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
   /// same intent again (that only re-opened App info): it explains, then opens the
   /// "Battery optimisation" list where the app can be set to "Don't optimise". App info last.
   Future<void> _openBatterySettings() async {
-    try {
-      final st = await Permission.ignoreBatteryOptimizations.request();
-      await _checkBatteryOptimization();
-      if (st.isGranted || _batteryOptGood) return;
-    } catch (_) {
-      // permission_handler could not ask: send the intent ourselves
-      try {
-        const req = AndroidIntent(
-          action: 'android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
-          data: 'package:com.metaxperts.GPS_Workforce_Monitor',
-        );
-        if (await req.canResolveActivity() == true) {
-          await req.launch();
-          return; // re-checked when the app comes back (didChangeAppLifecycleState)
-        }
-      } catch (_) {}
-    }
-    if (!mounted) return;
-    final open = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AppDialog(
-        icon: Icons.battery_alert_rounded,
-        tone: ChipTone.warning,
-        title: 'Battery optimisation is still on',
-        message: 'On some phones the allow window does not open.\n\n'
-            'Open the battery list, find this app and choose "Don\'t optimise" (or "Allow" / "No restrictions").',
-        actions: [
-          AppButton(label: 'Not now', kind: AppButtonKind.secondary, height: 48, onPressed: () => Navigator.of(ctx).pop(false)),
-          AppButton(label: 'Open list', height: 48, onPressed: () => Navigator.of(ctx).pop(true)),
-        ],
-      ),
-    );
-    if (open != true) return;
-    try {
-      const list = AndroidIntent(action: 'android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS');
-      if (await list.canResolveActivity() == true) {
-        await list.launch();
-        return;
-      }
-    } catch (_) {}
-    await openAppSettings();
+    await openBatteryFix(context);   // v10.12 (P3): shared with the Health Check screen
+    await _checkBatteryOptimization();
   }
 
   /// Run 1 (A9): "Details ›" opened Android App info with no word of why. It now explains
@@ -336,6 +276,13 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
                 child: Icon(Icons.info_outline_rounded, size: 15, color: AppColors.tealLight),
               ),
               const Spacer(),
+              // v10.12 (P3): the full Device Health Check screen
+              GestureDetector(
+                onTap: _openScreen,
+                child: Text('See all',
+                    style: TextStyle(fontSize: 12, color: AppColors.tealLight, fontWeight: FontWeight.w800)),
+              ),
+              const SizedBox(width: 12),
               Flexible(
                 child: GestureDetector(
                   onTap: _showDetails,

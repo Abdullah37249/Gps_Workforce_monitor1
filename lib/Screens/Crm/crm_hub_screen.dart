@@ -77,6 +77,8 @@ class _CrmHubScreenState extends State<CrmHubScreen> {
   }
 
   int _n(String k) => int.tryParse('${(_home?['counts'] as Map?)?[k] ?? 0}') ?? 0;
+  // v10.12 (P1 crm): the My leads badge = counts.open_leads (the Open tab); waiting_leads if missing
+  int _leadsBadge() => leadsBadge(_home?['counts'] as Map?);
   String _v(String k) => '${(_home?['counts'] as Map?)?[k] ?? 0}';
 
   @override
@@ -130,7 +132,7 @@ class _CrmHubScreenState extends State<CrmHubScreen> {
               // v10.10 (run 1, CR2): the badge is the number of open leads (what the list shows);
               // the ones still waiting for a first answer are counted under "My numbers"
               _HubCard(icon: Icons.person_search_rounded, title: 'My leads', caption: 'New enquiries to follow up',
-                  badge: _n('open_leads'), warn: _n('waiting_leads') > 0, onTap: () => _open(const CrmLeadsScreen())),
+                  badge: _leadsBadge(), warn: _n('waiting_leads') > 0, onTap: () => _open(const CrmLeadsScreen())),
               _HubCard(icon: Icons.person_add_alt_1_rounded, title: 'Add lead', caption: 'Works offline too',
                   onTap: () => _open(const CrmLeadFormScreen())),
               _HubCard(icon: Icons.view_kanban_rounded, title: 'Pipeline', caption: 'My deals by stage',
@@ -200,3 +202,7 @@ class _HubCard extends StatelessWidget {
     );
   }
 }
+
+/// Pure (v10.12 (P1 crm)): the My leads badge — counts.open_leads, else the older waiting_leads.
+int leadsBadge(Map? counts) =>
+    int.tryParse('${counts?['open_leads'] ?? counts?['waiting_leads'] ?? 0}') ?? 0;

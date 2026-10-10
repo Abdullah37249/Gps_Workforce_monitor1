@@ -33,6 +33,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../Database/db_helper.dart';
 import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'wf_policy.dart';
+import 'wf_health.dart';
+import 'wf_recovery.dart';
 
 /// Fixed run order (lower first): clock-ins before clock-outs, then everything else.
 class WfSyncOrder {
@@ -75,6 +77,8 @@ class WfSyncScheduler {
 
   static void _start() {
     _armTimer();
+    // v10.12 (P3): backoff + resume at once on a validated network (wf_recovery.dart)
+    WfRecovery.start(count: () async => WfHealth.pendingRecords(), resume: runNow);
     try {
       _net ??= Connectivity().onConnectivityChanged.listen((r) {
         final online = r.any((x) => x != ConnectivityResult.none);
@@ -170,6 +174,8 @@ class WfSyncScheduler {
       _again = true;
       return;
     }
+    // v10.12 (P3): after failed runs the periodic timer waits for the backoff (15 s .. 15 min)
+    if (!WfRecovery.mayRun(reason, DateTime.now())) return;
     _running = true;
     try {
       do {
@@ -213,6 +219,7 @@ class WfSyncScheduler {
       _running = false;
       _armTimer();   // picks up a new sync.intervalSec from /config
     }
+    await WfRecovery.afterRun();   // v10.12 (P3): back off or reset; alert only when action is needed
   }
 
   /// Attendance is done: the lease is let go and the points waiting are sent now.
@@ -226,6 +233,8 @@ class WfSyncScheduler {
   static void resetForTest() {
     _stop();
     _tasks.clear();
+    WfRecovery.resetForTest();
+    WfRecovery.enabled = false;   // v10.12 (P3): the recovery has its own tests
     _running = false;
     _again = false;
     clockInWaiting = () async => false;

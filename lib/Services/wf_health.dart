@@ -145,10 +145,6 @@ List<HealthCheck> buildHealthChecks(HealthInputs i) {
               : 'The server is not answering (${net!.reasonWire ?? i.lastApiError ?? 'unknown'}). Your records are safe and will be sent later.',
       fix: apiOk == false ? HealthFix.retry : HealthFix.none));
 
-  // mqtt_connected: not used yet
-  out.add(const HealthCheck('mqtt_connected', null, {'status': 'not used'}, null,
-      title: 'Live link', explain: 'Not used yet.'));
-
   out.add(HealthCheck('location_permission', i.locationPermission, const {}, i.locationPermission == false ? 'allow_location' : null,
       title: 'Location permission',
       explain: i.locationPermission == null

@@ -65,7 +65,8 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
 
   Future<void> _load() async {
     final day = _day;
-    WfTimekeeper.sentRequests().then((l) { if (mounted) setState(() => _sent = l); });
+    // v10.12 (P1 timekeeper): markers from the server's pending requests (+ unsent local ones)
+    WfTimekeeper.crewOpenRequests().then((l) { if (mounted) setState(() => _sent = l); });
     try {
       final c = await WfTimekeeper.crew(d: day, q: _search.text.trim());
       if (mounted && day == _day) setState(() { _crew = c; _error = null; });

@@ -1,6 +1,7 @@
 
 ///gps interval
 ///23-06-2026
+import '../Services/live_distance.dart';   // v10.12 (P2 distance)
 import '../Services/wf_api.dart';
 import 'dart:convert';
 import 'dart:async';
@@ -284,27 +285,29 @@ class LocationBulkTracker {
     }
   }
 
-  /// Session distance from this tracker's own fixes (replaces the GPX file of LocationViewModel):
-  /// steps under 10 m (jitter) are skipped, jumps faster than 70 m/s are ignored.
+  /// Session distance from this tracker's own fixes. v10.12 (P2 distance): the rules live in the
+  /// pure, unit-tested addFix (lib/Services/live_distance.dart). This only adds up distance; it
+  /// never changes which points are saved or sent.
   Future<void> _addDistance(SharedPreferences prefs, Position p) async {
     final ci = prefs.getString('clockInTime') ?? '';
-    // Run 1 S6: typed as Map<String, dynamic> (a bare `Map j = {...}` literal is
-    // Map<dynamic, dynamic> and the addAll below threw "is not a subtype of Map<String, dynamic>")
     Map<String, dynamic> j = <String, dynamic>{};
     try { j = Map<String, dynamic>.from(jsonDecode(prefs.getString(_prefDistance) ?? '{}') as Map); } catch (_) {}
-    if (j['clockIn'] != ci) j = <String, dynamic>{'clockIn': ci, 'm': 0.0};
-    final lat = (j['lat'] as num?)?.toDouble(), lng = (j['lng'] as num?)?.toDouble();
-    final atMs = (j['atMs'] as num?)?.toInt();
-    if (lat == null || lng == null || atMs == null) {
-      j.addAll(<String, dynamic>{'lat': p.latitude, 'lng': p.longitude, 'atMs': p.timestamp.millisecondsSinceEpoch});
-    } else {
-      final d = Geolocator.distanceBetween(lat, lng, p.latitude, p.longitude);
-      final secs = (p.timestamp.millisecondsSinceEpoch - atMs) / 1000;
-      if (d < 10) return;
-      if (secs > 0 && d / secs <= 70) j['m'] = ((j['m'] as num?) ?? 0) + d;
-      j.addAll(<String, dynamic>{'lat': p.latitude, 'lng': p.longitude, 'atMs': p.timestamp.millisecondsSinceEpoch});
+    final s = j['clockIn'] == ci ? LiveDistanceState.fromJson(j) : LiveDistanceState();
+    addFix(s, DistanceFix(lat: p.latitude, lng: p.longitude, accuracyM: p.accuracy, speedMps: p.speed,
+        atMs: p.timestamp.millisecondsSinceEpoch, mock: p.isMocked));
+    await prefs.setString(_prefDistance, jsonEncode(<String, dynamic>{'clockIn': ci, ...s.toJson()}));
+  }
+
+  /// v10.12 (P2 distance): the open session's estimate with its reliability (null when none).
+  static Future<LiveDistanceState?> sessionDistanceReport() async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final j = Map<String, dynamic>.from(jsonDecode(prefs.getString(_prefDistance) ?? '{}') as Map);
+      if (j['clockIn'] != (prefs.getString('clockInTime') ?? '')) return null;
+      return LiveDistanceState.fromJson(j);
+    } catch (_) {
+      return null;
     }
-    await prefs.setString(_prefDistance, jsonEncode(j));
   }
 
   /// Kilometres travelled in the open session (0 when none).

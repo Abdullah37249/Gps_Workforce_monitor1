@@ -53,6 +53,7 @@ import '../../ui/app_toast.dart';
 import '../../ui/app_feedback.dart';
 import '../../ui/app_strings.dart';
 import '../../Services/wf_fresh_fix.dart';
+import '../../Services/live_distance.dart' show distanceReliabilityLine;   // v10.12 (P2 distance)
 import 'clock_out_progress.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart' show FlutterForegroundTask;
 import '../../Repositories/attendance_out_repository.dart';
@@ -151,6 +152,20 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // setState() the whole card (and Obx rebuilt it a second time) every second
   final RxString _elapsedRx = '00:00:00'.obs;
   Timer? _wallClockTimer;
+  // v10.12 (P2 distance): today's live estimate on the card (null = hidden / clocked out)
+  String? _liveKm;
+  String? _liveKmNote;
+  Future<void> _refreshLiveDistance() async {
+    String? km, note;
+    if (attendanceViewModel.isClockedIn.value) {
+      final r = await LocationBulkTracker.sessionDistanceReport();
+      if (r != null) {
+        km = '${(r.countedM / 1000).toStringAsFixed(1)} km estimated';
+        note = distanceReliabilityLine(jumpsExcluded: r.jumpsExcluded, uncertainM: r.uncertainM);
+      }
+    }
+    if (mounted && (km != _liveKm || note != _liveKmNote)) setState(() { _liveKm = km; _liveKmNote = note; });
+  }
   bool _onBreak = false;   // v10.10: the status chip says "On break" during a break
 
   double _currentDistance = 0.0;
@@ -182,9 +197,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // v10.10 (found on a Samsung A17): when not clocked in the card shows the current time and the
     // shift ring — refreshed here, since the per-second tick only runs during a shift (H11)
     _refreshCardShiftInfo(force: true);
+    _refreshLiveDistance();   // v10.12 (P2 distance)
     _wallClockTimer = Timer.periodic(const Duration(seconds: 20), (_) async {
       if (!mounted) return;
       _refreshCardShiftInfo();
+      _refreshLiveDistance();   // v10.12 (P2 distance): rides the existing 20 s tick
       if (!attendanceViewModel.isClockedIn.value) { setState(() {}); return; }
       final p = await SharedPreferences.getInstance();
       final b = p.getBool('isOnBreak') ?? false;
@@ -3958,6 +3975,15 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                 );
                                 }),
                               ),
+                              // v10.12 (P2 distance): live distance, only while clocked in
+                              if (isClockedIn && _liveKm != null) ...[
+                                const SizedBox(height: 4),
+                                Text(_liveKm!, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white)),
+                                if (_liveKmNote != null)
+                                  Text(_liveKmNote!, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 11.5, color: Colors.white.withOpacity(0.7))),
+                              ],
                               if (todaySummary != null) ...[
                                 const SizedBox(height: 4),
                                 Text(

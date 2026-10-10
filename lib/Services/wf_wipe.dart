@@ -40,6 +40,7 @@ import 'wf_live.dart';
 import 'wf_outbox.dart';
 import 'wf_saved_login.dart';
 import 'wf_tasks.dart';
+import 'wf_health_trigger.dart';
 
 import '../ui/app_ui.dart';
 import '../AppColors.dart';
@@ -115,6 +116,7 @@ class WfWipe {
 
       // 5. secure storage: the token and any saved sign-in secrets (the unsent-records stores stay)
       await WfAuth.clearAll();
+      await _quiet(() => WfHealthTrigger.clear());   // v10.12 (P3): next sign-in is a first sign-in (per user)
       WfVault.forget();   // v10.6 (audit 3): the media key is gone with the secure store (clearAll)
 
       // 6. SharedPreferences: everything except keepKeys (v10.5: a pending server sign-out is kept in
