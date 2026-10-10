@@ -296,15 +296,6 @@ class OvertimeClockOutService {
   // PRIVATE: HTTP GET → DAILY_OT_CAP in minutes (null on any failure)
   //
   // Param : dep_id  (SharedPreferences key: 'cached_dep_id')
-  //
-  // ORDS response:
-  //   {
-  //     "items": [{ "DAILY_OT_CAP": 2 }],
-  //     "hasMore": false,
-  //     "limit": 25, "offset": 0, "count": 1
-  //   }
-  //
-  // DAILY_OT_CAP = hours  →  minutes = DAILY_OT_CAP × 60
   // ══════════════════════════════════════════════════════════════════════════
 
   // SharedPreferences key — API response store karne ke liye (dep_id wise)

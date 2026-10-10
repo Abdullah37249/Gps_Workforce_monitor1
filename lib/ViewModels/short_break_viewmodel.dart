@@ -91,7 +91,6 @@ class ShortBreakViewModel extends GetxController {
     debugPrint('════════════════════════════════════════════════════════');
     debugPrint('🔑 [SB-VM] _loadUserData() — reading SharedPreferences');
 
-
     // ── emp_id: try every possible key ──────────────────────────────────────
     _empId = _firstNonEmpty(prefs, [
       'emp_id', 'userId', 'empId', 'user_id',
@@ -933,6 +932,4 @@ class ShortBreakViewModel extends GetxController {
     return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
   }
 
-  // ── Expose active break model for UI ──────────────────────────────────────
-  ShortBreakModel? get activeBreakModel => _activeBreak;
 }

@@ -1,3 +1,4 @@
+// ignore_for_file: avoid_print — a dev script run with `dart run`, its output is the point
 // v10.2 (D-100, MOBILE_API.md §21.2) — the point rules of LocationBulkTracker / DBHelper.insertPoint.
 // dart run test/point_seq_simulation.dart
 void check(String what, Object got, Object want) {

@@ -49,11 +49,6 @@ class DBHelper {
 
   static String? getCompanyCode() => _currentCompanyCode;
 
-  static void clearCompanyCode() {
-    _currentCompanyCode = null;
-    debugPrint('🏢 [DB] Company code cleared');
-  }
-
   // ── DB init ────────────────────────────────────────────────────────────────
 
   /// v9.3: close the open handle before the sign-out wipe deletes the file.
@@ -742,16 +737,6 @@ class DBHelper {
     );
   }
 
-  /// Raw insert — skips company_code injection (internal use only)
-  Future<int> insertRaw(String table, Map<String, dynamic> data) async {
-    final db = await database;
-    return await db.insert(
-      table,
-      data,
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
-
   // ── GET ALL ────────────────────────────────────────────────────────────────
   Future<List<Map<String, dynamic>>> getAll(String table) async {
     final db = await database;
@@ -830,23 +815,6 @@ class DBHelper {
       where: 'posted = ?',
       whereArgs: [0],
     );
-  }
-
-  // ── GET PROFILE ────────────────────────────────────────────────────────────
-  Future<String?> getProfile(String attendanceId) async {
-    final db = await database;
-    final rows = await db.query(
-      attendanceTable,
-      columns: ['profile'],
-      where: 'attendance_in_id = ?'
-          '${_currentCompanyCode != null ? " AND company_code = ?" : ""}',
-      whereArgs: _currentCompanyCode != null
-          ? [attendanceId, _currentCompanyCode]
-          : [attendanceId],
-      limit: 1,
-    );
-    if (rows.isEmpty) return null;
-    return rows.first['profile'] as String?;
   }
 
   // ── CLEANUP ────────────────────────────────────────────────────────────────
@@ -1058,27 +1026,6 @@ class DBHelper {
     );
   }
 
-  // ── DELETE (hard) ──────────────────────────────────────────────────────────
-  Future<int> deleteHard(String table, String idColumn, String id) async {
-    final db = await database;
-    return await db.delete(
-      table,
-      where: "$idColumn = ?",
-      whereArgs: [id],
-    );
-  }
-
-  // ── GET ALL FOR COMPANY (admin use) ───────────────────────────────────────
-  Future<List<Map<String, dynamic>>> getAllForCompany(
-      String table, String companyCode) async {
-    final db = await database;
-    return await db.query(
-      table,
-      where: 'company_code = ?',
-      whereArgs: [companyCode],
-    );
-  }
-
   // ── GET COMPANY CODE ASYNC ─────────────────────────────────────────────────
   static Future<String> getCompanyCodeAsync() async {
     if (_currentCompanyCode != null) {
@@ -1096,55 +1043,6 @@ class DBHelper {
   // ══════════════════════════════════════════════════════════════════════════
   // LOCATION TRACKING BULK OPERATIONS (v11)
   // ══════════════════════════════════════════════════════════════════════════
-
-  Future<int> insertLocationTrackingBulk(List<Map<String, dynamic>> records) async {
-    final db = await database;
-    int inserted = 0;
-
-    for (final record in records) {
-      try {
-        final data = Map<String, dynamic>.from(record);
-
-        if (_currentCompanyCode != null && data['company_code'] == null) {
-          data['company_code'] = _currentCompanyCode;
-        }
-
-        data.remove('id');
-
-        await db.insert(
-          locationTrackingTable,
-          data,
-          conflictAlgorithm: ConflictAlgorithm.ignore,
-        );
-        inserted++;
-      } catch (e) {
-        debugPrint('⚠️ [DB] Insert location tracking error: $e');
-      }
-    }
-
-    debugPrint('💾 [DB] Inserted $inserted location tracking records');
-    return inserted;
-  }
-
-  Future<List<Map<String, dynamic>>> getUnpostedLocationTracking({int limit = 500}) async {
-    final db = await database;
-
-    String whereClause = 'posted = ?';
-    List<dynamic> whereArgs = [0];
-
-    if (_currentCompanyCode != null) {
-      whereClause += ' AND company_code = ?';
-      whereArgs.add(_currentCompanyCode);
-    }
-
-    return await db.query(
-      locationTrackingTable,
-      where: whereClause,
-      whereArgs: whereArgs,
-      orderBy: 'created_at ASC',
-      limit: limit,
-    );
-  }
 
   // ── v10.2 (D-100, MOBILE_API §21.2): points saved first, sent in seq order, deleted after a 200 ──
 
@@ -1203,40 +1101,6 @@ class DBHelper {
     if (ids.isEmpty) return 0;
     final db = await database;
     return db.rawDelete('DELETE FROM $locationTrackingTable WHERE id IN (${ids.map((_) => '?').join(',')})', ids);
-  }
-
-  Future<int> markLocationTrackingAsPosted(List<int> ids) async {
-    if (ids.isEmpty) return 0;
-
-    final db = await database;
-    final placeholders = ids.map((_) => '?').join(',');
-
-    final result = await db.rawUpdate(
-      'UPDATE $locationTrackingTable SET posted = 1 WHERE id IN ($placeholders)',
-      ids,
-    );
-
-    debugPrint('✅ [DB] Marked $result location tracking records as posted');
-    return result;
-  }
-
-  Future<int> getUnpostedLocationTrackingCount() async {
-    final db = await database;
-
-    String whereClause = 'posted = ?';
-    List<dynamic> whereArgs = [0];
-
-    if (_currentCompanyCode != null) {
-      whereClause += ' AND company_code = ?';
-      whereArgs.add(_currentCompanyCode);
-    }
-
-    final result = await db.rawQuery(
-      'SELECT COUNT(*) as count FROM $locationTrackingTable WHERE $whereClause',
-      whereArgs,
-    );
-
-    return result.first['count'] as int? ?? 0;
   }
 
   // ══════════════════════════════════════════════════════════════════════════

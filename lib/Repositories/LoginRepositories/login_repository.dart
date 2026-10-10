@@ -16,7 +16,6 @@ import '../../constants.dart';
 
 import '../../Services/wf_wipe.dart';
 
-
 import '../../Services/background_tracker.dart';
 import '../../Services/wf_server.dart';
 
@@ -35,16 +34,9 @@ class LoginRepository extends GetxService {
   static const String prefCachedLeaveReports = 'cached_leave_reports';
   static const String currentAppVersion = "2.5";
 
-
   // ─────────────────────────────────────────────────────────────────────────
   // OFFLINE PREFETCH — Customers + Visits + Followups + Settings
   // ─────────────────────────────────────────────────────────────────────────
-
-
-
-
-
-
 
   // ── ✅ GPS Interval — persisted key, read by LocationBulkTracker on every tick ──
   static const String prefGpsIntervalSeconds = 'gps_post_interval_seconds';
@@ -147,8 +139,6 @@ class LoginRepository extends GetxService {
   // LEAVE REPORTS CACHE
   // ─────────────────────────────────────────────────────────────────────────
 
-
-
   // ─────────────────────────────────────────────────────────────────────────
   // DEVICE TOKEN — Single Device Login
   // ─────────────────────────────────────────────────────────────────────────
@@ -156,7 +146,6 @@ class LoginRepository extends GetxService {
   // ─────────────────────────────────────────────────────────────────────────
   // NIGHT / DAY SHIFT DETECTION HELPERS
   // ─────────────────────────────────────────────────────────────────────────
-
 
   Future<VersionCheckResult> isCompanyVersionValid(String companyCode) async {
     try {
@@ -217,7 +206,6 @@ class LoginRepository extends GetxService {
       return VersionCheckResult.error('Could not verify app version.');
     }
   }
-
 
   Future<LoginResult> getUserByCredentials(String userId, String password) async {
     try {
@@ -313,7 +301,6 @@ class LoginRepository extends GetxService {
     }
   }
 
-
   Future<void> fetchAndCacheLocations(String empId, String companyCode) async {
     try {
       final locationUrl = RemoteConfigService.getGeofenceUrl(empId, companyCode);
@@ -333,13 +320,6 @@ class LoginRepository extends GetxService {
       debugPrint('⚠️ [LOCATION CACHE] Failed: $e');
     }
   }
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // WAGER DETAIL
-  // ─────────────────────────────────────────────────────────────────────────
-  String wagerCacheKey(String empId, String companyCode) =>
-      '${prefCachedWagers}_${empId}_$companyCode';
-
 
   // ─────────────────────────────────────────────────────────────────────────
   // DAY-WISE SHIFT SCHEDULE
@@ -433,7 +413,6 @@ class LoginRepository extends GetxService {
       debugPrint('⚠️ [SHIFT SCHEDULE] Failed (offline?): $e');
     }
   }
-
 
   // ─────────────────────────────────────────────────────────────────────────
   // FULL EMPLOYEE DATA LIVE REFRESH
@@ -751,7 +730,6 @@ class LoginRepository extends GetxService {
       debugPrint('⚠️ [ADMIN LOGOUT] Auto clock-out exception: $e');
     }
   }
-
 
   static const String prefHandledLogoutTs = 'handled_logout_request_ts';
 

@@ -1490,17 +1490,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         }
       }
 
-      // Get.snackbar(
-      //   'Syncing Data',
-      //   hasPendingGpx
-      //       ? 'Syncing attendance & GPS data...'
-      //       : 'Syncing attendance data...',
-      //   snackPosition: SnackPosition.TOP,
-      //   backgroundColor: const Color(0xFF1C43A8),
-      //   colorText: Colors.white,
-      //   duration: const Duration(seconds: 3),
-      // );
-
       await attendanceViewModel.syncUnposted();
       await attendanceOutViewModel.syncUnposted();
 
@@ -1593,18 +1582,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
       debugPrint('✅ [AUTO-SYNC] Completed');
 
-      if (mounted) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          // Get.snackbar(
-          //   'Sync Complete',
-          //   'All data synchronized to server',
-          //   snackPosition: SnackPosition.BOTTOM,
-          //   backgroundColor: Colors.green,
-          //   colorText: Colors.white,
-          //   duration: const Duration(seconds: 2),
-          // );
-        });
-      }
     } catch (e) {
       debugPrint('❌ [AUTO-SYNC] Error: $e');
     } finally {
@@ -2322,15 +2299,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // ══════════════════════════════════════════════════════════════════════════
 
 
-// ══════════════════════════════════════════════════════════════════════════
-// INSTRUCTIONS:
-// 1. timer_card.dart mein line 24 ke baad yeh import add karo:
-//    import '../../Services/auto_time_check_service.dart';
-//
-// 2. Poora _handleClockIn method (line 2223 se 2526 tak) delete karke
-//    neeche wala complete method paste karo.
-// ══════════════════════════════════════════════════════════════════════════
-
   // ══════════════════════════════════════════════════════════════════════════
   // PRE-CLOCK-IN CHECKS — each step reuses the existing service / method.
   // Order = cheapest first. `mandatory:false` steps only warn.
@@ -2856,12 +2824,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       } else {
         debugPrint('✅  [CLOCK-IN] GPS fraud check CLEAN — no anomalies');
       }
-      // NOTE: To hard-block fraudulent clock-ins in the future, add here:
-      //   if (fraudResult.fraudLevel == 'FAKE_GPS') {
-      //     _closeLoading();
-      //     Get.snackbar('⚠️ GPS Fraud Detected', fraudResult.reason, ...);
-      //     return;
-      //   }
       debugPrint('');
 
       // ── 5. CLEAR FROZEN STATE ─────────────────────────────────────────────

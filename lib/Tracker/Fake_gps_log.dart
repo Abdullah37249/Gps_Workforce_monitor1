@@ -160,13 +160,6 @@ class FakeGpsLog {
     debugPrint('✅ [FakeGPS] Connectivity listener started');
   }
 
-  // ── Stop listener (call on logout / app dispose) ──────────────────────────
-  static void stopConnectivityListener() {
-    _connectivitySub?.cancel();
-    _connectivitySub = null;
-    debugPrint('🛑 [FakeGPS] Connectivity listener stopped');
-  }
-
   // ── Call this on EVERY GPS position update (real and fake) ───────────────
   //
   // IMPORTANT: You must call this for every position, not just suspicious ones.

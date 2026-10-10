@@ -32,8 +32,6 @@ class AppColors {
 
   // ── Status green (calm) ───────────────────────────────────────────────────
   static const Color greenDot    = Color(0xFF1F9D78); // live / on-duty dot
-  static Color get greenDotDk => isDark ? const Color(0xFF5FD39A) : const Color(0xFF11652F); // success text
-  static Color get greenDotLt => isDark ? const Color(0xFF133524) : const Color(0xFFDDF3E6); // success surface
 
   // ── Banner tokens ─────────────────────────────────────────────────────────
   static const Color bannerStart = Color(0xFF0B6B57); // clock-card gradient
@@ -63,13 +61,6 @@ class AppColors {
   /// Primary button — clock-card teal gradient
   static LinearGradient get primaryButtonGradient => LinearGradient(
     colors: [tealLight, bannerEnd],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  /// Success — calm deep green
-  static LinearGradient get successGradient => LinearGradient(
-    colors: [bannerStart, tealLight],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -115,22 +106,14 @@ class AppColors {
   // Back-compat aliases (so existing screens don't break)
   static Color get cyan => tealLight;
   static const Color cyanBright      = tealLighter;
-  static Color get cyanLight => tealSurface;
   static Color get cyanMid => tealTint;
   static Color get greenTeal => tealLight;
   static const Color greenTealDk     = tealMid;
-  static Color get greenTealLt => tealSurface;
   static const Color skyBlue         = tealLighter;
   static const Color skyBlueDk       = tealDark;
-  static Color get skyBlueLt => tealSurface;
   static Color get primary => tealLight;
   static const Color primaryDark     = tealDark;
   static const Color primaryMid      = tealMid;
-  static Color get iconBgCyan => iconBgTeal;
-  static Color get iconBgGreenTeal => iconBgGreen;
-  static Color get iconBgSky => iconBgDarkTeal;
-  static Color get iconBgNavy => iconBgNeutral;
-  static Color get iconBgBlue => iconBgNeutral;
 
   // ── Decoration helpers ─────────────────────────────────────────────────────
 
@@ -159,20 +142,7 @@ class AppColors {
     ),
   ];
 
-  /// Glow for success/clock-in buttons — green glow
-  static List<BoxShadow> get greenGlow => [
-    BoxShadow(
-      color: greenDot.withOpacity(0.25),
-      blurRadius: 22,
-      spreadRadius: -10,
-      offset: const Offset(0, 10),
-    ),
-  ];
-
-  // Back-compat aliases
-  static List<BoxShadow> get primaryGlow => cyanGlow;
   static const LinearGradient primaryGradient = headerGradient;
-  static LinearGradient get cyanSkyGradient => primaryButtonGradient;
 
   // ── ThemeData ─────────────────────────────────────────────────────────────
   static ThemeData get lightTheme => ThemeData(

@@ -108,7 +108,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
 
   // ── Notifications plugin ───────────────────────────────────────────────────
   late FlutterLocalNotificationsPlugin _notifPlugin;
-  int _notifIdBase = 9300;
+  final int _notifIdBase = 9300;
 
   // ── MethodChannel — same channel used by timer_card.dart ──────────────────
   static const _platform = MethodChannel('com.metaxperts.GPS_Workforce_Monitor/location_monitor');

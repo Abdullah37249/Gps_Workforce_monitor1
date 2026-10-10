@@ -147,7 +147,9 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('cached_locations', jsonEncode(rawItems));
       await prefs.setString('cached_locations_emp_id', _empId);
-    } catch (e) {}
+    } catch (e) {
+      debugPrint('⚠️ [LocationSession] cache save: $e');
+    }
   }
 
   Future<void> _loadFromCache() async {
@@ -193,7 +195,9 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
     for (final item in items) {
       try {
         parsed.add(LocationItem.fromJson(item as Map<String, dynamic>));
-      } catch (e) {}
+      } catch (e) {
+        debugPrint('⚠️ [LocationSession] bad location item skipped: $e');
+      }
     }
     return parsed;
   }

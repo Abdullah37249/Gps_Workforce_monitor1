@@ -104,42 +104,4 @@ class LoginModels {
     };
   }
 
-  // Helper methods
-  bool get isOvertimeAllowed {
-    final overtime = over_time?.toLowerCase().trim();
-    final allowed  = overtime != null &&
-        overtime.isNotEmpty &&
-        (overtime == 'yes' || overtime == 'y' || overtime == 'true');
-    debugPrint('🔍 [LOGIN MODELS] Checking overtime: "$overtime" -> $allowed');
-    return allowed;
-  }
-
-  String get effectiveShift {
-    final shiftValue = shift?.toLowerCase().trim();
-    if (shiftValue == 'night') {
-      debugPrint('🌙 [LOGIN MODELS] Shift detected: Night');
-      return 'Night';
-    }
-    debugPrint('☀️ [LOGIN MODELS] Shift detected: Day');
-    return 'Day';
-  }
-
-  DateTime? get parsedEndTime {
-    if (end_time == null || end_time!.isEmpty) {
-      debugPrint('⏰ [LOGIN MODELS] No end_time provided');
-      return null;
-    }
-    final now   = DateTime.now();
-    final parts = end_time!.split(':');
-    if (parts.length < 2) {
-      debugPrint('⚠️ [LOGIN MODELS] Invalid end_time format: $end_time');
-      return null;
-    }
-    final hour       = int.tryParse(parts[0]) ?? 0;
-    final minute     = int.tryParse(parts[1]) ?? 0;
-    final second     = parts.length > 2 ? (int.tryParse(parts[2]) ?? 0) : 0;
-    final parsedTime = DateTime(now.year, now.month, now.day, hour, minute, second);
-    debugPrint('⏰ [LOGIN MODELS] Parsed end_time: $parsedTime');
-    return parsedTime;
-  }
 }

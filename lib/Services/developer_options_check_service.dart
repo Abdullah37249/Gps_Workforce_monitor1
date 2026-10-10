@@ -12,8 +12,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'wf_outbox.dart';
 import 'wf_server.dart';
 
-import '../ui/app_ui.dart';
-import '../AppColors.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // RESULT MODEL  (unchanged)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -224,87 +222,6 @@ class DeveloperOptionsCheckService {
     } catch (e) {
       debugPrint('❌ [DEV OPTIONS] Queue save error: $e');
     }
-  }
-
-  // ────────────────────────────────────────────────────────────────────────
-  // showBlockingDialog()  (unchanged)
-  // ────────────────────────────────────────────────────────────────────────
-  static Future<void> showBlockingDialog(BuildContext context) async {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => Dialog(
-        backgroundColor: AppColors.cardBg,
-        surfaceTintColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 22),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
-          side: BorderSide(color: AppColors.divider),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              IconTile(icon: Icons.developer_mode_rounded, color: AppColors.error, background: AppColors.errorBg, size: 56),
-              const SizedBox(height: 12),
-              Text(
-                'Developer Options Enabled',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: AppColors.textPrimary),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Developer Options are currently ON.\nPlease turn them OFF to mark attendance.',
-                style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  color: AppColors.errorBg.withOpacity(0.6),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text(
-                  'Settings → System → Developer Options → Turn Off',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, height: 1.4, color: AppColors.error),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: AppButton(
-                      label: 'Close',
-                      kind: AppButtonKind.secondary,
-                      height: 48,
-                      onPressed: () => Navigator.of(ctx).pop(),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: AppButton(
-                      label: 'Open Settings',
-                      kind: AppButtonKind.danger,
-                      height: 48,
-                      onPressed: () {
-                        Navigator.of(ctx).pop();
-                        const MethodChannel(
-                          'com.metaxperts.GPS_Workforce_Monitor/location_monitor',   // v10.5 (audit 15)
-                        )
-                            .invokeMethod('openDeveloperSettings')
-                            .catchError((_) {});
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   // ─── Internal helpers (unchanged) ────────────────────────────────────────

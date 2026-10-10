@@ -332,7 +332,6 @@ class AttendanceViewModel extends GetxController {
 
   Future<void> syncUnposted() async => syncNow();
 
-
   void stopElapsedTimer() {
     _stopTimer();
     elapsedTime.value = '00:00:00';
@@ -706,16 +705,6 @@ class AttendanceViewModel extends GetxController {
     }
   }
 
-  // ─────────────────────────────────────────────────────────────────────────
-  // PUBLIC – CLOCK-IN STATE HELPERS
-  // ─────────────────────────────────────────────────────────────────────────
-  Future<String?> getCurrentAttendanceId() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyCurrentId) ??
-        prefs.getString(_keyAttendanceId) ??
-        prefs.getString('clockInAttendanceId');
-  }
-
   Future<void> clearClockInState() async {
     _stopTimer();
     isClockedIn.value = false;
@@ -736,7 +725,6 @@ class AttendanceViewModel extends GetxController {
 
     debugPrint('🔄 [VM] Clock-in state cleared');
   }
-
 
   // ─────────────────────────────────────────────────────────────────────────
   // PUBLIC – DUPLICATE CLEANUP
@@ -782,7 +770,6 @@ class AttendanceViewModel extends GetxController {
       debugPrint('❌ [VM] cleanDuplicateRecords error: $e');
     }
   }
-
 
   // ─────────────────────────────────────────────────────────────────────────
   // PRIVATE – BACKGROUND TASKS AFTER CLOCK-IN
@@ -1052,17 +1039,4 @@ class AttendanceViewModel extends GetxController {
     }
   }
 
-  Future<String> generateAttendanceId(String empId) async {
-    await _checkAndResetSerialCounter();
-    String attendanceId = _buildAttendanceId(empId: empId);
-
-    while (await _idExistsInDb(attendanceId)) {
-      _serialCounter++;
-      await _saveSerialCounter();
-      attendanceId = _buildAttendanceId(empId: empId);
-    }
-
-    debugPrint('🆔 [VM] Generated attendance ID: $attendanceId');
-    return attendanceId;
-  }
 }

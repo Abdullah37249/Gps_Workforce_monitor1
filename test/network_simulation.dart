@@ -1,3 +1,4 @@
+// ignore_for_file: avoid_print — a dev script run with `dart run`, its output is the point
 // v10.3 (D-101, MOBILE_API.md §22) — the network layer's rules, run on the app's own code
 // (lib/Services/wf_pacing.dart has no Flutter imports). dart run test/network_simulation.dart
 import 'dart:math' as math;

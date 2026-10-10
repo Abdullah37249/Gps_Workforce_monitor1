@@ -136,7 +136,6 @@ class FcmRefreshEvent {
 
   bool get endTimeChanged   => newEndTime.isNotEmpty && newEndTime != oldEndTime;
   bool get entryTimeChanged => newEntryTime.isNotEmpty && newEntryTime != oldEntryTime;
-  bool get shiftChanged     => endTimeChanged || entryTimeChanged;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

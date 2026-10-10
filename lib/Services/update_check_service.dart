@@ -14,7 +14,6 @@ class UpdateCheckService {
   /// v7: the store address from /config (app.storeUrl); the market:// link opens the
   /// Play Store app without the app contacting any other server.
   static String playStoreUrlOr([String? fromConfig]) => fromConfig ?? 'market://details?id=$_packageName';
-  static String get playStoreUrl => playStoreUrlOr();
 
   // ✅ Home screen yeh call karta hai
   /// v10.5: a newer build exists (reminder only, can be closed — never blocks clock-out).

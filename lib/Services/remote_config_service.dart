@@ -70,14 +70,9 @@ class RemoteConfigService {
     'enable_analytics': true,
   };
 
-
   // ============================================================
   // HELPER METHODS
   // ============================================================
-
-  static String _removeTrailingSlash(String url) {
-    return url.replaceAll(RegExp(r'/$'), '');
-  }
 
   // ============================================================
   // BASE URL GETTERS
@@ -90,10 +85,6 @@ class RemoteConfigService {
 
   // v8.1: the old next-phase base is gone — the app talks only to our server (WfServer, v10.7).
 
-  static String getLocationBulkUrl() {
-    return '${WfServer.mobile}/locations';
-  }
-
   // ============================================================
   // AUTH & COMPANY URLS
   // ============================================================
@@ -103,16 +94,6 @@ class RemoteConfigService {
   }
 
   static String getLoginApiUrl(String companyCode) {
-    return '${WfServer.mobile}/auth/sign-in';
-  }
-
-
-  static String getAttendanceVerifyUrl() {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    return '$baseUrl/attendanceverify/post/';
-  }
-
-  static String getSignInUrl() {
     return '${WfServer.mobile}/auth/sign-in';
   }
 
@@ -132,96 +113,21 @@ class RemoteConfigService {
     return '${WfServer.mobile}/attendance/clock-out';
   }
 
-  static String getAttendanceDataUrl(String userId) {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = (_defaults['attendance_data_endpoint'] as String);
-    return '$baseUrl$endpoint/get/$userId';
-  }
-
-  static String getAttendanceSerialUrl(String empId, String companyCode) {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = (_defaults['attendance_in_endpoint'] as String);
-    final serialEndpoint = endpoint.replaceFirst('/post/', '/get');
-    return '$baseUrl$serialEndpoint/$empId?company_code=$companyCode';
-  }
-
   // ============================================================
   // LOCATION URLS
   // ============================================================
-
-  static String getLocationUrl() {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = (_defaults['location_endpoint'] as String);
-    return '$baseUrl$endpoint';
-  }
-
-  static String getEmpLocationUrl() {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = (_defaults['emplocation_endpoint'] as String);
-    return '$baseUrl$endpoint';
-  }
 
   // ============================================================
   // LEAVE URLS
   // ============================================================
 
-  static String getLeaveUrl() {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = (_defaults['leave_endpoint'] as String);
-    return '$baseUrl$endpoint';
-  }
-
-  static String getLeavesGetUrl(String empId, String companyCode) {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = (_defaults['leaves_get_endpoint'] as String);
-    return '$baseUrl$endpoint?emp_id=$empId&company_code=$companyCode';
-  }
-
   // ============================================================
   // TASK URLS
   // ============================================================
 
-  static String getTaskUrl() {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = (_defaults['task_endpoint'] as String);
-    return '$baseUrl$endpoint';
-  }
-
-  static String getTaskGetUrl(String empId, String companyCode) {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = (_defaults['task_get_endpoint'] as String);
-    return '$baseUrl$endpoint?emp_id=$empId&company_code=$companyCode';
-  }
-
-  static String getTasksCreatedUrl(String assignedBy) {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = (_defaults['tasks_created_endpoint'] as String);
-    return '$baseUrl$endpoint?assigned_by=$assignedBy';
-  }
-
-  static String getTaskUpdateUrl() {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = (_defaults['task_update_endpoint'] as String);
-    return '$baseUrl$endpoint';
-  }
-
   // ============================================================
   // OTHER URLS
   // ============================================================
-
-  static String getBreakUrl() {
-    return '${WfServer.mobile}/events';
-  }
-
-  static String getSalarySlipUrl(String empId, String companyCode) {
-    final baseUrl = _removeTrailingSlash(getApiBaseUrl());
-    final endpoint = (_defaults['salary_slip_endpoint'] as String);
-    return '$baseUrl$endpoint?emp_id=$empId&company_code=$companyCode';
-  }
-
-  static String getGeofencePostUrl() {
-    return '${WfServer.mobile}/events';
-  }
 
   static String getFakeGpsUrl() {
     return '${WfServer.mobile}/events';
@@ -257,7 +163,6 @@ class RemoteConfigService {
     return '${WfServer.mobile}/files';
   }
 
-
   // ============================================================
   // OVERTIME URL
   // ============================================================
@@ -286,13 +191,9 @@ class RemoteConfigService {
     return _defaults['api_timeout_seconds'] as int;
   }
 
-
-
-
   // ============================================================
   // REFRESH METHOD
   // ============================================================
-
 
   // ============================================================
   // DEBUG METHOD - Get all config

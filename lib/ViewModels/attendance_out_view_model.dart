@@ -432,7 +432,7 @@ class AttendanceOutViewModel extends GetxController {
     await BatteryConsumptionService.clearClockInBattery();
 
     final String locationName = customLocationName ?? await _getLocationName();
-    final String? companyCode = DBHelper.getCompanyCode() ?? await DBHelper.getCompanyCodeAsync();
+    final String companyCode = DBHelper.getCompanyCode() ?? await DBHelper.getCompanyCodeAsync();
 
     // ── PHASE 1: durable row NOW (cached GPS, no image yet) ────────────────
     // Previously the SQLite insert was deferred behind Geolocator (≤7 s) +

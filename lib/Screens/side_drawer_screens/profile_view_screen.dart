@@ -68,7 +68,9 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
     try {
       await loadEmployeeData();
       if (emp_id.trim().isNotEmpty) return emp_id.trim();
-    } catch (e) {}
+    } catch (e) {
+      debugPrint('⚠️ [Profile] employee data: $e');
+    }
 
     final prefs = await SharedPreferences.getInstance();
     for (final key in _possibleIdKeys) {

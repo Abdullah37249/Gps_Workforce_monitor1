@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart' show Offset;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_evidence.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_timekeeper.dart';

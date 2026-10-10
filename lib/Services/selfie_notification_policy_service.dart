@@ -1165,7 +1165,7 @@ class SelfieNotificationPolicyService extends GetxService {
           );
         }
 
-        posted = await _postSelfieToApi(imageBytes, context);
+        posted = await _postSelfieToApi(imageBytes);
         debugPrint('📤 [$_TAG] POST result: $posted');
 
         // ── Dismiss uploading snackbar ────────────────────────────────────
@@ -1248,7 +1248,7 @@ class SelfieNotificationPolicyService extends GetxService {
   // (Original method — unchanged. Called only when online.)
   // ══════════════════════════════════════════════════════════════════════════
 
-  Future<bool> _postSelfieToApi(Uint8List imageBytes, BuildContext context) async {
+  Future<bool> _postSelfieToApi(Uint8List imageBytes) async {
     debugPrint('');
     debugPrint('══════════════════════════════════════════════════════');
     debugPrint('📤 [$_TAG] [SELFIE POST] ===== START =====');

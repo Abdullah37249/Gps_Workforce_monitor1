@@ -1,3 +1,4 @@
+// ignore_for_file: avoid_print — a dev script run with `dart run`, its output is the point
 // v9.4: the store encryption (copied from lib/Services/wf_outbox.dart) — dart run test/outbox_seal_simulation.dart
 import 'dart:convert';
 import 'dart:math';

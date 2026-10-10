@@ -105,6 +105,7 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
       final r = await WfCrm.checkIn(body, _photos);
       if (!mounted) return;
       final open = await WfCrm.openVisit();
+      if (!mounted) return;
       setState(() { _result = r.answer; _open = open; _photos.clear(); });
       showDone(context, r.queued ? 'Checked in on this phone — sent when you are online' : 'Checked in');
     } catch (e) {

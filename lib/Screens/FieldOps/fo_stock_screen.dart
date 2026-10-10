@@ -305,7 +305,7 @@ class _FoStockDocScreenState extends State<FoStockDocScreen> {
       bar = AppBottomBar(child: AppButton(label: 'Received', icon: Icons.inventory_rounded, loading: _busy,
           onPressed: () => _act(() async {
             final r = await WfFoStock.receive(widget.id);
-            if (r.queued && mounted) showDone(context, 'Saved on this phone — sent when you are online');
+            if (r.queued && context.mounted) showDone(context, 'Saved on this phone — sent when you are online');
           })));
     } else if (d != null && can['withdraw'] == true) {
       bar = AppBottomBar(child: AppButton(label: 'Withdraw return', icon: Icons.undo_rounded, kind: AppButtonKind.danger, loading: _busy,

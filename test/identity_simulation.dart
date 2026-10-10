@@ -1,3 +1,4 @@
+// ignore_for_file: avoid_print — a dev script run with `dart run`, its output is the point
 // v10.4 (MOBILE_API.md §23.1) — ID and phone formats, run on the app's own code
 // (lib/Services/wf_identity_rules.dart). dart run test/identity_simulation.dart (inside the app project)
 import 'package:GPS_Workforce_Monitor/Services/wf_identity_rules.dart';

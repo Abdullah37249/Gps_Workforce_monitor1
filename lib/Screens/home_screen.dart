@@ -36,7 +36,7 @@ import 'attendance_sync_dialog_screen.dart';
 import 'break_screen.dart';
 import 'HomeScreenComponents/navbar.dart';
 import 'HomeScreenComponents/sidebar_drawer.dart';
-import 'HomeScreenComponents/timer_card.dart' hide LocationViewModel;
+import 'HomeScreenComponents/timer_card.dart';
 import '../Services/wf_api.dart';
 import 'location_consent_dialog.dart';
 import '../Services/wf_auth_state.dart';
@@ -52,17 +52,10 @@ import 'HomeScreenComponents/app_usage_card.dart';
 // ── Responsive helper ────────────────────────────────────────────────────────
 extension Responsive on BuildContext {
   double get screenW => MediaQuery.of(this).size.width;
-  double get screenH => MediaQuery.of(this).size.height;
 
   double get sf => (screenW / 390).clamp(0.78, 1.25);
 
   double rs(double base) => (base * sf).clamp(base * 0.78, base * 1.25);
-
-  EdgeInsets get pagePadding => EdgeInsets.fromLTRB(rs(18), rs(12), rs(18), rs(20));
-
-  bool get isSmall  => screenW < 370;
-  bool get isMedium => screenW >= 370 && screenW < 410;
-  bool get isLarge  => screenW >= 410;
 }
 
 // ── App Setup Dialog (PUBLIC - accessible from main.dart) ──
@@ -1044,14 +1037,6 @@ void startShiftForegroundTask() {
   )).then((r) {
     if (r is ServiceRequestFailure) debugPrint('⚠️ [SHIFT SERVICE] not started: ${r.error}');
   });
-}
-
-Future<void> stopShiftForegroundTask() async {
-  try {
-    if (await FlutterForegroundTask.isRunningService) {
-      await FlutterForegroundTask.stopService();
-    }
-  } catch (_) {}
 }
 
 @pragma('vm:entry-point')

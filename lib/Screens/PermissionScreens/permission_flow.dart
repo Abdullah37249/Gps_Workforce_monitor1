@@ -2,7 +2,6 @@
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import '../../AppColors.dart';
 import 'camera_screen.dart';
 import 'location_screen.dart';
 import 'notification_screen.dart';
@@ -61,29 +60,6 @@ class _PermissionsFlowState extends State<PermissionsFlow> {
               CameraScreen(onNext: _nextPage),
               NotificationScreen(onNext: _nextPage),
             ],
-          ),
-          // ── Dot Indicator at bottom ─────────────────────────────
-          // Hidden: the route stepper in the header already shows the step.
-          if (false) Positioned(
-            bottom: 30,
-            left: 0,
-            right: 0,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(3, (index) {
-                return AnimatedContainer(
-                  duration: const Duration(milliseconds: 250),
-                  margin: const EdgeInsets.symmetric(horizontal: 6),
-                  width: _currentIndex == index ? 26 : 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(999),
-                    gradient: _currentIndex == index ? AppColors.primaryButtonGradient : null,
-                    color: _currentIndex == index ? null : AppColors.border,
-                  ),
-                );
-              }),
-            ),
           ),
         ],
       ),

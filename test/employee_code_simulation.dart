@@ -1,3 +1,4 @@
+// ignore_for_file: avoid_print — a dev script run with `dart run`, its output is the point
 // v9.6: the employee-code rules of EmployeeCodeFormatter (same string logic, without Flutter).
 String typed(String old, String now, String prefix) {
   var t = now.toUpperCase().replaceAll(' ', '');

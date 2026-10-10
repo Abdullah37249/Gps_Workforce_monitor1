@@ -61,9 +61,6 @@ class AttendanceSession {
     return RecordSync.synced;
   }
 
-  bool get isOnServer =>
-      status == RecordSync.synced || status == RecordSync.verified;
-
   /// Employee-facing status: only server-verified counts as "Synced";
   /// everything else (pending, failed, synced-but-not-verified) is "Pending".
   bool get isConfirmed => status == RecordSync.verified;
@@ -91,11 +88,6 @@ class SyncProgress {
     double? uploadKBps,
   }) : uploadKBps = uploadKBps ?? AttendanceRepository.uploadKBps;
   int get percent => total == 0 ? 100 : ((done * 100) / total).round();
-  String get speedLabel => uploadKBps <= 0
-      ? '—'
-      : uploadKBps >= 1024
-      ? '${(uploadKBps / 1024).toStringAsFixed(1)} MB/s'
-      : '${uploadKBps.toStringAsFixed(0)} KB/s';
 }
 
 class AttendanceSyncService {
@@ -106,7 +98,6 @@ class AttendanceSyncService {
   final AttendanceRepository _inRepo = AttendanceRepository();
   final AttendanceOutRepository _outRepo = AttendanceOutRepository();
   bool _running = false;
-  bool get isRunning => _running;
 
   static RecordSync _fromPosted(dynamic v, {dynamic verifiedAt}) {
     switch ((v as num?)?.toInt() ?? 0) {
@@ -523,14 +514,6 @@ class AttendanceSyncService {
     final prefs = await SharedPreferences.getInstance();
     final s = prefs.getString(_prefLastVerify);
     return s == null ? null : DateTime.tryParse(s);
-  }
-
-  /// Once per day, online only, silent. Re-queued rows are picked up by the
-  /// existing periodic sync timers.
-  Future<void> verifyIfDue() async {
-    final last = await lastVerifiedAt();
-    if (last != null && DateTime.now().difference(last).inHours < 24) return;
-    await verify();
   }
 
   /// One-line summary for snackbar / notification.

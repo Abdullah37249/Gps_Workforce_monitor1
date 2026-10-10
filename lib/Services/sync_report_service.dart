@@ -12,67 +12,17 @@ import 'wf_server.dart';
 // ═══════════════════════════════════════════════════════════════════════════════
 // SyncReportService
 //
-// Har sync ke baad (manual ya auto) Oracle API par ek report POST karta hai.
+// After every sync (manual or automatic) a SYNC_REPORT event is sent to our server.
 //
 // Usage:
 //   final snap = await SyncReportService.captureSnapshot();   // sync se PEHLE
 //   // ... apna sync karo ...
 //   unawaited(SyncReportService.postReport(syncType: 'Auto', beforeCounts: snap));
-//
-// Sir Afaq ke liye:
-//   POST  <baseUrl>gpssync/post/
-//   Table DDL neeche comments mein hai
 // ═══════════════════════════════════════════════════════════════════════════════
 
 class SyncReportService {
 
-  // ── ⚠️  Apna Oracle base URL yahan set karo ─────────────────────────────────
   // v7: the report goes to our server as a SYNC_REPORT event (no gpssync/post).
-
-  // ── Sir Afaq: Yeh endpoint banana hoga ─────────────────────────────────────
-  //
-  // POST /ords/gps_workforce/gpssync/post/
-  //
-  // Request JSON:
-  // {
-  //   "emp_id":          "EMP001",
-  //   "emp_name":        "John Doe",
-  //   "company_code":    "COMP001",
-  //   "sync_time":       "2025-01-15 14:30:00",
-  //   "sync_type":       "Manual",          -- "Manual" ya "Auto"
-  //   "total_synced":    47,
-  //   "clock_in":        2,
-  //   "clock_out":       3,
-  //   "location":        40,
-  //   "leave_count":     0,
-  //   "gps_track":       2,
-  //   "selfie":          0,
-  //   "fake_gps":        0,
-  //   "battery":         0,
-  //   "power_off":       0
-  // }
-  //
-  // Oracle Table:
-  // CREATE TABLE GPS_WORKFORCE.SYNC_REPORTS (
-  //   ID               NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  //   EMP_ID           VARCHAR2(100) NOT NULL,
-  //   EMP_NAME         VARCHAR2(200),
-  //   COMPANY_CODE     VARCHAR2(100) NOT NULL,
-  //   SYNC_TIME        VARCHAR2(30)  NOT NULL,
-  //   SYNC_TYPE        VARCHAR2(10)  NOT NULL,
-  //   TOTAL_SYNCED     NUMBER DEFAULT 0,
-  //   CLOCK_IN         NUMBER DEFAULT 0,
-  //   CLOCK_OUT        NUMBER DEFAULT 0,
-  //   LOCATION         NUMBER DEFAULT 0,
-  //   LEAVE_COUNT      NUMBER DEFAULT 0,
-  //   GPS_TRACK        NUMBER DEFAULT 0,
-  //   SELFIE           NUMBER DEFAULT 0,
-  //   FAKE_GPS         NUMBER DEFAULT 0,
-  //   BATTERY          NUMBER DEFAULT 0,
-  //   POWER_OFF        NUMBER DEFAULT 0,
-  //   CREATED_AT       TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-  // );
-  // ───────────────────────────────────────────────────────────────────────────
 
   /// Step 1 — Sync se PEHLE call karo.
   /// Local DB ke current unsynced counts ka snapshot return karta hai.

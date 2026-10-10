@@ -1,3 +1,4 @@
+// ignore_for_file: avoid_print — a dev script run with `dart run`, its output is the point
 // v9.5: the client-ref rule of WfApi.ref() and WfIds.attendancePart(), simulated for the two
 // employees of the production bug (EMP-0001 Afaq and EMP-0007 GPSTEST, METAX1, 1 Oct 2026).
 import 'package:uuid/uuid.dart';

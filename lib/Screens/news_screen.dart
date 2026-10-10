@@ -6,7 +6,6 @@
 // department, not expired). The old gpsnew/get on the Oracle server is gone.
 // Opening an item (AnnouncementScreen) marks it read on the server.
 // ═══════════════════════════════════════════════════════════════════════════
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Services/wf_api.dart';
 
@@ -46,21 +45,13 @@ class NewsItem {
         hasFile: j['hasFile'] == true,
       );
 
-  bool isVisibleToday() => true;   // the server sends only live ones
 }
 
 class NewsService {
-  /// Company → News from our server. `companyCode` is kept for the old callers; the
-  /// server knows the company from the sign-in token.
-  static Future<List<NewsItem>> fetchNews(String companyCode) => fetchKind('news');
 
   static Future<List<NewsItem>> fetchKind(String kind) async {
     final j = await WfSelf.announcements(kind: kind);
     return [for (final a in (j['items'] as List? ?? const [])) NewsItem.fromServer(Map<String, dynamic>.from(a as Map))];
   }
 
-  static Future<String?> getStoredCompanyCode() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('company_code') ?? prefs.getString('companyCode') ?? 'app';
-  }
 }

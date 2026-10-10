@@ -104,11 +104,6 @@ class LoginViewModel extends GetxController {
     }
   }
 
-  Future<void> refreshCompanyCode() async {
-    await _loadCurrentCompany();
-    debugPrint('🔄 Company code refreshed: ${currentCompanyCode.value}');
-  }
-
   // ── Password login ────────────────────────────────────────────────────────
 
   Future<bool> login(String employeeId, String password) async {

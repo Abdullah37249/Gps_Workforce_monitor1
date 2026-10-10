@@ -1,3 +1,4 @@
+// ignore_for_file: avoid_print — a dev script run with `dart run`, its output is the point
 // v10.0 / v10.1 (D-98, D-94) — the Field Operations rules the app shows before the server decides.
 // dart run test/field_ops_rules_simulation.dart
 import 'dart:math' as math;

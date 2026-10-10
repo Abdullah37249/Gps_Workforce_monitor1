@@ -1,10 +1,6 @@
-import 'dart:io';
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants.dart';
-import '../Services/wf_outbox.dart';
-import '../Services/wf_server.dart';
 
 // Table Names
 const String attendanceTableName = 'attendance';
@@ -41,26 +37,5 @@ Future<void> loadEmployeeData() async {
     debugPrint('📋 Employee Data Loaded: $emp_name ($emp_id) - $emp_job');
   } catch (e) {
     debugPrint('❌ Error loading employee data: $e');
-  }
-}
-
-// Network Check
-Future<bool> isNetworkAvailable() async {
-  if (WfOutbox.capturing) return true;   // v9.4: sign-out capture
-  try {
-    final result = await InternetAddress.lookup(WfServer.host);   // v9.4: our server only
-    return result.isNotEmpty && result[0].rawAddress.isNotEmpty;
-  } on SocketException catch (_) {
-    return false;
-  }
-}
-
-// Connectivity Check
-Future<bool> hasInternetConnection() async {
-  try {
-    final connectivityResult = await WfNet.check();
-    return connectivityResult.any((r) => r != ConnectivityResult.none);   // v10.5: a list
-  } catch (e) {
-    return false;
   }
 }

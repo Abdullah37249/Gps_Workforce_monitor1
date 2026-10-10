@@ -244,7 +244,6 @@ class _AppDrawerState extends State<AppDrawer>
   ];
 
   // ─────────────────────────────────────────────────────────────────────────
-  @override
   // Presentation-only grouping of the menu items (same items, same order inside a group).
   static const _groupOf = <String, String>{
     'Home': 'ME', 'Profile': 'ME', 'Attendance': 'ME', 'Salary Slip': 'ME',

@@ -678,6 +678,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
 
     // v7: the employee gives the visit's result (done / not done / rescheduled,
     // reason, notes, photos); it goes to our server with the completion.
+    if (!mounted) return;
     final result = await showVisitResultSheet(context, name);
     if (result == null) return;
 

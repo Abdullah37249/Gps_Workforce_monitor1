@@ -1,5 +1,6 @@
+// ignore_for_file: avoid_print — a dev script run with `dart run`, its output is the point
 // v9.1: run with  dart run test/schedule_filter_simulation.dart  (pure Dart; output in PDF §16)
-import '../lib/Screens/schedule_filter.dart';
+import 'package:GPS_Workforce_Monitor/Screens/schedule_filter.dart';
 
 void main() {
   final today = DateTime(2026, 10, 1, 11, 2);
