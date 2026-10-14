@@ -61,6 +61,7 @@ import 'wf_policy.dart';
 import 'wf_net_monitor.dart';
 import 'wf_health.dart';
 import 'wf_reliability.dart';
+import 'wf_event_chain.dart';
 
 class WfApi {
   /// v10.3 (D-101, §22.1): the server's apiUrl after sign-in (built-in address as fallback).
@@ -468,7 +469,9 @@ class WfApi {
       final m = <String, dynamic>{
         'clientRef': ref('${e['type']}|$seed'),
         'type': e['type'],
-        'at': utcIso(at),
+        // v10.12 (§9.7): with the chain on, `at` is sent as the server rebuilds it for the hash
+        // (UTC, exactly 3 millisecond digits)
+        'at': WfPolicy.reliabilityV1 ? WfEventChain.jsIso(utcIso(at)) : utcIso(at),
         'tz': z,
         'data': e['data'] ?? <String, dynamic>{},
       };
@@ -506,6 +509,12 @@ class WfApi {
         for (final x in env.entries) {
           if (!const {'clientRef', 'type', 'at', 'tz', 'data'}.contains(x.key)) m['${x.key}'] = x.value;
         }
+      }
+      // v10.12 (§9.7): every event is linked to the one before it on this install. Made once per
+      // clientRef and kept, so a re-send carries the same link.
+      if (WfPolicy.reliabilityV1) {
+        m['chain'] = await WfEventChain.linkFor(
+            clientRef: '${m['clientRef']}', type: '${m['type']}', atIso: '${m['at']}', data: m['data']);
       }
       list.add(m);
     }

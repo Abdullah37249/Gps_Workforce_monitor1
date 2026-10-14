@@ -37,7 +37,7 @@ void main() {
         fact('wifi_state', {'enabled': false, 'before': null}),
       ]) {
         final e = DeviceFactClassifier().feed(f).single;
-        expect(e.data['byEmployee'], isFalse);
+        expect(e.data.containsKey('byEmployee'), isFalse);   // §9.7: left out unless seen
         expect(e.data['summary'], 'Wi-Fi switched off');
       }
     });
@@ -56,11 +56,11 @@ void main() {
     });
     test('no signal before → "switched off"; unknown previous value → estimated', () {
       final e = DeviceFactClassifier().feed(fact('mobile_data', {'setting': 0, 'prevSetting': 1, 'before': {...usable, 'cellLevel': 0}})).single;
-      expect(e.data['byEmployee'], isFalse);
+      expect(e.data.containsKey('byEmployee'), isFalse);   // §9.7: left out unless seen
       expect(e.data['summary'], 'Mobile data switched off');
       final u = DeviceFactClassifier().feed(fact('mobile_data', {'setting': 0, 'prevSetting': null, 'before': usable})).single;
       expect(u.confidence, 'estimated');
-      expect(u.data['byEmployee'], isFalse);
+      expect(u.data.containsKey('byEmployee'), isFalse);
     });
     test('turned on / unreadable → nothing', () {
       expect(DeviceFactClassifier().feed(fact('mobile_data', {'setting': 1, 'prevSetting': 0})), isEmpty);
@@ -81,7 +81,9 @@ void main() {
     final c2 = DeviceFactClassifier.fromJson(jsonDecode(jsonEncode(c.toJson())) as Map);
     expect(c2.feed(fact('location_mode', {'enabled': true}, at: '2026-10-14T09:00:00.000Z')).single.type, 'LOCATION_SERVICES_OFF');
     c2.feed(fact('power_save', {'on': true}));
-    expect(c2.feed(fact('power_save', {'on': false})).single.type, 'POWER_SAVE');
+    final bm = c2.feed(fact('power_save', {'on': false})).single;
+    expect(bm.type, 'BATTERY_MODE');
+    expect(bm.data['mode'], 'power_save');
   });
 
   test('reboot closes open intervals at the boot (estimated) and records PHONE_REBOOT', () {
@@ -237,5 +239,29 @@ void main() {
   test('every type is listed for the contract', () {
     expect(kDeviceEventTypes.toSet().length, kDeviceEventTypes.length);
     expect(kDeviceEventTypes, containsAll(['WIFI_TURNED_OFF', 'MOBILE_DATA_TURNED_OFF', 'GPS_GAP', 'NO_SIGNAL']));
+  });
+
+  group('§9.7 data fields', () {
+    test('airplane / doze carry on:true; manual time carries fromMs / toMs; update carries toBuild', () {
+      final c = DeviceFactClassifier();
+      c.feed(fact('airplane', {'on': true}));
+      expect(c.feed(fact('airplane', {'on': false})).single.data['on'], isTrue);
+      c.feed(fact('device_idle', {'on': true}));
+      expect(c.feed(fact('device_idle', {'on': false})).single.data['on'], isTrue);
+      final t = DeviceFactClassifier().feed(fact('time_set', {'autoTime': false, 'shiftMs': 60000}, at: '2026-10-14T09:00:00.000Z')).single;
+      final to = DateTime.parse('2026-10-14T09:00:00.000Z').millisecondsSinceEpoch;
+      expect(t.data['toMs'], to);
+      expect(t.data['fromMs'], to - 60000);
+      final u = DeviceFactClassifier().feed(fact('process_start', {'versionCode': 31, 'prevVersionCode': 30}));
+      expect(u.firstWhere((e) => e.type == 'APP_UPDATED').data['toBuild'], 31);
+    });
+    test('NO_SIGNAL carries the position where it started', () {
+      final s = SignalTracker();
+      s.feed({'at': '2026-10-14T09:00:00.000Z', 'hasSim': true, 'cellLevel': 0, 'cellOutOfService': true, 'elapsedMs': 1000, 'lat': 31.5, 'lng': 74.3});
+      final e = s.feed({'at': '2026-10-14T09:05:00.000Z', 'hasSim': true, 'cellLevel': 3, 'cellOutOfService': false, 'elapsedMs': 301000})
+          .firstWhere((e) => e.type == 'NO_SIGNAL');
+      expect(e.data['lat'], 31.5);
+      expect(e.data['lng'], 74.3);
+    });
   });
 }

@@ -60,12 +60,18 @@ Map<String, dynamic> deviceEnvelope({required String clientRef, required DevEven
 const List<String> kDeviceEventTypes = [
   'WIFI_TURNED_OFF', 'MOBILE_DATA_TURNED_OFF', 'AIRPLANE_MODE', 'SIGNAL_WEAK', 'SIGNAL_UNSTABLE', 'NO_SIGNAL',
   'LOCATION_SERVICES_OFF', 'LOCATION_PERMISSION_CHANGED', 'GPS_GAP', 'MOCK_LOCATION', 'APP_KILLED',
-  'PHONE_REBOOT', 'APP_PROCESS_START', 'APP_UPDATED', 'POWER_SAVE', 'DOZE', 'BATTERY_OPTIMIZATION_CHANGED',
+  'PHONE_REBOOT', 'APP_PROCESS_START', 'APP_UPDATED', 'BATTERY_MODE', 'DOZE', 'BATTERY_OPTIMIZATION_CHANGED',
   'TIME_CHANGED_MANUALLY', 'TIME_CHANGED', 'TIMEZONE_CHANGED', 'AUTO_TIME_TOGGLED',
 ];
 
 bool? _b(dynamic v) => v is bool ? v : null;
 int? _i(dynamic v) => v is num ? v.toInt() : null;
+/// §9.7 TIME_CHANGED_MANUALLY: the phone clock before / after the change (epoch ms).
+Map<String, dynamic> _fromTo(dynamic at, int? shiftMs) {
+  final to = _t(at)?.millisecondsSinceEpoch;
+  if (to == null || shiftMs == null) return const {};
+  return {'fromMs': to - shiftMs, 'toMs': to};
+}
 DateTime? _t(dynamic v) => v == null ? null : DateTime.tryParse('$v')?.toUtc();
 
 // ── 1. native facts → events ─────────────────────────────────────────────────
@@ -124,7 +130,7 @@ class DeviceFactClassifier {
             'wifiWasValidated': wasWifi ? _b(before['validated']) : null,
             'rssiBefore': wasWifi ? _i(before['wifiRssi']) : null,
             'screenOn': interactive,
-            'byEmployee': byEmployee,
+            if (byEmployee) 'byEmployee': true,   // §9.7: only when the phone saw the switch
             'summary': byEmployee ? 'Wi-Fi turned off by the employee' : 'Wi-Fi switched off',
           }),
         ];
@@ -141,22 +147,22 @@ class DeviceFactClassifier {
             'settingBefore': prev, 'settingNow': now, 'dataEnabledApi': _b(f['dataEnabled']),
             'simReady': _b(before['hasSim']), 'signalLevelBefore': level,
             'inServiceBefore': before['cellOutOfService'] == null ? null : before['cellOutOfService'] != true,
-            'screenOn': interactive, 'byEmployee': byEmployee,
+            'screenOn': interactive, if (byEmployee) 'byEmployee': true,
             'summary': byEmployee ? 'Mobile data turned off by the employee' : 'Mobile data switched off',
           }, confidence: prev == null ? 'estimated' : 'verified'),
         ];
       case 'airplane':
         final on = _b(f['on']) ?? false;
-        return _interval(f, 'airplane', 'AIRPLANE_MODE', on, {'screenOn': interactive, 'summary': 'Airplane mode was on'});
+        return _interval(f, 'airplane', 'AIRPLANE_MODE', on, {'on': true, 'screenOn': interactive, 'summary': 'Airplane mode was on'});
       case 'location_mode':
         final en = _b(f['enabled']), gps = _b(f['gps']), net = _b(f['network']);
         final off = en == false || (en == null && gps == false && net == false);
         return _interval(f, 'location', 'LOCATION_SERVICES_OFF', off,
             {'gpsProvider': gps, 'networkProvider': net, 'summary': 'Location services were off'});
       case 'power_save':
-        return _interval(f, 'power_save', 'POWER_SAVE', _b(f['on']) ?? false, {'summary': 'Battery saver was on'});
+        return _interval(f, 'power_save', 'BATTERY_MODE', _b(f['on']) ?? false, {'mode': 'power_save', 'summary': 'Battery saver was on'});
       case 'device_idle':
-        return _interval(f, 'doze', 'DOZE', _b(f['on']) ?? false, {'summary': 'Phone was in Doze (deep idle)'});
+        return _interval(f, 'doze', 'DOZE', _b(f['on']) ?? false, {'on': true, 'summary': 'Phone was in Doze (deep idle)'});
       case 'battery_opt':
         final ex = _b(f['exempt']);
         return [
@@ -192,7 +198,7 @@ class DeviceFactClassifier {
         if (shift != null && shift.abs() < 1000) return const [];
         return [
           auto == false
-              ? _point(f, 'TIME_CHANGED_MANUALLY', {'autoTime': false, 'shiftMs': shift, 'summary': 'Clock set by hand (automatic time off)'})
+              ? _point(f, 'TIME_CHANGED_MANUALLY', {'autoTime': false, 'shiftMs': shift, ..._fromTo(f['at'], shift), 'summary': 'Clock set by hand (automatic time off)'})
               : _point(f, 'TIME_CHANGED', {'autoTime': null, 'shiftMs': shift, 'manual': null, 'summary': 'Clock changed (cause unknown)'},
                   confidence: 'unverified'),
         ];
@@ -220,7 +226,7 @@ class DeviceFactClassifier {
         }
         final vc = _i(f['versionCode']), pvc = _i(f['prevVersionCode']);
         if (vc != null && pvc != null && vc != pvc) {
-          out.add(_point(f, 'APP_UPDATED', {'fromVersionCode': pvc, 'toVersionCode': vc, 'versionName': f['versionName']},
+          out.add(_point(f, 'APP_UPDATED', {'fromVersionCode': pvc, 'toVersionCode': vc, 'toBuild': vc, 'versionName': f['versionName']},
               at: '${f['lastUpdateAt'] ?? f['at']}'));
         }
         return out;
@@ -270,6 +276,8 @@ class SignalTracker {
   Map<String, dynamic> _open(Map f) => {
         'at': f['at'], 'bootId': f['bootId'], 'elapsedMs': f['elapsedMs'],
         'outOfServiceKnown': f['cellOutOfService'] != null, 'samples': <Map<String, dynamic>>[],
+        if (f['lat'] is num && f['lng'] is num) 'lat': f['lat'],
+        if (f['lat'] is num && f['lng'] is num) 'lng': f['lng'],
       };
 
   void _sample(Map<String, dynamic>? o, Map f) {
@@ -289,6 +297,8 @@ class SignalTracker {
           if (o['changes'] != null) 'levelChanges': o['changes'],
           if (type == 'NO_SIGNAL') 'basis': o['outOfServiceKnown'] == true ? 'service_state' : 'signal_level_0',
           if (o['dataEnabled'] != null) 'mobileDataEnabled': o['dataEnabled'],
+          if (type == 'NO_SIGNAL' && o['lat'] is num) 'lat': o['lat'],
+          if (type == 'NO_SIGNAL' && o['lng'] is num) 'lng': o['lng'],
         },
       );
 
@@ -507,7 +517,9 @@ class WfDeviceEvents {
           final prefs = await SharedPreferences.getInstance();
           final st = _state(prefs);
           final t = SignalTracker.fromJson(st['signal'] as Map? ?? const {});
-          final ev = t.feed(f);
+          // the last accepted point's position: where a NO_SIGNAL started (§9.7 no-signal map)
+          final pos = st['lastPos'];
+          final ev = t.feed(pos is Map ? {...f, 'lat': pos['lat'], 'lng': pos['lng']} : f);
           st['signal'] = t.toJson();
           await prefs.setString(kState, jsonEncode(st));
           await _enqueue(prefs, ev);
@@ -529,13 +541,20 @@ class WfDeviceEvents {
         try {
           final prefs = await SharedPreferences.getInstance();
           final l = prefs.getStringList(kPoints) ?? <String>[];
+          Map<String, dynamic>? lastPos;
           for (final r in rows) {
             final seq = _i(r['seq']) ?? _i(r['id']);
             if (seq == null) continue;
             final at = WfPointRules.pointTime(r);
+            final lat = double.tryParse('${r['lat_in'] ?? ''}'), lng = double.tryParse('${r['lng_in'] ?? ''}');
+            if (lat != null && lng != null && !(lat == 0 && lng == 0)) lastPos = {'lat': lat, 'lng': lng};
             l.add(jsonEncode({'seq': seq, 'at': at.toIso8601String(), 'session': r['session_id'], 'mock': _i(r['is_mock']) ?? 0}));
           }
           await prefs.setStringList(kPoints, l.length > maxPoints ? l.sublist(l.length - maxPoints) : l);
+          if (lastPos != null) {
+            final st = _state(prefs)..['lastPos'] = lastPos;
+            await prefs.setString(kState, jsonEncode(st));
+          }
         } catch (_) {}
       });
 

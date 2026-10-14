@@ -443,7 +443,7 @@ class LocationBulkTracker {
         if (setAside > 0) continue;   // fetch the batch again without them
         final http.Response response = await WfApi.postLocations(rows).timeout(const Duration(seconds: 45));
         if (response.statusCode == 200) {
-          unawaited(WfDeviceEvents.notePoints(rows));   // v10.12 (P1 device events): GPS gap ledger (seq + time only)
+          unawaited(WfDeviceEvents.notePoints(rows));   // v10.12 (P1 device events): GPS gap ledger (seq + time; last position for NO_SIGNAL)
           await _dbHelper.deletePoints([for (final r in rows) r['id'] as int]);
           totalSynced += rows.length;
           _failures = 0;
