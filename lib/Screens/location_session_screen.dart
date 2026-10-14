@@ -3,6 +3,7 @@ import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart' as geo;
 import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -13,6 +14,14 @@ import '../Services/remote_config_service.dart';
 // ══════════════════════════════════════════════════════════════════════════════
 // MODEL
 // ══════════════════════════════════════════════════════════════════════════════
+
+/// Run 2 (F10): pure — "You are here" inside a circle site, otherwise "1.2 km away" / "350 m away".
+bool siteDistanceInside(double metres, double radius, {bool polygon = false}) => !polygon && metres <= radius;
+
+String siteDistanceLabel(double metres, double radius, {bool polygon = false}) {
+  if (siteDistanceInside(metres, radius, polygon: polygon)) return 'You are here';
+  return metres >= 1000 ? '${(metres / 1000).toStringAsFixed(1)} km away' : '${metres.round()} m away';
+}
 
 class LocationItem {
   final String  locationId;   // v10.5: the server's location id (a uuid; int.tryParse gave 0)
@@ -77,6 +86,21 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
   bool               _isLoading  = true;
   String?            _error;
   List<LocationItem> _locations  = [];
+  geo.Position? _here;   // run 2 (F10): to show how far each site is
+
+  Future<void> _readHere() async {
+    try {
+      final last = await geo.Geolocator.getLastKnownPosition();
+      if (last != null && mounted) setState(() => _here = last);
+      final now = await geo.Geolocator.getCurrentPosition().timeout(const Duration(seconds: 8));
+      if (mounted) setState(() => _here = now);
+    } catch (_) {}
+  }
+
+  /// Metres from the phone to [item]'s centre, or null when the phone's position is unknown.
+  double? _distanceTo(LocationItem item) => _here == null
+      ? null
+      : geo.Geolocator.distanceBetween(_here!.latitude, _here!.longitude, item.lat, item.lng);
   bool               _isOffline  = false;
 
   String _empId       = '';
@@ -98,6 +122,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
     _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
     _fadeCtrl.forward();
     _loadPrefsAndFetch();
+    _readHere();
   }
 
   @override
@@ -341,13 +366,15 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
   Widget _buildLocationList() {
     return Obx(() {
       final query = _searchQuery.value.toLowerCase().trim();
-      final filteredLocations = query.isEmpty
-          ? _locations
+      final filteredLocations = (query.isEmpty
+          ? [..._locations]
           : _locations.where((item) {
         final nameMatch = item.locationName.toLowerCase().contains(query);
         final addressMatch = item.locationAddress.toLowerCase().contains(query);
         return nameMatch || addressMatch;
-      }).toList();
+      }).toList())
+        // run 2 (F10): nearest first when the phone's position is known
+        ..sort((a, b) => (_distanceTo(a) ?? double.maxFinite).compareTo(_distanceTo(b) ?? double.maxFinite));
 
       return Column(
         children: [
@@ -510,6 +537,16 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
                       // Run 1 (A7): raw coordinates and the "circle"/"polygon"
                       // shape name meant nothing to staff; only the size of
                       // the allowed area is shown.
+                      // Run 2 (F10): how far the phone is — the radius alone did not tell staff
+                      // which site they were at
+                      if (_distanceTo(item) != null)
+                        _InfoPill(
+                          icon: Icons.near_me_rounded,
+                          label: siteDistanceLabel(_distanceTo(item)!, item.radius, polygon: item.shapeType == 'polygon'),
+                          color: siteDistanceInside(_distanceTo(item)!, item.radius, polygon: item.shapeType == 'polygon')
+                              ? AppColors.greenTeal
+                              : AppColors.textSecondary,
+                        ),
                       _InfoPill(
                         icon: Icons.radar_rounded,
                         label: item.shapeType == 'polygon'

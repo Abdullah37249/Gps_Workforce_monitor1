@@ -92,7 +92,7 @@ class ShortBreakViewModel extends GetxController {
   @override
   void onInit() {
     super.onInit();
-    _loadUserData();
+    _loadUserData().then((_) => _loadTodayBreaks());
   }
 
   @override
@@ -529,6 +529,7 @@ class ShortBreakViewModel extends GetxController {
     // ── Update used count & persist ────────────────────────────────────────
     _activeBreak!.usedCount++;
     await _persistUsedCounts();
+    await _noteTodayBreak(_elapsedSeconds);
     breakPolicies.refresh();
 
     // ── Reset state ────────────────────────────────────────────────────────
@@ -566,6 +567,7 @@ class ShortBreakViewModel extends GetxController {
     if (_activeBreak != null) {
       _activeBreak!.usedCount++;
       await _persistUsedCounts();
+      await _noteTodayBreak(_elapsedSeconds);
       breakPolicies.refresh();
     }
     isOnShortBreak.value  = false;
@@ -791,6 +793,7 @@ class ShortBreakViewModel extends GetxController {
     if (_activeBreak != null) {
       _activeBreak!.usedCount++;
       await _persistUsedCounts();
+      await _noteTodayBreak(_breakStartTime == null ? _elapsedSeconds : DateTime.now().difference(_breakStartTime!).inSeconds);
       breakPolicies.refresh();
     }
     isOnShortBreak.value  = false;
@@ -1027,6 +1030,29 @@ class ShortBreakViewModel extends GetxController {
       debugPrint('⚠️ [SB-VM] Selfie capture error: $e');
       return null;
     }
+  }
+
+  // ── Run 2 (F45): today's short breaks for the Breaks summary card ─────────
+  final RxInt todayShortCount = 0.obs;
+  final RxInt todayShortSeconds = 0.obs;
+
+  String _todayKey() => 'sb_today_${_empId}_${_today()}';
+
+  Future<void> _loadTodayBreaks() async {
+    try {
+      final m = jsonDecode((await SharedPreferences.getInstance()).getString(_todayKey()) ?? '{}') as Map;
+      todayShortCount.value = (m['count'] as num?)?.toInt() ?? 0;
+      todayShortSeconds.value = (m['seconds'] as num?)?.toInt() ?? 0;
+    } catch (_) {}
+  }
+
+  Future<void> _noteTodayBreak(int seconds) async {
+    todayShortCount.value += 1;
+    todayShortSeconds.value += seconds < 0 ? 0 : seconds;
+    try {
+      await (await SharedPreferences.getInstance())
+          .setString(_todayKey(), jsonEncode({'count': todayShortCount.value, 'seconds': todayShortSeconds.value}));
+    } catch (_) {}
   }
 
   Future<void> _persistUsedCounts() async {

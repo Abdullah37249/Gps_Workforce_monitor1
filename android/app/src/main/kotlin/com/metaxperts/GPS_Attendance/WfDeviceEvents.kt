@@ -181,10 +181,18 @@ object WfDeviceEvents {
             }
             PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
                 val on = try { (app.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode } catch (_: Exception) { return }
+                // run 2 (F43): Android repeats this broadcast (12× "on" in 80 s on a Pixel) — record changes only
+                val p = prefs()
+                if (p.contains("last_power_save") && p.getBoolean("last_power_save", !on) == on) return
+                p.edit().putBoolean("last_power_save", on).apply()
                 record("power_save") { put("on", on) }
             }
             PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
                 val on = try { (app.getSystemService(Context.POWER_SERVICE) as PowerManager).isDeviceIdleMode } catch (_: Exception) { return }
+                // run 2 (F43): Android repeats this broadcast (12× "on" in 80 s on a Pixel) — record changes only
+                val p = prefs()
+                if (p.contains("last_device_idle") && p.getBoolean("last_device_idle", !on) == on) return
+                p.edit().putBoolean("last_device_idle", on).apply()
                 record("device_idle") { put("on", on) }
             }
             Intent.ACTION_TIME_CHANGED -> {

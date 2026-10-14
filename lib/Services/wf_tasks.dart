@@ -20,6 +20,7 @@ import 'dart:typed_data';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
 import 'wf_auth.dart';
@@ -84,7 +85,36 @@ class WfTasks {
     throw WfApiError(r.statusCode, code, msg);
   }
 
-  static Future<Map<String, dynamic>> _get(String path) async => _json(await WfApi.get(path));
+  /// Run 2 (F36): every task read keeps its last answer; offline (no internet / server not
+  /// reachable) the saved copy is shown with '_cached': true instead of "Could not load".
+  /// Searches are not kept.
+  static Future<Map<String, dynamic>> _get(String path) async {
+    final keep = !path.startsWith('/tasks/search');
+    final key = 'wf_tasks_cache_$path';
+    try {
+      final j = _json(await WfApi.get(path));
+      if (keep) {
+        try { await (await SharedPreferences.getInstance()).setString(key, jsonEncode(j)); } catch (_) {}
+      }
+      return j;
+    } on SocketException {
+      return await _saved(key) ?? (throw const SocketException('offline'));
+    } on TimeoutException {
+      return await _saved(key) ?? (throw const SocketException('offline'));
+    } on http.ClientException {
+      return await _saved(key) ?? (throw const SocketException('offline'));
+    }
+  }
+
+  static Future<Map<String, dynamic>?> _saved(String key) async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(key);
+      if (raw == null) return null;
+      return {...Map<String, dynamic>.from(jsonDecode(raw) as Map), '_cached': true};
+    } catch (_) {
+      return null;
+    }
+  }
   static Future<Map<String, dynamic>> _post(String path, [Object? body]) async => _json(await WfApi.post(path, body ?? {}));
   static Future<Map<String, dynamic>> _put(String path, [Object? body]) async => _json(await WfApi.put(path, body ?? {}));
 

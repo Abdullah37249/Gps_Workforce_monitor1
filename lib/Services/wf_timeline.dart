@@ -122,7 +122,7 @@ class WfTimeline {
       if (r.statusCode >= 200 && r.statusCode < 300) return const NoteResult.ok();
       return NoteResult.fail(refusedText(r.statusCode, WfApi.errorCode(r)));
     } catch (_) {
-      return const NoteResult.fail('No internet. Your explanation was not sent; please try again when online.');
+      return const NoteResult.fail('Can\'t reach Work-Force right now. Your explanation was not sent; please try again.');
     }
   }
 }

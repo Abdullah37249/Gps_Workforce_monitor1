@@ -22,6 +22,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_status.dart';
 import 'wf_device_events.dart';
 import 'wf_evidence.dart';
 import 'wf_refused.dart';
@@ -86,6 +87,7 @@ class WfBreaks {
     await _enqueue({'type': 'BREAK_START', 'at': now.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
       ..._fixOf(pos), 'seed': 'break|$seed|start', 'data': {'breakType': type, 'name': name, ...await _evidence()}});
     unawaited(syncQueue());
+    unawaited(WfStatus.refresh());   // run 2 (F27): the notice says "On break"
     return true;
   }
 
@@ -109,6 +111,7 @@ class WfBreaks {
     await _enqueue({'type': 'BREAK_END', 'at': t.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
       ..._fixOf(pos), 'seed': 'break|${cur['seed']}|end', 'data': {'breakType': cur['type'], ...await _evidence()}, 'selfie': selfiePath});
     unawaited(syncQueue());
+    unawaited(WfStatus.refresh());   // run 2 (F27)
   }
 
   /// App start / resume: a break past its planned end is ended at that time.

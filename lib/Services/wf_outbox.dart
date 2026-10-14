@@ -165,6 +165,27 @@ class WfOutbox {
     }
   }
 
+  static DateTime? _lastAuto;
+  static bool _autoRunning = false;
+
+  /// Run 2 (F48): called after every successful heartbeat. A queued clock-in / clock-out (or any
+  /// other waiting record) is sent as soon as the server answers again — before, the clock-out
+  /// made offline waited until "Sync now" while points went at once. At most every 2 minutes.
+  static Future<void> syncIfPending() async {
+    if (_autoRunning) return;
+    final now = DateTime.now();
+    if (_lastAuto != null && now.difference(_lastAuto!) < const Duration(minutes: 2)) return;
+    _autoRunning = true;
+    try {
+      if (total(await pendingCounts()) == 0) return;
+      _lastAuto = now;
+      await syncAll();
+    } catch (_) {
+    } finally {
+      _autoRunning = false;
+    }
+  }
+
   static Future<void> syncAll() async {
     await _run('clock-in', () => AttendanceRepository().syncUnposted());
     await _run('clock-out', () async => AttendanceOutRepository().syncUnposted());

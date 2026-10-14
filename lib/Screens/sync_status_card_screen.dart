@@ -3,6 +3,7 @@
 // // import 'package:flutter/material.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
 import '../AppColors.dart';
+import '../Services/wf_net_state.dart';
 
 
 // lib/Widgets/sync_status_card_screen.dart
@@ -280,7 +281,9 @@ class _SyncStatusCardState extends State<SyncStatusCard>
       final int refused = c.refusedCount.value;
       final bool allGood = pending == 0 && failed == 0 && otherWaiting == 0 && refused == 0;
 
-      final Color ringColor = failed > 0 ? _errTxt : (pct == 100 ? _onlineTxt : _primary);
+      // Run 2 (F37): green only when nothing at all waits (it showed a green 100 % next to
+      // "17 other items waiting")
+      final Color ringColor = failed > 0 ? _errTxt : (pct == 100 && allGood ? _onlineTxt : _primary);
       return Container(
         decoration: BoxDecoration(
           color: _cardBg,
@@ -426,7 +429,20 @@ class _SyncStatusCardState extends State<SyncStatusCard>
     });
   }
 
-  Widget _connPill(bool online, bool syncing) {
+  Widget _connPill(bool phoneOnline, bool syncing) {
+    // Run 2 (F29): "Online" showed next to "Work-Force not reachable" — the pill follows the
+    // server too, not only the phone's connection.
+    return ValueListenableBuilder<WfNetView>(
+      valueListenable: WfNetMonitor.view,
+      builder: (_, v, __) {
+        final serverDown = v.state.kind == NetKind.serverUnreachable;
+        final online = phoneOnline && !serverDown;
+        return _connPillFor(online, syncing, serverDown ? 'Server not reachable' : null);
+      },
+    );
+  }
+
+  Widget _connPillFor(bool online, bool syncing, String? offlineText) {
     return AnimatedBuilder(
       animation: _pulse,
       builder: (_, __) => Container(
@@ -448,7 +464,7 @@ class _SyncStatusCardState extends State<SyncStatusCard>
             ),
             const SizedBox(width: 6),
             Text(
-              syncing ? 'Syncing' : (online ? 'Online' : netOfflineLabel()),
+              syncing ? 'Syncing' : (online ? 'Online' : (offlineText ?? netOfflineLabel())),
               style: TextStyle(
                 fontSize: 11, fontWeight: FontWeight.w700,
                 color: online ? _onlineTxt : _offlineTxt,

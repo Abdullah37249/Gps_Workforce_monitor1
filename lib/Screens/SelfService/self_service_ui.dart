@@ -81,7 +81,7 @@ String niceMonth(dynamic ym) {
 /// A readable message for any failure (offline, refused, …).
 String errorText(Object e) {
   if (e is WfApiError) return e.message;
-  if (e is SocketException) return 'No internet connection. Please try again when you are online.';
+  if (e is SocketException) return 'Can\'t reach the server. Check your internet and try again.';   // run 2 (F23): also when only the server is down
   return 'Something went wrong. Please try again.';
 }
 

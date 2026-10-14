@@ -29,13 +29,24 @@ class DeviceInfoService {
   static const MethodChannel _storageChannel = MethodChannel('metaxperts/storage_info');
 
   static String? _androidIdCache;
+  static const String _kAndroidId = 'wf_android_id';
 
   /// The Android ID of this phone (null when it cannot be read).
   static Future<String?> androidId() async {
     if (_androidIdCache != null) return _androidIdCache;
+    // Run 2 (F39): the channel lives on the screen's engine only; the background engine got
+    // MissingPluginException every time. The id is kept in prefs once read and used from there.
+    SharedPreferences? prefs;
+    try { prefs = await SharedPreferences.getInstance(); } catch (_) {}
     try {
       final id = await _storageChannel.invokeMethod<String>('getAndroidId').timeout(const Duration(seconds: 3));
-      if (id != null && id.trim().length >= 4) _androidIdCache = id.trim();
+      if (id != null && id.trim().length >= 4) {
+        _androidIdCache = id.trim();
+        await prefs?.setString(_kAndroidId, _androidIdCache!);
+      }
+    } on MissingPluginException {
+      final saved = prefs?.getString(_kAndroidId);
+      if (saved != null && saved.isNotEmpty) _androidIdCache = saved;
     } catch (e) {
       debugPrint('[DeviceInfo] Android ID not available: $e');
     }

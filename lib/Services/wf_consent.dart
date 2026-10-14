@@ -11,7 +11,9 @@
 //     "made before consent"; the window is also kept in `wf_consent_purge` so the native queue,
 //     sent later, skips events from it.
 //   • Records made under an EARLIER consent (before a new notice version) are kept and sent: the
-//     server only checks consent at send time, and those queues hold them on 409.
+//     server only checks consent at send time, and those queues hold them on 409. Run 2 (F7): a
+//     new version for an employee who accepted before does not stop recording and opens no
+//     purge window (`wf_consent_reconsent`); only a first consent does.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 
@@ -32,7 +34,13 @@ class WfConsent {
 
   /// True when recording is allowed (no consent is outstanding). An unknown state counts as
   /// allowed so an install from before this rule keeps tracking; sign-in sets the flag.
-  static bool allowed(SharedPreferences prefs) => !(prefs.getBool(kRequired) ?? false);
+  static bool allowed(SharedPreferences prefs) =>
+      !(prefs.getBool(kRequired) ?? false) || (prefs.getBool(kReconsent) ?? false);
+
+  /// Run 2 (F7): a NEW notice version for an employee who already accepted an earlier one. The
+  /// earlier consent still covers recording; the server accepts those records once the new
+  /// version is in (it never compares record time with consent time), so nothing is dropped.
+  static const String kReconsent = 'wf_consent_reconsent';
 
   /// [allowed], reading the stored flag (for producers without prefs at hand).
   static Future<bool> recordingAllowed() async {
@@ -45,9 +53,15 @@ class WfConsent {
   }
 
   /// Consent is (again) missing: stop recording from now on.
-  static Future<void> markRequired([SharedPreferences? p]) async {
+  static Future<void> markRequired([SharedPreferences? p, bool declined = false]) async {
     final prefs = p ?? await SharedPreferences.getInstance();
+    final earlier = !declined && (prefs.getString(kAcceptedAt) ?? '').isNotEmpty && !(prefs.getBool(kRequired) ?? false);
     await prefs.setBool(kRequired, true);
+    if (declined) await prefs.remove(kReconsent);   // declining stops recording
+    if (earlier || (!declined && (prefs.getBool(kReconsent) ?? false))) {
+      await prefs.setBool(kReconsent, true);   // F7: keep recording and keep the queues; no purge window
+      return;
+    }
     if ((prefs.getString(kSince) ?? '').isEmpty) {
       await prefs.setString(kSince, DateTime.now().toUtc().toIso8601String());
     }
@@ -60,6 +74,7 @@ class WfConsent {
     final now = DateTime.now().toUtc();
     final since = DateTime.tryParse(prefs.getString(kSince) ?? '');
     await prefs.setBool(kRequired, false);
+    await prefs.remove(kReconsent);
     await prefs.setString(kAcceptedAt, now.toIso8601String());
     await prefs.remove(kSince);
     if (since != null && since.isBefore(now)) {

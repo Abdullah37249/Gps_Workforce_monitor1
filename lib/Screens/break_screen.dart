@@ -296,13 +296,17 @@ class _LunchBreakTab extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
           children: [
             // ── Today's Break Summary card ─────────────────────────────
-            _SummaryCard(
-              isOnBreak:    isOnBreak,
-              breakElapsed: breakElapsed,
-              todayCount:   todayBreaks.length,
-              totalMinutes: todayBreaks.fold(
-                  0, (s, b) => s + (b.durationMinutes ?? 0)),
-            ),
+            // Run 2 (F45): short breaks count too (the card showed 0 after two short breaks)
+            Obx(() {
+              final sb = Get.find<ShortBreakViewModel>();
+              return _SummaryCard(
+                isOnBreak:    isOnBreak,
+                breakElapsed: breakElapsed,
+                todayCount:   todayBreaks.length + sb.todayShortCount.value,
+                totalMinutes: todayBreaks.fold<int>(0, (s, b) => s + (b.durationMinutes ?? 0)) +
+                    sb.todayShortSeconds.value ~/ 60,
+              );
+            }),
             const SizedBox(height: 16),
 
             // ── Schedule info card ─────────────────────────────────────
@@ -504,7 +508,11 @@ class _SummaryCard extends StatelessWidget {
             Expanded(
               child: Obx(() => _SummaryTile(   // v10.5 (audit LOW): the real short-break state
                 label: 'SHORT BREAK',
-                value: Get.find<ShortBreakViewModel>().isOnShortBreak.value ? 'On Break' : 'Not Started',
+                value: Get.find<ShortBreakViewModel>().isOnShortBreak.value
+                    ? 'On Break'
+                    : (Get.find<ShortBreakViewModel>().todayShortCount.value > 0
+                        ? '${Get.find<ShortBreakViewModel>().todayShortCount.value} taken'
+                        : 'Not Started'),
                 valueColor: Get.find<ShortBreakViewModel>().isOnShortBreak.value ? const Color(0xFFFCD34D) : Colors.white,
               )),
             ),

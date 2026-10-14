@@ -125,7 +125,15 @@ class BatteryEventsApiService {
 // 4) BACKGROUND SYNC — pending records ko retry karta hai
 // ─────────────────────────────────────────────────────────────────────────
 class BatterySyncService {
-  static Future<void> syncPendingBatteryEvents() async {
+  static Future<void>? _running;
+
+  /// Run 2 (F8): one sync at a time — right after consent ~7 calls arrived within 100 ms and each
+  /// posted the same rows (8 POSTs of one battery mode). A call during a run joins that run.
+  static Future<void> syncPendingBatteryEvents() {
+    return _running ??= _sync().whenComplete(() => _running = null);
+  }
+
+  static Future<void> _sync() async {
     debugPrint('🔁 [BatterySync] syncPendingBatteryEvents() CALLED');
     final dbHelper = DBHelper();
     final pending = await dbHelper.getPendingBatteryEvents();

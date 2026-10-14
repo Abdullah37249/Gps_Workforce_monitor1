@@ -285,6 +285,8 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
     );
   }
 
+  static double _area(Face f) => f.boundingBox.width * f.boundingBox.height;
+
   void _evaluateFaces(List<Face> faces, Size imageSize) {
     if (_isCapturing) return;
 
@@ -292,7 +294,10 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
       _updateState(_FaceState.noFace);
       return;
     }
-    if (faces.length > 1) {
+    // Run 2 (F11): a framed portrait on the wall behind the employee counted as a second face.
+    // Only faces at least a quarter the size of the biggest one count as another person.
+    final main = faces.reduce((a, b) => _area(a) >= _area(b) ? a : b);
+    if (faces.where((f) => !identical(f, main) && _area(f) >= _area(main) * 0.25).isNotEmpty) {
       _updateState(_FaceState.multipleFaces);
       return;
     }
@@ -301,7 +306,7 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
     final imgH = imageSize.height;
     if (imgW <= 0 || imgH <= 0) return;
 
-    final face = faces.first;
+    final face = main;
     final box = face.boundingBox;
 
     // Distance check — rotation-invariant since area is unaffected by a

@@ -12,6 +12,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Database/db_helper.dart';
+import 'wf_breaks.dart';
 import 'wf_travel.dart';
 
 class WfStatus {
@@ -29,6 +30,11 @@ class WfStatus {
     var waiting = 0;
     try { waiting = await DBHelper().getUnsentPointCount(); } catch (_) {}
     final travel = WfTravel.current.value;
+    // Run 2 (F27): during a break the notice said "On duty · Tracking every 60 s" — tracking is
+    // paused then (§8), so it says so.
+    if (prefs.getBool(WfBreaks.kOnBreak) ?? false) {
+      return (trT('On break', 'في استراحة'), trT('Tracking paused until the break ends', 'التتبع متوقف حتى نهاية الاستراحة'));
+    }
     final title = travel != null
         ? trT('Travelling · ${travel['reason'] ?? ''}', 'مسافر · ${travel['reason'] ?? ''}')
         : trT('On duty', 'في العمل');

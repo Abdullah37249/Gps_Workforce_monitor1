@@ -966,7 +966,8 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     if (lat == null || lng == null || (lat == 0 && lng == 0)) return null;
     // v10.5: no Google link — a map app (geo:) or OpenStreetMap
     return () async {
-      if (!await launchUrl(WfGeo.mapLink(lat, lng), mode: LaunchMode.externalApplication)) {
+      final label = _getLocationTitle(loc);
+      if (!await launchUrl(WfGeo.mapLink(lat, lng, label), mode: LaunchMode.externalApplication)) {
         await launchUrl(WfGeo.osmLink(lat, lng), mode: LaunchMode.externalApplication);
       }
     };

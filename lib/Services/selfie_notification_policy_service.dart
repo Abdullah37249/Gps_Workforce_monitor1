@@ -1,6 +1,7 @@
 
 
 import 'wf_api.dart';
+import 'wf_policy.dart';
 import 'wf_vault.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -192,12 +193,14 @@ class SelfieNotificationPolicyService extends GetxService {
   // ── Policy category live refresh (every ~1 minute) ────────────────────────
   void _startPolicyRefreshTimer() {
     _policyRefreshTimer?.cancel();
-    _policyRefreshTimer = Timer.periodic(const Duration(seconds: 60), (_) async {
+    // Run 2 (F21): /config was fetched every minute on top of the config refresher; it now follows
+    // the company's config refresh time (/config.config.refreshSec, default 5 min).
+    _policyRefreshTimer = Timer.periodic(Duration(seconds: WfPolicy.configRefreshSec), (_) async {
       if (_lastEmpId.isEmpty || _lastCompanyCode.isEmpty) return;
       debugPrint('🔄 [$_TAG] [POLICY REFRESH] Fetching live policy at ${DateTime.now()}');
       await _fetchAndStorePolicyCategory(_lastEmpId, _lastCompanyCode);
     });
-    debugPrint('✅ [$_TAG] Policy refresh timer started (every 60s)');
+    debugPrint('✅ [$_TAG] Policy refresh timer started (every ${WfPolicy.configRefreshSec}s)');
   }
 
   /// Fetches only the policy category fields and stores them in SharedPrefs.

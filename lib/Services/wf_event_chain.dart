@@ -7,8 +7,8 @@
 //   whole-number doubles written as integers (as JavaScript writes them). The first event's
 //   prevHash is 64 zeros.
 //
-// A link is made ONCE per clientRef and kept, so a re-send after a lost answer carries the same
-// seq / hash. Breaks are reported to admins by the server, never refused.
+// A link is kept only once the server took the event (run 2, F50), and then ONCE per clientRef, so
+// a re-send after a lost answer carries the same seq / hash. Breaks are reported to admins by the server, never refused.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:async';
 import 'dart:convert';
@@ -24,17 +24,12 @@ class WfEventChain {
 
   static Future<void> _lock = Future.value();
 
-  /// The chain link for one event; the same clientRef always gets the same link.
-  static Future<Map<String, dynamic>> linkFor({
-    required String clientRef,
-    required String type,
-    required String atIso,
-    required Object? data,
-  }) {
-    final done = Completer<Map<String, dynamic>>();
+  /// Runs [f] alone (one chain writer at a time).
+  static Future<T> _serial<T>(Future<T> Function() f) {
+    final done = Completer<T>();
     _lock = _lock.then((_) async {
       try {
-        done.complete(await _link(clientRef, type, atIso, data));
+        done.complete(await f());
       } catch (e, s) {
         done.completeError(e, s);
       }
@@ -42,29 +37,59 @@ class WfEventChain {
     return done.future;
   }
 
-  static Future<Map<String, dynamic>> _link(String clientRef, String type, String atIso, Object? data) async {
-    final prefs = await SharedPreferences.getInstance();
-    final links = _readMap(prefs.getString(kLinks));
-    final old = links[clientRef];
-    if (old is Map) return Map<String, dynamic>.from(old);
+  /// Run 2 (F50): links [items] (each a wire event with clientRef/type/at/data; `chain` is added
+  /// in place), runs [post], and KEEPS the new links only when [ok] says the server took the
+  /// batch. A batch that fails (no internet, refused) gives its seq numbers back, so an event that
+  /// is dropped later never leaves a hole in the chain. An event already linked and delivered
+  /// (re-send after a lost answer) keeps its first link.
+  static Future<T> linkAndSend<T>(List<Map<String, dynamic>> items, Future<T> Function() post, bool Function(T) ok) =>
+      _serial(() async {
+        final prefs = await SharedPreferences.getInstance();
+        final links = _readMap(prefs.getString(kLinks));
+        final head = _readMap(prefs.getString(kHead));
+        var seq = (head['seq'] as num?)?.toInt() ?? 0;
+        var prev = (head['hash'] as String?) ?? zeroHash;
+        final made = <String, Map<String, dynamic>>{};
+        for (final m in items) {
+          final ref = '${m['clientRef']}';
+          final old = links[ref];
+          if (old is Map) {
+            m['chain'] = Map<String, dynamic>.from(old);
+            continue;
+          }
+          seq += 1;
+          final hash = hashOf(clientRef: ref, type: '${m['type']}', at: '${m['at']}', data: m['data'], seq: seq, prevHash: prev);
+          final link = <String, dynamic>{'seq': seq, 'prevHash': prev, 'hash': hash};
+          m['chain'] = link;
+          made[ref] = link;
+          prev = hash;
+        }
+        final r = await post();
+        if (made.isNotEmpty && ok(r)) {
+          links.addAll(made);
+          if (links.length > _keepLinks) {
+            final keys = links.keys.toList()
+              ..sort((a, b) => ((links[a] as Map)['seq'] as num).compareTo((links[b] as Map)['seq'] as num));
+            for (final k in keys.take(links.length - _keepLinks)) {
+              links.remove(k);
+            }
+          }
+          await prefs.setString(kLinks, jsonEncode(links));
+          await prefs.setString(kHead, jsonEncode({'seq': seq, 'hash': prev}));
+        }
+        return r;
+      });
 
-    final head = _readMap(prefs.getString(kHead));
-    final seq = ((head['seq'] as num?)?.toInt() ?? 0) + 1;
-    final prevHash = (head['hash'] as String?) ?? zeroHash;
-    final hash = hashOf(clientRef: clientRef, type: type, at: atIso, data: data, seq: seq, prevHash: prevHash);
-    final link = <String, dynamic>{'seq': seq, 'prevHash': prevHash, 'hash': hash};
-
-    links[clientRef] = link;
-    if (links.length > _keepLinks) {
-      final keys = links.keys.toList()
-        ..sort((a, b) => ((links[a] as Map)['seq'] as num).compareTo((links[b] as Map)['seq'] as num));
-      for (final k in keys.take(links.length - _keepLinks)) {
-        links.remove(k);
-      }
-    }
-    await prefs.setString(kLinks, jsonEncode(links));
-    await prefs.setString(kHead, jsonEncode({'seq': seq, 'hash': hash}));
-    return link;
+  /// One event's link, kept at once (tests and callers that send on their own).
+  static Future<Map<String, dynamic>> linkFor({
+    required String clientRef,
+    required String type,
+    required String atIso,
+    required Object? data,
+  }) async {
+    final m = <String, dynamic>{'clientRef': clientRef, 'type': type, 'at': atIso, 'data': data};
+    await linkAndSend<bool>([m], () async => true, (v) => v);
+    return Map<String, dynamic>.from(m['chain'] as Map);
   }
 
   static Map<String, dynamic> _readMap(String? s) {

@@ -1,6 +1,7 @@
 import 'wf_consent.dart';
 import 'package:flutter/foundation.dart';
 import 'wf_api.dart';
+import 'wf_policy.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -140,6 +141,10 @@ class ExitReasonService {
 
   // -- Helpers -------------------------------------------------------------
   static Future<bool> _tryPost(Map<String, dynamic> event) async {
+    // Run 2 (F64): with the reliability events on, APP_KILLED (WfDeviceEvents) reports the same
+    // Android exit record — sending PROCESS_EXIT too showed every kill twice on the timeline.
+    await WfPolicy.ensureLoaded();
+    if (WfPolicy.reliabilityV1) return true;
     try {
       final resp = await WfApi.eventPost('PROCESS_EXIT', Uri.parse(_postUrl),
           headers: {'Content-Type': 'application/json'},

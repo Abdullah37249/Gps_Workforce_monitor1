@@ -324,7 +324,7 @@ class LocationConsentDialog {
     await WfApi.answerConsent(notice['version'].toString(), false);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(prefLocationConsentGiven, false);
-    await WfConsent.markRequired(prefs);   // v10.10 (D-86): nothing recorded until accepted
+    await WfConsent.markRequired(prefs, true);   // v10.10 (D-86): nothing recorded until accepted (declined)
     await WfAuth.clearToken();
   }
 

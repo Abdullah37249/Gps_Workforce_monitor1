@@ -23,6 +23,13 @@ class WfPolicy {
   /// The cached /config as last read (null = none yet → fallbacks).
   static Map<String, dynamic>? snapshot;
 
+  /// Run 2 (F13/F65): senders that run before the refresher (app start, the background engine)
+  /// read the cached /config first — events at start-up went out unchained, as if the reliability
+  /// switch were off.
+  static Future<void> ensureLoaded() async {
+    if (snapshot == null) await reload();
+  }
+
   static Future<void> reload() async {
     try { snapshot = await WfConfig.cached(); } catch (_) {}
     // v10.12 (P1 notices): the native notices read the switch from prefs (they run without the UI)

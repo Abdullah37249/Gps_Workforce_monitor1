@@ -227,6 +227,10 @@ List<HealthCheck> buildHealthChecks(HealthInputs i) {
   return out;
 }
 
+/// Run 2 (F4): pure — the POST /device/health body (§5.5).
+Map<String, dynamic> healthReportBody(String clientRef, DateTime at, List<Map<String, dynamic>> checks) =>
+    {'clientRef': clientRef, 'at': at.toUtc().toIso8601String(), 'checks': checks};
+
 /// THE wire mapping for checks[] on POST /device/health (Work-Force §5.5 — change only here).
 /// {key, ok (true|false|null), observed}; the server answers with the fix text, so fixHint stays local.
 List<Map<String, dynamic>> healthChecksWire(List<HealthCheck> checks) => [
@@ -372,8 +376,15 @@ class WfHealth {
       final prefs = await SharedPreferences.getInstance();
       final last = DateTime.tryParse(prefs.getString(kLastSent) ?? '');
       if (!force && last != null && DateTime.now().difference(last).abs() < every) return;
-      final r = await WfApi.post('/device/health', {'checks': healthChecksWire(await gather())})
+      // Run 2 (F4): the server needs clientRef + at on every report (400 VALIDATION_FAILED without)
+      final r = await WfApi.post('/device/health', healthReportBody(WfApi.newRef(), DateTime.now(), healthChecksWire(await gather())))
           .timeout(const Duration(seconds: 20));
+      if (r.statusCode >= 400 && r.statusCode < 500 && r.statusCode != 408 && r.statusCode != 409 && r.statusCode != 429) {
+        // refused for good: wait the full 3 h instead of re-posting at every heartbeat (run 2: 7× in 5 min)
+        debugPrint('⚠️ [HEALTH] /device/health refused ${r.statusCode}: ${r.body}');
+        await prefs.setString(kLastSent, DateTime.now().toIso8601String());
+        return;
+      }
       if (r.statusCode < 200 || r.statusCode >= 300) return;   // tried again at a later heartbeat
       await prefs.setString(kLastSent, DateTime.now().toIso8601String());
       final server = ServerCheck.listFrom(jsonDecode(r.body));

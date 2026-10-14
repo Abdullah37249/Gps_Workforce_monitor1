@@ -52,7 +52,7 @@ class _MyTimelineScreenState extends State<MyTimelineScreen> {
         _error = d == null ? 'Could not load this day. Please try again.' : null;
       });
     } catch (_) {
-      if (mounted) setState(() => _error = 'No internet. Connect and pull down to refresh.');
+      if (mounted) setState(() => _error = 'Can\'t reach Work-Force right now. Check your internet, then pull down to try again.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -73,65 +73,15 @@ class _MyTimelineScreenState extends State<MyTimelineScreen> {
   }
 
   Future<void> _explain(TimelineRow r) async {
-    final c = TextEditingController();
-    String? err;
-    bool sending = false;
+    // Run 2 (F58): the sheet owns its text controller and disposes it when it is gone — disposing
+    // it here, while the closing animation still drew the field, crashed the screen.
     final sent = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.cardBg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) => Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(ctx).viewInsets.bottom),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Explain this', style: AppUi.title.copyWith(fontSize: 16, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 4),
-            Text(r.label, style: AppUi.caption),
-            const SizedBox(height: 12),
-            TextField(
-              controller: c,
-              maxLines: 4,
-              maxLength: WfTimeline.maxNote,
-              autofocus: true,
-              style: AppUi.body,
-              decoration: InputDecoration(
-                hintText: 'What happened? For example: no signal in the basement.',
-                errorText: err,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppUi.rInput)),
-              ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: AppButton(
-                label: sending ? 'Sending…' : 'Send to my manager',
-                height: 50,
-                onPressed: sending
-                    ? null
-                    : () async {
-                        set(() {
-                          sending = true;
-                          err = null;
-                        });
-                        final res = await WfTimeline.sendNote(r.id, c.text);
-                        if (!ctx.mounted) return;
-                        if (res.ok) {
-                          Navigator.of(ctx).pop(true);
-                        } else {
-                          set(() {
-                            sending = false;
-                            err = res.message;
-                          });
-                        }
-                      },
-              ),
-            ),
-          ]),
-        ),
-      ),
+      builder: (_) => _ExplainSheet(row: r),
     );
-    c.dispose();
     if (sent == true) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -293,4 +243,76 @@ class _MyTimelineScreenState extends State<MyTimelineScreen> {
       ]),
     );
   }
+}
+
+/// The "Explain this" sheet (owns and disposes its controller).
+class _ExplainSheet extends StatefulWidget {
+  final TimelineRow row;
+  const _ExplainSheet({required this.row});
+
+  @override
+  State<_ExplainSheet> createState() => _ExplainSheetState();
+}
+
+class _ExplainSheetState extends State<_ExplainSheet> {
+  final _c = TextEditingController();
+  String? _err;
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    setState(() {
+      _sending = true;
+      _err = null;
+    });
+    final res = await WfTimeline.sendNote(widget.row.id, _c.text);
+    if (!mounted) return;
+    if (res.ok) {
+      Navigator.of(context).pop(true);
+    } else {
+      setState(() {
+        _sending = false;
+        _err = res.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Explain this', style: AppUi.title.copyWith(fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text(widget.row.label, style: AppUi.caption),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _c,
+              maxLines: 4,
+              maxLength: WfTimeline.maxNote,
+              autofocus: true,
+              style: AppUi.body,
+              decoration: InputDecoration(
+                hintText: 'What happened? For example: no signal in the basement.',
+                errorText: _err,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppUi.rInput)),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: AppButton(
+                label: _sending ? 'Sending…' : 'Send to my manager',
+                height: 50,
+                onPressed: _sending ? null : _send,
+              ),
+            ),
+          ]),
+        ),
+      );
 }

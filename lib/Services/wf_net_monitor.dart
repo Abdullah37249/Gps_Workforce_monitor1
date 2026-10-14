@@ -32,7 +32,7 @@ class WfNetMonitor {
 
   static const MethodChannel _ch = MethodChannel('com.metaxperts.GPS_Workforce_Monitor/net_monitor');
   static const EventChannel _ev = EventChannel('com.metaxperts.GPS_Workforce_Monitor/net_events');
-  static const String kQueue = 'wf_net_queue', kSeq = 'wf_net_seq';
+  static const String kQueue = 'wf_net_queue', kSeq = 'wf_net_seq', kLastRecorded = 'wf_net_last_recorded';
   static const int maxQueued = 500, holdMs = 5000, flapLimit = 4;
 
   /// The current view for status chips (unknown until the first fact).
@@ -54,6 +54,7 @@ class WfNetMonitor {
 
   static Future<void> start() async {
     if (_sub != null) return;
+    WfDeviceEvents.startTimer();   // run 2 (F42): device facts classified offline too
     try {
       _sub = _ev.receiveBroadcastStream().listen((_) => _drain(), onError: (_) {});
     } catch (_) {}
@@ -74,6 +75,9 @@ class WfNetMonitor {
       for (final l in lines) {
         try {
           final m = jsonDecode(l) as Map;
+          if (m['bootId'] != null) {
+            unawaited(SharedPreferences.getInstance().then((p) => p.setString('wf_last_boot_id', '${m['bootId']}')));   // run 2 (F65)
+          }
           _onFacts(NetFacts.fromMap(m), source: 'os_callback');
           unawaited(WfDeviceEvents.onNetFacts(m));   // v10.12 (P1 device events): signal intervals
         } catch (_) {}
@@ -118,6 +122,10 @@ class WfNetMonitor {
     final s = classify(_facts, serverFailures: _serverFailures, serverReason: _serverReason,
         flapsLastMinute: _flaps.length, flapLimit: flapLimit);
     if (_facts.at != null || source == 'inferred') view.value = WfNetView(s, _facts);
+    // Run 2 (F14/F52): with no network facts yet (e.g. the background engine, which has no OS
+    // callback stream) the transport is unknown — a server error then said "no_signal / none"
+    // while the phone was on Wi-Fi. Nothing is recorded until a real network fact is known.
+    if (_facts.at == null) return;
     _propose(s, _facts, source);
   }
 
@@ -146,8 +154,23 @@ class WfNetMonitor {
     try {
       final snapshot = _firstSinceStart || (f.bootId != null && _lastBootId != null && f.bootId != _lastBootId);
       _firstSinceStart = false;
-      if (f.bootId != null) _lastBootId = f.bootId;
+      if (f.bootId != null) {
+        _lastBootId = f.bootId;
+        try { await (await SharedPreferences.getInstance()).setString('wf_last_boot_id', f.bootId!); } catch (_) {}   // run 2 (F65)
+      }
       final prefs = await SharedPreferences.getInstance();
+      // Run 2 (F51): two engines (screen + background tracker) can see the same change; the same
+      // state at the same instant is recorded once.
+      final q0 = prefs.getStringList(kQueue) ?? const <String>[];
+      final key = '${s.wire}|$at';
+      if (prefs.getString(kLastRecorded) == key) return;
+      for (final l in q0.reversed.take(5)) {
+        try {
+          final m = jsonDecode(l) as Map;
+          if ('${m['state']}' == s.wire && '${m['at']}' == at) return;
+        } catch (_) {}
+      }
+      await prefs.setString(kLastRecorded, key);
       final seq = (prefs.getInt(kSeq) ?? 0) + 1;
       await prefs.setInt(kSeq, seq);
       final env = netStateEnvelope(

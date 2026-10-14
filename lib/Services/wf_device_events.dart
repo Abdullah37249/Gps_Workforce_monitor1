@@ -17,6 +17,7 @@
 // WfReliability.drain (same queue / consent / refusal rules as NET_STATE).
 // The wire shape is made in ONE place: [deviceEnvelope].
 // ═════════════════════════════════════════════════════════════════════════════
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -486,6 +487,15 @@ class WfDeviceEvents {
         for (final l in p.getStringList(kHistory) ?? const <String>[])
           if (() { try { return jsonDecode(l) is Map; } catch (_) { return false; } }()) jsonDecode(l) as Map,
       ];
+
+  static Timer? _timer;
+
+  /// Run 2 (F42): facts are classified on a local timer too — before, only a successful heartbeat
+  /// drained them, so nothing was recorded while the server was unreachable. Sending still
+  /// happens with the next drain.
+  static void startTimer() {
+    _timer ??= Timer.periodic(const Duration(minutes: 1), (_) => collect());
+  }
 
   /// Drains native facts, classifies them, then looks for GPS gaps. Called by WfReliability.drain.
   static Future<void> collect() => _serial(() async {

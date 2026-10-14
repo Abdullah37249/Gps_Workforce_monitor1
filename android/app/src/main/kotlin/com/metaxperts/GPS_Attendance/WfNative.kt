@@ -140,7 +140,7 @@ object WfNative {
 
     /** D-86: false while the employee has not accepted the consent notice (unknown = allowed). */
     fun consentAllowed(ctx: Context): Boolean = try {
-        !ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("flutter.wf_consent_required", false)
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).let { !it.getBoolean("flutter.wf_consent_required", false) || it.getBoolean("flutter.wf_consent_reconsent", false) }   // run 2 (F7)
     } catch (_: Exception) { true }
 
     /** True when the native queue file holds events (the send job has work). */

@@ -454,10 +454,33 @@ class WfApi {
     return out;
   }
 
+  /// Run 2 (F65): the last Android boot id the native side reported (NET / device facts).
+  static const String kLastBootId = 'wf_last_boot_id';
+
+  /// The employee's own actions: recorded when they tapped (verified by the user).
+  static const Set<String> userActionTypes = {
+    'BREAK_START', 'BREAK_END', 'VISIT_START', 'VISIT_COMPLETE', 'CLOCKIN_CHECK', 'NAVIGATION_SUMMARY',
+  };
+
+  /// Pure (run 2, F54/F65): the envelope fields an event lacks — source / confidence by kind, and
+  /// the boot id. Fields the event already has are never replaced.
+  static Map<String, dynamic> eventDefaults(Map<String, dynamic> m, String? bootId) {
+    final t = '${m['type']}';
+    final user = userActionTypes.contains(t);
+    return {
+      if (m['source'] == null) 'source': user ? 'user' : 'poll',
+      if (m['confidence'] == null) 'confidence': user ? 'verified' : 'estimated',
+      if (m['bootId'] == null && bootId != null && bootId.isNotEmpty) 'bootId': bootId,
+    };
+  }
+
   /// Sends events in the new shape. [events] items: {type, at?(local DateTime),
   /// lat?, lng?, data, seed}.
   static Future<http.Response> sendEvents(List<Map<String, dynamic>> events) async {
     await WfIds.ensure();
+    if (events.isEmpty) return _ok({'results': []});   // Work-Force finding #1: nothing to send = nothing posted
+    await WfPolicy.ensureLoaded();   // run 2 (F13/F65): the switch is known before the chain is decided
+    final prefsB = await SharedPreferences.getInstance();
     final z = await tz();
     final list = <Map<String, dynamic>>[];
     for (final e in events) {
@@ -510,17 +533,20 @@ class WfApi {
           if (!const {'clientRef', 'type', 'at', 'tz', 'data'}.contains(x.key)) m['${x.key}'] = x.value;
         }
       }
-      // v10.12 (§9.7): every event is linked to the one before it on this install. Made once per
-      // clientRef and kept, so a re-send carries the same link.
-      if (WfPolicy.reliabilityV1) {
-        m['chain'] = await WfEventChain.linkFor(
-            clientRef: '${m['clientRef']}', type: '${m['type']}', atIso: '${m['at']}', data: m['data']);
-      }
+      // Run 2 (F54/F65): the older event senders put no source / confidence / bootId on the
+      // envelope, so the timeline called this build's events "older app version, no source".
+      if (WfPolicy.reliabilityV1) m.addAll(eventDefaults(m, prefsB.getString(kLastBootId)));
       list.add(m);
     }
     // Work-Force finding #1: the server needs 1–200 events; an empty batch was posted every
     // minute and refused (400). Nothing to send = nothing posted.
     if (list.isEmpty) return _ok({'results': []});
+    // v10.12 (§9.7): every event is linked to the one before it on this install. Run 2 (F50): the
+    // links are kept only when the server took the batch — a failed send gives its seq back.
+    if (WfPolicy.reliabilityV1) {
+      return WfEventChain.linkAndSend<http.Response>(
+          list, () => post('/events', {'events': list}), (r) => r.statusCode >= 200 && r.statusCode < 300);
+    }
     return post('/events', {'events': list});
   }
 
@@ -1499,6 +1525,8 @@ class WfApi {
     }
     // Events the native (Kotlin) services queued while the app was closed.
     unawaited(drainNativeOutbox());
+    // Run 2 (F48): the server answers again — send any record still waiting (clock-out first)
+    unawaited(WfOutbox.syncIfPending());
     // v10.12 (P1 send): NET_STATE / STORAGE_LOW / time events and /device/health (switch off = nothing)
     if (WfPolicy.reliabilityV1) {
       unawaited(WfReliability.drain());
@@ -2536,7 +2564,21 @@ class WfSelf {
 
   // ── news and policies (replaces gpsnew/get) ──────────────────────────────
   /// {unread, toAcknowledge, items:[{id, code, kind, title, titleAr, preview, pinned, requiresAck, publishedAt, hasFile, readAt, acknowledgedAt}]}
-  static Future<Map<String, dynamic>> announcements({String? kind}) => _get('/announcements${_q({'kind': kind})}');
+  /// Run 2 (F47): the last list per kind is kept and shown offline ('_cached': true).
+  static Future<Map<String, dynamic>> announcements({String? kind}) async {
+    final key = 'wf_ann_cache_${kind ?? 'all'}';
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final j = await _get('/announcements${_q({'kind': kind})}');
+      await prefs.setString(key, jsonEncode(j));
+      return j;
+    } catch (e) {
+      if (e is WfApiError) rethrow;   // a real refusal is not hidden behind an old copy
+      final raw = prefs.getString(key);
+      if (raw == null) rethrow;
+      return {...Map<String, dynamic>.from(jsonDecode(raw) as Map), '_cached': true};
+    }
+  }
   /// Opening one marks it read. {…, body, bodyAr, fileName, fileType}
   static Future<Map<String, dynamic>> announcement(String id) => _get('/announcements/$id');
   static Future<Map<String, dynamic>> announcementAck(String id) => _post('/announcements/$id/acknowledge');
@@ -2582,7 +2624,10 @@ class WfRoute {
 class WfGeo {
   /// v10.5 (audit MEDIUM): "open in a maps app" without Google — the phone's map app via a geo:
   /// link (any installed app), else OpenStreetMap in the browser.
-  static Uri mapLink(dynamic lat, dynamic lng) => Uri.parse('geo:$lat,$lng?q=$lat,$lng');
+  /// Run 2 (F44): [label] names the pin — without it the map app labelled the nearest business
+  /// ("Roasters Coffee house" for the KFC site).
+  static Uri mapLink(dynamic lat, dynamic lng, [String? label]) => Uri.parse(
+      'geo:$lat,$lng?q=$lat,$lng${label == null || label.trim().isEmpty ? '' : '(${Uri.encodeComponent(label.trim())})'}');
   static Uri osmLink(dynamic lat, dynamic lng) => Uri.parse('https://www.openstreetmap.org/?mlat=$lat&mlon=$lng#map=17/$lat/$lng');
 
   /// v10.5 (audit 14): the route line the server sends in /config (Google encoded polyline,

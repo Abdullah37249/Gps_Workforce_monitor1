@@ -83,6 +83,11 @@ class WfHelpDesk {
       final j = _json(await WfApi.get('$_base/home'));
       await prefs.setString(_kHome, jsonEncode(j));
       await WfIdentity.apply(j['identity']);
+      // Run 2 (F33): keep the customer list ready — a ticket made offline needs a customer, and
+      // the list was only saved after the picker had been opened online once.
+      unawaited(customers().then((_) {}, onError: (_) {}));
+      unawaited(jobs().then((_) {}, onError: (_) {}));   // F32: field jobs ready offline too
+      unawaited(tickets().then((_) {}, onError: (_) {}));
       return j;
     } on SocketException {
       final c = await cachedHome();
@@ -98,8 +103,28 @@ class WfHelpDesk {
   }
 
   /// [tab] mine | queue | resolved | all → { counts, items }.
-  static Future<Map<String, dynamic>> tickets({String tab = 'mine', String? q}) async =>
-      _json(await WfApi.get('$_base/tickets${_q({'tab': tab, 'q': q})}'));
+  /// Run 2 (F32): each tab's last list is kept and shown offline (marked '_cached').
+  static Future<Map<String, dynamic>> tickets({String tab = 'mine', String? q}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'wf_hd_tickets_$tab';
+    try {
+      final j = _json(await WfApi.get('$_base/tickets${_q({'tab': tab, 'q': q})}'));
+      if ((q ?? '').trim().isEmpty) await prefs.setString(key, jsonEncode(j));
+      return j;
+    } on SocketException {
+      return _saved(prefs, key) ?? (throw const SocketException('offline'));
+    } on TimeoutException {
+      return _saved(prefs, key) ?? (throw const SocketException('offline'));
+    } on http.ClientException {
+      return _saved(prefs, key) ?? (throw const SocketException('offline'));
+    }
+  }
+
+  static Map<String, dynamic>? _saved(SharedPreferences prefs, String key) {
+    final raw = prefs.getString(key);
+    if (raw == null) return null;
+    try { return {...Map<String, dynamic>.from(jsonDecode(raw) as Map), '_cached': true}; } catch (_) { return null; }
+  }
 
   /// One ticket. v10.10 (phone test): a copy is kept so the ticket still shows offline (and after
   /// a reply was saved offline) — with '_cached': true; actions that need a connection then fail

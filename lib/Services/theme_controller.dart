@@ -21,6 +21,7 @@ class ThemeController with WidgetsBindingObserver {
 
   static const _kTheme = 'wf_theme_mode';     // system | light | dark
   static const _kTextScale = 'wf_text_scale'; // 1.0 | 1.12 | 1.25
+  static const _kLightMigrated = 'wf_theme_light_migrated';
 
   final ValueNotifier<AppThemeChoice> choice = ValueNotifier(AppThemeChoice.light);
   final ValueNotifier<double> textScale = ValueNotifier(1.0);
@@ -29,7 +30,14 @@ class ThemeController with WidgetsBindingObserver {
   Future<void> init() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final v = prefs.getString(_kTheme);
+      var v = prefs.getString(_kTheme);
+      // Run 2 (F1): light became the default; phones that had "system" saved from an earlier
+      // build stayed dark. Moved to light once — a choice made after this is kept.
+      if (v == AppThemeChoice.system.name && !(prefs.getBool(_kLightMigrated) ?? false)) {
+        v = AppThemeChoice.light.name;
+        await prefs.setString(_kTheme, v);
+      }
+      await prefs.setBool(_kLightMigrated, true);
       choice.value = AppThemeChoice.values.firstWhere((e) => e.name == v, orElse: () => AppThemeChoice.light);
       textScale.value = prefs.getDouble(_kTextScale) ?? 1.0;
     } catch (_) {}
