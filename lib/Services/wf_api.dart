@@ -460,6 +460,7 @@ class WfApi {
   /// The employee's own actions: recorded when they tapped (verified by the user).
   static const Set<String> userActionTypes = {
     'BREAK_START', 'BREAK_END', 'VISIT_START', 'VISIT_COMPLETE', 'CLOCKIN_CHECK', 'NAVIGATION_SUMMARY',
+    'CLOCK_IN_BLOCKED',   // run 2 (F15): source "user" (Work-Force)
   };
 
   /// Pure (run 2, F54/F65): the envelope fields an event lacks — source / confidence by kind, and
@@ -953,6 +954,13 @@ class WfApi {
             'endedAt': b['endedAt'],
           }, when: DateTime.tryParse('${b['endedAt'] ?? ''}'))
         ];
+      case 'CLOCK_IN_BLOCKED': // run 2 (F15, §9.7): a clock-in the app itself stopped (record only)
+        return [
+          ev('CLOCK_IN_BLOCKED', {
+            for (final k in const ['reason', 'distanceM', 'siteId', 'message', 'accuracyM'])
+              if (b[k] != null) k: b[k],
+          }, when: atUtcOf(b), lat: b['lat'], lng: b['lng'])
+        ];
       case 'UI_STUCK': // v10.10 (owner point 11): taps that got no answer (WfUiStuck)
         return [
           ev('UI_STUCK', {
@@ -1435,7 +1443,7 @@ class WfApi {
         'charging': null,
         'mock': _i(r['is_mock']) == 1,
         'provider': 'fused',
-        'screenOn': null,
+        'screenOn': r['screen_on'] == null ? null : _i(r['screen_on']) == 1,   // run 2 (F62)
         // v10.5 (audit 13): a point without a usable position is a 'weak' fix (the only kind the
         // server accepts without lat/lng) instead of a 400 that blocked every later point
         'kind': (_d(r['lat_in']) == null || _d(r['lng_in']) == null || (_d(r['lat_in'])!.abs() < 0.001 && _d(r['lng_in'])!.abs() < 0.001))

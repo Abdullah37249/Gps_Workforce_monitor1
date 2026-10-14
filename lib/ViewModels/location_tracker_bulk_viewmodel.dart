@@ -626,6 +626,7 @@ class LocationBulkTracker {
       'altitude':              position.altitude,
       'is_mock':               position.isMocked ? 1 : 0,
       'battery':               await _batteryLevel(),
+      'screen_on':             await _screenOn(),   // run 2 (F62)
     };
   }
 
@@ -633,6 +634,18 @@ class LocationBulkTracker {
   /// refuses a point (locationtracking_id is UNIQUE).
   String _createLocationTrackingId(String userId, DateTime now) =>
       'LT-$userId-${now.microsecondsSinceEpoch}-$_owner';
+
+  /// Run 2 (F62): the screen state the native service saved (every 10 s); null = unknown.
+  Future<int?> _screenOn() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final v = prefs.getBool('wf_screen_on');
+      return v == null ? null : (v ? 1 : 0);
+    } catch (_) {
+      return null;
+    }
+  }
 
   final Battery _battery = Battery();
   Future<int?> _batteryLevel() async {

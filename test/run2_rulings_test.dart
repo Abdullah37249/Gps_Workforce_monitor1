@@ -2,7 +2,9 @@
 // running task on the timesheet, the /config employee row.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_api.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_breaks.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_clockin_blocked.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_loc_off_grace.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_short_break_reminders.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_tasks.dart';
@@ -71,6 +73,24 @@ void main() {
       final e = runningTimesheetEntry(running: {'started_at': DateTime(2026, 10, 13, 23, 0).toUtc().toIso8601String()},
           dayEntries: const [], day: day, now: DateTime(2026, 10, 14, 0, 20));
       expect(e?['minutes'], 20);
+    });
+  });
+
+  group('F15 CLOCK_IN_BLOCKED', () {
+    test('agreed reasons', () {
+      expect(clockInBlockedReason('geofence'), 'geofence');
+      expect(clockInBlockedReason('mock'), 'mock_location');
+      expect(clockInBlockedReason('gpsfix'), 'no_gps');
+      expect(clockInBlockedReason('locperm'), 'permission');
+      expect(clockInBlockedReason('autotime'), 'auto_time_off');
+      expect(clockInBlockedReason('devopts'), 'other');
+    });
+    test('mock wins over geofence; nothing failed → nothing sent', () {
+      expect(clockInBlockedPick({'geofence': 'Outside', 'mock': 'Mock'})?.key, 'mock');
+      expect(clockInBlockedPick({}), isNull);
+    });
+    test('source is "user"', () {
+      expect(WfApi.eventDefaults({'type': 'CLOCK_IN_BLOCKED'}, null)['source'], 'user');
     });
   });
 }

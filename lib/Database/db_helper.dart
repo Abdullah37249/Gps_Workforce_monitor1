@@ -68,7 +68,7 @@ class DBHelper {
     String path = join(await getDatabasesPath(), dbName);
     return await openDatabase(
       path,
-      version: 27, // v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
+      version: 28, // v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
     );
@@ -443,6 +443,17 @@ class DBHelper {
         debugPrint('❌ [DB] v27 — speed_accuracy not added (points are saved without it): $e');
       }
     }
+    // ── v28 (run 2, F62): screen on/off when the point was taken (1/0, null = unknown) ──
+    if (oldVersion < 28) {
+      try {
+        if (!await _hasColumn(db, locationTrackingTable, 'screen_on')) {
+          await _safeAlter(db, 'ALTER TABLE $locationTrackingTable ADD COLUMN screen_on INTEGER',
+              '✅ [DB] v28 — screen_on added to $locationTrackingTable');
+        }
+      } catch (e) {
+        debugPrint('❌ [DB] v28 — screen_on not added (points are saved without it): $e');
+      }
+    }
     // ── v24 (D-100, MOBILE_API §21.2): every point has its own seq, its GPS time and kind ──
     if (oldVersion < 24) {
       for (final col in ['seq INTEGER', 'at_utc TEXT', 'kind TEXT']) {
@@ -489,6 +500,7 @@ class DBHelper {
 
   /// v10.12 (P1 send): does location_tracking have speed_accuracy (null = not checked yet).
   static bool? _pointsHaveSpeedAccuracy;
+  static bool? _pointsHaveScreenOn;   // run 2 (F62)
 
   Future<void> _safeAlter(Database db, String sql, String successMsg) async {
     try {
@@ -658,7 +670,8 @@ class DBHelper {
       at_utc                TEXT,
       kind                  TEXT,
       session_id            TEXT,
-      speed_accuracy        REAL
+      speed_accuracy        REAL,
+      screen_on             INTEGER
     )
     ''');
     {
@@ -1088,6 +1101,12 @@ class DBHelper {
         _pointsHaveSpeedAccuracy ??= await _hasColumn(db, locationTrackingTable, 'speed_accuracy');
       } catch (_) {}
       if (_pointsHaveSpeedAccuracy != true) data.remove('speed_accuracy');
+    }
+    if (data.containsKey('screen_on')) {
+      try {
+        _pointsHaveScreenOn ??= await _hasColumn(db, locationTrackingTable, 'screen_on');
+      } catch (_) {}
+      if (_pointsHaveScreenOn != true) data.remove('screen_on');
     }
     final seq = await db.transaction((txn) async {
       final id = await txn.insert(locationTrackingTable, data);

@@ -454,7 +454,7 @@ Map<String, dynamic>? runningTimesheetEntry({required dynamic running, required 
     required DateTime day, required DateTime now}) {
   if (running is! Map) return null;
   if (dayEntries.any((e) => e['running'] == true)) return null;
-  final started = DateTime.tryParse('${running['started_at'] ?? running['startedAt'] ?? ''}')?.toLocal();
+  final started = DateTime.tryParse('${running['started_at'] ?? ''}')?.toLocal();
   final start = DateTime(day.year, day.month, day.day);
   final end = start.add(const Duration(days: 1));
   if (started != null && !started.isBefore(end)) return null;

@@ -555,7 +555,10 @@ class LocationMonitorService : Service() {
                 // v10.10: last-alive mark — the shutdown time when ACTION_SHUTDOWN never arrives
                 try {
                     getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                        .putLong("flutter.wf_last_alive_ms", System.currentTimeMillis()).apply()
+                        .putLong("flutter.wf_last_alive_ms", System.currentTimeMillis())
+                        // Run 2 (F62): screen on/off for each location point (screenOn, §8.2)
+                        .putBoolean("flutter.wf_screen_on", (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive)
+                        .apply()
                 } catch (_: Exception) {}
                 handler.postDelayed(this, CHECK_INTERVAL)
             }

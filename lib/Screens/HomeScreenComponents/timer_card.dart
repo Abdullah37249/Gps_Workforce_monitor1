@@ -32,6 +32,7 @@ import '../../Services/wf_api.dart';
 import '../../Services/wf_shift_clock.dart';
 import '../../Services/wf_loc_off_grace.dart';
 import '../../Services/wf_worked_today.dart';
+import '../../Services/wf_clockin_blocked.dart';
 import '../../ViewModels/short_break_viewmodel.dart';
 import '../../Services/wf_sync_scheduler.dart';
 import '../../Services/wf_policy.dart';
@@ -2812,10 +2813,28 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _preflightOk = false;
     _preflightAccuracy = 999.0;
     if (!context.mounted) return;
-    final bool preflightPassed =
-    await PreClockInCheckDialog.run(context, _buildPreClockInChecks());
+    // Run 2 (F15): each step's latest result, so a clock-in the app stopped is reported
+    final failed = <String, String>{};
+    final checks = [
+      for (final c in _buildPreClockInChecks())
+        PreCheck(
+          id: c.id, title: c.title, icon: c.icon, mandatory: c.mandatory, timeout: c.timeout,
+          progress: c.progress, actionLabel: c.actionLabel, onAction: c.onAction,
+          run: () async {
+            final o = await c.run();
+            if (c.mandatory && o.status == CheckStatus.fail) {
+              failed[c.id] = [o.detail, if ((o.fix ?? '').isNotEmpty) o.fix!].join(' — ');
+            } else {
+              failed.remove(c.id);
+            }
+            return o;
+          },
+        ),
+    ];
+    final bool preflightPassed = await PreClockInCheckDialog.run(context, checks);
     if (!preflightPassed) {
       debugPrint('🚫 [CLOCK-IN] Blocked by pre-clock-in validation');
+      if (failed.isNotEmpty) unawaited(WfClockInBlocked.report(failed));
       return;
     }
     _preflightOk = true;
