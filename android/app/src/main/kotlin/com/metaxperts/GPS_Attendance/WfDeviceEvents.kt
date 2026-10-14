@@ -61,12 +61,28 @@ object WfDeviceEvents {
     private var lastGnssElapsed = 0L
     private var lastGnssUsedOk: Boolean? = null
 
+    // v10.12 (P1 notices): live employee notices (WfNotices) re-checked after each fact and every minute
+    @Volatile private var wifiOffAtElapsed = 0L
+    private val noticeCheck = Runnable { try { WfNotices.evaluate(app, wifiOffAtElapsed) } catch (_: Exception) {} }
+    private val noticeTick = object : Runnable {
+        override fun run() {
+            try { WfNotices.evaluate(app, wifiOffAtElapsed) } catch (_: Exception) {}
+            main.postDelayed(this, 60_000L)
+        }
+    }
+    /** Re-checks the notices shortly (debounced: a burst of facts → one check). */
+    private fun checkNotices() {
+        if (!::app.isInitialized) return
+        main.removeCallbacks(noticeCheck); main.postDelayed(noticeCheck, 1_500L)
+    }
+
     /** Called by WfNetMonitor on every committed fact (main thread). */
     fun onNetSnapshot(m: Map<String, Any?>) {
         try {
             val now = android.os.SystemClock.elapsedRealtime()
             lastNet = m; lastNetElapsed = now
             if (m["transport"] == "wifi" || m["underlying"] == "wifi") { lastWifiNet = m; lastWifiElapsed = now }
+            checkNotices()
         } catch (_: Exception) {}
     }
 
@@ -78,6 +94,7 @@ object WfDeviceEvents {
         try { registerObservers() } catch (_: Exception) {}
         try { registerGnss() } catch (_: Exception) {}
         try { poll() } catch (_: Exception) {}
+        try { main.postDelayed(noticeTick, 5_000L) } catch (_: Exception) {}   // v10.12 (P1 notices)
     }
 
     private fun prefs() = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -126,7 +143,7 @@ object WfDeviceEvents {
             addAction(Intent.ACTION_SCREEN_ON)
         }
         val r = object : BroadcastReceiver() {
-            override fun onReceive(c: Context?, i: Intent?) { try { onBroadcast(i ?: return) } catch (_: Exception) {} }
+            override fun onReceive(c: Context?, i: Intent?) { try { onBroadcast(i ?: return) } catch (_: Exception) {}; checkNotices() }
         }
         if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(r, f, Context.RECEIVER_EXPORTED) else app.registerReceiver(r, f)
     }
@@ -139,6 +156,7 @@ object WfDeviceEvents {
                 if (lastWifiEnabled == null) { lastWifiEnabled = on; return }   // sticky first delivery = current state
                 if (lastWifiEnabled == on) return
                 lastWifiEnabled = on
+                wifiOffAtElapsed = if (on) 0L else android.os.SystemClock.elapsedRealtime()
                 record("wifi_state") {
                     put("enabled", on)
                     put("before", beforeOf(lastWifiNet, lastWifiElapsed) ?: JSONObject.NULL)
@@ -193,7 +211,7 @@ object WfDeviceEvents {
         val cr = app.contentResolver
         lastMobileData = readMobileData()
         cr.registerContentObserver(Settings.Global.getUriFor("mobile_data"), true, object : ContentObserver(main) {
-            override fun onChange(selfChange: Boolean) { try { onMobileData() } catch (_: Exception) {} }
+            override fun onChange(selfChange: Boolean) { try { onMobileData() } catch (_: Exception) {}; checkNotices() }
         })
         for ((name, kind) in listOf(Settings.Global.AUTO_TIME to "time", Settings.Global.AUTO_TIME_ZONE to "zone")) {
             cr.registerContentObserver(Settings.Global.getUriFor(name), false, object : ContentObserver(main) {
@@ -280,6 +298,7 @@ object WfDeviceEvents {
                 }
             }
         } catch (_: Exception) {}
+        checkNotices()
     }
 
     // ── process start: reboot, update, exit reasons ──────────────────────────

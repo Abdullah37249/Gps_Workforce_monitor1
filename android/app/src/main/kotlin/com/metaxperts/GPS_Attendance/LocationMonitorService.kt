@@ -415,6 +415,8 @@ class LocationMonitorService : Service() {
     override fun onCreate() {
         super.onCreate()
         handler = Handler(Looper.getMainLooper())
+        // v10.12 (P1 notices): device facts + tracking notices also when started without the UI
+        try { WfDeviceEvents.start(this) } catch (_: Exception) {}
 
         // v10.5 (audit 12): no permanent PARTIAL_WAKE_LOCK — the foreground service keeps the
         // process alive and the exact alarm wakes it for the automatic clock-out

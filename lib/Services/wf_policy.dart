@@ -13,6 +13,8 @@
 // [WfConfigRefresher] and on first use, so timers can read them without waiting.
 // Nothing here touches location tracking (tracking.* stays with the tracker).
 // ═══════════════════════════════════════════════════════════════════════════
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'wf_api.dart';
 
 class WfPolicy {
@@ -23,6 +25,25 @@ class WfPolicy {
 
   static Future<void> reload() async {
     try { snapshot = await WfConfig.cached(); } catch (_) {}
+    // v10.12 (P1 notices): the native notices read the switch from prefs (they run without the UI)
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setBool(kTrackingNoticesPref, trackingNoticesOf(snapshot));
+    } catch (_) {}
+  }
+
+  // v10.12 (P1 notices): live "Tracking status" notices (WfNotices.kt) are local only, so they are
+  // NOT behind reliabilityV1. Per-company kill switch: /config `flags.trackingNotices` (or
+  // `features.trackingNotices`) = false turns them off; anything else → on.
+  static const String kTrackingNoticesPref = 'wf_tracking_notices';
+
+  /// Pure: the trackingNotices switch in [cfg] (only a real `false` turns it off).
+  static bool trackingNoticesOf(Map<String, dynamic>? cfg) {
+    for (final k in const ['flags', 'features']) {
+      final m = cfg?[k];
+      if (m is Map && m['trackingNotices'] is bool) return m['trackingNotices'] as bool;
+    }
+    return true;
   }
 
   /// Pure: the whole number at [path] in [cfg], clamped to [min]..[max]; [fallback] when missing.
