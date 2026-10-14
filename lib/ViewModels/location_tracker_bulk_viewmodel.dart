@@ -3,6 +3,7 @@
 ///23-06-2026
 import '../Services/live_distance.dart';   // v10.12 (P2 distance)
 import '../Services/wf_api.dart';
+import '../Services/wf_device_events.dart';
 import 'dart:convert';
 import 'dart:async';
 
@@ -442,6 +443,7 @@ class LocationBulkTracker {
         if (setAside > 0) continue;   // fetch the batch again without them
         final http.Response response = await WfApi.postLocations(rows).timeout(const Duration(seconds: 45));
         if (response.statusCode == 200) {
+          unawaited(WfDeviceEvents.notePoints(rows));   // v10.12 (P1 device events): GPS gap ledger (seq + time only)
           await _dbHelper.deletePoints([for (final r in rows) r['id'] as int]);
           totalSynced += rows.length;
           _failures = 0;
@@ -462,6 +464,7 @@ class LocationBulkTracker {
           final bad = await WfPointRules.findRefused<Map<String, dynamic>>(rows, (part) async {
             final r = await WfApi.postLocations(part).timeout(const Duration(seconds: 30));
             if (r.statusCode == 200) {
+              unawaited(WfDeviceEvents.notePoints(part));   // v10.12 (P1 device events)
               await _dbHelper.deletePoints([for (final x in part) x['id'] as int]);
               sent += part.length;
             }

@@ -33,6 +33,7 @@ import '../Services/wf_tasks.dart';
 import 'SelfService/change_password_screen.dart';
 import 'HomeScreenComponents/DeviceHealthWidget.dart';
 import 'device_health_screen.dart' show maybeAutoShowHealth;
+import '../ui/keep_running_guide.dart' show maybeShowKeepRunningOnce; // v10.12 (P1 keep running)
 import 'HomeScreenComponents/app_bottom_navbar.dart';
 import 'actions_screen.dart';
 import 'attendance_sync_dialog_screen.dart';
@@ -464,6 +465,12 @@ class _HomeScreenState extends State<HomeScreen>
       Future.delayed(const Duration(seconds: 12), () {
         if (!mounted) return;
         unawaited(maybeAutoShowHealth(context,
+            busy: () => !mounted || _isDialogShowing || attendanceViewModel.isLoading.value || !(ModalRoute.of(context)?.isCurrent ?? false)));
+      });
+      // v10.12 (P1 keep running): once, after the first sign-in, on aggressive brands
+      Future.delayed(const Duration(seconds: 45), () {
+        if (!mounted) return;
+        unawaited(maybeShowKeepRunningOnce(context,
             busy: () => !mounted || _isDialogShowing || attendanceViewModel.isLoading.value || !(ModalRoute.of(context)?.isCurrent ?? false)));
       });
     });

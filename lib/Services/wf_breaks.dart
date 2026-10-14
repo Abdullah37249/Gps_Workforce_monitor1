@@ -22,6 +22,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_device_events.dart';
 import 'wf_evidence.dart';
 import 'wf_refused.dart';
 import 'wf_vault.dart';
@@ -81,6 +82,7 @@ class WfBreaks {
     await prefs.setString(_kCurrent, jsonEncode({'seed': seed, 'type': type, 'name': name, 'startedAt': now.toUtc().toIso8601String(),
       'plannedEnd': plannedEnd?.toUtc().toIso8601String()}));
     await prefs.setBool(kOnBreak, true);
+    unawaited(WfDeviceEvents.noteFact('break', {'on': true}, at: now));   // v10.12 (P1 device events): GPS gap evidence
     await _enqueue({'type': 'BREAK_START', 'at': now.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
       ..._fixOf(pos), 'seed': 'break|$seed|start', 'data': {'breakType': type, 'name': name, ...await _evidence()}});
     unawaited(syncQueue());
@@ -95,6 +97,7 @@ class WfBreaks {
     await prefs.remove(_kCurrent);
     if (cur == null) return;
     final t = when ?? DateTime.now();
+    unawaited(WfDeviceEvents.noteFact('break', {'on': false}, at: t));   // v10.12 (P1 device events)
     final pos = at ?? (when == null ? await _fix() : null);   // an expired break has no "current" position
     String? selfiePath;
     if (selfie != null && selfie.isNotEmpty) {

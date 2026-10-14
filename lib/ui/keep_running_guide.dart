@@ -1,6 +1,7 @@
 // v10.10 (spec X2): "Keep the app running" — brand-specific steps so the phone does not stop
-// tracking. Brands that need nothing show nothing. "I've done this" stores
-// `wf_keep_running_confirmed` (sent later in the health report).
+// tracking. v10.12 (P1 keep running): every brand family has steps (generic fallback), shown on
+// Settings and Device Health, and once after the first sign-in on aggressive brands. "Mark as
+// done" is stored per device.
 import 'dart:io';
 
 import 'package:android_intent_plus/android_intent.dart';
@@ -13,55 +14,115 @@ import '../AppColors.dart';
 import 'app_ui.dart';
 
 const String prefKeepRunningConfirmed = 'wf_keep_running_confirmed';
+/// v10.12 (P1 keep running): "Mark as done" is per device — the phone's build fingerprint is
+/// stored, so a backup restored on a new phone does not count as done there.
+const String prefKeepRunningDevice = 'wf_keep_running_device';
+/// v10.12 (P1 keep running): the one-time guide after the first sign-in has been shown.
+const String prefKeepRunningPrompted = 'wf_keep_running_prompted';
+
+/// v10.12 (P1 keep running): pure — is the guide marked done on the phone [deviceKey]?
+bool keepRunningDoneOn(String deviceKey, {String? storedDevice, bool legacyDone = false}) =>
+    storedDevice == null ? legacyDone : storedDevice == deviceKey;
+
+String _deviceKey(AndroidDeviceInfo i) =>
+    i.fingerprint.isNotEmpty ? i.fingerprint : '${i.manufacturer}|${i.model}|${i.id}';
 
 class KeepRunningStep {
   final String en;
+  /// Urdu line; empty = English only.
   final String ur;
-  const KeepRunningStep(this.en, this.ur);
+  const KeepRunningStep(this.en, [this.ur = '']);
 }
+
+/// v10.12 (P1 keep running): phone families with their own background rules.
+enum BrandFamily { transsion, samsung, xiaomi, oppo, vivo, huawei, pixel, motorola, generic }
+
+/// v10.12 (P1 keep running): Build.MANUFACTURER / Build.BRAND → family. Unknown (DCODE, Nokia,
+/// Lenovo …) = generic.
+BrandFamily brandFamily(String manufacturer, String brand) {
+  final m = '${manufacturer.toLowerCase()} ${brand.toLowerCase()}';
+  bool has(List<String> k) => k.any(m.contains);
+  if (has(['infinix', 'tecno', 'itel', 'transsion'])) return BrandFamily.transsion;
+  if (has(['xiaomi', 'redmi', 'poco'])) return BrandFamily.xiaomi;
+  if (has(['oppo', 'realme', 'oneplus'])) return BrandFamily.oppo;
+  if (has(['vivo', 'iqoo'])) return BrandFamily.vivo;
+  if (has(['huawei', 'honor'])) return BrandFamily.huawei;
+  if (has(['samsung'])) return BrandFamily.samsung;
+  if (has(['google', 'pixel'])) return BrandFamily.pixel;
+  if (has(['motorola', 'moto'])) return BrandFamily.motorola;
+  return BrandFamily.generic;
+}
+
+/// v10.12 (P1 keep running): families known to stop background apps on their own — the guide
+/// is shown once after the first sign-in only on these.
+bool isAggressiveBrand(BrandFamily f) => const {
+      BrandFamily.transsion, BrandFamily.samsung, BrandFamily.xiaomi,
+      BrandFamily.oppo, BrandFamily.vivo, BrandFamily.huawei,
+    }.contains(f);
 
 class KeepRunningGuide {
   KeepRunningGuide._();
 
-  /// Brand label + steps for [manufacturer]/[brand], or null when nothing is needed.
-  static (String, List<KeepRunningStep>)? stepsFor(String manufacturer, String brand) {
-    final m = '${manufacturer.toLowerCase()} ${brand.toLowerCase()}';
-    bool has(List<String> k) => k.any(m.contains);
-    if (has(['xiaomi', 'redmi', 'poco'])) {
-      return ('Xiaomi / Redmi / Poco', const [
-        KeepRunningStep('Open settings → Autostart → turn ON.', 'سیٹنگز کھولیں ← آٹو اسٹارٹ ← آن کریں۔'),
-        KeepRunningStep('Battery saver → choose "No restrictions".', 'بیٹری سیور ← "کوئی پابندی نہیں" منتخب کریں۔'),
-        KeepRunningStep('In Recent apps, pull the app down and tap the lock.', 'حالیہ ایپس میں ایپ کو نیچے کھینچ کر لاک کریں۔'),
-      ]);
+  /// Brand label + steps for [manufacturer]/[brand]. Every phone gets steps (v10.12: generic
+  /// phones get the stock Android ones).
+  static (String, List<KeepRunningStep>)? stepsFor(String manufacturer, String brand) =>
+      stepsForFamily(brandFamily(manufacturer, brand));
+
+  static (String, List<KeepRunningStep>) stepsForFamily(BrandFamily f) {
+    switch (f) {
+      case BrandFamily.xiaomi:
+        return ('Xiaomi / Redmi / POCO', const [
+          KeepRunningStep('Tap "Open settings" → Autostart → turn ON for this app.', 'سیٹنگز کھولیں ← آٹو اسٹارٹ ← آن کریں۔'),
+          KeepRunningStep('App info → Battery saver → choose "No restrictions".', 'بیٹری سیور ← "کوئی پابندی نہیں" منتخب کریں۔'),
+          KeepRunningStep('Open Recent apps, long-press (or pull down) this app and tap the lock.', 'حالیہ ایپس میں ایپ کو نیچے کھینچ کر لاک کریں۔'),
+        ]);
+      case BrandFamily.oppo:
+        return ('Oppo / Realme / OnePlus', const [
+          KeepRunningStep('Tap "Open settings" → turn ON "Allow auto launch" (or "Auto startup").', '"آٹو لانچ کی اجازت" آن کریں۔'),
+          KeepRunningStep('App info → Battery usage → turn ON "Allow background activity".', 'سیٹنگز کھولیں ← بیٹری استعمال ← بیک گراؤنڈ سرگرمی کی اجازت دیں۔'),
+          KeepRunningStep('In Recent apps, tap the menu on this app and choose Lock.', 'حالیہ ایپس میں ایپ کے مینو سے لاک منتخب کریں۔'),
+        ]);
+      case BrandFamily.vivo:
+        return ('Vivo / iQOO', const [
+          KeepRunningStep('Settings → Battery → Background power consumption: allow "High background power usage" for this app.', 'سیٹنگز کھولیں ← بیٹری ← بیک گراؤنڈ میں زیادہ بجلی کی اجازت دیں۔'),
+          KeepRunningStep('Tap "Open settings" (i Manager → App manager → Autostart) → turn ON.', 'آئی مینیجر ← ایپ مینیجر ← آٹو اسٹارٹ ← آن کریں۔'),
+          KeepRunningStep('In Recent apps, pull this app down to lock it.', 'حالیہ ایپس میں ایپ کو نیچے کھینچ کر لاک کریں۔'),
+        ]);
+      case BrandFamily.transsion:
+        return ('Tecno / Infinix / itel', const [
+          KeepRunningStep('Tap "Open settings" (Phone Master → Auto-start management) → allow this app.', 'فون ماسٹر ← آٹو اسٹارٹ مینجمنٹ ← اس ایپ کی اجازت دیں۔'),
+          KeepRunningStep('App info → Battery → choose "Unrestricted" (turn OFF power saving for this app).', 'سیٹنگز کھولیں ← بیٹری ← اس ایپ کے لیے پاور سیونگ بند کریں۔'),
+          KeepRunningStep('Phone Master → turn OFF any "auto clean" / "background app cleaning" for this app.'),
+          KeepRunningStep('In Recent apps, pull this app down (or tap its menu) to lock it.', 'حالیہ ایپس میں ایپ کو لاک کریں۔'),
+        ]);
+      case BrandFamily.samsung:
+        return ('Samsung', const [
+          KeepRunningStep('App info → Battery → choose "Unrestricted".', 'سیٹنگز کھولیں ← بیٹری ← "غیر محدود" منتخب کریں۔'),
+          KeepRunningStep('Settings → Battery (Device care) → Background usage limits → add this app to "Never sleeping apps".', 'ڈیوائس کیئر ← بیٹری ← بیک گراؤنڈ حدود: یہ ایپ "کبھی نہ سونے والی ایپس" میں شامل کریں۔'),
+          KeepRunningStep('On the same page, make sure it is not in "Sleeping" or "Deep sleeping apps".'),
+        ]);
+      case BrandFamily.huawei:
+        return ('Huawei / Honor', const [
+          KeepRunningStep('Tap "Open settings" → App launch → find this app and turn OFF "Manage automatically".'),
+          KeepRunningStep('In the window that opens, turn ON Auto-launch, Secondary launch and Run in background.'),
+          KeepRunningStep('In Recent apps, pull this app down to lock it.'),
+        ]);
+      case BrandFamily.pixel:
+        return ('Pixel', const [
+          KeepRunningStep('App info → App battery usage → choose "Unrestricted".'),
+        ]);
+      case BrandFamily.motorola:
+        return ('Motorola', const [
+          KeepRunningStep('App info → Battery → choose "Unrestricted".'),
+          KeepRunningStep('Turn ON "Allow background usage" if your phone shows it.'),
+        ]);
+      case BrandFamily.generic:
+        return ('Android', const [
+          KeepRunningStep('App info → Battery → choose "Unrestricted" (or "Don\'t optimise" / "No restrictions").'),
+          KeepRunningStep('If your phone has an "Auto-start" or "Phone manager" app, allow this app there.'),
+          KeepRunningStep('If Recent apps lets you lock an app, lock this one.'),
+        ]);
     }
-    if (has(['oppo', 'realme', 'oneplus'])) {
-      return ('Oppo / Realme', const [
-        KeepRunningStep('Open settings → Battery usage → allow background activity.', 'سیٹنگز کھولیں ← بیٹری استعمال ← بیک گراؤنڈ سرگرمی کی اجازت دیں۔'),
-        KeepRunningStep('Turn ON "Allow auto launch".', '"آٹو لانچ کی اجازت" آن کریں۔'),
-        KeepRunningStep('In Recent apps, tap the menu on the app and choose Lock.', 'حالیہ ایپس میں ایپ کے مینو سے لاک منتخب کریں۔'),
-      ]);
-    }
-    if (has(['vivo', 'iqoo'])) {
-      return ('Vivo / iQOO', const [
-        KeepRunningStep('Open settings → Battery → allow high background power use.', 'سیٹنگز کھولیں ← بیٹری ← بیک گراؤنڈ میں زیادہ بجلی کی اجازت دیں۔'),
-        KeepRunningStep('i Manager → App manager → Autostart → turn ON.', 'آئی مینیجر ← ایپ مینیجر ← آٹو اسٹارٹ ← آن کریں۔'),
-        KeepRunningStep('In Recent apps, pull the app down to lock it.', 'حالیہ ایپس میں ایپ کو نیچے کھینچ کر لاک کریں۔'),
-      ]);
-    }
-    if (has(['infinix', 'tecno', 'itel', 'transsion'])) {
-      return ('Infinix / Tecno / itel', const [
-        KeepRunningStep('Open settings → Battery → turn OFF power saving for this app.', 'سیٹنگز کھولیں ← بیٹری ← اس ایپ کے لیے پاور سیونگ بند کریں۔'),
-        KeepRunningStep('Phone Master → Auto-start management → allow this app.', 'فون ماسٹر ← آٹو اسٹارٹ مینجمنٹ ← اس ایپ کی اجازت دیں۔'),
-        KeepRunningStep('In Recent apps, lock the app.', 'حالیہ ایپس میں ایپ کو لاک کریں۔'),
-      ]);
-    }
-    if (has(['samsung'])) {
-      return ('Samsung', const [
-        KeepRunningStep('Open settings → Battery → choose "Unrestricted".', 'سیٹنگز کھولیں ← بیٹری ← "غیر محدود" منتخب کریں۔'),
-        KeepRunningStep('Device care → Battery → Background limits: remove this app from "Sleeping apps".', 'ڈیوائس کیئر ← بیٹری ← بیک گراؤنڈ حدود: "سوئی ہوئی ایپس" سے یہ ایپ نکال دیں۔'),
-      ]);
-    }
-    return null;
   }
 
   /// v10.10 (run 1, G8): Android 12+ "Pause app activity if unused" also stops the app (every brand).
@@ -75,6 +136,7 @@ class KeepRunningGuide {
   /// not have is skipped), then the plain App info page. Every package here is listed under
   /// `<queries>` in AndroidManifest.xml — without that Android 11+ hides it and the check fails.
   static List<(String, String)> autoStartScreens(String manufacturer, String brand) {
+    if (brandFamily(manufacturer, brand) == BrandFamily.samsung) return const []; // App info is the place
     final m = '${manufacturer.toLowerCase()} ${brand.toLowerCase()}';
     bool has(List<String> k) => k.any(m.contains);
     if (has(['infinix', 'tecno', 'itel', 'transsion'])) {
@@ -96,6 +158,13 @@ class KeepRunningGuide {
         ('com.oneplus.security', 'com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity'),
       ];
     }
+    if (has(['huawei', 'honor'])) {
+      return const [
+        ('com.huawei.systemmanager', 'com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity'),
+        ('com.huawei.systemmanager', 'com.huawei.systemmanager.optimize.process.ProtectActivity'),
+        ('com.hihonor.systemmanager', 'com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity'),
+      ];
+    }
     if (has(['vivo', 'iqoo'])) {
       return const [
         ('com.iqoo.secure', 'com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity'),
@@ -114,7 +183,11 @@ class KeepRunningGuide {
 }
 
 class KeepRunningSection extends StatefulWidget {
-  const KeepRunningSection({super.key});
+  /// v10.12 (P1 keep running): extra "Turn off battery optimisation" button (Device Health).
+  final Future<void> Function()? onBatteryFix;
+  /// Called after "Mark as done" (the one-time sheet closes).
+  final VoidCallback? onDone;
+  const KeepRunningSection({super.key, this.onBatteryFix, this.onDone});
 
   @override
   State<KeepRunningSection> createState() => _KeepRunningSectionState();
@@ -125,6 +198,7 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
   List<(String, String)> _autoStart = const [];
   int _sdk = 0;
   bool _confirmed = false;
+  String _device = '';
 
   @override
   void initState() {
@@ -142,7 +216,10 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
         _guide = KeepRunningGuide.stepsFor(info.manufacturer, info.brand);
         _autoStart = KeepRunningGuide.autoStartScreens(info.manufacturer, info.brand);
         _sdk = info.version.sdkInt;
-        _confirmed = prefs.getBool(prefKeepRunningConfirmed) ?? false;
+        _device = _deviceKey(info);
+        _confirmed = keepRunningDoneOn(_device,
+            storedDevice: prefs.getString(prefKeepRunningDevice),
+            legacyDone: prefs.getBool(prefKeepRunningConfirmed) ?? false);
       });
     } catch (_) {}
   }
@@ -158,13 +235,28 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
         }
       } catch (_) {/* not on this model (or not opened to other apps): the next one */}
     }
-    await openAppSettings();
+    try {
+      // v10.12 (P1 keep running): the app's own App info page (battery is one tap from there)
+      const details = AndroidIntent(
+        action: 'android.settings.APPLICATION_DETAILS_SETTINGS',
+        data: 'package:com.metaxperts.GPS_Workforce_Monitor',
+      );
+      if (await details.canResolveActivity() == true) {
+        await details.launch();
+        return;
+      }
+    } catch (_) {}
+    try {
+      await openAppSettings();
+    } catch (_) {}
   }
 
   Future<void> _confirm() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(prefKeepRunningConfirmed, true);
+    await prefs.setString(prefKeepRunningDevice, _device);
     if (mounted) setState(() => _confirmed = true);
+    widget.onDone?.call();
   }
 
   List<KeepRunningStep> _steps((String, List<KeepRunningStep>) g) =>
@@ -181,7 +273,7 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
           Row(children: [
             Icon(Icons.bolt_rounded, size: 20, color: AppColors.tealLight),
             const SizedBox(width: 8),
-            Expanded(child: Text('Keep the app running', style: AppUi.title.copyWith(fontSize: 15, fontWeight: FontWeight.w800))),
+            Expanded(child: Text('Keep tracking running', style: AppUi.title.copyWith(fontSize: 15, fontWeight: FontWeight.w800))),
             if (_confirmed) const StatusChip(label: 'Done', tone: ChipTone.success),
           ]),
           const SizedBox(height: 2),
@@ -191,7 +283,7 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
                 style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
           ),
           const SizedBox(height: 6),
-          Text('Your ${g.$1} phone may stop tracking in the background. Please do these steps:',
+          Text('Your ${g.$1} phone may stop tracking when the app is in the background. Do these steps once:',
               style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary)),
           for (var i = 0; i < _steps(g).length; i++)
             Padding(
@@ -202,6 +294,7 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     Text(_steps(g)[i].en, style: TextStyle(fontSize: 13, height: 1.35, color: AppColors.textPrimary)),
+                    if (_steps(g)[i].ur.isNotEmpty)
                     Text(_steps(g)[i].ur, textDirection: TextDirection.rtl,
                         style: TextStyle(fontSize: 12.5, height: 1.5, color: AppColors.textSecondary)),
                   ]),
@@ -218,9 +311,19 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
             height: 46,
             onPressed: _openSettings,
           ),
+          if (widget.onBatteryFix != null) ...[
+            const SizedBox(height: 8),
+            AppButton(
+              label: 'Turn off battery optimisation',
+              icon: Icons.battery_charging_full_rounded,
+              kind: AppButtonKind.secondary,
+              height: 46,
+              onPressed: () => widget.onBatteryFix!(),
+            ),
+          ],
           const SizedBox(height: 8),
           AppButton(
-            label: _confirmed ? 'Done' : "I've done this",
+            label: _confirmed ? 'Done' : 'Mark as done',
             icon: Icons.check_rounded,
             height: 46,
             onPressed: _confirmed ? null : _confirm,
@@ -229,4 +332,41 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
       ),
     );
   }
+}
+
+/// v10.12 (P1 keep running): once per install, after the first sign-in, on aggressive brands
+/// only — shows the guide in a sheet. [busy] = another dialog/screen is on top; then try later.
+Future<void> maybeShowKeepRunningOnce(BuildContext context, {required bool Function() busy}) async {
+  if (!Platform.isAndroid) return;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(prefKeepRunningPrompted) ?? false) return;
+    final info = await DeviceInfoPlugin().androidInfo;
+    if (!isAggressiveBrand(brandFamily(info.manufacturer, info.brand)) ||
+        keepRunningDoneOn(_deviceKey(info),
+            storedDevice: prefs.getString(prefKeepRunningDevice),
+            legacyDone: prefs.getBool(prefKeepRunningConfirmed) ?? false)) {
+      await prefs.setBool(prefKeepRunningPrompted, true);
+      return;
+    }
+    for (var i = 0; i < 8 && busy(); i++) {
+      await Future.delayed(const Duration(seconds: 15));
+    }
+    if (!context.mounted || busy()) return; // next app start tries again
+    await prefs.setBool(prefKeepRunningPrompted, true);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            KeepRunningSection(onDone: () => Navigator.of(ctx).maybePop()),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Later')),
+          ]),
+        ),
+      ),
+    );
+  } catch (_) {}
 }

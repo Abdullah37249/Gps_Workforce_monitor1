@@ -18,6 +18,7 @@ import '../Services/wf_health.dart';
 import '../Services/wf_health_trigger.dart';
 import '../Services/wf_recovery.dart';
 import '../ui/app_ui.dart';
+import '../ui/keep_running_guide.dart'; // v10.12 (P1 keep running)
 
 const MethodChannel _locCh = MethodChannel('com.metaxperts.GPS_Workforce_Monitor/location_monitor');
 
@@ -211,6 +212,9 @@ class _DeviceHealthScreenState extends State<DeviceHealthScreen> with WidgetsBin
                       ),
                       const SizedBox(height: 12),
                       for (final c in sorted) _row(c),
+                      const SizedBox(height: 6),
+                      // v10.12 (P1 keep running): brand steps + the battery-optimisation fix
+                      KeepRunningSection(onBatteryFix: () => openBatteryFix(context)),
                     ],
                   ),
           ),

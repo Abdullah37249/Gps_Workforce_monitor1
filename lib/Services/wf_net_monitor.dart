@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'wf_device_events.dart';
 import 'wf_net_state.dart';
 
 class WfNetView {
@@ -71,7 +72,11 @@ class WfNetMonitor {
     try {
       final lines = await _ch.invokeListMethod<String>('drain') ?? const [];
       for (final l in lines) {
-        try { _onFacts(NetFacts.fromMap(jsonDecode(l) as Map), source: 'os_callback'); } catch (_) {}
+        try {
+          final m = jsonDecode(l) as Map;
+          _onFacts(NetFacts.fromMap(m), source: 'os_callback');
+          unawaited(WfDeviceEvents.onNetFacts(m));   // v10.12 (P1 device events): signal intervals
+        } catch (_) {}
       }
     } catch (_) {
     } finally {

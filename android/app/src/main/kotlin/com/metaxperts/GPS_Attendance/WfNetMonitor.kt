@@ -109,6 +109,7 @@ object WfNetMonitor {
                 if (core == lastJson) return@post
                 lastJson = core
                 append(JSONObject(m).toString())
+                try { WfDeviceEvents.onNetSnapshot(m) } catch (_: Exception) {}   // v10.12 (P1 device events)
                 sink?.invoke(m)
             } catch (_: Exception) {}
         }

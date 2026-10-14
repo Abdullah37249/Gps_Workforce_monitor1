@@ -1,0 +1,559 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// v10.12 (P1 device events): the honest device-event record.
+//
+// Native (WfDeviceEvents.kt) writes raw FACTS; this file decides what they mean. Pure parts
+// (DeviceFactClassifier, SignalTracker, classifyGpsGap, deviceEnvelope) carry the rules and are
+// unit-tested; WfDeviceEvents only stores and feeds them.
+//
+// Honesty rules:
+//  • confidence 'verified' only when an OS callback proves the fact; a polled fact is
+//    'estimated' (the time is when it was noticed); no evidence = 'unverified'.
+//  • "turned off by the employee" (data.byEmployee = true) ONLY when the toggle broadcast/observer
+//    fired while the screen was on (interactive) and the radio was usable just before.
+//    Otherwise the summary says "switched off" — no blame.
+//  • GPS gaps are claimed only between two consecutive point seqs of the same session; a gap
+//    with no evidence is cause 'unknown' (unverified). Never guessed.
+// Everything is recorded and sent only while WfPolicy.reliabilityV1 is on, through
+// WfReliability.drain (same queue / consent / refusal rules as NET_STATE).
+// The wire shape is made in ONE place: [deviceEnvelope].
+// ═════════════════════════════════════════════════════════════════════════════
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'wf_net_monitor.dart';
+import 'wf_point_rules.dart';
+import 'wf_policy.dart';
+
+/// One classified event (before the wire envelope).
+class DevEvent {
+  final String type, at, source, confidence;
+  final String? endedAt, bootId;
+  final int? elapsedMs;
+  final Map<String, dynamic> data;
+  const DevEvent(this.type, this.at,
+      {required this.source, required this.confidence, this.endedAt, this.bootId, this.elapsedMs, this.data = const {}});
+
+  Map<String, dynamic> toJson() => {
+        'type': type, 'at': at, 'source': source, 'confidence': confidence, 'endedAt': endedAt,
+        'bootId': bootId, 'elapsedMs': elapsedMs, 'data': data,
+      };
+}
+
+/// THE wire mapping (MOBILE_API §9.4/9.5 envelope + at + data). Change only here.
+Map<String, dynamic> deviceEnvelope({required String clientRef, required DevEvent e, required int seq}) => {
+      'clientRef': clientRef,
+      'type': e.type,
+      'at': e.at,
+      if (e.endedAt != null) 'endedAt': e.endedAt,
+      'seq': seq,
+      'bootId': e.bootId,
+      'elapsedMs': e.elapsedMs,
+      'source': e.source,
+      'confidence': e.confidence,
+      'data': e.data,
+    };
+
+/// Every event type this file can produce (sent to Work-Force for the contract).
+const List<String> kDeviceEventTypes = [
+  'WIFI_TURNED_OFF', 'MOBILE_DATA_TURNED_OFF', 'AIRPLANE_MODE', 'SIGNAL_WEAK', 'SIGNAL_UNSTABLE', 'NO_SIGNAL',
+  'LOCATION_SERVICES_OFF', 'LOCATION_PERMISSION_CHANGED', 'GPS_GAP', 'MOCK_LOCATION', 'APP_KILLED',
+  'PHONE_REBOOT', 'APP_PROCESS_START', 'APP_UPDATED', 'POWER_SAVE', 'DOZE', 'BATTERY_OPTIMIZATION_CHANGED',
+  'TIME_CHANGED_MANUALLY', 'TIME_CHANGED', 'TIMEZONE_CHANGED', 'AUTO_TIME_TOGGLED',
+];
+
+bool? _b(dynamic v) => v is bool ? v : null;
+int? _i(dynamic v) => v is num ? v.toInt() : null;
+DateTime? _t(dynamic v) => v == null ? null : DateTime.tryParse('$v')?.toUtc();
+
+// ── 1. native facts → events ─────────────────────────────────────────────────
+
+/// Pure, with serialisable state (the open intervals).
+class DeviceFactClassifier {
+  /// interval key → {type, at, bootId, elapsedMs, data}
+  final Map<String, Map<String, dynamic>> open;
+  DeviceFactClassifier([Map<String, Map<String, dynamic>>? open]) : open = open ?? {};
+
+  factory DeviceFactClassifier.fromJson(Map m) =>
+      DeviceFactClassifier({for (final e in m.entries) '${e.key}': Map<String, dynamic>.from(e.value as Map)});
+  Map<String, dynamic> toJson() => open;
+
+  static String _src(Map f) => '${f['source'] ?? 'os_callback'}';
+
+  DevEvent _point(Map f, String type, Map<String, dynamic> data, {String? confidence, String? at}) => DevEvent(
+        type, at ?? '${f['at']}',
+        source: _src(f), confidence: confidence ?? (_src(f) == 'os_callback' ? 'verified' : 'estimated'),
+        bootId: f['bootId']?.toString(), elapsedMs: _i(f['elapsedMs']), data: data,
+      );
+
+  /// Opens (on == true) or closes an interval; returns the closed interval as an event.
+  List<DevEvent> _interval(Map f, String key, String type, bool on, Map<String, dynamic> data) {
+    if (on) {
+      open.putIfAbsent(key, () => {'type': type, 'at': '${f['at']}', 'bootId': f['bootId'], 'elapsedMs': f['elapsedMs'], 'data': data});
+      return const [];
+    }
+    final o = open.remove(key);
+    if (o == null) return const [];
+    return [
+      DevEvent(type, '${o['at']}', endedAt: '${f['at']}', source: _src(f), confidence: _src(f) == 'os_callback' ? 'verified' : 'estimated',
+          bootId: o['bootId']?.toString(), elapsedMs: _i(o['elapsedMs']),
+          data: {...Map<String, dynamic>.from(o['data'] as Map? ?? const {}), 'durationMs': _durMs(o['at'], f['at'])}),
+    ];
+  }
+
+  static int? _durMs(dynamic a, dynamic b) {
+    final x = _t(a), y = _t(b);
+    return x == null || y == null ? null : y.difference(x).inMilliseconds;
+  }
+
+  List<DevEvent> feed(Map f) {
+    final interactive = _b(f['interactive']);
+    switch ('${f['kind']}') {
+      case 'wifi_state':
+        if (_b(f['enabled']) != false) return const [];
+        final before = f['before'] is Map ? f['before'] as Map : const {};
+        final replaced = _i(f['wifiReplacedAgoMs']);
+        final wasWifi = before['transport'] == 'wifi' || before['underlying'] == 'wifi';
+        final usable = wasWifi && _b(before['validated']) == true && (replaced == null || replaced <= 15000);
+        final byEmployee = usable && interactive == true;
+        return [
+          _point(f, 'WIFI_TURNED_OFF', {
+            'wifiWasConnected': wasWifi && (replaced == null || replaced <= 15000),
+            'wifiWasValidated': wasWifi ? _b(before['validated']) : null,
+            'rssiBefore': wasWifi ? _i(before['wifiRssi']) : null,
+            'screenOn': interactive,
+            'byEmployee': byEmployee,
+            'summary': byEmployee ? 'Wi-Fi turned off by the employee' : 'Wi-Fi switched off',
+          }),
+        ];
+      case 'mobile_data':
+        final now = _i(f['setting']), prev = _i(f['prevSetting']);
+        if (now != 0 || prev == 0) return const [];   // only an observed change to "off"
+        final before = f['before'] is Map ? f['before'] as Map : const {};
+        final level = _i(before['cellLevel']);
+        final usable = _b(before['hasSim']) == true && (level ?? 0) > 0 && _b(before['airplane']) != true &&
+            _b(before['cellOutOfService']) != true;
+        final byEmployee = usable && interactive == true && prev == 1;
+        return [
+          _point(f, 'MOBILE_DATA_TURNED_OFF', {
+            'settingBefore': prev, 'settingNow': now, 'dataEnabledApi': _b(f['dataEnabled']),
+            'simReady': _b(before['hasSim']), 'signalLevelBefore': level,
+            'inServiceBefore': before['cellOutOfService'] == null ? null : before['cellOutOfService'] != true,
+            'screenOn': interactive, 'byEmployee': byEmployee,
+            'summary': byEmployee ? 'Mobile data turned off by the employee' : 'Mobile data switched off',
+          }, confidence: prev == null ? 'estimated' : 'verified'),
+        ];
+      case 'airplane':
+        final on = _b(f['on']) ?? false;
+        return _interval(f, 'airplane', 'AIRPLANE_MODE', on, {'screenOn': interactive, 'summary': 'Airplane mode was on'});
+      case 'location_mode':
+        final en = _b(f['enabled']), gps = _b(f['gps']), net = _b(f['network']);
+        final off = en == false || (en == null && gps == false && net == false);
+        return _interval(f, 'location', 'LOCATION_SERVICES_OFF', off,
+            {'gpsProvider': gps, 'networkProvider': net, 'summary': 'Location services were off'});
+      case 'power_save':
+        return _interval(f, 'power_save', 'POWER_SAVE', _b(f['on']) ?? false, {'summary': 'Battery saver was on'});
+      case 'device_idle':
+        return _interval(f, 'doze', 'DOZE', _b(f['on']) ?? false, {'summary': 'Phone was in Doze (deep idle)'});
+      case 'battery_opt':
+        final ex = _b(f['exempt']);
+        return [
+          _point(f, 'BATTERY_OPTIMIZATION_CHANGED', {
+            'exempt': ex, 'noticedAt': f['at'],
+            'summary': ex == true ? 'App is now exempt from battery optimisation' : 'App is no longer exempt from battery optimisation',
+          }),
+        ];
+      case 'permission':
+        final fine = _b(f['fine']) ?? false, coarse = _b(f['coarse']) ?? false, bg = _b(f['background']);
+        final prev = '${f['prev'] ?? ''}'.split('|');
+        final prevFine = prev.isNotEmpty && prev[0] == 'true';
+        final prevAny = prevFine || (prev.length > 1 && prev[1] == 'true');
+        final prevBg = prev.length > 2 ? (prev[2] == 'true' ? true : prev[2] == 'false' ? false : null) : null;
+        final String change;
+        if (!fine && !coarse) {
+          change = prevAny ? 'revoked' : 'unchanged';
+        } else if ((prevFine && !fine) || (prevBg == true && bg == false)) {
+          change = 'downgraded';
+        } else if (!prevAny) {
+          change = 'granted';
+        } else {
+          change = 'upgraded';
+        }
+        return [
+          _point(f, 'LOCATION_PERMISSION_CHANGED',
+              {'precise': fine, 'approximate': coarse, 'background': bg, 'previous': f['prev'], 'change': change, 'noticedAt': f['at']}),
+        ];
+      case 'time_set':
+        final auto = _b(f['autoTime']);
+        final shift = _i(f['shiftMs']);
+        if (auto == true) return const [];                    // network time sync, not a manual change
+        if (shift != null && shift.abs() < 1000) return const [];
+        return [
+          auto == false
+              ? _point(f, 'TIME_CHANGED_MANUALLY', {'autoTime': false, 'shiftMs': shift, 'summary': 'Clock set by hand (automatic time off)'})
+              : _point(f, 'TIME_CHANGED', {'autoTime': null, 'shiftMs': shift, 'manual': null, 'summary': 'Clock changed (cause unknown)'},
+                  confidence: 'unverified'),
+        ];
+      case 'timezone':
+        final auto = _b(f['autoZone']);
+        return [
+          _point(f, 'TIMEZONE_CHANGED', {'tz': f['tz'], 'autoZone': auto, 'manual': auto == null ? null : !auto}),
+        ];
+      case 'auto_time':
+        return [_point(f, 'AUTO_TIME_TOGGLED', {'kind': f['which'], 'enabled': _b(f['enabled'])})];
+      case 'process_start':
+        final out = <DevEvent>[_point(f, 'APP_PROCESS_START',
+            {'versionCode': f['versionCode'], 'versionName': f['versionName'], 'powerSave': _b(f['powerSave'])})];
+        final prevBoot = f['prevBootId']?.toString();
+        if (prevBoot != null && prevBoot != '${f['bootId']}') {
+          out.add(_point(f, 'PHONE_REBOOT', {'prevBootId': prevBoot, 'bootId': f['bootId'], 'summary': 'Phone restarted'},
+              at: '${f['bootAt'] ?? f['at']}'));
+          // the states before the restart cannot be followed across it: closed at the boot (estimated end)
+          for (final k in open.keys.toList()) {
+            final o = open.remove(k)!;
+            out.add(DevEvent('${o['type']}', '${o['at']}', endedAt: '${f['bootAt'] ?? f['at']}', source: 'inferred',
+                confidence: 'estimated', bootId: o['bootId']?.toString(), elapsedMs: _i(o['elapsedMs']),
+                data: {...Map<String, dynamic>.from(o['data'] as Map? ?? const {}), 'endReason': 'phone_restarted'}));
+          }
+        }
+        final vc = _i(f['versionCode']), pvc = _i(f['prevVersionCode']);
+        if (vc != null && pvc != null && vc != pvc) {
+          out.add(_point(f, 'APP_UPDATED', {'fromVersionCode': pvc, 'toVersionCode': vc, 'versionName': f['versionName']},
+              at: '${f['lastUpdateAt'] ?? f['at']}'));
+        }
+        return out;
+      case 'app_exit':
+        final r = _i(f['reason']) ?? 0;
+        if (r == 1 || r == 15 || r == 16) return const [];   // exit by itself / package change / update
+        return [
+          _point(f, 'APP_KILLED', {
+            'reason': r, 'reasonText': f['reasonText'], 'description': f['description'],
+            'forceStopped': r == 10,
+            'summary': r == 10 ? 'App force-stopped (recorded by Android)' : 'App process ended by Android (${f['reasonText']})',
+          }, at: '${f['exitAt'] ?? f['at']}'),
+        ];
+    }
+    return const [];
+  }
+}
+
+// ── 2. signal intervals (from the NET facts) ─────────────────────────────────
+
+/// Pure, serialisable. Per sample: 'none' | 'weak' | 'ok' | null (not applicable: airplane, no SIM).
+class SignalTracker {
+  static const int unstableWindowMs = 60000, unstableChanges = 4, maxSamples = 30;
+  Map<String, dynamic>? openWeak, openNone, openUnstable;
+  List<int> changes;   // elapsedMs of level changes in the window
+  int? lastLevel;
+  SignalTracker({this.openWeak, this.openNone, this.openUnstable, List<int>? changes, this.lastLevel}) : changes = changes ?? [];
+
+  factory SignalTracker.fromJson(Map m) => SignalTracker(
+        openWeak: m['weak'] is Map ? Map<String, dynamic>.from(m['weak']) : null,
+        openNone: m['none'] is Map ? Map<String, dynamic>.from(m['none']) : null,
+        openUnstable: m['unstable'] is Map ? Map<String, dynamic>.from(m['unstable']) : null,
+        changes: (m['changes'] as List? ?? const []).map((e) => (e as num).toInt()).toList(),
+        lastLevel: _i(m['lastLevel']),
+      );
+  Map<String, dynamic> toJson() => {'weak': openWeak, 'none': openNone, 'unstable': openUnstable, 'changes': changes, 'lastLevel': lastLevel};
+
+  static String? bucket(Map f) {
+    if (_b(f['airplane']) == true || _b(f['hasSim']) != true) return null;
+    if (_b(f['cellOutOfService']) == true) return 'none';
+    final l = _i(f['cellLevel']);
+    if (l == null) return null;
+    if (l <= 0) return 'none';
+    return l == 1 ? 'weak' : 'ok';
+  }
+
+  Map<String, dynamic> _open(Map f) => {
+        'at': f['at'], 'bootId': f['bootId'], 'elapsedMs': f['elapsedMs'],
+        'outOfServiceKnown': f['cellOutOfService'] != null, 'samples': <Map<String, dynamic>>[],
+      };
+
+  void _sample(Map<String, dynamic>? o, Map f) {
+    if (o == null) return;
+    final s = (o['samples'] as List).cast<dynamic>();
+    s.add({'at': f['at'], 'level': _i(f['cellLevel'])});
+    if (s.length > maxSamples) s.removeAt(0);
+  }
+
+  DevEvent _close(String type, Map<String, dynamic> o, Map f, {bool inferred = false}) => DevEvent(
+        type, '${o['at']}', endedAt: '${f['at']}',
+        source: inferred ? 'inferred' : 'os_callback', confidence: inferred ? 'estimated' : 'verified',
+        bootId: o['bootId']?.toString(), elapsedMs: _i(o['elapsedMs']),
+        data: {
+          'samples': o['samples'],
+          'durationMs': DeviceFactClassifier._durMs(o['at'], f['at']),
+          if (o['changes'] != null) 'levelChanges': o['changes'],
+          if (type == 'NO_SIGNAL') 'basis': o['outOfServiceKnown'] == true ? 'service_state' : 'signal_level_0',
+          if (o['dataEnabled'] != null) 'mobileDataEnabled': o['dataEnabled'],
+        },
+      );
+
+  List<DevEvent> feed(Map f) {
+    final out = <DevEvent>[];
+    final b = bucket(f);
+    final ms = _i(f['elapsedMs']) ?? 0;
+    final level = _i(f['cellLevel']);
+    // unstable: many level changes in a minute
+    if (level != null && lastLevel != null && level != lastLevel) changes.add(ms);
+    lastLevel = level;
+    changes.removeWhere((t) => ms - t > unstableWindowMs || t > ms);
+    if (openUnstable == null && changes.length >= unstableChanges) {
+      openUnstable = _open(f)..['changes'] = changes.length;
+    } else if (openUnstable != null) {
+      openUnstable!['changes'] = (_i(openUnstable!['changes']) ?? 0) + (changes.isNotEmpty && changes.last == ms ? 1 : 0);
+      if (changes.length < 2) { out.add(_close('SIGNAL_UNSTABLE', openUnstable!, f)); openUnstable = null; }
+    }
+    _sample(openUnstable, f);
+
+    if (b == 'weak') {
+      openWeak ??= _open(f);
+    } else if (openWeak != null) {
+      _sample(openWeak, f);
+      out.add(_close('SIGNAL_WEAK', openWeak!, f));
+      openWeak = null;
+    }
+    if (b == 'none') {
+      openNone ??= _open(f)..['dataEnabled'] = _b(f['mobileDataEnabled']);
+    } else if (openNone != null) {
+      _sample(openNone, f);
+      // level 0 without a service state is "no usable signal or unknown": inferred, not verified
+      out.add(_close('NO_SIGNAL', openNone!, f, inferred: openNone!['outOfServiceKnown'] != true));
+      openNone = null;
+    }
+    _sample(openWeak, f);
+    _sample(openNone, f);
+    return out;
+  }
+}
+
+// ── 3. GPS gaps ──────────────────────────────────────────────────────────────
+
+/// Pure: why no points came between [start] and [end] — only from recorded [facts]
+/// (native fact maps + Dart 'break' facts). Returns {cause, causes[], confidence, source, evidence}.
+Map<String, dynamic> classifyGpsGap({
+  required DateTime start, required DateTime end, required List<Map> facts,
+  bool mockAround = false, String? bootBefore, String? bootAfter,
+}) {
+  bool inGap(Map f) { final t = _t(f['at']); return t != null && !t.isBefore(start) && !t.isAfter(end); }
+  // state of an on/off fact kind during the gap: on before the gap (last fact) or turned on inside it
+  bool onDuring(String kind, bool Function(Map) isOn) {
+    Map? last;
+    for (final f in facts) {
+      final t = _t(f['at']);
+      if (f['kind'] != kind || t == null) continue;
+      if (t.isBefore(start)) { last = f; continue; }
+      if (inGap(f) && isOn(f)) return true;
+    }
+    return last != null && isOn(last);
+  }
+  final causes = <Map<String, dynamic>>[];
+  void add(String cause, String confidence, String source, [Map<String, dynamic>? ev]) =>
+      causes.add({'cause': cause, 'confidence': confidence, 'source': source, if (ev != null) 'evidence': ev});
+
+  // break overlap
+  if (onDuring('break', (f) => _b(f['on']) == true)) add('tracker_paused_break', 'verified', 'user');
+  // reboot
+  final reboot = facts.where((f) => f['kind'] == 'process_start' && inGap(f) && f['prevBootId'] != null && f['prevBootId'] != f['bootId']);
+  if (reboot.isNotEmpty || (bootBefore != null && bootAfter != null && bootBefore != bootAfter)) {
+    add('phone_rebooted', 'verified', 'os_callback', {'bootBefore': bootBefore, 'bootAfter': bootAfter});
+  }
+  // app killed
+  for (final f in facts.where((f) => f['kind'] == 'app_exit')) {
+    final t = _t(f['exitAt'] ?? f['at']);
+    if (t != null && !t.isBefore(start) && !t.isAfter(end) && _i(f['reason']) != 1) {
+      add(_i(f['reason']) == 10 ? 'app_force_stopped' : 'app_killed', 'verified', 'os_callback', {'reasonText': f['reasonText']});
+      break;
+    }
+  }
+  if (onDuring('location_mode', (f) => _b(f['enabled']) == false || (_b(f['enabled']) == null && _b(f['gps']) == false))) {
+    add('location_services_off', 'verified', 'os_callback');
+  }
+  final perm = facts.where((f) => f['kind'] == 'permission' && inGap(f));
+  for (final f in perm) {
+    if (_b(f['fine']) != true && _b(f['coarse']) != true) { add('permission_revoked', 'estimated', 'poll'); break; }
+    if (_b(f['background']) == false || _b(f['fine']) == false) { add('permission_downgraded', 'estimated', 'poll'); break; }
+  }
+  final gnss = facts.where((f) => f['kind'] == 'gnss' && inGap(f) && f['used'] != null).toList();
+  if (gnss.isNotEmpty && gnss.every((f) => (_i(f['used']) ?? 0) < 4)) {
+    add('gps_no_fix', 'estimated', 'os_callback', {
+      'satellitesInView': gnss.map((f) => _i(f['inView'])).toList(),
+      'satellitesUsed': gnss.map((f) => _i(f['used'])).toList(),
+    });
+  }
+  if (onDuring('power_save', (f) => _b(f['on']) == true)) add('battery_saver_on', 'estimated', 'os_callback');
+  if (onDuring('device_idle', (f) => _b(f['on']) == true)) add('doze', 'estimated', 'os_callback');
+  if (mockAround) add('mock_location', 'estimated', 'os_callback');
+
+  if (causes.isEmpty) {
+    return {'cause': 'unknown', 'causes': const [], 'confidence': 'unverified', 'source': 'inferred', 'summary': 'Gap, cause unknown'};
+  }
+  return {
+    'cause': causes.first['cause'], 'causes': causes,
+    'confidence': causes.first['confidence'], 'source': causes.first['source'],
+  };
+}
+
+/// Pure: GPS_GAP / MOCK_LOCATION events from points in seq order. A pair counts only when the
+/// seqs are consecutive (nothing missing from our view) and both are in the same session.
+List<DevEvent> gpsGapEvents(List<Map> points, List<Map> facts, {int gapMs = WfDeviceEvents.gapMs}) {
+  final out = <DevEvent>[];
+  final ps = [...points]..sort((a, b) => (_i(a['seq']) ?? 0).compareTo(_i(b['seq']) ?? 0));
+  Map? mockStart;
+  for (var k = 0; k < ps.length; k++) {
+    final p = ps[k];
+    final mock = _i(p['mock']) == 1 || p['mock'] == true;
+    if (mock && mockStart == null) mockStart = p;
+    final last = k == ps.length - 1;
+    if (mockStart != null && (!mock || last)) {
+      final endP = mock ? p : ps[k - 1];
+      out.add(DevEvent('MOCK_LOCATION', '${mockStart['at']}', endedAt: '${endP['at']}', source: 'os_callback', confidence: 'verified',
+          data: {'points': (_i(endP['seq']) ?? 0) - (_i(mockStart['seq']) ?? 0) + 1, 'summary': 'Points came from a mock location provider'}));
+      mockStart = null;
+    }
+    if (k == 0) continue;
+    final a = ps[k - 1];
+    if ((_i(p['seq']) ?? -1) != (_i(a['seq']) ?? -9) + 1) continue;
+    final sa = a['session']?.toString(), sb = p['session']?.toString();
+    if (sa == null || sb == null || sa.isEmpty || sa != sb) continue;
+    final ta = _t(a['at']), tb = _t(p['at']);
+    if (ta == null || tb == null || tb.difference(ta).inMilliseconds < gapMs) continue;
+    final c = classifyGpsGap(start: ta, end: tb, facts: facts,
+        mockAround: _i(a['mock']) == 1 || _i(p['mock']) == 1);
+    out.add(DevEvent('GPS_GAP', ta.toIso8601String(), endedAt: tb.toIso8601String(),
+        source: '${c['source']}', confidence: '${c['confidence']}',
+        data: {'durationMs': tb.difference(ta).inMilliseconds, 'seqBefore': a['seq'], 'seqAfter': p['seq'], ...c}));
+  }
+  return out;
+}
+
+// ── 4. storage + wiring ──────────────────────────────────────────────────────
+
+class WfDeviceEvents {
+  WfDeviceEvents._();
+
+  static const MethodChannel _ch = MethodChannel('com.metaxperts.GPS_Workforce_Monitor/net_monitor');
+  static const String kQueue = 'wf_dev_queue', kState = 'wf_dev_state', kHistory = 'wf_dev_history', kPoints = 'wf_dev_points';
+  static const int maxQueued = 500, maxHistory = 1500, maxPoints = 3000, gapMs = 10 * 60 * 1000;
+  static const Duration historyAge = Duration(days: 3);
+
+  static Future<void> _lock = Future.value();
+  static Future<T> _serial<T>(Future<T> Function() f) {
+    final r = _lock.then((_) => f());
+    _lock = r.then((_) {}, onError: (_) {});
+    return r;
+  }
+
+  static Future<void> _enqueue(SharedPreferences prefs, List<DevEvent> events) async {
+    if (events.isEmpty) return;
+    final q = prefs.getStringList(kQueue) ?? <String>[];
+    for (final e in events) {
+      final seq = (prefs.getInt(WfNetMonitor.kSeq) ?? 0) + 1;
+      await prefs.setInt(WfNetMonitor.kSeq, seq);
+      q.add(jsonEncode(deviceEnvelope(
+          clientRef: 'dev-${e.type.toLowerCase()}-${e.bootId ?? 'x'}-$seq-${DateTime.now().microsecondsSinceEpoch}', e: e, seq: seq)));
+    }
+    await prefs.setStringList(kQueue, q.length > maxQueued ? q.sublist(q.length - maxQueued) : q);
+  }
+
+  static Map<String, dynamic> _state(SharedPreferences p) {
+    try { return Map<String, dynamic>.from(jsonDecode(p.getString(kState) ?? '{}') as Map); } catch (_) { return {}; }
+  }
+
+  static Future<void> _addHistory(SharedPreferences p, List<Map> facts) async {
+    if (facts.isEmpty) return;
+    final cut = DateTime.now().toUtc().subtract(historyAge);
+    final h = [...(p.getStringList(kHistory) ?? const <String>[]), ...facts.map(jsonEncode)]
+        .where((l) { try { final t = _t((jsonDecode(l) as Map)['at']); return t == null || t.isAfter(cut); } catch (_) { return false; } })
+        .toList();
+    await p.setStringList(kHistory, h.length > maxHistory ? h.sublist(h.length - maxHistory) : h);
+  }
+
+  static List<Map> _history(SharedPreferences p) => [
+        for (final l in p.getStringList(kHistory) ?? const <String>[])
+          if (() { try { return jsonDecode(l) is Map; } catch (_) { return false; } }()) jsonDecode(l) as Map,
+      ];
+
+  /// Drains native facts, classifies them, then looks for GPS gaps. Called by WfReliability.drain.
+  static Future<void> collect() => _serial(() async {
+        if (!WfPolicy.reliabilityV1) return;
+        try {
+          final lines = await _ch.invokeListMethod<String>('devDrain') ?? const [];
+          final facts = <Map>[];
+          for (final l in lines) { try { facts.add(jsonDecode(l) as Map); } catch (_) {} }
+          final prefs = await SharedPreferences.getInstance();
+          final st = _state(prefs);
+          final c = DeviceFactClassifier.fromJson(st['open'] as Map? ?? const {});
+          final events = <DevEvent>[for (final f in facts) ...c.feed(f)];
+          st['open'] = c.toJson();
+          await prefs.setString(kState, jsonEncode(st));
+          await _addHistory(prefs, facts);
+          await _enqueue(prefs, events);
+          await _scanGaps(prefs);
+        } on MissingPluginException {
+          // no MainActivity engine (headless / tests): facts stay on the phone for the next run
+        } catch (e) {
+          debugPrint('⚠️ [DeviceEvents] $e');
+        }
+      });
+
+  /// From WfNetMonitor: every NET fact sample feeds the signal intervals.
+  static Future<void> onNetFacts(Map f) => _serial(() async {
+        if (!WfPolicy.reliabilityV1) return;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final st = _state(prefs);
+          final t = SignalTracker.fromJson(st['signal'] as Map? ?? const {});
+          final ev = t.feed(f);
+          st['signal'] = t.toJson();
+          await prefs.setString(kState, jsonEncode(st));
+          await _enqueue(prefs, ev);
+        } catch (_) {}
+      });
+
+  /// Dart-side facts (break start/end) for the GPS gap evidence.
+  static Future<void> noteFact(String kind, Map<String, dynamic> data, {DateTime? at}) => _serial(() async {
+        if (!WfPolicy.reliabilityV1) return;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await _addHistory(prefs, [{'kind': kind, 'at': (at ?? DateTime.now()).toUtc().toIso8601String(), 'source': 'user', ...data}]);
+        } catch (_) {}
+      });
+
+  /// The uploader hands every accepted point here before deleting it (time + seq only).
+  static Future<void> notePoints(List<Map<String, dynamic>> rows) => _serial(() async {
+        if (!WfPolicy.reliabilityV1) return;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final l = prefs.getStringList(kPoints) ?? <String>[];
+          for (final r in rows) {
+            final seq = _i(r['seq']) ?? _i(r['id']);
+            if (seq == null) continue;
+            final at = WfPointRules.pointTime(r);
+            l.add(jsonEncode({'seq': seq, 'at': at.toIso8601String(), 'session': r['session_id'], 'mock': _i(r['is_mock']) ?? 0}));
+          }
+          await prefs.setStringList(kPoints, l.length > maxPoints ? l.sublist(l.length - maxPoints) : l);
+        } catch (_) {}
+      });
+
+  static Future<void> _scanGaps(SharedPreferences prefs) async {
+    final raw = prefs.getStringList(kPoints) ?? const <String>[];
+    if (raw.length < 2) return;
+    final pts = <Map>[];
+    for (final l in raw) { try { pts.add(jsonDecode(l) as Map); } catch (_) {} }
+    pts.sort((a, b) => (_i(a['seq']) ?? 0).compareTo(_i(b['seq']) ?? 0));
+    final events = gpsGapEvents(pts, _history(prefs));
+    await _enqueue(prefs, events);
+    // keep only the newest point: the next pair starts from it
+    await prefs.setStringList(kPoints, [jsonEncode(pts.last)]);
+  }
+
+  @visibleForTesting
+  static Future<List<Map<String, dynamic>>> queued() async {
+    final p = await SharedPreferences.getInstance();
+    return [for (final l in p.getStringList(kQueue) ?? const <String>[]) Map<String, dynamic>.from(jsonDecode(l) as Map)];
+  }
+}

@@ -199,5 +199,12 @@
         <package android:name="com.oneplus.security" />       <!-- OnePlus -->
         <package android:name="com.iqoo.secure" />            <!-- Vivo / iQOO: i Manager -->
         <package android:name="com.vivo.permissionmanager" /> <!-- Vivo -->
+        <!-- v10.12 (P1 keep running): Huawei / Honor app launch screens -->
+        <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.hihonor.systemmanager" />
+        <intent>
+            <action android:name="android.settings.APPLICATION_DETAILS_SETTINGS" />
+            <data android:scheme="package" />
+        </intent>
     </queries>
 </manifest>

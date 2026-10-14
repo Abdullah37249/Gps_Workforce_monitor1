@@ -91,7 +91,7 @@ object ExitReasonPlugin {
         }
     }
 
-    private fun reasonToText(reason: Int): String = when (reason) {
+    fun reasonToText(reason: Int): String = when (reason) {
         ApplicationExitInfo.REASON_USER_REQUESTED         -> "FORCE_STOP (user requested)"
         ApplicationExitInfo.REASON_USER_STOPPED           -> "USER_STOPPED"
         ApplicationExitInfo.REASON_LOW_MEMORY             -> "LOW_MEMORY (system killed)"

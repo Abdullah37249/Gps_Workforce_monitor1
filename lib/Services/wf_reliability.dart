@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'wf_api.dart';
 import 'wf_auth.dart';
 import 'wf_consent.dart';
+import 'wf_device_events.dart';
 import 'wf_health.dart';
 import 'wf_net_monitor.dart';
 import 'wf_policy.dart';
@@ -84,6 +85,11 @@ class WfReliability {
       final l = p.getStringList(WfStorageGuard.kQueue) ?? const <String>[];
       await p.setStringList(WfStorageGuard.kQueue, l.where((e) => !refs.contains(_refOf(e))).toList());
     }),
+    // v10.12 (P1 device events): WIFI_TURNED_OFF, GPS_GAP, APP_KILLED … (wf_device_events.dart)
+    _Queue('device', (p) => _decodeAll(p.getStringList(WfDeviceEvents.kQueue) ?? const []), (p, refs) async {
+      final l = p.getStringList(WfDeviceEvents.kQueue) ?? const <String>[];
+      await p.setStringList(WfDeviceEvents.kQueue, l.where((e) => !refs.contains(_refOf(e))).toList());
+    }),
     _Queue('time check', (p) {
       try {
         return _decodeAll(jsonDecode(p.getString(WfTimeCheck.kEvents) ?? '[]') as List);
@@ -103,6 +109,7 @@ class WfReliability {
     _busy = true;
     try {
       if (await WfAuth.token() == null) return;
+      await WfDeviceEvents.collect();   // v10.12 (P1 device events): native facts → events
       final prefs = await SharedPreferences.getInstance();
       for (final q in _queues) {
         if (!await _drainOne(prefs, q)) break;

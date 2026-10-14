@@ -100,11 +100,13 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
         // v10.12 (P1 network): honest connectivity facts. Each event is a "poke": Dart then drains
         // the stored fact lines in order (the same lines that pile up while no engine listens).
         WfNetMonitor.start(this)
+        try { WfDeviceEvents.start(this) } catch (_: Exception) {}   // v10.12 (P1 device events)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.metaxperts.GPS_Workforce_Monitor/net_monitor")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "snapshot" -> result.success(WfNetMonitor.snapshot(this))
                     "drain" -> result.success(WfNetMonitor.drain(this))
+                    "devDrain" -> result.success(WfDeviceEvents.drain(this))   // v10.12 (P1 device events)
                     // v10.12 (P1 health): free space on the app's data partition (StatFs, no permission)
                     "freeStorageMb" -> result.success(try {
                         StatFs(Environment.getDataDirectory().path).availableBytes / (1024L * 1024L)
