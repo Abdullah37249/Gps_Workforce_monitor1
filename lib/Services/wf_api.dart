@@ -57,6 +57,10 @@ import 'wf_tasks.dart';
 import 'wf_modules.dart';
 import 'wf_outbox.dart';
 import 'wf_saved_login.dart';
+import 'wf_policy.dart';
+import 'wf_net_monitor.dart';
+import 'wf_health.dart';
+import 'wf_reliability.dart';
 
 class WfApi {
   /// v10.3 (D-101, §22.1): the server's apiUrl after sign-in (built-in address as fallback).
@@ -493,6 +497,15 @@ class WfApi {
           mock: e['mock'] is bool ? e['mock'] as bool : null,
           timeEvidence: te is Map ? Map<String, dynamic>.from(te) : null,
         ));
+      }
+      // v10.12 (P1 send): the agreed envelope fields (§9.4: seq, bootId, elapsedMs, source,
+      // confidence, endedAt, timeEvidence, NET_STATE's state/strength/reason/snapshot). Only
+      // WfReliability passes `envelope` (reliabilityV1 on); every other event is unchanged.
+      final env = e['envelope'];
+      if (env is Map) {
+        for (final x in env.entries) {
+          if (!const {'clientRef', 'type', 'at', 'tz', 'data'}.contains(x.key)) m['${x.key}'] = x.value;
+        }
       }
       list.add(m);
     }
@@ -1363,6 +1376,7 @@ class WfApi {
   static Future<http.Response> postLocations(List<Map<String, dynamic>> rows) async {
     final prefs = await SharedPreferences.getInstance();
     int? battery = await _battery();
+    final spAcc = WfPolicy.reliabilityV1;
     final points = <Map<String, dynamic>>[];
     for (final r in rows) {
       // v10.2 (§21.2): the point's own seq and GPS time, exactly as saved on the phone
@@ -1380,6 +1394,8 @@ class WfApi {
         'speedMps': _d(r['speed']),
         'bearing': _d(r['bearing']),
         'altitudeM': _d(r['altitude']),
+        // v10.12 (P1 send): optional, only with reliabilityV1 on and a value saved (§8.2)
+        if (spAcc && _d(r['speed_accuracy']) != null) 'speedAccuracyMps': _d(r['speed_accuracy']),
         'battery': _i(r['battery']) ?? battery,
         'charging': null,
         'mock': _i(r['is_mock']) == 1,
@@ -1451,7 +1467,8 @@ class WfApi {
       'location': loc,
       'battery': await _battery(),
       'charging': null,
-      'network': null,
+      // v10.12 (P1 send): the current network state (§9.5) only with reliabilityV1 on
+      'network': WfPolicy.reliabilityV1 ? WfNetMonitor.heartbeatNetwork() : null,
       'configVersion': cfg?['configVersion'],
       // v9.4 (D-94): real counts of records on this phone not yet accepted by the server
       'pending': await WfOutbox.pendingCounts(),
@@ -1473,6 +1490,11 @@ class WfApi {
     }
     // Events the native (Kotlin) services queued while the app was closed.
     unawaited(drainNativeOutbox());
+    // v10.12 (P1 send): NET_STATE / STORAGE_LOW / time events and /device/health (switch off = nothing)
+    if (WfPolicy.reliabilityV1) {
+      unawaited(WfReliability.drain());
+      unawaited(WfHealth.sendIfDue());
+    }
     unawaited(WfLateSelfie.drain());   // v10.10 (§7.6)
     // Clocked in: the tracker must run (also after the app was closed and reopened)
     // and every queued point — also the ones the native service queued — is uploaded.

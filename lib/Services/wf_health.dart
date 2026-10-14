@@ -5,7 +5,8 @@
 //   storageDecision(), storageLowEnvelope().
 // • Runtime part: WfHealth.gather() reads the phone (permissions, GPS, battery, time check, net
 //   monitor, free storage) and WfStorageGuard.check() records STORAGE_LOW locally (at most once a
-//   day). NOTHING is sent yet — the server contract is pending (see TODO(P1 send)).
+//   day). Sent only while WfPolicy.reliabilityV1 is on (P1 send): STORAGE_LOW by WfReliability,
+//   checks[] by WfHealth.sendIfDue() → POST /device/health.
 // • Unsent records are NEVER deleted here; a full phone only gets a warning.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
@@ -18,9 +19,11 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'background_location_permission.dart';
+import 'wf_api.dart';
 import 'wf_net_monitor.dart';
 import 'wf_net_state.dart';
 import 'wf_outbox.dart';
+import 'wf_policy.dart';
 import 'wf_time_check.dart';
 
 /// What a one-tap fix opens (the widget maps it to an intent).
@@ -76,7 +79,8 @@ StorageDecision storageDecision({int? freeMb, int pending = 0, String? lastRecor
   return StorageDecision(low, low && lastRecordedDay != _day(now), warn);
 }
 
-/// THE wire mapping for STORAGE_LOW (contract pending — change only here).
+/// THE wire mapping for STORAGE_LOW (Work-Force §9.2 — change only here). [clientRef] is the
+/// local id; it becomes the /events seed.
 Map<String, dynamic> storageLowEnvelope({
   required String clientRef, required String startedAt, required int seq, int? freeMb, required int pendingRecords,
   String? bootId, int? elapsedMs,
@@ -84,13 +88,13 @@ Map<String, dynamic> storageLowEnvelope({
     {
       'clientRef': clientRef,
       'type': 'STORAGE_LOW',
-      'startedAt': startedAt,
+      'at': startedAt,
       'seq': seq,
       'bootId': bootId,
       'elapsedMs': elapsedMs,
       'source': 'poll',
       'confidence': freeMb == null ? 'estimated' : 'verified',
-      'observed': {'freeMb': freeMb, 'pendingRecords': pendingRecords},
+      'data': {'freeMb': freeMb, 'pendingRecords': pendingRecords},
     };
 
 // ── checks (pure) ────────────────────────────────────────────────────────────
@@ -223,16 +227,68 @@ List<HealthCheck> buildHealthChecks(HealthInputs i) {
   return out;
 }
 
-/// THE wire mapping for checks[] (contract pending — change only here).
+/// THE wire mapping for checks[] on POST /device/health (Work-Force §5.5 — change only here).
+/// {key, ok (true|false|null), observed}; the server answers with the fix text, so fixHint stays local.
 List<Map<String, dynamic>> healthChecksWire(List<HealthCheck> checks) => [
       for (final c in checks)
         {
           'key': c.key,
           'ok': c.ok,
           'observed': c.observed,
-          'fixHint': c.fixHint,
         }
     ];
+
+/// v10.12 (P1 send): a server-graded check from the /device/health reply (§5.5).
+class ServerCheck {
+  final String key;
+  final String? level, title, text, fix;   // level: red | amber | ok | unknown
+  const ServerCheck(this.key, {this.level, this.title, this.text, this.fix});
+
+  static List<ServerCheck> listFrom(Object? reply) {
+    final l = reply is Map ? reply['checks'] : reply;
+    if (l is! List) return const [];
+    String? s(Object? v) => v is String && v.trim().isNotEmpty ? v : null;
+    return [
+      for (final x in l)
+        if (x is Map && s(x['key']) != null)
+          ServerCheck(x['key'] as String, level: s(x['level']), title: s(x['title']), text: s(x['text']), fix: s(x['fix'])),
+    ];
+  }
+
+  Map<String, dynamic> toMap() => {'key': key, 'level': level, 'title': title, 'text': text, 'fix': fix};
+}
+
+/// Pure: the server's fix name → the local one-tap fix (null = unknown name, keep the local fix).
+HealthFix? healthFixFromServer(String? fix) {
+  if (fix == null) return null;
+  final k = fix.replaceAll(RegExp(r'[_\-\s]'), '').toLowerCase();
+  for (final f in HealthFix.values) {
+    if (f.name.toLowerCase() == k) return f;
+  }
+  return const {
+    'wifi': HealthFix.wifiSettings, 'network': HealthFix.wifiSettings, 'app': HealthFix.appSettings,
+    'permission': HealthFix.appSettings, 'location': HealthFix.locationSettings, 'gps': HealthFix.locationSettings,
+    'battery': HealthFix.batterySettings, 'date': HealthFix.dateSettings, 'time': HealthFix.dateSettings,
+    'datetime': HealthFix.dateSettings, 'notifications': HealthFix.notificationSettings,
+    'storage': HealthFix.storageSettings,
+  }[k];
+}
+
+/// Pure: the local checks with the server's title / text / fix where it sent them (the local
+/// wording is the fallback). The local `ok` stays: it is the newer reading.
+List<HealthCheck> withServerText(List<HealthCheck> local, List<ServerCheck> server) {
+  if (server.isEmpty) return local;
+  final by = {for (final s in server) s.key: s};
+  return [
+    for (final c in local)
+      by[c.key] == null
+          ? c
+          : HealthCheck(c.key, c.ok, c.observed, c.fixHint,
+              title: by[c.key]!.title ?? c.title,
+              explain: by[c.key]!.text ?? c.explain,
+              fix: healthFixFromServer(by[c.key]!.fix) ?? c.fix),
+  ];
+}
 
 // ── runtime ──────────────────────────────────────────────────────────────────
 class WfHealth {
@@ -288,9 +344,45 @@ class WfHealth {
       freeMb: await freeMb(),
       pendingRecords: await _try(() => pendingRecords()),
     ));
-    // TODO(P1 send): when the server contract is final, add `'checks': healthChecksWire(checks)`
-    // to the device health request (DeviceInfoService.syncDeviceInfoIfNeeded → POST /device).
+    // v10.12 (P1 send): with reliabilityV1 on, the server's wording (last /device/health reply)
+    if (WfPolicy.reliabilityV1) return withServerText(checks, await serverChecks());
     return checks;
+  }
+
+  // ── v10.12 (P1 send): POST /device/health (§5.5), every 3 h, only with reliabilityV1 on ──
+  static const String kServerChecks = 'wf_health_server_checks', kLastSent = 'wf_health_last_sent';
+  static const Duration every = Duration(hours: 3);
+
+  static Future<List<ServerCheck>> serverChecks() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(kServerChecks);
+      return raw == null ? const [] : ServerCheck.listFrom(jsonDecode(raw));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static bool _sending = false;
+
+  /// Sends checks[] when 3 h have passed since the last accepted send; stores the server's checks.
+  static Future<void> sendIfDue({bool force = false}) async {
+    if (!WfPolicy.reliabilityV1 || _sending) return;
+    _sending = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final last = DateTime.tryParse(prefs.getString(kLastSent) ?? '');
+      if (!force && last != null && DateTime.now().difference(last).abs() < every) return;
+      final r = await WfApi.post('/device/health', {'checks': healthChecksWire(await gather())})
+          .timeout(const Duration(seconds: 20));
+      if (r.statusCode < 200 || r.statusCode >= 300) return;   // tried again at a later heartbeat
+      await prefs.setString(kLastSent, DateTime.now().toIso8601String());
+      final server = ServerCheck.listFrom(jsonDecode(r.body));
+      if (server.isNotEmpty) await prefs.setString(kServerChecks, jsonEncode([for (final c in server) c.toMap()]));
+    } catch (e) {
+      debugPrint('⚠️ [HEALTH] /device/health not sent: $e');
+    } finally {
+      _sending = false;
+    }
   }
 }
 
@@ -327,7 +419,7 @@ class WfStorageGuard {
         await prefs.setInt(kSeq, seq);
         await prefs.setStringList(kQueue, q.length > maxQueued ? q.sublist(q.length - maxQueued) : q);
         await prefs.setString(kLastDay, _day(now));
-        // TODO(P1 send): send the queued STORAGE_LOW envelopes with the event batch once agreed.
+        // sent by WfReliability.drain() while reliabilityV1 is on
       }
       return d;
     } catch (_) {

@@ -265,6 +265,9 @@ class LocationBulkTracker {
       if (record == null) return;
       record['at_utc'] = at.toIso8601String();
       record['kind'] = kind;
+      // v10.12 (P1 send): the fix's speed accuracy (m/s) when the phone reports one; stored only
+      // if the column exists (DBHelper.insertPoint), sent only with reliabilityV1 on
+      if (position.speedAccuracy > 0) record['speed_accuracy'] = position.speedAccuracy;
 
       // §21.2: saved on the phone BEFORE any sending
       final int seq = await _dbHelper.insertPoint(record);

@@ -33,17 +33,18 @@ void main() {
     test('envelope shape', () {
       final e = storageLowEnvelope(clientRef: 'r', startedAt: 't', seq: 1, freeMb: 150, pendingRecords: 7);
       expect(e['type'], 'STORAGE_LOW');
-      expect(e['observed'], {'freeMb': 150, 'pendingRecords': 7});
+      expect(e['data'], {'freeMb': 150, 'pendingRecords': 7});
+      expect(e['at'], 't');
     });
   });
 
   group('health checks', () {
-    test('all keys present, wire is {key, ok, observed, fixHint}', () {
+    test('all keys present, wire is {key, ok, observed} (§5.5)', () {
       final l = buildHealthChecks(const HealthInputs());
       expect(l.map((c) => c.key), containsAll(['network', 'internet_validated', 'api_reachable',
           'location_permission', 'background_location', 'battery_optimisation', 'gps_on', 'auto_time', 'notifications', 'storage']));
       final w = healthChecksWire(l);
-      expect(w.first.keys.toSet(), {'key', 'ok', 'observed', 'fixHint'});
+      expect(w.first.keys.toSet(), {'key', 'ok', 'observed'});
       // nothing known → nothing reported as bad
       expect(l.where((c) => c.ok == false), isEmpty);
     });

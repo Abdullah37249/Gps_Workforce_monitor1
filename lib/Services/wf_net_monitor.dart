@@ -6,7 +6,7 @@
 // • Work-Force request outcomes come in through noteRequest() (one line in wf_api).
 // • Each committed transition becomes a NET_STATE envelope (wf_net_state.dart: netStateEnvelope)
 //   in a durable queue (shared_preferences, capped). Handovers shorter than [holdMs] are
-//   coalesced. Nothing is sent yet — the server contract is pending (takeQueued() for later).
+//   coalesced. Sent by WfReliability.drain() only while WfPolicy.reliabilityV1 is on (v10.12 P1 send).
 // • currentSnapshot() is for the heartbeat.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:async';
@@ -133,14 +133,22 @@ class WfNetMonitor {
     });
   }
 
+  /// v10.12 (P1 send): the first state recorded since the app started (or the phone rebooted).
+  static bool _firstSinceStart = true;
+  static String? _lastBootId;
+
   static Future<void> _record(NetState s, NetFacts f, String at, String source) async {
     try {
+      final snapshot = _firstSinceStart || (f.bootId != null && _lastBootId != null && f.bootId != _lastBootId);
+      _firstSinceStart = false;
+      if (f.bootId != null) _lastBootId = f.bootId;
       final prefs = await SharedPreferences.getInstance();
       final seq = (prefs.getInt(kSeq) ?? 0) + 1;
       await prefs.setInt(kSeq, seq);
       final env = netStateEnvelope(
         clientRef: 'net-${f.bootId ?? 'x'}-$seq-${DateTime.now().microsecondsSinceEpoch}',
         state: s, facts: f, startedAt: at, seq: seq, bootId: f.bootId, elapsedMs: f.elapsedMs, source: source,
+        snapshot: snapshot,
       );
       final q = prefs.getStringList(kQueue) ?? <String>[];
       q.add(jsonEncode(env));
@@ -156,7 +164,10 @@ class WfNetMonitor {
     return q.map((e) => Map<String, dynamic>.from(jsonDecode(e) as Map)).toList();
   }
 
-  /// For the heartbeat (key to be confirmed with the server).
+  /// v10.12 (P1 send): THE heartbeat `network` object (Work-Force §9.5: the NET_STATE fields).
+  static Map<String, dynamic> heartbeatNetwork() => netStateFields(view.value.state, view.value.facts);
+
+  /// The local view (health checks / support); the heartbeat sends [heartbeatNetwork].
   static Map<String, dynamic> currentSnapshot() {
     final v = view.value;
     return {
@@ -175,6 +186,7 @@ class WfNetMonitor {
   static void resetForTest() {
     _facts = const NetFacts(); _serverFailures = 0; _serverReason = null; _lastServerError = null;
     _flaps.clear(); _committed = null; _pending = null; _pendingTimer?.cancel();
+    _firstSinceStart = true; _lastBootId = null;
     view.value = const WfNetView(NetState(NetKind.unknown), NetFacts());
   }
 

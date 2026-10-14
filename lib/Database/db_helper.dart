@@ -55,6 +55,7 @@ class DBHelper {
   static Future<void> closeForWipe() async {
     try { await _database?.close(); } catch (_) {}
     _database = null;
+    _pointsHaveSpeedAccuracy = null;
   }
 
   Future<Database> get database async {
@@ -67,7 +68,7 @@ class DBHelper {
     String path = join(await getDatabasesPath(), dbName);
     return await openDatabase(
       path,
-      version: 26, // v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
+      version: 27, // v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
     );
@@ -429,6 +430,19 @@ class DBHelper {
       await _safeAlter(db, 'ALTER TABLE $locationTrackingTable ADD COLUMN session_id TEXT',
           '✅ [DB] v26 — session_id added to $locationTrackingTable');
     }
+    // ── v27 (v10.12 P1 send): the fix's speed accuracy (m/s), nullable; sent as speedAccuracyMps
+    // only with reliabilityV1 on. Guarded: a column already there is skipped, and a failed ALTER
+    // never stops the upgrade (insertPoint only writes the column when it exists).
+    if (oldVersion < 27) {
+      try {
+        if (!await _hasColumn(db, locationTrackingTable, 'speed_accuracy')) {
+          await _safeAlter(db, 'ALTER TABLE $locationTrackingTable ADD COLUMN speed_accuracy REAL',
+              '✅ [DB] v27 — speed_accuracy added to $locationTrackingTable');
+        }
+      } catch (e) {
+        debugPrint('❌ [DB] v27 — speed_accuracy not added (points are saved without it): $e');
+      }
+    }
     // ── v24 (D-100, MOBILE_API §21.2): every point has its own seq, its GPS time and kind ──
     if (oldVersion < 24) {
       for (final col in ['seq INTEGER', 'at_utc TEXT', 'kind TEXT']) {
@@ -468,6 +482,14 @@ class DBHelper {
   /// Runs an ALTER TABLE. Only "duplicate column" (already applied) is
   /// swallowed — any other failure must surface, otherwise later inserts
   /// die with "no such column".
+  static Future<bool> _hasColumn(DatabaseExecutor db, String table, String column) async {
+    final cols = await db.rawQuery('PRAGMA table_info($table)');
+    return cols.any((c) => c['name'] == column);
+  }
+
+  /// v10.12 (P1 send): does location_tracking have speed_accuracy (null = not checked yet).
+  static bool? _pointsHaveSpeedAccuracy;
+
   Future<void> _safeAlter(Database db, String sql, String successMsg) async {
     try {
       await db.execute(sql);
@@ -635,7 +657,8 @@ class DBHelper {
       seq                   INTEGER,
       at_utc                TEXT,
       kind                  TEXT,
-      session_id            TEXT
+      session_id            TEXT,
+      speed_accuracy        REAL
     )
     ''');
     {
@@ -1057,6 +1080,14 @@ class DBHelper {
         final prefs = await SharedPreferences.getInstance();
         data['session_id'] = prefs.getString('wf_session_id');
       } catch (_) {}
+    }
+    // v10.12 (P1 send): speed_accuracy only when the column exists, so a failed migration can
+    // never make the insert throw (the point is what matters)
+    if (data.containsKey('speed_accuracy')) {
+      try {
+        _pointsHaveSpeedAccuracy ??= await _hasColumn(db, locationTrackingTable, 'speed_accuracy');
+      } catch (_) {}
+      if (_pointsHaveSpeedAccuracy != true) data.remove('speed_accuracy');
     }
     final seq = await db.transaction((txn) async {
       final id = await txn.insert(locationTrackingTable, data);

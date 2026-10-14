@@ -159,25 +159,32 @@ List<MapEntry<NetState, int>> coalesce(List<MapEntry<NetState, int>> seq, {int m
   return out;
 }
 
-/// THE wire mapping for a NET_STATE transition (contract pending — change only here).
+/// v10.12 (P1 send): the state fields shared by the NET_STATE event and the heartbeat `network`
+/// object (Work-Force §9.5): state, strength, reason top-level; the observed facts in `data`.
+Map<String, dynamic> netStateFields(NetState state, NetFacts facts) => {
+      'state': state.wire,
+      if (state.strength != null) 'strength': state.strength!.name,
+      if (state.reasonWire != null) 'reason': state.reasonWire,
+      'data': facts.toObserved(),
+    };
+
+/// THE wire mapping for a NET_STATE transition (Work-Force §9.4 / §9.5 — change only here).
+/// [clientRef] is the local id; it becomes the /events seed (stable on every re-send).
+/// [snapshot] = the first state after app start or reboot.
 Map<String, dynamic> netStateEnvelope({
   required String clientRef, required NetState state, required NetFacts facts, required String startedAt,
-  required int seq, String? bootId, int? elapsedMs, String source = 'os_callback', String? endedAt,
+  required int seq, String? bootId, int? elapsedMs, String source = 'os_callback', String? endedAt, bool snapshot = false,
 }) =>
     {
       'clientRef': clientRef,
       'type': 'NET_STATE',
-      'startedAt': startedAt,
+      'at': startedAt,
       if (endedAt != null) 'endedAt': endedAt,
       'seq': seq,
       'bootId': bootId,
       'elapsedMs': elapsedMs,
       'source': source,
       'confidence': source == 'os_callback' ? 'verified' : 'estimated',
-      'observed': {
-        ...facts.toObserved(),
-        'state': state.wire,
-        if (state.strength != null) 'strength': state.strength!.name,
-        if (state.reasonWire != null) 'reason': state.reasonWire,
-      },
+      if (snapshot) 'snapshot': true,
+      ...netStateFields(state, facts),
     };

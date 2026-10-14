@@ -56,5 +56,25 @@ class WfPolicy {
   static int get clockInFixWaitSec => intAt(snapshot, const ['clockIn', 'freshFixWaitSec'], 15, min: 5, max: 60);
   static int get clockOutFixWaitSec => intAt(snapshot, const ['clockOut', 'freshFixWaitSec'], 10, min: 5, max: 60);
   static int get syncIntervalSec => intAt(snapshot, const ['sync', 'intervalSec'], 120, min: 30, max: 3600);
+  // v10.12 (P1 send): the ONE switch for the reliability wiring (NET_STATE / STORAGE_LOW /
+  // AUTO_TIME_OFF / CLOCK_MISMATCH on /events, `network` on /heartbeat, checks[] on
+  // /device/health, speedAccuracyMps on /locations). /config `flags.reliabilityV1` (or
+  // `features.reliabilityV1`) = true turns it on; anything else → [kReliabilityV1Default] (off).
+  static const bool kReliabilityV1Default = false;
+
+  /// Test hook: forces the switch (null = read /config).
+  static bool? reliabilityV1Override;
+
+  /// Pure: the reliabilityV1 switch in [cfg] (only a real `true` turns it on).
+  static bool reliabilityV1Of(Map<String, dynamic>? cfg) {
+    for (final k in const ['flags', 'features']) {
+      final m = cfg?[k];
+      if (m is Map && m['reliabilityV1'] is bool) return m['reliabilityV1'] as bool;
+    }
+    return kReliabilityV1Default;
+  }
+
+  static bool get reliabilityV1 => reliabilityV1Override ?? reliabilityV1Of(snapshot);
+
   static int get configRefreshSec => intAt(snapshot, const ['config', 'refreshSec'], 300, min: 60, max: 3600);
 }

@@ -102,8 +102,10 @@ void main() {
       expect(e['bootId'], '7');
       expect(e['elapsedMs'], 42);
       expect(e['source'], 'poll');
-      expect((e['observed'] as Map)['offsetMs'], 600000);
-      expect(e.keys, containsAll(['clientRef', 'startedAt', 'endedAt', 'confidence']));
+      expect((e['data'] as Map)['offsetMs'], 600000);
+      expect((e['data'] as Map).keys.toSet(), {'autoTime', 'autoZone', 'timeSource', 'lastSyncAgeMs', 'offsetMs', 'rttMs', 'verdict'});
+      expect((e['timeEvidence'] as Map)['timeCheck'], e['data']);
+      expect(e.keys, containsAll(['clientRef', 'at', 'confidence']));
       expect(WfTimeCheck.event(tc(off: 0, rtt: 100), seq: 3), isNull);
       expect(WfTimeCheck.event(tc(), seq: 4), isNull);
     });

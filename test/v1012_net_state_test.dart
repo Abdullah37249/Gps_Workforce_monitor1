@@ -80,9 +80,13 @@ void main() {
     expect(e['type'], 'NET_STATE');
     expect(e['seq'], 3);
     expect(e['source'], 'os_callback');
-    expect(e['observed']['state'], 'mobile');
-    expect(e['observed']['strength'], 'weak');
-    expect(e['observed'].containsKey('validated'), isFalse);   // null facts are not sent
+    expect(e['at'], 'T');
+    expect(e['state'], 'mobile');                      // §9.5: top-level
+    expect(e['strength'], 'weak');
+    expect(e['data']['transport'], 'cellular');        // observed facts in data
+    expect(e['data'].containsKey('validated'), isFalse);   // null facts are not sent
+    expect(e.containsKey('snapshot'), isFalse);
+    expect(e.containsKey('observed'), isFalse);
   });
 
   group('WfNetMonitor', () {
@@ -104,7 +108,8 @@ void main() {
         List<Map<String, dynamic>>? q;
         WfNetMonitor.takeQueued().then((v) => q = v);
         fa.flushMicrotasks();
-        expect(q!.map((e) => e['observed']['state']).toList(), ['wifi', 'internet_off']);
+        expect(q!.map((e) => e['state']).toList(), ['wifi', 'internet_off']);
+        expect(q!.map((e) => e['snapshot']).toList(), [true, null]);   // first state after start
         expect(q!.map((e) => e['seq']).toList(), [1, 2]);
         expect(WfNetMonitor.currentSnapshot()['state'], 'internet_off');
         expect(netOfflineLabel(), 'Internet turned off');

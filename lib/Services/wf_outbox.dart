@@ -101,6 +101,10 @@ class WfOutbox {
   static bool capturing = false;
   static final List<Map<String, dynamic>> _capture = [];
 
+  /// Test hook (v10.12 P1 send): the requests captured so far.
+  @visibleForTesting
+  static List<Map<String, dynamic>> get capturedForTest => _capture;
+
   /// v10.5 (audit 13): while capturing at a sign-out, a queue that is busy (a send running, a row
   /// still being written) is WAITED for (≤ [max]) instead of skipped — skipped rows were deleted
   /// by the wipe that follows.

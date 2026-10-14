@@ -173,7 +173,8 @@ class WfTimeCheck {
   }
 
   /// Pure: the local event for a check that found a problem (null for ok / unverified).
-  /// Envelope: clientRef, type, startedAt, endedAt, seq, bootId, elapsedMs, source, observed, confidence.
+  /// THE wire mapping for AUTO_TIME_OFF / CLOCK_MISMATCH: clientRef, type, at, seq, bootId, elapsedMs,
+  /// source, data, timeEvidence, confidence.
   static Map<String, dynamic>? event(TimeCheck c, {required int seq, String? bootId, int? elapsedMs}) {
     final type = c.verdict == TimeVerdict.autoTimeOff
         ? 'AUTO_TIME_OFF'
@@ -182,16 +183,19 @@ class WfTimeCheck {
             : null;
     if (type == null) return null;
     final started = c.at.toUtc().toIso8601String();
+    // v10.12 (P1 send, Work-Force §9.4): canonical `at` / `data`; the same time fields also go in
+    // timeEvidence.timeCheck. clientRef is the local id (the /events seed).
+    final fields = toWire(c)..remove('checkedAt');
     return {
       'clientRef': 'tc|$type|${bootId ?? ''}|${elapsedMs ?? started}',
       'type': type,
-      'startedAt': started,
-      'endedAt': null,
+      'at': started,
       'seq': seq,
       'bootId': bootId,
       'elapsedMs': elapsedMs,
       'source': 'poll',
-      'observed': c.toMap()..remove('at'),
+      'data': fields,
+      'timeEvidence': {'timeCheck': fields},
       // the setting was read / the offset was measured against the server
       'confidence': 'verified',
     };
