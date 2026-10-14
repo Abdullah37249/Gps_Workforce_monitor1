@@ -30,6 +30,9 @@ import '../../Services/location_accuracy_indicator_service.dart';
 import '../../Services/selfie_notification_policy_service.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_shift_clock.dart';
+import '../../Services/wf_loc_off_grace.dart';
+import '../../Services/wf_worked_today.dart';
+import '../../ViewModels/short_break_viewmodel.dart';
 import '../../Services/wf_sync_scheduler.dart';
 import '../../Services/wf_policy.dart';
 import '../../Services/interval_selfie_service.dart';
@@ -134,7 +137,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   bool _isCharging = false;
   Timer? _batteryTimer;
 
-  bool _wasLocationAvailable = true;
   bool _autoClockOutInProgress = false;
   bool _criticalEventProcessing = false;
   bool _isOnline = false;
@@ -151,6 +153,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // v10.10 (audit H11): the running time is its own small listenable — the 1-second tick used to
   // setState() the whole card (and Obx rebuilt it a second time) every second
   final RxString _elapsedRx = '00:00:00'.obs;
+  int _earlierTodaySec = 0; // run 2 (F60): earlier sessions today
   Timer? _wallClockTimer;
   // v10.12 (P2 distance): today's live estimate on the card (null = hidden / clocked out)
   String? _liveKm;
@@ -687,7 +690,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   void _startPermissionMonitoring() {
     _permissionCheckTimer?.cancel();
     _permissionCheckTimer = null;
-    _wasLocationAvailable = true;
 
     // v10.10 (audit H12): every 10 s (was 2 s) — the native service catches location-off at once
     // through its MODE_CHANGED receiver; this is the in-app backup
@@ -705,10 +707,26 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
           bool locationEnabled = await attendanceViewModel
               .isLocationAvailable();
-          if (_wasLocationAvailable && !locationEnabled) {
-            debugPrint('📍 [MONITOR] Location OFF - auto clockout');
+          // Run 2 (F38, owner's ruling): a 2-minute grace period, shared with the native service
+          // (wf_loc_off_since). Back on in time → nothing; still off → clocked out from the
+          // moment it went off.
+          if (locationEnabled) {
+            await prefs.remove(kLocOffSince);
+          }
+          if (!locationEnabled) {
+            final now = DateTime.now();
+            var since = prefs.getInt(kLocOffSince);
+            if (since == null) {
+              since = now.millisecondsSinceEpoch;
+              await prefs.setInt(kLocOffSince, since);
+            }
+            if (!locOffGraceOver(since, now)) {
+              return;
+            }
+            await prefs.remove(kLocOffSince);
+            debugPrint('📍 [MONITOR] Location OFF for 2 min - auto clockout');
 
-            DateTime eventTime = DateTime.now();
+            DateTime eventTime = DateTime.fromMillisecondsSinceEpoch(since);
             double currentDist = await _getCurrentDistance();
             double lat = locationViewModel.globalLatitude1.value;
             double lng = locationViewModel.globalLongitude1.value;
@@ -733,7 +751,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             );
             return;
           }
-          _wasLocationAvailable = locationEnabled;
         });
   }
 
@@ -1784,6 +1801,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
               timer.cancel();
               return;
             }
+            final ci = _localClockInTime;
+            if (ci != null) {
+              await WfWorkedToday.record(prefs, ci, DateTime.now());
+              _earlierTodaySec = WfWorkedToday.earlierSeconds(prefs, ci);
+            }
           }
 
           if (_localClockInTime == null) return;
@@ -1796,7 +1818,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
               duration.inSeconds.remainder(60))}';
 
           attendanceViewModel.elapsedTime.value = _localElapsedTime;
-          _elapsedRx.value = _localElapsedTime;
+          // Run 2 (F20/F60): on screen, today's sessions minus short breaks (as the server counts)
+          _elapsedRx.value = WfWorkedToday.text(
+            earlierSec: _earlierTodaySec,
+            session: duration,
+            breakSec: Get.isRegistered<ShortBreakViewModel>() ? Get.find<ShortBreakViewModel>().breakSecondsToday : 0,
+          );
 
           // v10.10 (audit H11): saved every 30 s (was a disk write every second)
           if (timer.tick % 30 == 0) {

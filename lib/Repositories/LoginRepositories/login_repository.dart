@@ -452,9 +452,12 @@ class LoginRepository extends GetxService {
         final map = item as Map<String, dynamic>;
         final user = LoginModels.fromJson(map);
 
-        final bool idMatches = (userIdInt != null
-            ? user.emp_id == userIdInt
-            : user.emp_id.toString() == userId) ||
+        // Run 2 (F66): the rows come from this phone's own /config (WfConfig.legacyItems) — one
+        // row, the signed-in employee, with no numeric emp_id. The old numeric match never hit.
+        final bool idMatches = map['emp_id'] == null ||
+            (userIdInt != null
+                ? user.emp_id == userIdInt
+                : user.emp_id.toString() == userId) ||
             (map['emp_code']?.toString() == userId);
 
         if (!idMatches) continue;
@@ -523,9 +526,12 @@ class LoginRepository extends GetxService {
         final map = item as Map<String, dynamic>;
         final user = LoginModels.fromJson(map);
 
-        final bool idMatches = (userIdInt != null
-            ? user.emp_id == userIdInt
-            : user.emp_id.toString() == userId) ||
+        // Run 2 (F66): the rows come from this phone's own /config (WfConfig.legacyItems) — one
+        // row, the signed-in employee, with no numeric emp_id. The old numeric match never hit.
+        final bool idMatches = map['emp_id'] == null ||
+            (userIdInt != null
+                ? user.emp_id == userIdInt
+                : user.emp_id.toString() == userId) ||
             (map['emp_code']?.toString() == userId);
 
         if (!idMatches) continue;

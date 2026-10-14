@@ -1,0 +1,76 @@
+// Run 2 rulings (owner, 2026-10-14): location-off grace, worked today, short-break reminders,
+// running task on the timesheet, the /config employee row.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_breaks.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_loc_off_grace.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_short_break_reminders.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_tasks.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_worked_today.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('F38 location off: 2-minute grace', () {
+    final off = DateTime(2026, 10, 14, 10, 0).millisecondsSinceEpoch;
+    test('inside 2 minutes → no clock-out', () {
+      expect(locOffGraceOver(off, DateTime(2026, 10, 14, 10, 1, 59)), isFalse);
+    });
+    test('at 2 minutes → clock-out', () {
+      expect(locOffGraceOver(off, DateTime(2026, 10, 14, 10, 2)), isTrue);
+    });
+  });
+
+  group('F20/F60 worked today', () {
+    test('breaks are taken off', () {
+      expect(WfWorkedToday.text(earlierSec: 0, session: const Duration(minutes: 40), breakSec: 17 * 60), '00:23:00');
+    });
+    test('earlier sessions add up; never below zero', () {
+      expect(WfWorkedToday.text(earlierSec: 33 * 60, session: const Duration(minutes: 10), breakSec: 0), '00:43:00');
+      expect(WfWorkedToday.text(earlierSec: 0, session: const Duration(minutes: 1), breakSec: 600), '00:00:00');
+    });
+    test('the ledger keeps each session by its clock-in', () async {
+      SharedPreferences.setMockInitialValues({});
+      final p = await SharedPreferences.getInstance();
+      final first = DateTime(2026, 10, 14, 16, 47);
+      await WfWorkedToday.record(p, first, DateTime(2026, 10, 14, 17, 37));
+      final second = DateTime(2026, 10, 14, 18, 1);
+      await WfWorkedToday.record(p, second, DateTime(2026, 10, 14, 18, 5));
+      expect(WfWorkedToday.earlierSeconds(p, second), 50 * 60);
+      expect(WfWorkedToday.earlierSeconds(p, first), 4 * 60);
+    });
+  });
+
+  group('F26 short break: remind, then end 5 min late', () {
+    final planned = DateTime(2026, 10, 14, 17, 7);
+    test('two reminders, only those still ahead', () {
+      expect(shortBreakReminders(planned, DateTime(2026, 10, 14, 16, 55)).map((r) => r.at),
+          [DateTime(2026, 10, 14, 17, 5), planned]);
+      expect(shortBreakReminders(planned, DateTime(2026, 10, 14, 17, 6)).length, 1);
+    });
+    test('a short break ends 5 min past its limit; lunch at its planned end', () {
+      final iso = planned.toUtc().toIso8601String();
+      expect(WfBreaks.autoEndAt({'type': 'short', 'plannedEnd': iso}), DateTime(2026, 10, 14, 17, 12));
+      expect(WfBreaks.autoEndAt({'type': 'lunch', 'plannedEnd': iso}), planned);
+    });
+  });
+
+  group('F22 running task on the timesheet', () {
+    final day = DateTime(2026, 10, 14);
+    final now = DateTime(2026, 10, 14, 17, 30);
+    test('time so far is shown', () {
+      final e = runningTimesheetEntry(running: {'code': 'TSK-00003', 'started_at': DateTime(2026, 10, 14, 17, 0).toUtc().toIso8601String()},
+          dayEntries: const [], day: day, now: now);
+      expect(e?['minutes'], 30);
+      expect(e?['task_code'], 'TSK-00003');
+    });
+    test('not added when the server already has a running entry', () {
+      expect(runningTimesheetEntry(running: {'code': 'X'}, dayEntries: [{'running': true}], day: day, now: now), isNull);
+    });
+    test('started yesterday → counted from midnight', () {
+      final e = runningTimesheetEntry(running: {'started_at': DateTime(2026, 10, 13, 23, 0).toUtc().toIso8601String()},
+          dayEntries: const [], day: day, now: DateTime(2026, 10, 14, 0, 20));
+      expect(e?['minutes'], 20);
+    });
+  });
+}

@@ -101,9 +101,13 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
     final days = s == null ? <Map<String, dynamic>>[] : WfTasks.rows(s, 'days');
     final d = days.where((x) => x['work_date'] == _dayKey).firstOrNull;
     final entries = s == null ? <Map<String, dynamic>>[] : WfTasks.rows(s, 'entries').where((e) => e['work_date'] == _dayKey).toList();
+    // Run 2 (F22): the running task's time so far (the server writes it when the clock stops)
+    final live = s == null ? null : runningTimesheetEntry(running: s['running'], dayEntries: entries, day: _day, now: DateTime.now());
+    final liveMin = (live?['minutes'] as int?) ?? 0;
+    if (live != null) entries.insert(0, live);
+    final week = days.fold<int>(0, (n, x) => n + (int.tryParse('${x['minutes'] ?? 0}') ?? 0)) + liveMin;
     final submitted = d?['status'] == 'submitted';
     final future = _day.isAfter(_d(DateTime.now()));
-    final week = days.fold<int>(0, (n, x) => n + (int.tryParse('${x['minutes'] ?? 0}') ?? 0));
     final noEmployee = s != null && s['employee'] == null;
     final clocked = liveClockedMinutes(serverMinutes: d?['clocked_minutes'], day: _day, clockIn: _clockIn, clockedIn: _clockedIn, now: DateTime.now());
     final runningNotClocked = s != null && s['running'] is Map && !_clockedIn && _dayKey == WfTasks.day(DateTime.now());
@@ -134,7 +138,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
                   ? [const AppEmptyState(icon: Icons.schedule_rounded, title: 'No timesheet', message: 'Timesheets are kept by employees.')]
                   : [
                       StatStrip(items: [
-                        StatItem(hm(d?['minutes']), 'This day'),
+                        StatItem(hm((int.tryParse('${d?['minutes'] ?? 0}') ?? 0) + liveMin), 'This day'),
                         StatItem(clocked == null ? '–' : hm(clocked), 'Clocked in',
                             color: clocked == null ? AppColors.textMuted : null),
                         StatItem(hm(week), 'This week'),

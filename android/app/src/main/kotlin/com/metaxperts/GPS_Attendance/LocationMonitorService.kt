@@ -527,8 +527,8 @@ class LocationMonitorService : Service() {
                 return START_STICKY
             }
             if (!wasLocationEnabled) {
-                handler.postDelayed({ handleCriticalEvent("System Clockout - Location Off") }, 500)
-                return START_STICKY
+                // Run 2 (F38): the grace period starts (or continues) — checked every 10 s below
+                handler.postDelayed({ locationOffGrace(prefs, false) }, 500)
             }
             // ✅ NEW: Auto Time Off — service restart pe bhi check karo
             if (!wasAutoTimeEnabled) {
@@ -696,15 +696,9 @@ class LocationMonitorService : Service() {
             }
         }
 
-        if (wasLocationEnabled && !currentLocationEnabled) {
-            val currentTime = System.currentTimeMillis()
-            if (currentTime - lastEventTime > 5000 && lastEventReason != "System Clockout - Location Off") {
-                lastEventTime   = currentTime
-                lastEventReason = "System Clockout - Location Off"
-                handleCriticalEvent("System Clockout - Location Off")
-                return
-            }
-        }
+        // Run 2 (F38, owner's ruling): location off → warn and wait LOC_OFF_GRACE_MS. Back on in
+        // time → nothing happens; still off → clocked out AT THE MOMENT it went off (no padding).
+        if (isClockedIn && locationOffGrace(prefs, currentLocationEnabled)) return
 
         // ✅ NEW: Auto Time Off → Auto Clockout (same pattern as Location Off)
         val currentAutoTimeEnabled = isAutoTimeEnabled()
@@ -744,7 +738,59 @@ class LocationMonitorService : Service() {
         updateNotification(status, false)
     }
 
-    private fun handleCriticalEvent(reason: String) {
+    private val LOC_OFF_GRACE_MS = 120_000L
+    private val KEY_LOC_OFF_SINCE = "flutter.wf_loc_off_since"   // ms; the app's backup check reads it too
+    private val LOC_OFF_WARN_ID = 9997
+
+    /** Pure: still inside the grace period? */
+    internal fun graceLeft(sinceMs: Long, nowMs: Long): Long = maxOf(0L, sinceMs + LOC_OFF_GRACE_MS - nowMs)
+
+    /** Returns true when the clock-out ran (caller stops this check). */
+    private fun locationOffGrace(prefs: android.content.SharedPreferences, locationOn: Boolean): Boolean {
+        val since = try { (prefs.all[KEY_LOC_OFF_SINCE] as? Number)?.toLong() ?: 0L } catch (_: Exception) { 0L }
+        val nm = getSystemService(NotificationManager::class.java)
+        if (locationOn) {
+            if (since > 0L) {
+                prefs.edit().remove(KEY_LOC_OFF_SINCE).apply()
+                try { nm.cancel(LOC_OFF_WARN_ID) } catch (_: Exception) {}
+            }
+            return false
+        }
+        val now = System.currentTimeMillis()
+        val start = if (since > 0L) since else now.also { prefs.edit().putLong(KEY_LOC_OFF_SINCE, it).apply() }
+        val left = graceLeft(start, now)
+        if (left > 0L) {
+            if (since == 0L) showLocationOffWarning(start)
+            return false
+        }
+        prefs.edit().remove(KEY_LOC_OFF_SINCE).apply()
+        try { nm.cancel(LOC_OFF_WARN_ID) } catch (_: Exception) {}
+        handleCriticalEvent("System Clockout - Location Off", start)
+        return true
+    }
+
+    private fun showLocationOffWarning(sinceMs: Long) {
+        try {
+            val launch = packageManager.getLaunchIntentForPackage(packageName)
+            val pi = PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val n = NotificationCompat.Builder(this, URGENT_CHANNEL_ID)
+                .setContentTitle("⚠️ Location is off")
+                .setContentText("Turn location back on within 2 minutes, or you will be clocked out.")
+                .setStyle(NotificationCompat.BigTextStyle().bigText(
+                    "Turn location back on within 2 minutes, or you will be clocked out from the time it was turned off."))
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setPriority(NotificationCompat.PRIORITY_MAX).setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setWhen(sinceMs + LOC_OFF_GRACE_MS).setUsesChronometer(true)
+                .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) setChronometerCountDown(true) }
+                .setTimeoutAfter(LOC_OFF_GRACE_MS)
+                .setVibrate(longArrayOf(0, 800, 400, 800)).setContentIntent(pi).build()
+            getSystemService(NotificationManager::class.java).notify(LOC_OFF_WARN_ID, n)
+        } catch (e: Exception) {
+            android.util.Log.w("LocationMonitor", "loc-off warning: ${e.message}")
+        }
+    }
+
+    private fun handleCriticalEvent(reason: String, atMs: Long = System.currentTimeMillis()) {
         // v10.10 (server test): a location-off clock-out always reports LOCATION_OFF. When the service
         // (re)starts with location already off, the MODE_CHANGED broadcast was missed and no alert
         // reached the server — only the clock-out.
@@ -764,12 +810,12 @@ class LocationMonitorService : Service() {
         IntervalSelfieAlarmReceiver.cancelAll(applicationContext)
 
         val editor    = prefs.edit()
-        val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
+        val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date(atMs))
 
         editor.putBoolean(KEY_HAS_CRITICAL_EVENT, true)
         editor.putBoolean(KEY_IS_TIMER_FROZEN, true)
         editor.putString(KEY_EVENT_TIMESTAMP, timestamp)
-        editor.putString("flutter.event_at_utc", WfNative.utcNow())   // v10.6 (audit 2): the exact instant, UTC ISO
+        editor.putString("flutter.event_at_utc", WfNative.utc(Date(atMs)))   // v10.6 (audit 2): the exact instant, UTC ISO
         editor.putString(KEY_EVENT_REASON, reason)
         editor.putBoolean(KEY_IS_CLOCKED_IN, false)
         editor.putBoolean("flutter.pending_gpx_close", true)

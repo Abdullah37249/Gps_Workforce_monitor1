@@ -18,6 +18,7 @@ import '../Services/wf_breaks.dart';
 
 import '../ui/app_toast.dart';
 import '../Services/wf_policy.dart';
+import '../Services/wf_short_break_reminders.dart';
 
 /// Run 1 (B3): the countdown / elapsed pair from the wall clock, so it can never
 /// freeze or drift (a cancelled timer, a sleeping phone).
@@ -140,11 +141,7 @@ class ShortBreakViewModel extends GetxController {
 
     // ── Diagnosis ────────────────────────────────────────────────────────────
     debugPrint('');
-    if (_depId.isEmpty) {
-      debugPrint('❌ [SB-VM] dep_id  is EMPTY — none of the known keys matched');
-      debugPrint('   → Look at the ALL key-value dump above and find the correct key');
-      debugPrint('   → Add it to the _firstNonEmpty list for dep_id');
-    }
+    // Run 2 (F66): dep_id is no longer used (the break policy comes from /config) — not an error
     if (_companyCode.isEmpty) {
       debugPrint('❌ [SB-VM] company_code is EMPTY — none of the known keys matched');
       debugPrint('   → Look at the ALL key-value dump above and find the correct key');
@@ -398,6 +395,7 @@ class ShortBreakViewModel extends GetxController {
     _breakStartTime    = startedAt;
     _startTimestamp    = _breakStartTime!.toIso8601String();
     _remainingSeconds  = breakModel.maxDuration.inSeconds;
+    unawaited(WfShortBreakReminders.schedule(startedAt.add(breakModel.maxDuration)));   // run 2 (F26)
     _elapsedSeconds    = 0;
 
     isOnShortBreak.value  = true;
@@ -529,7 +527,7 @@ class ShortBreakViewModel extends GetxController {
     // ── Update used count & persist ────────────────────────────────────────
     _activeBreak!.usedCount++;
     await _persistUsedCounts();
-    await _noteTodayBreak(_elapsedSeconds);
+    await _noteTodayBreak(_breakStartTime == null ? _elapsedSeconds : DateTime.now().difference(_breakStartTime!).inSeconds);   // run 2 (F26): overrun included
     breakPolicies.refresh();
 
     // ── Reset state ────────────────────────────────────────────────────────
@@ -555,19 +553,24 @@ class ShortBreakViewModel extends GetxController {
   /// v10.10 (audit P4): the countdown reached 0. The break ends at its planned end with no selfie
   /// and no distance check — those apply to an employee ending it by hand. Before, a camera cancel
   /// or being >20 m away returned early after the timer had already stopped: stuck "on break".
+  /// Run 2 (F26, owner's ruling): this runs 5 min past the limit (reminders rang at −2 min and
+  /// at the limit); the break ends at that moment, marked as ended by the app.
   Future<void> _expireBreak() async {
     final started = _breakStartTime;
-    final planned = started == null ? DateTime.now() : started.add(Duration(seconds: _elapsedSeconds));
+    final model = _activeBreak;
+    final planned = started == null || model == null
+        ? DateTime.now()
+        : shortBreakAutoEndAt(started.add(model.maxDuration));
     _geofenceTimer?.cancel();
     try {
-      await WfBreaks.end(when: planned);
+      await WfBreaks.end(when: planned.isAfter(DateTime.now()) ? DateTime.now() : planned, autoEnded: true);
     } catch (e) {
       debugPrint('⚠️ [SB-VM] _expireBreak: BREAK_END not queued: $e');
     }
     if (_activeBreak != null) {
       _activeBreak!.usedCount++;
       await _persistUsedCounts();
-      await _noteTodayBreak(_elapsedSeconds);
+      await _noteTodayBreak(started == null ? _elapsedSeconds : planned.difference(started).inSeconds);
       breakPolicies.refresh();
     }
     isOnShortBreak.value  = false;
@@ -575,7 +578,7 @@ class ShortBreakViewModel extends GetxController {
     activeBreakType.value = '';
     timerDisplay.value    = '';
     elapsedDisplay.value  = '';
-    statusMessage.value   = 'Break time is over — break ended';
+    statusMessage.value   = 'Your break was ended by the app (5 minutes past its time)';
     _activeBreak    = null;
     _breakStartTime = null;
     _startTimestamp = null;
@@ -672,11 +675,12 @@ class ShortBreakViewModel extends GetxController {
       debugPrint('🔄 [SB-VM]   elapsedSince  = ${elapsedSinceStart}s');
       debugPrint('🔄 [SB-VM]   remaining     = ${remaining}s');
 
-      if (remaining <= 0) {
-        // Break time already expired while app was closed — end it at its planned end (P18:
-        // before, only the screen state was cleared and the server never got BREAK_END)
-        debugPrint('⚠️ [SB-VM] Break already expired while app was closed — ending at its planned end');
-        await WfBreaks.end(when: startTime.add(Duration(seconds: maxSeconds)));
+      final autoEnd = shortBreakAutoEndAt(startTime.add(Duration(seconds: maxSeconds)));
+      if (!DateTime.now().isBefore(autoEnd)) {
+        // Break ran past its limit + 5 min while the app was closed — the app ends it at that
+        // moment (run 2, F26; P18: before, the server never got BREAK_END)
+        debugPrint('⚠️ [SB-VM] Break overran while app was closed — ending at limit + 5 min');
+        await WfBreaks.end(when: autoEnd, autoEnded: true);
         final key = 'sb_cnt_${_empId}_${breakType}_${_today()}';
         await prefs.setInt(key, (prefs.getInt(key) ?? 0) + 1);   // Run 1: the break was taken
         await _clearActiveSession();
@@ -703,7 +707,7 @@ class ShortBreakViewModel extends GetxController {
       _startTimestamp   = startTsStr;
       _startLat         = startLat;
       _startLng         = startLng;
-      _remainingSeconds = remaining;
+      _remainingSeconds = remaining < 0 ? 0 : remaining;   // run 2 (F26): may be past the limit
       _elapsedSeconds   = elapsedSinceStart;
 
       isOnShortBreak.value  = true;
@@ -734,17 +738,25 @@ class ShortBreakViewModel extends GetxController {
     _updateTimerDisplay();
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
       _tickClock();
-      if (_remainingSeconds > 0) {
-        _updateTimerDisplay();
-        // Run 1 (#18): every 10 s, close the screen's break if it was ended elsewhere
-        if (t.tick % 10 == 0) unawaited(syncWithBreakQueue());
-      } else {
-        t.cancel();
-        _updateTimerDisplay();
-        if (isEndingBreak.value) return;   // the employee is ending it right now
-        statusMessage.value = 'Break time expired!';
-        _expireBreak();
+      final start = _breakStartTime;
+      final model = _activeBreak;
+      final autoEnd = start == null || model == null ? null : shortBreakAutoEndAt(start.add(model.maxDuration));
+      _updateTimerDisplay();
+      // Run 1 (#18): every 10 s, close the screen's break if it was ended elsewhere
+      if (t.tick % 10 == 0) unawaited(syncWithBreakQueue());
+      if (_remainingSeconds > 0) return;
+      // Run 2 (F26): time is up — the employee ends it (with the selfie); the app ends it 5 min later
+      if (autoEnd != null && DateTime.now().isBefore(autoEnd)) {
+        if (!isEndingBreak.value) {
+          final left = autoEnd.difference(DateTime.now());
+          statusMessage.value = 'Break time is over — please end your break '
+              '(ends by itself in ${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')})';
+        }
+        return;
       }
+      t.cancel();
+      if (isEndingBreak.value) return;   // the employee is ending it right now
+      _expireBreak();
     });
   }
 
@@ -1037,6 +1049,13 @@ class ShortBreakViewModel extends GetxController {
   final RxInt todayShortSeconds = 0.obs;
 
   String _todayKey() => 'sb_today_${_empId}_${_today()}';
+
+  /// Run 2 (F20): short-break seconds today, the running break included ("Worked today").
+  int get breakSecondsToday {
+    final start = _breakStartTime;
+    final running = isOnShortBreak.value && start != null ? DateTime.now().difference(start).inSeconds : 0;
+    return todayShortSeconds.value + (running < 0 ? 0 : running);
+  }
 
   Future<void> _loadTodayBreaks() async {
     try {

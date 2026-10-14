@@ -445,3 +445,29 @@ String activityActionLabel(String action) => switch (action) {
       'manual_time' => 'time added',
       _ => action.replaceAll('_', ' '),
     };
+
+/// Run 2 (F22): the running task clock as a timesheet row for [day]. The server writes an entry
+/// only when the clock stops (Hold / Done), so a running task showed "This day 0:00 · Nothing
+/// recorded". Returns null when the day already has a running entry from the server, the task
+/// is not running, or it did not run on [day]. Minutes are clipped to [day] and [now].
+Map<String, dynamic>? runningTimesheetEntry({required dynamic running, required List<Map<String, dynamic>> dayEntries,
+    required DateTime day, required DateTime now}) {
+  if (running is! Map) return null;
+  if (dayEntries.any((e) => e['running'] == true)) return null;
+  final started = DateTime.tryParse('${running['started_at'] ?? running['startedAt'] ?? ''}')?.toLocal();
+  final start = DateTime(day.year, day.month, day.day);
+  final end = start.add(const Duration(days: 1));
+  if (started != null && !started.isBefore(end)) return null;
+  if (started == null && !(now.isAfter(start) && now.isBefore(end))) return null;
+  final from = started == null || started.isBefore(start) ? start : started;
+  final to = now.isBefore(end) ? now : end;
+  return {
+    'kind': 'task',
+    'running': true,
+    'source': 'auto',
+    'task_code': running['code'] ?? running['task_code'],
+    'task_title': running['title'] ?? running['task_title'] ?? '',
+    'started_at': started == null ? null : from.toIso8601String(),
+    'minutes': started == null || !to.isAfter(from) ? 0 : to.difference(from).inMinutes,
+  };
+}

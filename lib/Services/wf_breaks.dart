@@ -26,6 +26,7 @@ import 'wf_status.dart';
 import 'wf_device_events.dart';
 import 'wf_evidence.dart';
 import 'wf_refused.dart';
+import 'wf_short_break_reminders.dart';
 import 'wf_vault.dart';
 
 class WfBreaks {
@@ -92,11 +93,13 @@ class WfBreaks {
   }
 
   /// Ends the running break (no-op when none). [selfie] JPEG for short breaks that need one.
-  static Future<void> end({Uint8List? selfie, DateTime? when, Position? at}) async {
+  /// [autoEnded] run 2 (F26): the app ended a short break 5 min past its limit (no selfie).
+  static Future<void> end({Uint8List? selfie, DateTime? when, Position? at, bool autoEnded = false}) async {
     final prefs = await SharedPreferences.getInstance();
     final cur = await current();
     await prefs.setBool(kOnBreak, false);
     await prefs.remove(_kCurrent);
+    unawaited(WfShortBreakReminders.cancel());
     if (cur == null) return;
     final t = when ?? DateTime.now();
     unawaited(WfDeviceEvents.noteFact('break', {'on': false}, at: t));   // v10.12 (P1 device events)
@@ -109,18 +112,26 @@ class WfBreaks {
       selfiePath = f.path;
     }
     await _enqueue({'type': 'BREAK_END', 'at': t.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
-      ..._fixOf(pos), 'seed': 'break|${cur['seed']}|end', 'data': {'breakType': cur['type'], ...await _evidence()}, 'selfie': selfiePath});
+      ..._fixOf(pos), 'seed': 'break|${cur['seed']}|end', 'data': {'breakType': cur['type'], if (autoEnded) 'autoEnded': true, ...await _evidence()}, 'selfie': selfiePath});
     unawaited(syncQueue());
     unawaited(WfStatus.refresh());   // run 2 (F27)
   }
 
-  /// App start / resume: a break past its planned end is ended at that time.
+  /// App start / resume: a break past its planned end is ended at that time. Run 2 (F26): a
+  /// short break gets 5 minutes past its limit (reminders ring), then ends at that moment.
   static Future<bool> expireIfDue() async {
     final cur = await current();
-    final planned = DateTime.tryParse('${cur?['plannedEnd'] ?? ''}');
-    if (cur == null || planned == null || DateTime.now().isBefore(planned)) return false;
-    await end(when: planned.toLocal());
+    final due = autoEndAt(cur);
+    if (cur == null || due == null || DateTime.now().isBefore(due)) return false;
+    await end(when: due, autoEnded: cur['type'] == 'short');
     return true;
+  }
+
+  /// When the app ends [cur] by itself: lunch at its planned end, a short break 5 min later.
+  static DateTime? autoEndAt(Map<String, dynamic>? cur) {
+    final planned = DateTime.tryParse('${cur?['plannedEnd'] ?? ''}')?.toLocal();
+    if (planned == null) return null;
+    return cur?['type'] == 'short' ? shortBreakAutoEndAt(planned) : planned;
   }
 
   /// Clock-out while on a break: the break ends first, at the clock-out's own moment.
@@ -137,7 +148,7 @@ class WfBreaks {
   @visibleForTesting
   static DateTime breakEndFor(Map<String, dynamic> cur, DateTime? clockOut, DateTime now) {
     final started = DateTime.tryParse('${cur['startedAt'] ?? ''}')?.toLocal();
-    final planned = DateTime.tryParse('${cur['plannedEnd'] ?? ''}')?.toLocal();
+    final planned = autoEndAt(cur);
     var t = clockOut ?? now;
     if (started != null && t.isBefore(started)) t = now;
     if (planned != null && t.isAfter(planned)) t = planned;
