@@ -17,6 +17,8 @@ import '../AppColors.dart';
 import '../Services/wf_health.dart';
 import '../Services/wf_health_trigger.dart';
 import '../Services/wf_recovery.dart';
+import '../Services/wf_policy.dart';
+import 'my_timeline_screen.dart';
 import '../ui/app_ui.dart';
 import '../ui/keep_running_guide.dart'; // v10.12 (P1 keep running)
 
@@ -210,6 +212,8 @@ class _DeviceHealthScreenState extends State<DeviceHealthScreen> with WidgetsBin
                             ),
                         ]),
                       ),
+                      // v10.12 (§18.16): the employee's own day, with gaps they can explain
+                      if (WfPolicy.reliabilityV1) ...[const SizedBox(height: 10), _timelineLink()],
                       const SizedBox(height: 12),
                       for (final c in sorted) _row(c),
                       const SizedBox(height: 6),
@@ -233,6 +237,32 @@ class _DeviceHealthScreenState extends State<DeviceHealthScreen> with WidgetsBin
       ),
     );
   }
+
+  Widget _timelineLink() => Material(
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MyTimelineScreen())),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.divider)),
+            child: Row(children: [
+              Icon(Icons.timeline_rounded, color: AppColors.tealLight),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('My timeline', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+                  Text('Your day as your manager sees it. Explain any gaps.',
+                      style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                ]),
+              ),
+              Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
+            ]),
+          ),
+        ),
+      );
 
   static int _rank(HealthCheck c) => c.ok == false ? 0 : (c.ok == null ? 2 : 1);
 
