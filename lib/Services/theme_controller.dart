@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // theme_controller.dart — Appearance settings (Settings screen).
 //
-//   • Theme: System (follows the phone) / Light / Dark — saved on the phone.
+//   • Theme: Light (default) / System (follows the phone) / Dark — saved on the phone.
 //   • Text size: Default / Large / Larger — applied app-wide.
 //
 // AppColors reads AppColors.isDark; this controller sets it, then redraws the
@@ -22,7 +22,7 @@ class ThemeController with WidgetsBindingObserver {
   static const _kTheme = 'wf_theme_mode';     // system | light | dark
   static const _kTextScale = 'wf_text_scale'; // 1.0 | 1.12 | 1.25
 
-  final ValueNotifier<AppThemeChoice> choice = ValueNotifier(AppThemeChoice.system);
+  final ValueNotifier<AppThemeChoice> choice = ValueNotifier(AppThemeChoice.light);
   final ValueNotifier<double> textScale = ValueNotifier(1.0);
 
   /// Call once at start, before runApp, so the first frame has the right colours.
@@ -30,7 +30,7 @@ class ThemeController with WidgetsBindingObserver {
     try {
       final prefs = await SharedPreferences.getInstance();
       final v = prefs.getString(_kTheme);
-      choice.value = AppThemeChoice.values.firstWhere((e) => e.name == v, orElse: () => AppThemeChoice.system);
+      choice.value = AppThemeChoice.values.firstWhere((e) => e.name == v, orElse: () => AppThemeChoice.light);
       textScale.value = prefs.getDouble(_kTextScale) ?? 1.0;
     } catch (_) {}
     AppColors.isDark = _resolveDark();
