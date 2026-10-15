@@ -223,13 +223,18 @@ class LocationBulkTracker {
       try {
         position = await _getCurrentPosition();
       } catch (e) {
-        debugPrint('❌ [BULK] GPS error: $e — no point this time');
+        debugPrint('❌ [BULK] GPS error: $e — weak point');
+        await _saveWeak(prefs, null);
         return;
       }
-      if (position.latitude.abs() < 0.001 && position.longitude.abs() < 0.001) return;   // no fix
+      if (position.latitude.abs() < 0.001 && position.longitude.abs() < 0.001) {   // no fix
+        await _saveWeak(prefs, null);
+        return;
+      }
       final double maxAccuracy = prefs.getDouble(_prefMaxAccuracyKey) ?? _defaultMaxAccuracyMeters;
       if (position.accuracy == 0.0 || position.accuracy > maxAccuracy) {
-        debugPrint('⚠️ [BULK] weak GPS ${position.accuracy.toStringAsFixed(1)} m (limit $maxAccuracy m) — no point');
+        debugPrint('⚠️ [BULK] weak GPS ${position.accuracy.toStringAsFixed(1)} m (limit $maxAccuracy m) — weak point');
+        await _saveWeak(prefs, position.accuracy > 0 ? position.accuracy : null);
         return;
       }
       // v10.5 (audit 12): the last good fix for the screens and the live feed (no second GPS stream)
@@ -286,6 +291,38 @@ class LocationBulkTracker {
     } finally {
       _tickInProgress = false;
       unawaited(WfStatus.refresh());   // v10.3: "On duty · tracking every 30 s · N waiting"
+    }
+  }
+
+  /// Field test (F76): no usable fix (indoors, timeout, location off, accuracy over the limit) —
+  /// a 'weak' point (no position; the upload sends kind "weak" with lat/lng null) at most once per
+  /// heartbeat, so the server sees "phone alive, no GPS" instead of an unexplained gap.
+  int? _lastWeakMs;   // when there is no real last point yet
+  Future<void> _saveWeak(SharedPreferences prefs, double? accuracy) async {
+    try {
+      final heartbeat = WfNetwork.stationarySeconds ?? prefs.getInt(_prefHeartbeatKey) ?? _defaultHeartbeatSeconds;
+      final last = _readLast(prefs);
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final since = last?.atMs ?? _lastWeakMs;
+      if (since != null && nowMs - since < (heartbeat - 2) * 1000) return;
+      _lastWeakMs = nowMs;
+      final now = DateTime.now();
+      final p = Position(latitude: 0, longitude: 0, timestamp: now, accuracy: accuracy ?? 0, altitude: 0,
+          altitudeAccuracy: 0, heading: -1, headingAccuracy: 0, speed: -1, speedAccuracy: 0);
+      final record = await _buildRecord(prefs, p);
+      if (record == null) return;
+      record['at_utc'] = now.toUtc().toIso8601String();
+      record['kind'] = 'weak';
+      record['lat_in'] = null;
+      record['lng_in'] = null;
+      final seq = await _dbHelper.insertPoint(record);
+      // the last REAL position stays (movement is measured from it); only its time moves on
+      if (last != null) {
+        await prefs.setString(_prefLastPoint, jsonEncode({'lat': last.lat, 'lng': last.lng, 'bearing': last.bearing, 'atMs': nowMs}));
+      }
+      debugPrint('💾 [BULK] point seq=$seq weak (no usable fix${accuracy == null ? '' : ', ±${accuracy.toStringAsFixed(0)} m'})');
+    } catch (e) {
+      debugPrint('⚠️ [BULK] weak point not saved: $e');
     }
   }
 
