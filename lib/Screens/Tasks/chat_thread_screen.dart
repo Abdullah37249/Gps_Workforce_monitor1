@@ -527,7 +527,8 @@ class _Bubble extends StatelessWidget {
     } else {
       content = switch (kind) {
         'image' => _ChatImage(chatId: chatId, messageId: '${m['id']}'),
-        'voice' => _VoiceNote(chatId: chatId, messageId: '${m['id']}', seconds: int.tryParse('${m['duration_s'] ?? 0}') ?? 0),
+        'voice' => _VoiceNote(chatId: chatId, messageId: '${m['id']}', seconds: int.tryParse('${m['duration_s'] ?? 0}') ?? 0,
+            mime: '${m['mime'] ?? m['mime_type'] ?? m['file_mime'] ?? ''}', fileName: '${m['file_name'] ?? m['fileName'] ?? ''}'),
         'file' => _FileChip(chatId: chatId, m: m),
         'location' => InkWell(
             onTap: () async {   // v10.5: no Google link — a map app (geo:) or OpenStreetMap
@@ -694,11 +695,32 @@ class _FileChip extends StatelessWidget {
   }
 }
 
+/// Contract (15 Oct): a voice note's file extension from its own BYTES (sniffed), else the
+/// message's own type / file name — never the HTTP Content-Type. Default '.m4a'.
+String voiceNoteExtension(List<int> bytes, {String? mime, String? fileName}) {
+  bool at(int o, String tag) => bytes.length >= o + tag.length &&
+      List.generate(tag.length, (i) => bytes[o + i]).every((b) => b < 128) &&
+      String.fromCharCodes(bytes.sublist(o, o + tag.length)) == tag;
+  if (at(4, 'ftyp')) return '.m4a';                                              // MP4 / M4A container
+  if (bytes.length >= 2 && bytes[0] == 0xFF && (bytes[1] & 0xF6) == 0xF0) return '.aac';   // ADTS AAC
+  if (at(0, 'ADIF')) return '.aac';
+  if (at(0, 'OggS')) return '.ogg';
+  if (at(0, 'RIFF') && at(8, 'WAVE')) return '.wav';
+  if (at(0, 'ID3') || (bytes.length >= 2 && bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0)) return '.mp3';
+  final t = '${mime ?? ''} ${fileName ?? ''}'.toLowerCase();
+  if (t.contains('aac')) return '.aac';
+  if (t.contains('ogg') || t.contains('opus')) return '.ogg';
+  if (t.contains('wav')) return '.wav';
+  if (t.contains('mpeg') || t.contains('.mp3')) return '.mp3';
+  return '.m4a';
+}
+
 /// Voice note: downloaded once with the token, then played from the phone.
 class _VoiceNote extends StatefulWidget {
   final String chatId, messageId;
   final int seconds;
-  const _VoiceNote({required this.chatId, required this.messageId, required this.seconds});
+  final String? mime, fileName;
+  const _VoiceNote({required this.chatId, required this.messageId, required this.seconds, this.mime, this.fileName});
 
   @override
   State<_VoiceNote> createState() => _VoiceNoteState();
@@ -745,7 +767,8 @@ class _VoiceNoteState extends State<_VoiceNote> {
         setState(() => _loading = true);
         final (bytes, _) = await WfTasks.messageFile(widget.chatId, widget.messageId);
         final dir = await getTemporaryDirectory();
-        final f = File('${dir.path}/vn_${widget.messageId}.m4a');
+        // Contract (15 Oct): play the downloaded bytes; the extension comes from the bytes / message
+        final f = File('${dir.path}/vn_${widget.messageId}${voiceNoteExtension(bytes, mime: widget.mime, fileName: widget.fileName)}');
         await f.writeAsBytes(bytes);
         _path = f.path;
         if (mounted) setState(() => _loading = false);

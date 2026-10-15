@@ -16,6 +16,60 @@ String? notificationRoute(String? payload) {
   return null;
 }
 
+// Contract (15 Oct): inbox events the server added on 15 Oct → a route key. Pure (tested).
+//   payslip · attendance · shift · home (allocations) · schedule · fleet · fo_visits · fo_plan ·
+//   crm_deal · crm_quotation · crm_target · message (phone authorisation: text only).
+//   null = not one of these (the inbox keeps its own mapping / the text dialog).
+/// Keys whose screen needs a fresh /config first.
+const Set<String> kInboxRoutesReloadConfig = {'shift', 'home', 'fleet'};
+
+String? inboxRoute(String? event, String? refType) {
+  final e = event ?? '';
+  final t = refType ?? '';
+  switch (e) {
+    case 'payslip_ready' || 'salary_paid':
+      return 'payslip';
+    case 'overtime_approved' || 'overtime_rejected' || 'attendance_corrected' || 'attendance_correction_rejected':
+      return 'attendance';
+    case 'shift_changed':
+      return 'shift';
+    case 'allocation_added' || 'allocation_ended':
+      return 'home';
+    case 'visit_planned' || 'visit_changed' || 'visit_cancelled':
+      return 'schedule';
+    case 'fleet_vehicle_assigned' || 'fleet_vehicle_unassigned' || 'fleet_checked_out' || 'fleet_defect_fixed':
+      return 'fleet';
+    case 'fo_visit_cancelled':
+      return 'fo_visits';
+    case 'fo_beat_assigned' || 'fo_beat_ended':
+      return 'fo_plan';
+    case 'crm_deal_assigned' || 'crm_deal_reassigned':
+      return 'crm_deal';
+    case 'crm_quote_accepted' || 'crm_quote_rejected':
+      return 'crm_quotation';
+    case 'crm_target_set':
+      return 'crm_target';
+    case 'phone_authorized' || 'phone_rejected' || 'phone_revoked':
+      return 'message';   // revoked: the normal 401 handling signs out — never from the inbox
+  }
+  // by refType when the event name is new / missing
+  return switch (t) {
+    'payslip' => 'payslip',
+    'overtime' || 'attendance_correction' || 'manual_attendance' => 'attendance',
+    'roster' || 'policy' => 'shift',
+    'geo_allocation' => 'home',
+    'geo_schedule' => 'schedule',
+    'vehicle' || 'vehicle_checkout' || 'work_order' => 'fleet',
+    'fo_visit' => 'fo_visits',
+    'fo_beat' => 'fo_plan',
+    'crm_deal' => 'crm_deal',
+    'crm_quotation' => 'crm_quotation',
+    'crm_target' => 'crm_target',
+    'employee_device' => 'message',
+    _ => null,
+  };
+}
+
 Future<bool> openFromNotificationPayload(String? payload) async {
   switch (notificationRoute(payload)) {
     case 'crm_activity':

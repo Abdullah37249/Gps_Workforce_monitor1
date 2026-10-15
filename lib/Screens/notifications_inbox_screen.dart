@@ -33,6 +33,17 @@ import 'HelpDesk/hd_job_screen.dart';
 import 'FieldOps/fo_orders_screen.dart';
 import 'FieldOps/fo_stock_screen.dart';
 import 'HelpDesk/hd_ticket_screen.dart';
+import '../ui/notification_tap.dart';
+import '../Services/wf_today.dart';
+import 'SalarySlipScreen.dart';
+import 'side_drawer_screens/attendance_report.dart';
+import 'schedule_hub_screen.dart';
+import 'Fleet/fleet_hub_screen.dart';
+import 'FieldOps/fo_my_visits_screen.dart';
+import 'FieldOps/fo_plan_screen.dart';
+import 'Crm/crm_deal_screen.dart';
+import 'Crm/crm_quotation_screen.dart';
+import 'Crm/crm_target_screen.dart';
 
 class NotificationsInboxScreen extends StatefulWidget {
   const NotificationsInboxScreen({super.key});
@@ -137,6 +148,9 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       if (mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => tk));
       return;
     }
+    // Contract (15 Oct): payslip / attendance / shift / fleet / CRM … notices (inboxRoute, tested)
+    final route = inboxRoute(ev, n['refType']?.toString());
+    if (route != null) return _openRoute(route, n);
     final id = n['refId']?.toString();
     if (id == null) return _showText(n);
     final Widget? screen = switch ('${n['refType']}') {
@@ -160,6 +174,35 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
     };
     if (screen == null) return _showText(n);
     if (mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+  }
+
+  // Contract (15 Oct): opens the screen of an inboxRoute() key; anything it cannot open → the text.
+  Future<void> _openRoute(String route, Map<String, dynamic> n) async {
+    final rid = n['refId']?.toString();
+    final id = (rid == null || rid.isEmpty || rid == 'null') ? null : rid;
+    if (kInboxRoutesReloadConfig.contains(route)) {
+      try { await WfConfig.load(force: true); } catch (_) {}   // features.fleet / allocations may change
+    }
+    if (route == 'shift') unawaited(WfToday.shift(refresh: true).then((_) {}, onError: (_) {}));
+    if (!mounted) return;
+    void home() => Navigator.of(context).popUntil((r) => r.isFirst);
+    final Widget? screen = switch (route) {
+      'payslip' when id != null => SalarySlipDetailScreen(runId: id, month: '${n['month'] ?? ''}'),
+      'payslip' => const SalarySlipScreen(),
+      // no day-level entry point on the report: it opens on the list (the day is in the notice text)
+      'attendance' => const AttendanceReportScreen(),
+      'schedule' => ScheduleHubScreen(onNavTap: (_) => Navigator.of(context).maybePop()),
+      'fleet' => const FleetHubScreen(),
+      'fo_visits' => const FoMyVisitsScreen(),
+      'fo_plan' => const FoPlanScreen(),
+      'crm_deal' when id != null => CrmDealScreen(id: id),
+      'crm_quotation' when id != null => CrmQuotationScreen(id: id),
+      'crm_target' => const CrmTargetScreen(),
+      _ => null,
+    };
+    if (route == 'shift' || route == 'home') return home();
+    if (screen == null) return _showText(n);
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
   }
 
   // Audit (15 Oct): a notice with no screen of its own shows its text instead of doing nothing.

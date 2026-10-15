@@ -33,6 +33,7 @@ import '../../Services/wf_shift_clock.dart';
 import '../../Services/wf_loc_off_grace.dart';
 import '../../Services/wf_worked_today.dart';
 import '../../Services/wf_today.dart';
+import '../../Services/wf_recovery.dart';
 import '../../Services/wf_clockin_blocked.dart';
 import '../../ui/notification_tap.dart';
 import '../../ViewModels/short_break_viewmodel.dart';
@@ -4121,6 +4122,17 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                         child: Text(_todayRx.value, maxLines: 1, overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
                                       )),
+                              // Contract (15 Oct): phone and server disagree about clock-in — a notice, never a change
+                              ValueListenableBuilder<String?>(
+                                valueListenable: WfRecovery.stateMismatch,
+                                builder: (_, msg, __) => msg == null
+                                    ? const SizedBox.shrink()
+                                    : Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(msg, maxLines: 3, overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFFDE68A))),
+                                      ),
+                              ),
                               if (_autoOutLine != null) ...[
                                 const SizedBox(height: 4),
                                 Text(_autoOutLine!, maxLines: 2, overflow: TextOverflow.ellipsis,

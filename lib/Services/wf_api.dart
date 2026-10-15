@@ -66,6 +66,7 @@ import 'wf_event_chain.dart';
 import 'wf_integrity.dart';
 import 'wf_device_logs.dart';
 import 'wf_wipe.dart';
+import 'wf_recovery.dart';
 
 class WfApi {
   /// v10.3 (D-101, §22.1): the server's apiUrl after sign-in (built-in address as fallback).
@@ -1076,7 +1077,13 @@ class WfApi {
     throw WfApiError(r.statusCode, errorCode(r), msg);
   }
 
+  /// Contract (15 Oct): pref key prefix → the clientRef of the clock-out with that attendance id.
+  static const String kOutRefPrefix = 'wf_out_ref_';
+
   /// Selfie after automatic clock-out (old selfiepost/post multipart fields).
+  /// Contract (15 Oct): POST /files kind selfie_post_shift, then POST /attendance/selfie with the
+  /// auto clock-out's clientRef. Only when that clientRef is not known (an old queued record) the
+  /// former POST_SHIFT_SELFIE event is sent instead.
   static Future<http.Response> postShiftSelfie(Uint8List bytes, Map<String, String> fields) async {
     final captured = atUtcOf(fields) ?? parseLocal(fields['captured_at']) ?? DateTime.now();   // v10.6 (audit 2)
     final lat = _d(fields['latitude']), lng = _d(fields['longitude']);
@@ -1085,6 +1092,16 @@ class WfApi {
       final fileId = await uploadFile(bytes,
           kind: 'selfie_post_shift', seed: seed, at: captured, lat: lat, lng: lng);
       final prefs = await SharedPreferences.getInstance();
+      final outId = (fields['attendance_out_id'] ?? '').trim();
+      final outRef = outId.isEmpty ? null : prefs.getString('$kOutRefPrefix$outId');
+      if (outRef != null && outRef.isNotEmpty && fileId != null) {
+        return await post('/attendance/selfie', {
+          'clientRef': outRef,
+          'selfieFileId': fileId,
+          'at': utcIso(captured),
+          'kind': 'selfie_post_shift',
+        });
+      }
       return await sendEvents([
         {
           'type': 'POST_SHIFT_SELFIE',
@@ -1409,6 +1426,8 @@ class WfApi {
         ...WfIntegrity.checksBody(await WfIntegrity.read(), mock: fix?.mock, accuracyM: fix?.accuracy),
       },
     };
+    // Contract (15 Oct): remember this clock-out's clientRef — the post-shift selfie attaches to it
+    if (id.isNotEmpty) await prefs.setString('$kOutRefPrefix$id', '${body['clientRef']}');
     final te = await WfEvidence.recall('out|$id', madeJustNow: DateTime.now().difference(when).inMinutes.abs() <= 2);   // §28
     if (te != null) body['timeEvidence'] = te;
     body.addAll(await _signedPunch(body, fix, te));   // Work-Force #5
@@ -1575,6 +1594,8 @@ class WfApi {
     await prefs.setString(kLastHeartbeat, DateTime.now().toIso8601String());
     if (beat['serverTime'] != null) await prefs.setString(kLastServerTime, beat['serverTime'].toString());
 
+    // Contract (15 Oct): stateMismatch → log + home notice only; attendance is never changed here.
+    unawaited(WfRecovery.applyStateMismatch(beat['stateMismatch'], phoneClockedIn: clockedIn));
     for (final c in (beat['commands'] as List? ?? const [])) {
       await handleCommand((c is Map ? c['type'] : c)?.toString() ?? '', c is Map ? Map<String, dynamic>.from(c) : null);
     }

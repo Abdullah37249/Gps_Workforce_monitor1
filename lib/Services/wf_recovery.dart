@@ -15,6 +15,7 @@
 // recoveryAlerts().
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -74,6 +75,21 @@ String recoveryAlertText(RecoveryAlert a) => switch (a) {
         'Location permission is off, so your route cannot be recorded. Open Device health to allow it.',
       RecoveryAlert.gpsOff => 'Location (GPS) is off, so your route cannot be recorded. Turn it on.',
     };
+
+// Contract (15 Oct): heartbeat `stateMismatch {serverClockedIn, sessionId, lastEventAt, onBreak,
+// reason}` — sent only when phone and server disagree and no attendance is pending. The app NEVER
+// changes attendance from it: it only stores a notice (pref wf_state_mismatch) for the user.
+/// Pure: the notice text for a mismatch, or null when there is nothing to tell.
+String? stateMismatchNotice(Object? mismatch, {required bool phoneClockedIn}) {
+  if (mismatch is! Map) return null;
+  final server = mismatch['serverClockedIn'];
+  if (server is! bool || server == phoneClockedIn) return null;
+  final r = mismatch['reason']?.toString().trim();
+  final why = (r == null || r.isEmpty || r == 'null') ? '' : ' ($r)';
+  return server
+      ? 'The server shows you clocked in$why — open Attendance to check'
+      : 'The server shows you clocked out$why — open Attendance to check';
+}
 
 // ── runtime ──────────────────────────────────────────────────────────────────
 class WfRecovery {
@@ -194,6 +210,51 @@ class WfRecovery {
     } catch (_) {}
   }
 
+  // Contract (15 Oct): heartbeat stateMismatch → a notice only (never a local clock-in/out).
+  static const String kStateMismatch = 'wf_state_mismatch';
+  static const int _mismatchNotifId = 7320;
+
+  /// The current mismatch notice text (null = none). Home / Device health may listen.
+  static final ValueNotifier<String?> stateMismatch = ValueNotifier(null);
+
+  /// Called with each heartbeat reply. [mismatch] null/absent → the stored notice is cleared.
+  static Future<void> applyStateMismatch(Object? mismatch, {required bool phoneClockedIn}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final text = stateMismatchNotice(mismatch, phoneClockedIn: phoneClockedIn);
+      if (text == null) {
+        stateMismatch.value = null;
+        await prefs.remove(kStateMismatch);
+        return;
+      }
+      debugPrint('⚠️ [STATE MISMATCH] phoneClockedIn=$phoneClockedIn server=$mismatch');
+      final prev = prefs.getString(kStateMismatch);
+      final m = Map<String, dynamic>.from(mismatch as Map);
+      await prefs.setString(kStateMismatch, jsonEncode({
+        ...m,
+        'phoneClockedIn': phoneClockedIn,
+        'message': text,
+        'at': DateTime.now().toUtc().toIso8601String(),
+      }));
+      stateMismatch.value = text;
+      // tell the user once per distinct notice (not on every heartbeat)
+      String? prevText;
+      try { prevText = prev == null ? null : (jsonDecode(prev) as Map)['message']?.toString(); } catch (_) {}
+      if (prevText != text) {
+        try {
+          await FlutterLocalNotificationsPlugin().show(
+            _mismatchNotifId, 'Check your attendance', text,
+            const NotificationDetails(
+              android: AndroidNotificationDetails('wf_recovery', 'Sync and tracking alerts',
+                  channelDescription: 'Only when something needs your action', importance: Importance.high, priority: Priority.high),
+              iOS: DarwinNotificationDetails(),
+            ),
+          );
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
   static void resetForTest() {
     failures = 0;
     nextAllowedAt = null;
@@ -201,6 +262,7 @@ class WfRecovery {
     pendingCount = null;
     onValidated = null;
     alerts.value = const [];
+    stateMismatch.value = null;
     if (_listening) WfNetMonitor.view.removeListener(_onNet);
     _listening = false;
   }
