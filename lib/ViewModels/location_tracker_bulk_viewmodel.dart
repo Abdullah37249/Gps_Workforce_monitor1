@@ -303,6 +303,11 @@ class LocationBulkTracker {
       final heartbeat = WfNetwork.stationarySeconds ?? prefs.getInt(_prefHeartbeatKey) ?? _defaultHeartbeatSeconds;
       final last = _readLast(prefs);
       final nowMs = DateTime.now().millisecondsSinceEpoch;
+      // Work-Force: never when a usable fix came within the same heartbeat (only a real failure)
+      try {
+        final fixMs = ((jsonDecode(prefs.getString(prefLastFix) ?? '{}') as Map)['atMs'] as num?)?.toInt();
+        if (fixMs != null && nowMs - fixMs < (heartbeat - 2) * 1000) return;
+      } catch (_) {}
       final since = last?.atMs ?? _lastWeakMs;
       if (since != null && nowMs - since < (heartbeat - 2) * 1000) return;
       _lastWeakMs = nowMs;
