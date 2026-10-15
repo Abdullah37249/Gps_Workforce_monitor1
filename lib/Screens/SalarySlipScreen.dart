@@ -57,6 +57,7 @@ class _SalarySlipScreenState extends State<SalarySlipScreen> {
   @override
   Widget build(BuildContext context) {
     return BannerScaffold(
+      showOfflineBanner: true, // UI (15 Oct): connectivity bar under the banner
       banner: selfBanner(context, eyebrow: 'Payroll', title: 'My payslips', subtitle: 'Salary of each month after payroll is final'),
       onRefresh: _load,
       children: [
@@ -153,6 +154,7 @@ class _SalarySlipDetailScreenState extends State<SalarySlipDetailScreen> {
     final deductions = lines.where((l) => l['kind'] == 'deduction').toList();
     final days = Map<String, dynamic>.from(p?['days'] as Map? ?? const {});
     return BannerScaffold(
+      showOfflineBanner: true, // UI (15 Oct): connectivity bar under the banner
       banner: AppBanner(
         eyebrow: 'Payslip',
         title: niceMonth(widget.month),

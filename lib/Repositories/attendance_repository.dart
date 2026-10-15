@@ -2,6 +2,7 @@ import '../Services/wf_api.dart';
 import '../Services/wf_evidence.dart';
 import '../Services/wf_outbox.dart';
 import '../Services/wf_vault.dart';
+import '../Services/wf_today.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -159,7 +160,8 @@ class AttendanceRepository {
     // the server knows, so a new clock-in never reuses an earlier id (whose
     // clientRef the server would treat as a re-send).
     try {
-      final now = DateTime.now();
+      // UI (15 Oct): serial-id day = company day (format unchanged).
+      final now = await WfToday.companyToday();
       final day = DateFormat('dd').format(now);
       final month = DateFormat('MMM').format(now);
       final year = DateFormat('yy').format(now);
@@ -217,7 +219,7 @@ class AttendanceRepository {
 
       if (maxSerial == null || maxSerial == 0) return null;
 
-      final now = DateTime.now();
+      final now = await WfToday.companyToday();   // Contract (15 Oct): same day as the clock-in id
       final day = DateFormat('dd').format(now);
       final month = DateFormat('MMM').format(now);
       final serial = maxSerial.toString().padLeft(3, '0');

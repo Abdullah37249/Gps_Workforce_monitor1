@@ -4,10 +4,11 @@
 // Opened from the Device Health Check screen. Today or the last 31 days.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../AppColors.dart';
 import '../Services/wf_timeline.dart';
+import '../ui/app_date_fmt.dart';
+import '../ui/app_toast.dart';
 import '../ui/app_ui.dart';
 
 /// Pure: "1 h 05 min" / "12 min".
@@ -85,8 +86,8 @@ class _MyTimelineScreenState extends State<MyTimelineScreen> {
     );
     if (sent == true) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Sent. Your manager will see your explanation.')));
+        // UI (15 Oct): app toast instead of a plain SnackBar.
+        AppToast.show('Sent. Your manager will see your explanation.', tone: ToastTone.success);
       }
       await _load();
     }
@@ -95,44 +96,39 @@ class _MyTimelineScreenState extends State<MyTimelineScreen> {
   @override
   Widget build(BuildContext context) {
     final isToday = WfTimeline.dayOf(_date) == WfTimeline.dayOf(DateTime.now());
-    return Scaffold(
-      backgroundColor: AppColors.surface,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        foregroundColor: AppColors.textPrimary,
-        title: Text('My timeline', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
-        actions: [
-          TextButton.icon(
-            onPressed: _loading ? null : _pickDate,
-            icon: Icon(Icons.calendar_today_rounded, size: 16, color: AppColors.tealLight),
-            label: Text(isToday ? 'Today' : DateFormat('d MMM').format(_date),
-                style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.tealLight)),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: _load,
-          child: _loading && _day == null
-              ? ListView(children: [
-                  const SizedBox(height: 160),
-                  Center(child: CircularProgressIndicator(color: AppColors.tealLight)),
-                ])
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  children: [
-                    if (_error != null) _message(_error!),
-                    if (_day != null) ...[
-                      _summary(_day!),
-                      const SizedBox(height: 12),
-                      if (_day!.rows.isEmpty) _message('Nothing recorded for this day.'),
-                      for (final r in _day!.rows) _row(r),
-                    ],
-                  ],
-                ),
+    // UI (15 Oct): banner layout like the other screens; date picker lives in the banner pill.
+    return BannerScaffold(
+      banner: AppBanner(
+        eyebrow: 'Device health',
+        title: 'My timeline',
+        subtitle: 'Your day as Work-Force sees it',
+        leading: const BannerBackButton(),
+        action: BannerPill(
+          label: isToday ? 'Today' : AppDateFmt.date(_date),
+          icon: Icons.calendar_today_rounded,
+          onTap: _loading ? null : _pickDate,
         ),
+      ),
+      body: RefreshIndicator(
+        color: AppColors.tealLight,
+        onRefresh: _load,
+        child: _loading && _day == null
+            ? ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: const [AppLoadingList()])
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  if (_error != null)
+                    AppCard(child: AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Couldn\'t load this day', message: _error!, actionLabel: 'Try again', actionIcon: Icons.refresh_rounded, onAction: _load)),
+                  if (_day != null) ...[
+                    _summary(_day!),
+                    const SizedBox(height: 12),
+                    if (_day!.rows.isEmpty)
+                      const AppCard(child: AppEmptyState(icon: Icons.timeline_rounded, title: 'Nothing recorded', message: 'Nothing recorded for this day.')),
+                    for (final r in _day!.rows) _row(r),
+                  ],
+                ],
+              ),
       ),
     );
   }
@@ -186,8 +182,9 @@ class _MyTimelineScreenState extends State<MyTimelineScreen> {
       };
 
   Widget _row(TimelineRow r) {
-    final time = r.at == null ? '' : DateFormat('HH:mm').format(r.at!);
-    final end = r.endedAt == null ? '' : '–${DateFormat('HH:mm').format(r.endedAt!)}';
+    // UI (15 Oct): app-wide time format.
+    final time = r.at == null ? '' : AppDateFmt.time(r.at!);
+    final end = r.endedAt == null ? '' : '–${AppDateFmt.time(r.endedAt!)}';
     final tone = _tone(r.severity);
     return Container(
       margin: const EdgeInsets.only(bottom: 10),

@@ -8,6 +8,14 @@ import 'package:latlong2/latlong.dart';
 import '../Services/wf_api.dart';
 
 import '../AppColors.dart';
+import '../ui/app_ui.dart';
+
+// UI (15 Oct): map-specific colours kept as named local constants (AppColors is not edited).
+const Color _kOnMapSoft = Color(0xB3FFFFFF); // soft white text on the teal map header
+const Color _kMapNoteText = Color(0xDD000000); // map-tile attribution note text
+const Color _kMapShadow38 = Color(0x61000000); // text shadow over map
+const Color _kMapShadow26 = Color(0x42000000); // text shadow over map
+const Color _kMapShadow = Color(0xFF000000); // drop shadows over the map
 
 // ── v10.10 (test run 1, SC5) — readable route details ──────────────────────
 // The sheet showed the route's raw id ("b3efb74d-…"), the raw mode "DRIVING" and the start /
@@ -299,8 +307,8 @@ class _RouteMapScreenState extends State<RouteMapScreen>
             child: Container(
               margin: const EdgeInsets.all(8),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(color: Colors.white.withOpacity(0.92), borderRadius: BorderRadius.circular(6)),
-              child: Text(_mapSession!.note!, style: const TextStyle(fontSize: 11, color: Colors.black87)),
+              decoration: BoxDecoration(color: AppColors.textOnDark.withOpacity(0.92), borderRadius: BorderRadius.circular(6)),
+              child: Text(_mapSession!.note!, style: const TextStyle(fontSize: 11, color: _kMapNoteText)),
             ),
           ),
 
@@ -311,7 +319,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
               // Shadow
               Polyline(
                 points:      _polylinePoints,
-                color:       Colors.black.withOpacity(0.18),
+                color:       _kMapShadow.withOpacity(0.18),
                 strokeWidth: 9.0,
               ),
               // Main route
@@ -379,11 +387,10 @@ class _RouteMapScreenState extends State<RouteMapScreen>
         child: Row(
           children: [
             // Back button
-            IconButton(
-              icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                  color: Colors.white, size: 20),
-              onPressed: () => Navigator.of(context).pop(),
-              tooltip: 'Back',
+            // UI (15 Oct): the app-wide banner back button.
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8),
+              child: BannerBackButton(),
             ),
 
             // Title block
@@ -396,11 +403,11 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                     _routeName,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: Colors.white,
+                      color: AppColors.textOnDark,
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
                       shadows: [
-                        Shadow(color: Colors.black38, blurRadius: 6)
+                        Shadow(color: _kMapShadow38, blurRadius: 6)
                       ],
                     ),
                   ),
@@ -408,10 +415,10 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                     Text(
                       _empName,
                       style: const TextStyle(
-                        color: Colors.white70,
+                        color: _kOnMapSoft,
                         fontSize: 12,
                         shadows: [
-                          Shadow(color: Colors.black26, blurRadius: 4)
+                          Shadow(color: _kMapShadow26, blurRadius: 4)
                         ],
                       ),
                     ),
@@ -422,7 +429,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
             // Fit route button
             IconButton(
               icon: const Icon(Icons.fit_screen_rounded,
-                  color: Colors.white, size: 22),
+                  color: AppColors.textOnDark, size: 22),
               onPressed: _fitBounds,
               tooltip: 'Fit route',
             ),
@@ -446,7 +453,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
             borderRadius: BorderRadius.circular(24),
             boxShadow: [
               BoxShadow(
-                  color: Colors.black.withOpacity(0.14),
+                  color: _kMapShadow.withOpacity(0.14),
                   blurRadius: 12,
                   offset: const Offset(0, 3)),
             ],
@@ -481,12 +488,12 @@ class _RouteMapScreenState extends State<RouteMapScreen>
         padding:
         const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
-          color: Colors.orange.shade50,
+          color: AppColors.warningBg,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.orange.shade300),
+          border: Border.all(color: AppColors.warning),
           boxShadow: [
             BoxShadow(
-                color: Colors.black.withOpacity(0.08),
+                color: _kMapShadow.withOpacity(0.08),
                 blurRadius: 8,
                 offset: const Offset(0, 2)),
           ],
@@ -494,14 +501,14 @@ class _RouteMapScreenState extends State<RouteMapScreen>
         child: Row(
           children: [
             Icon(Icons.info_outline_rounded,
-                size: 16, color: Colors.orange.shade700),
+                size: 16, color: AppColors.warning),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 _warningMsg!,
                 style: TextStyle(
                   fontSize: 12,
-                  color: Colors.orange.shade800,
+                  color: AppColors.warning,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -509,7 +516,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
             GestureDetector(
               onTap: () => setState(() => _warningMsg = null),
               child: Icon(Icons.close_rounded,
-                  size: 16, color: Colors.orange.shade600),
+                  size: 16, color: AppColors.warning),
             ),
           ],
         ),
@@ -558,7 +565,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
           const BorderRadius.vertical(top: Radius.circular(28)),
           boxShadow: const [
             BoxShadow(
-                color: Colors.black26,
+                color: _kMapShadow26,
                 blurRadius: 24,
                 offset: Offset(0, -4)),
           ],
@@ -657,7 +664,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
               _Chip(
                   icon: _travelIcon,
                   label: routeModeLabel(_travelMode),
-                  color: const Color(0xFF0A5F4D)),
+                  color: AppColors.tealMid),
               if (_routeCode.isNotEmpty)
                 _Chip(
                     icon: Icons.confirmation_number_outlined,
@@ -679,7 +686,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
           // ── Origin ────────────────────────────────────────────────
           _LocationRow(
             icon:   Icons.my_location_rounded,
-            color:  Colors.green.shade600,
+            color:  AppColors.success,
             title:  'Start Point',
             coords: _originName,
           ),
@@ -719,7 +726,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
           // ── Destination ───────────────────────────────────────────
           _LocationRow(
             icon:   Icons.flag_rounded,
-            color:  Colors.red.shade600,
+            color:  AppColors.error,
             title:  'Destination',
             coords: _destName,
           ),
@@ -736,14 +743,14 @@ class _RouteMapScreenState extends State<RouteMapScreen>
                   ? const SizedBox(
                 width: 16, height: 16,
                 child: CircularProgressIndicator(
-                    strokeWidth: 2, color: Colors.white),
+                    strokeWidth: 2, color: AppColors.textOnDark),
               )
                   : const Icon(Icons.route_rounded, size: 18),
               label: Text(
                   _isLoading ? 'Loading…' : 'Recalculate Route'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: _teal,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.textOnDark,
                 disabledBackgroundColor: AppColors.border,
                 shape: const StadiumBorder(),
                 textStyle: const TextStyle(
@@ -765,18 +772,18 @@ class _OriginPin extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.green.shade600,
+        color: AppColors.success,
         shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 2.5),
+        border: Border.all(color: AppColors.textOnDark, width: 2.5),
         boxShadow: [
           BoxShadow(
-              color: Colors.green.withOpacity(0.45),
+              color: AppColors.success.withOpacity(0.45),
               blurRadius: 10,
               spreadRadius: 2),
         ],
       ),
       child: const Icon(Icons.my_location_rounded,
-          color: Colors.white, size: 22),
+          color: AppColors.textOnDark, size: 22),
     );
   }
 }
@@ -793,23 +800,23 @@ class _DestinationPin extends StatelessWidget {
         Container(
           width: 38, height: 38,
           decoration: BoxDecoration(
-            color: Colors.red.shade600,
+            color: AppColors.error,
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2.5),
+            border: Border.all(color: AppColors.textOnDark, width: 2.5),
             boxShadow: [
               BoxShadow(
-                  color: Colors.red.withOpacity(0.45),
+                  color: AppColors.error.withOpacity(0.45),
                   blurRadius: 10,
                   spreadRadius: 2),
             ],
           ),
           child: const Icon(Icons.flag_rounded,
-              color: Colors.white, size: 20),
+              color: AppColors.textOnDark, size: 20),
         ),
         Container(
           width: 2.5, height: 14,
           decoration: BoxDecoration(
-            color: Colors.red.shade600,
+            color: AppColors.error,
             borderRadius: BorderRadius.circular(2),
           ),
         ),
@@ -837,7 +844,7 @@ class _ZoomBtn extends StatelessWidget {
           shape: BoxShape.circle,
           boxShadow: [
             BoxShadow(
-                color: Colors.black.withOpacity(0.20),
+                color: _kMapShadow.withOpacity(0.20),
                 blurRadius: 8,
                 offset: const Offset(0, 2)),
           ],
@@ -956,10 +963,10 @@ class _StopPin extends StatelessWidget {
       decoration: BoxDecoration(
         color: color,
         shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 2),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 6)],
+        border: Border.all(color: AppColors.textOnDark, width: 2),
+        boxShadow: [BoxShadow(color: _kMapShadow.withValues(alpha: 0.25), blurRadius: 6)],
       ),
-      child: Text('$number', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+      child: Text('$number', style: const TextStyle(color: AppColors.textOnDark, fontSize: 12, fontWeight: FontWeight.w800)),
     );
   }
 }

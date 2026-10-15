@@ -12,6 +12,9 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geolocator/geolocator.dart';
 import '../AppColors.dart';
+import '../Services/wf_today.dart';
+import '../ui/app_ui.dart';
+import '../ui/app_date_fmt.dart';
 import 'HomeScreenComponents/app_bottom_navbar.dart';
 import 'HomeScreenComponents/navbar.dart';
 import 'schedule_screen.dart';
@@ -58,7 +61,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
   static const _periodTabs = ['Daily', 'Weekly', 'Monthly'];
   String _selectedPeriod = 'Daily';
   DateTime? _pickedDay;   // v7.1: the day tapped on the calendar (null = whole week / month)
-  DateTime _selectedFilterDate = DateTime.now();
+  DateTime _selectedFilterDate = WfToday.lastCompanyToday ?? DateTime.now(); // UI (15 Oct): company today
 
   List<Map<String, dynamic>> _routesForCalendar = [];
   bool _routesActive = false;
@@ -142,7 +145,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
   /// Not available (older server) → the phone's own status, as before.
   Future<void> _fetchLocationStatuses() async {
     try {
-      final now = DateTime.now();
+      final now = await WfToday.companyToday(); // UI (15 Oct): company today
       String d(DateTime x) => DateFormat('yyyy-MM-dd').format(x);
       final r = await WfApi.get('/visits?from=${d(now.subtract(const Duration(days: 55)))}&to=${d(now.add(const Duration(days: 6)))}')
           .timeout(const Duration(seconds: 15));
@@ -433,17 +436,20 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
 
   /// v9.1: an honest empty state for the day / week / month on screen.
   String _emptyText() {
-    String d(DateTime x) => DateFormat('EEE d MMM').format(x);
+    String d(DateTime x) => AppDateFmt.shortDay(x); // UI (15 Oct): AppDateFmt
     if (_pickedDay != null && _selectedPeriod != 'Daily') return 'No visits on ${d(_pickedDay!)}';
     return switch (_selectedPeriod) {
       'Weekly' => 'No visits in the week of ${d(_selectedFilterDate.subtract(Duration(days: _selectedFilterDate.weekday - 1)))}',
       'Monthly' => 'No visits in ${DateFormat('MMMM yyyy').format(_selectedFilterDate)}',
-      _ => 'No visits today (${d(DateTime.now())})',
+      _ => 'No visits today (${d(_companyToday)})',
     };
   }
 
   List<Map<String, dynamic>> _applyPeriodFilter(List<Map<String, dynamic>> items) =>
-      filterSchedule(items, period: _selectedPeriod, reference: _selectedFilterDate, pickedDay: _pickedDay, today: DateTime.now());
+      filterSchedule(items, period: _selectedPeriod, reference: _selectedFilterDate, pickedDay: _pickedDay, today: _companyToday);
+
+  // UI (15 Oct): the company's today (server clock + shift), not the phone date.
+  DateTime get _companyToday => WfToday.lastCompanyToday ?? DateTime.now();
 
   Future<bool> _isUserClockedIn() async {
     try {
@@ -569,7 +575,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         } else if (success) {
           _showStatusSnackBar(
             title: 'Started Successfully',
-            subtitle: 'You have checked in at "$name" at ${DateFormat('h:mm a').format(DateTime.now())}.',
+            subtitle: 'You have checked in at "$name" at ${AppDateFmt.time(DateTime.now())}.',
             icon: Icons.check_circle_rounded,
             color: AppColors.tealLight,
           );
@@ -646,7 +652,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     // reason, notes, photos); it goes to our server with the completion.
     if (!mounted) return;
     // v10.11 (run 1 SC8): a past visit is reported not done / rescheduled; Done only on its day
-    final rel = visitDayRelation(_getRawScheduleDate(loc), DateTime.now());
+    final rel = visitDayRelation(_getRawScheduleDate(loc), _companyToday);
     if (rel > 0) {
       _showVisitRefused(name, 'VISIT_NOT_YET');
       return;
@@ -677,7 +683,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     if (success) {
       _showStatusSnackBar(
         title: 'Completed Successfully',
-        subtitle: 'You have completed your visit to "$name" at ${DateFormat('h:mm a').format(DateTime.now())}.',
+        subtitle: 'You have completed your visit to "$name" at ${AppDateFmt.time(DateTime.now())}.',
         icon: Icons.check_circle_rounded,
         color: AppColors.tealLight,
       );
@@ -813,7 +819,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
                 decoration: BoxDecoration(
                   gradient: isActive
                       ? const LinearGradient(
-                          colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
+                          colors: [AppColors.bannerStart, AppColors.bannerEnd],
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                         )
@@ -827,7 +833,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: isActive ? Colors.white : AppColors.textSecondary,
+                    color: isActive ? AppColors.textOnDark : AppColors.textSecondary,
                   ),
                 ),
               ),
@@ -967,46 +973,27 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
       ));
     }
 
+    // UI (15 Oct): shared AppEmptyState for error / empty.
     if (_locationsError != null) {
-      return _scrollWrap(Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.error_outline, color: Colors.redAccent, size: 48),
-              const SizedBox(height: 16),
-              Text(
-                _locationsError!,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                onPressed: _loadEmployeeAndFetchLocations,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _teal,
-                  foregroundColor: Colors.white,
-                  shape: const StadiumBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
+      return _scrollWrap(AppEmptyState(
+        icon: Icons.cloud_off_rounded,
+        title: 'Could not load locations',
+        message: _locationsError!,
+        actionLabel: 'Retry',
+        actionIcon: Icons.refresh_rounded,
+        onAction: _loadEmployeeAndFetchLocations,
       ));
     }
 
     if (_locations.isEmpty) {
-      return _scrollWrap(_ScheduleEmpty(icon: Icons.location_off_outlined, title: 'Nothing scheduled', message: _emptyText()));
+      return _scrollWrap(AppEmptyState(icon: Icons.location_off_outlined, title: 'Nothing scheduled', message: _emptyText()));
     }
 
     // v9.1: Locations shows location visits; route visits are listed under Routes
     final filtered = _applyPeriodFilter(_locations.where((r) => r['target'] != 'route').toList());
 
     if (filtered.isEmpty) {
-      return _scrollWrap(_ScheduleEmpty(icon: Icons.event_busy_rounded, title: 'Nothing scheduled', message: _emptyText()));
+      return _scrollWrap(AppEmptyState(icon: Icons.event_busy_rounded, title: 'Nothing scheduled', message: _emptyText()));
     }
 
     return RefreshIndicator(
@@ -1038,22 +1025,22 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
           }
 
           // v10.11 (run 1 SC8): still pending on a past day → "Missed"
-          status = visitStatusForDisplay(status, _getRawScheduleDate(loc), DateTime.now());
+          status = visitStatusForDisplay(status, _getRawScheduleDate(loc), _companyToday);
           final isStarted = status.toLowerCase() == 'started';
           final isCompleted = status.toLowerCase() == 'completed';
           final isApproved = status.toLowerCase() == 'approved';
 
           // v10.11 (run 1 SC8): Start / Done only on the visit's day; a past visit not yet
           // reported can still be given a result (Not done / Rescheduled only); a future day: nothing
-          final dayRel = visitDayRelation(_getRawScheduleDate(loc), DateTime.now());
+          final dayRel = visitDayRelation(_getRawScheduleDate(loc), _companyToday);
           final reported = isCompleted || isApproved || kVisitOutcomes.values.contains(status) || status.toLowerCase() == 'cancelled';
           final showStart = dayRel == 0 && !isStarted && !reported;
           final showComplete = !reported && (dayRel == 0 ? isStarted : dayRel < 0);
 
           // Approved timeline rail: status node + connector beside each site card
           final Color nodeColor = isCompleted
-              ? const Color(0xFF1F9D78)
-              : (isStarted ? const Color(0xFF3DAF93) : AppColors.textMuted);
+              ? AppColors.greenDot
+              : (isStarted ? AppColors.tealLighter : AppColors.textMuted);
           final bool isLast = index == filtered.length - 1;
           // v9.1: a list item has no height limit, so a Row with "stretch" could not be laid
           // out — in a release build every visit card was drawn as nothing (the bug in the
@@ -1144,7 +1131,7 @@ class _ToggleButton extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: active
               ? const LinearGradient(
-            colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
+            colors: [AppColors.bannerStart, AppColors.bannerEnd],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           )
@@ -1155,7 +1142,7 @@ class _ToggleButton extends StatelessWidget {
           boxShadow: active
               ? [
             BoxShadow(
-              color: const Color(0xFF083C32).withOpacity(0.30),
+              color: AppColors.bannerEnd.withOpacity(0.30),
               blurRadius: 12,
               spreadRadius: -4,
               offset: const Offset(0, 6),
@@ -1169,7 +1156,7 @@ class _ToggleButton extends StatelessWidget {
             Icon(
               icon,
               size: 18,
-              color: active ? Colors.white : AppColors.textSecondary,
+              color: active ? AppColors.textOnDark : AppColors.textSecondary,
             ),
             const SizedBox(width: 8),
             Text(
@@ -1177,7 +1164,7 @@ class _ToggleButton extends StatelessWidget {
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
-                color: active ? Colors.white : AppColors.textSecondary,
+                color: active ? AppColors.textOnDark : AppColors.textSecondary,
               ),
             ),
           ],
@@ -1286,7 +1273,7 @@ class _LocationCard extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
+                    colors: [AppColors.bannerStart, AppColors.bannerEnd],
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                   ),
@@ -1297,7 +1284,7 @@ class _LocationCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: Colors.white,
+                    color: AppColors.textOnDark,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
@@ -1490,7 +1477,7 @@ class _PillButton extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: filled
               ? const LinearGradient(
-            colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
+            colors: [AppColors.bannerStart, AppColors.bannerEnd],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           )
@@ -1506,7 +1493,7 @@ class _PillButton extends StatelessWidget {
           boxShadow: filled
               ? [
             BoxShadow(
-              color: const Color(0xFF083C32).withOpacity(0.30),
+              color: AppColors.bannerEnd.withOpacity(0.30),
               blurRadius: 12,
               spreadRadius: -4,
               offset: const Offset(0, 6),
@@ -1521,7 +1508,7 @@ class _PillButton extends StatelessWidget {
               icon,
               size: 15,
               color: filled
-                  ? Colors.white
+                  ? AppColors.textOnDark
                   : (iconColor ?? (isStart
                   ? AppColors.primary
                   : (isComplete
@@ -1533,7 +1520,7 @@ class _PillButton extends StatelessWidget {
               label,
               style: TextStyle(
                 color: filled
-                    ? Colors.white
+                    ? AppColors.textOnDark
                     : (textColor ?? (isStart
                     ? AppColors.primary
                     : (isComplete
@@ -1619,7 +1606,7 @@ class _MiniCalendar extends StatelessWidget {
       onReferenceChanged(DateTime(reference.year, reference.month, reference.day + 7 * dir));
     } else {
       final m = DateTime(reference.year, reference.month + dir, 1);
-      final now = DateTime.now();
+      final now = WfToday.lastCompanyToday ?? DateTime.now(); // UI (15 Oct): company today
       onReferenceChanged(m.year == now.year && m.month == now.month ? DateTime(now.year, now.month, now.day) : m);
     }
   }
@@ -1629,14 +1616,14 @@ class _MiniCalendar extends StatelessWidget {
     final days = weekDaysOf(reference);
     final a = days.first, b = days.last;
     return a.month == b.month
-        ? '${a.day} – ${DateFormat('d MMM yyyy').format(b)}'
-        : '${DateFormat('d MMM').format(a)} – ${DateFormat('d MMM yyyy').format(b)}';
+        ? '${a.day} – ${AppDateFmt.date(b)}'
+        : '${DateFormat('d MMM').format(a)} – ${AppDateFmt.date(b)}';
   }
 
   @override
   Widget build(BuildContext context) {
     final rows = weekMode ? [weekDaysOf(reference).cast<DateTime?>()] : monthGrid(reference);
-    final today = DateTime.now();
+    final today = WfToday.lastCompanyToday ?? DateTime.now(); // UI (15 Oct): company today
 
     Widget cell(DateTime? day) {
       if (day == null) return const Expanded(child: SizedBox(height: 40));
@@ -1657,7 +1644,7 @@ class _MiniCalendar extends StatelessWidget {
               margin: const EdgeInsets.symmetric(vertical: 2, horizontal: 1),
               decoration: BoxDecoration(
                 gradient: isSelected
-                    ? const LinearGradient(colors: [Color(0xFF0B6B57), Color(0xFF083C32)], begin: Alignment.topLeft, end: Alignment.bottomRight)
+                    ? const LinearGradient(colors: [AppColors.bannerStart, AppColors.bannerEnd], begin: Alignment.topLeft, end: Alignment.bottomRight)
                     : null,
                 color: (!isSelected && isToday) ? AppColors.tealDarkLt : null,
                 shape: BoxShape.circle,
@@ -1670,7 +1657,7 @@ class _MiniCalendar extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                      color: isSelected ? Colors.white : (isToday ? _teal : outside ? AppColors.textMuted : AppColors.textPrimary),
+                      color: isSelected ? AppColors.textOnDark : (isToday ? _teal : outside ? AppColors.textMuted : AppColors.textPrimary),
                     ),
                   ),
                 ),
@@ -1679,7 +1666,7 @@ class _MiniCalendar extends StatelessWidget {
                     bottom: 3,
                     child: Container(
                       width: 5, height: 5,
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: isSelected ? Colors.white : _teal),
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: isSelected ? AppColors.textOnDark : _teal),
                     ),
                   ),
               ]),
@@ -1735,47 +1722,6 @@ class _MiniCalendar extends StatelessWidget {
           const SizedBox(height: 2),
           for (final row in rows) Row(children: [for (final d in row) cell(d)]),
         ],
-      ),
-    );
-  }
-}
-
-/// Polished empty state: mint icon tile, title and one line, in a white card.
-class _ScheduleEmpty extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String message;
-  const _ScheduleEmpty({required this.icon, required this.title, required this.message});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 24),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(24, 30, 24, 30),
-        decoration: BoxDecoration(
-          color: AppColors.cardBg,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: AppColors.divider),
-          boxShadow: AppColors.cardShadow,
-        ),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(color: AppColors.tealDarkLt, shape: BoxShape.circle),
-            child: Icon(icon, size: 32, color: AppColors.mintText),
-          ),
-          const SizedBox(height: 14),
-          Text(title,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
-          const SizedBox(height: 6),
-          Text(message,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, height: 1.45, color: AppColors.textSecondary)),
-        ]),
       ),
     );
   }

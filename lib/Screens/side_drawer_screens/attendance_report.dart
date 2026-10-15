@@ -263,7 +263,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
       data: Theme.of(ctx).copyWith(
         colorScheme: (AppColors.isDark ? const ColorScheme.dark() : const ColorScheme.light()).copyWith(
           primary: AppColors.cyan,
-          onPrimary: Colors.white,
+          onPrimary: AppColors.textOnDark,
           surface: AppColors.cardBg,
           onSurface: AppColors.textPrimary,
         ),
@@ -399,24 +399,20 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.surface,
-      // v10.10 (run 1, P6): edge to edge (Android 15) — the list never scrolls under the clock
-      body: StatusBarScrim(
-        child: CustomScrollView(
-          physics: const BouncingScrollPhysics(),
-          slivers: [
-            _buildAppBar(),
-            SliverToBoxAdapter(child: _buildContent()),
-          ],
-        ),
+    // UI (15 Oct): BannerScaffold like the other screens; content lifts over the banner.
+    return BannerScaffold(
+      banner: _buildAppBar(),
+      body: CustomScrollView(
+        physics: const BouncingScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(child: _buildContent()),
+        ],
       ),
     );
   }
 
-  Widget _buildAppBar() {
-    return SliverToBoxAdapter(
-      child: AppBanner(
+  AppBanner _buildAppBar() {
+    return AppBanner(
         eyebrow: 'My account',
         title: 'Attendance report',
         subtitle: _resolvedId.isEmpty
@@ -426,7 +422,6 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
                 : 'ID: $_resolvedId  •  ${_filtered.length} of ${records.length} records'),
         leading: BannerBackButton(onTap: () => Navigator.pop(context)),
         action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _initAndFetch),
-      ),
     );
   }
 
@@ -437,88 +432,37 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     return _buildListWithFilter();
   }
 
-  Widget _stateLoading() => SizedBox(
-    height: 400,
-    child: Center(
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        const SizedBox(
-          width: 44, height: 44,
-          child: CircularProgressIndicator(
-            strokeWidth: 2.5,
-            valueColor: AlwaysStoppedAnimation<Color>(AppColors.cyanBright),
-          ),
-        ),
-        const SizedBox(height: 18),
-        Text(
-          'Loading attendance...',
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-        ),
-      ]),
-    ),
+  // UI (15 Oct): shared loading / empty-state widgets.
+  Widget _stateLoading() => const Padding(
+    padding: EdgeInsets.fromLTRB(14, 0, 14, 0),
+    child: AppLoadingList(message: 'Loading attendance...'),
   );
 
-  Widget _stateError() => SizedBox(
-    height: 500,
-    child: Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Container(
-            width: 72, height: 72,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: AppColors.error.withOpacity(0.08),
-            ),
-            child: Icon(Icons.error_outline_rounded,
-                color: AppColors.error, size: 34),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            'Couldn’t load attendance',
-            style: TextStyle(
-              color: AppColors.textPrimary, fontSize: 17,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.error.withOpacity(0.05),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.error.withOpacity(0.15)),
-            ),
-            child: Text(
-              errorMessage,
-              textAlign: TextAlign.left,
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 11,
-                fontFamily: 'monospace',
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-          _btn('Try Again', Icons.refresh_rounded, AppColors.cyan, _initAndFetch),
-        ]),
+  Widget _stateError() => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+    child: AppCard(
+      child: AppEmptyState(
+        icon: Icons.error_outline_rounded,
+        title: 'Couldn’t load attendance',
+        message: errorMessage,
+        actionLabel: 'Try Again',
+        actionIcon: Icons.refresh_rounded,
+        onAction: _initAndFetch,
       ),
     ),
   );
 
-  Widget _stateEmpty() => SizedBox(
-    height: 400,
-    child: Center(
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(Icons.event_busy_rounded, size: 64, color: AppColors.cyanMid),
-        const SizedBox(height: 16),
-        Text(
-          'No records found for ID: $_resolvedId',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
-        ),
-        const SizedBox(height: 16),
-        _btn('Refresh', Icons.refresh_rounded, AppColors.cyan, _initAndFetch),
-      ]),
+  Widget _stateEmpty() => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+    child: AppCard(
+      child: AppEmptyState(
+        icon: Icons.event_busy_rounded,
+        title: 'No records yet',
+        message: 'No records found for ID: $_resolvedId',
+        actionLabel: 'Refresh',
+        actionIcon: Icons.refresh_rounded,
+        onAction: _initAndFetch,
+      ),
     ),
   );
 
@@ -528,14 +472,14 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
       child: SlideTransition(
         position: _slideAnim,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 48),
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 48),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _filterBar(),
               const SizedBox(height: 12),
               if (_serverNotice.isNotEmpty) ...[
-                Text(_serverNotice, style: TextStyle(fontSize: 12.5, color: Colors.orange.shade800)),
+                Text(_serverNotice, style: TextStyle(fontSize: 12.5, color: AppColors.warning) /* UI (15 Oct): AppColors */),
                 const SizedBox(height: 8),
               ],
               if (_filtered.isEmpty)
@@ -622,7 +566,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
         st.contains('absent') ? (bg: AppColors.errorBg, fg: AppColors.error, icon: Icons.event_busy_rounded, brand: false)
         : (st.contains('weekly off') || st.contains('holiday') || st.contains('off day')) ? (bg: AppColors.neutralBg, fg: AppColors.textSecondary, icon: Icons.weekend_rounded, brand: false)
         : (st.contains('half day') || st.contains('leave')) ? (bg: AppColors.warningBg, fg: AppColors.warning, icon: Icons.timelapse_rounded, brand: false)
-        : (bg: AppColors.tealLight, fg: Colors.white, icon: Icons.schedule_rounded, brand: true);
+        : (bg: AppColors.tealLight, fg: AppColors.textOnDark, icon: Icons.schedule_rounded, brand: true);
 
     final primaryLabel =
     addr != '—' ? addr : (empName != '—' ? empName : 'Unknown');
@@ -919,31 +863,6 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     );
   }
 
-  Widget _btn(String label, IconData icon, Color color, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: AppColors.brandGradient,
-          borderRadius: BorderRadius.circular(999),
-          boxShadow: AppColors.cyanGlow,
-        ),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 13),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, color: Colors.white, size: 18),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14,
-              ),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
 }
 
 /// Owner (15 Oct): the day's sessions — place, times, length, how it ended, sent later, breaks.

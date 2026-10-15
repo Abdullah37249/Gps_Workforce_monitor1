@@ -306,7 +306,7 @@ class _AppDrawerState extends State<AppDrawer>
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Color(0xFF0B6B57), Color(0xFF084A3D), Color(0xFF06332B)],
+                    colors: [AppColors.bannerStart, Color(0xFF084A3D), Color(0xFF06332B)],
                     stops: [0.0, 0.35, 1.0],
                   ),
                 ),
@@ -388,14 +388,14 @@ class _AppDrawerState extends State<AppDrawer>
                 padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFF8FE3C6).withOpacity(0.25)),
+                  border: Border.all(color: AppColors.bannerEyebrow.withOpacity(0.25)),
                 ),
                 child: Container(
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: Colors.white.withOpacity(0.10),
-                    border: Border.all(color: const Color(0xFF8FE3C6), width: 1.6),
+                    border: Border.all(color: AppColors.bannerEyebrow, width: 1.6),
                   ),
                   child: Text(_initialsOf(name),
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: 0.5, color: Colors.white)),
@@ -442,7 +442,7 @@ class _AppDrawerState extends State<AppDrawer>
                       style: TextStyle(fontSize: 12.5, color: Colors.white.withOpacity(0.65))),
                 ),
                 const SizedBox(width: 4),
-                Icon(Icons.arrow_forward_rounded, size: 14, color: const Color(0xFF8FE3C6).withOpacity(0.9)),
+                Icon(Icons.arrow_forward_rounded, size: 14, color: AppColors.bannerEyebrow.withOpacity(0.9)),
               ]),
             ],
             const SizedBox(height: 16),
@@ -465,7 +465,7 @@ class _AppDrawerState extends State<AppDrawer>
             fontSize:      10.5,
             fontWeight:    FontWeight.w800,
             letterSpacing: 1.6,
-            color:         const Color(0xFF8FE3C6).withOpacity(0.75),
+            color:         AppColors.bannerEyebrow.withOpacity(0.75),
           )),
     );
   }
@@ -507,7 +507,7 @@ class _AppDrawerState extends State<AppDrawer>
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           child: Row(
             children: [
-              Icon(_outlineIcon[item.label] ?? item.icon, size: 21, color: const Color(0xFF8FE3C6)),
+              Icon(_outlineIcon[item.label] ?? item.icon, size: 21, color: AppColors.bannerEyebrow),
               const SizedBox(width: 16),
               Expanded(
                 child: Text(item.label,
@@ -540,7 +540,7 @@ class _AppDrawerState extends State<AppDrawer>
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
               children: [
-                Icon(_biometricIcon, size: 21, color: const Color(0xFF8FE3C6)),
+                Icon(_biometricIcon, size: 21, color: AppColors.bannerEyebrow),
                 const SizedBox(width: 16),
 
                 // Label + subtitle
@@ -563,7 +563,7 @@ class _AppDrawerState extends State<AppDrawer>
                         style: TextStyle(
                           fontSize:   11.5,
                           color: _biometricEnabled
-                              ? const Color(0xFF8FE3C6)
+                              ? AppColors.bannerEyebrow
                               : Colors.white.withOpacity(0.5),
                           fontWeight: FontWeight.w500,
                         ),
@@ -586,7 +586,7 @@ class _AppDrawerState extends State<AppDrawer>
                       value:              _biometricEnabled,
                       onChanged:          (_) => _handleBiometricToggle(),
                       activeColor:        Colors.white,
-                      activeTrackColor:   const Color(0xFF3DAF93),
+                      activeTrackColor:   AppColors.tealLighter,
                       inactiveThumbColor: Colors.white.withOpacity(0.7),
                       inactiveTrackColor: Colors.white.withOpacity(0.15),
                     ),

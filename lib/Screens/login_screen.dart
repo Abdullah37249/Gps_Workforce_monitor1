@@ -482,60 +482,19 @@ class _LoginScreenState extends State<LoginScreen>
                   ),
                 ),
                 if (_hasSaved)
-                  TextButton(onPressed: _forgetPassword, child: const Text('Forget')),
+                  AppButton(kind: AppButtonKind.ghost, height: 36, label: 'Forget', onPressed: _forgetPassword),   // UI (15 Oct)
               ],
             ),
 
           const SizedBox(height: 24),
 
-          // Sign In Button
-          SizedBox(
-            width: double.infinity,
+          // Sign In Button — UI (15 Oct): the shared AppButton
+          AppButton(
+            label: 'Sign In',
+            icon: Icons.arrow_forward_rounded,
             height: isSmallScreen ? 52 : 56,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient:     AppColors.brandGradient,
-                borderRadius: BorderRadius.circular(999),
-                boxShadow: [
-                  BoxShadow(
-                    color:        AppColors.bannerEnd.withOpacity(0.40),
-                    blurRadius:   22,
-                    spreadRadius: -8,
-                    offset:       const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: ElevatedButton(
-                onPressed: isLoading ? null : _login,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.transparent,
-                  shadowColor:     Colors.transparent,
-                  foregroundColor: Colors.white,
-                  shape: const StadiumBorder(),
-                ),
-                child: isLoading
-                    ? const SizedBox(
-                  width: 24, height: 24,
-                  child: CircularProgressIndicator(
-                      color: Colors.white, strokeWidth: 3),
-                )
-                    : const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      'Sign In',
-                      style: TextStyle(
-                        fontSize:      16.5,
-                        fontWeight:    FontWeight.w700,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                    SizedBox(width: 10),
-                    Icon(Icons.arrow_forward_rounded, size: 20),
-                  ],
-                ),
-              ),
-            ),
+            loading: isLoading,
+            onPressed: _login,
           ),
 
           // ── Biometric login button (face or fingerprint) ──────────────────
@@ -549,29 +508,12 @@ class _LoginScreenState extends State<LoginScreen>
 
           // Switch Company
           Center(
-            child: TextButton(
+            child: AppButton(   // UI (15 Oct)
+              kind: AppButtonKind.ghost,
+              height: 40,
+              icon: Icons.swap_horiz_rounded,
+              label: 'Switch company',
               onPressed: () => Get.offAllNamed(routeCodeScreen),
-              style: TextButton.styleFrom(
-                backgroundColor: AppColors.tealSurface.withOpacity(0.6),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                shape: const StadiumBorder(),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.swap_horiz_rounded,
-                      size: 17, color: AppColors.mintText),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Switch company',
-                    style: TextStyle(
-                      fontSize:   13,
-                      color:      AppColors.mintText,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
             ),
           ),
 
@@ -626,46 +568,13 @@ class _LoginScreenState extends State<LoginScreen>
           ],
         ),
         const SizedBox(height: 16),
-        SizedBox(
-          width:  double.infinity,
+        AppButton(   // UI (15 Oct)
+          kind: AppButtonKind.secondary,
           height: isSmallScreen ? 52 : 56,
-          child: OutlinedButton(
-            onPressed: _isBiometricLoading ? null : _loginWithBiometric,
-            style: OutlinedButton.styleFrom(
-              backgroundColor: AppColors.tealDarkLt,
-              side: BorderSide(color: AppColors.tealTint, width: 1),
-              shape: const StadiumBorder(),
-              foregroundColor: AppColors.mintText,
-            ),
-            child: _isBiometricLoading
-                ? SizedBox(
-              width: 22, height: 22,
-              child: CircularProgressIndicator(
-                  color: AppColors.mintText, strokeWidth: 2.5),
-            )
-                : Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // ── Adaptive icon: face or fingerprint ────────────────
-                Icon(_biometricIcon, size: 26, color: AppColors.mintText),
-                if (_bioKind == 'both') ...[
-                  const SizedBox(width: 4),
-                  Icon(Icons.face_unlock_rounded, size: 26, color: AppColors.mintText),
-                ],
-                const SizedBox(width: 10),
-                // ── Adaptive label ────────────────────────────────────
-                Text(
-                  _biometricButtonLabel,
-                  style: TextStyle(
-                    fontSize:      15,
-                    fontWeight:    FontWeight.w700,
-                    color:         AppColors.mintText,
-                    letterSpacing: 0.2,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          icon: _biometricIcon,
+          label: _biometricButtonLabel,
+          loading: _isBiometricLoading,
+          onPressed: _loginWithBiometric,
         ),
       ],
     );

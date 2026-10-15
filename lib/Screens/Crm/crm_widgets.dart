@@ -14,6 +14,7 @@ import '../../Services/wf_crm.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_identity.dart';
 import '../../ui/app_date_fmt.dart';
+import '../../ui/app_toast.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
 import '../FieldOps/fo_add_shop_screen.dart' show foPickFromList;
@@ -486,9 +487,11 @@ Future<void> crmActivityActions(BuildContext context, Map a, {String? name, Void
     }
     if (!context.mounted) return;
     final when = a['done_at'] ?? a['planned_at'];
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+    // UI (15 Oct): SnackBar → AppToast
+    AppToast.show(
         '${kCrmActivityTypes[a['type']] ?? 'Activity'} · ${WfCrm.stateLabel(st)}${when == null ? '' : ' · ${foWhen(when)}'}'
-        '${(a['outcome'] ?? '').toString().isEmpty ? '' : '\n${a['outcome']}'}')));
+        '${(a['outcome'] ?? '').toString().isEmpty ? '' : '\n${a['outcome']}'}',
+        tone: ToastTone.info);
     return;
   }
   final pick = await showModalBottomSheet<String>(context: context, builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [

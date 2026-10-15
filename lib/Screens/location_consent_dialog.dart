@@ -177,26 +177,22 @@ class LocationConsentDialog {
               actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               actions: [
                 Row(children: [
-                  Expanded(child: TextButton(
-                  style: TextButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder(), backgroundColor: AppColors.cardBg, side: BorderSide(color: AppColors.border), foregroundColor: AppColors.textPrimary, textStyle: const TextStyle(fontWeight: FontWeight.w700)),
+                  Expanded(child: AppButton(   // UI (15 Oct): shared button
+                  kind: AppButtonKind.secondary,
+                  height: 48,
+                  label: 'Decline',
                   onPressed: busy
                       ? null
                       : () {
                           Navigator.of(dialogContext).pop();
                           _showFinalWarning(context, notice, onConsentGranted: onConsentGranted);
                         },
-                  child: const Text('Decline'),
                 )),
                   const SizedBox(width: 10),
-                  Expanded(child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.tealLight,
-                    foregroundColor: Colors.white,
-                    shape: const StadiumBorder(),
-                    minimumSize: const Size.fromHeight(48),
-                    elevation: 0,
-                    textStyle: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
+                  Expanded(child: AppButton(   // UI (15 Oct): shared button
+                  height: 48,
+                  label: 'I Agree',
+                  loading: busy,
                   onPressed: busy
                       ? null
                       : () async {
@@ -210,9 +206,6 @@ class LocationConsentDialog {
                           if (dialogContext.mounted) Navigator.of(dialogContext).pop();
                           onConsentGranted();
                         },
-                  child: busy
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : const Text('I Agree'),
                 )),
                 ]),
               ],
@@ -256,8 +249,10 @@ class LocationConsentDialog {
               actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               actions: [
                 Row(children: [
-                  Expanded(child: TextButton(
-                  style: TextButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: const StadiumBorder(), backgroundColor: AppColors.error, foregroundColor: Colors.white, textStyle: const TextStyle(fontWeight: FontWeight.w700)),
+                  Expanded(child: AppButton(   // UI (15 Oct): shared button
+                  kind: AppButtonKind.danger,
+                  height: 48,
+                  label: 'Exit App',
                   onPressed: busy
                       ? null
                       : () async {
@@ -269,18 +264,12 @@ class LocationConsentDialog {
                           // leaves the phone (also when refused later, during a shift)
                           await WfWipe.signOutAndWipe(message: 'You declined the notice, so you were signed out.');
                         },
-                  child: const Text('Exit App'),
                 )),
                   const SizedBox(width: 10),
-                  Expanded(child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.tealLight,
-                    foregroundColor: Colors.white,
-                    shape: const StadiumBorder(),
-                    minimumSize: const Size.fromHeight(48),
-                    elevation: 0,
-                    textStyle: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
+                  Expanded(child: AppButton(   // UI (15 Oct): shared button
+                  height: 48,
+                  label: 'I Agree',
+                  loading: busy,
                   onPressed: busy
                       ? null
                       : () async {
@@ -294,7 +283,6 @@ class LocationConsentDialog {
                           if (dialogContext.mounted) Navigator.of(dialogContext).pop();
                           onConsentGranted();
                         },
-                  child: const Text('I Agree'),
                 )),
                 ]),
               ],

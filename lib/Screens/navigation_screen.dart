@@ -42,6 +42,14 @@ import '../Services/wf_server.dart';
 
 import '../AppColors.dart';
 import '../ui/app_toast.dart';
+import '../ui/app_date_fmt.dart';
+import '../Services/wf_today.dart';
+
+// UI (15 Oct): map-specific colours kept as named local constants (AppColors is not edited).
+const Color _kUserDotBlue = Color(0xFF1A73E8); // the 'you are here' dot (map convention)
+const Color _kOnMapSoft = Color(0xB3FFFFFF); // soft white text on the teal map header
+const Color _kMapNoteText = Color(0xDD000000); // map-tile attribution note text
+const Color _kMapShadow = Color(0xFF000000); // drop shadows over the map
 
 /// v10.11 (run 1 SC3): a second tap within [gap] of the last accepted one is ignored
 /// (a double tap toggled Start then Stop).
@@ -509,7 +517,8 @@ class _NavigationScreenState extends State<NavigationScreen>
           _destinationReached && stopsVisited == totalStops;
 
       // Navigation date — current date as YYYY-MM-DD
-      final now = DateTime.now();
+      // UI (15 Oct): the company's today (server clock + shift), not the phone date.
+      final now = await WfToday.companyToday();
       final navigationDate =
           '${now.year.toString().padLeft(4, '0')}-'
           '${now.month.toString().padLeft(2, '0')}-'
@@ -641,7 +650,7 @@ class _NavigationScreenState extends State<NavigationScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: _kMapShadow,
       body: Stack(
         children: [
           // 1 — Map
@@ -706,8 +715,8 @@ class _NavigationScreenState extends State<NavigationScreen>
             child: Container(
               margin: const EdgeInsets.all(8),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(color: Colors.white.withOpacity(0.92), borderRadius: BorderRadius.circular(6)),
-              child: Text(_mapSession!.note!, style: const TextStyle(fontSize: 11, color: Colors.black87)),
+              decoration: BoxDecoration(color: AppColors.textOnDark.withOpacity(0.92), borderRadius: BorderRadius.circular(6)),
+              child: Text(_mapSession!.note!, style: const TextStyle(fontSize: 11, color: _kMapNoteText)),
             ),
           ),
 
@@ -717,7 +726,7 @@ class _NavigationScreenState extends State<NavigationScreen>
             polylines: [
               Polyline(
                 points:      _polylinePoints,
-                color:       Colors.black.withOpacity(0.22),
+                color:       _kMapShadow.withOpacity(0.22),
                 strokeWidth: 11.0,
               ),
               Polyline(
@@ -727,7 +736,7 @@ class _NavigationScreenState extends State<NavigationScreen>
               ),
               Polyline(
                 points:      _polylinePoints,
-                color:       Colors.white.withOpacity(0.30),
+                color:       AppColors.textOnDark.withOpacity(0.30),
                 strokeWidth: 2.5,
               ),
             ],
@@ -802,7 +811,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                     borderRadius: BorderRadius.circular(16),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.30),
+                        color: _kMapShadow.withOpacity(0.30),
                         blurRadius: 16,
                         offset: const Offset(0, 4),
                       ),
@@ -815,12 +824,12 @@ class _NavigationScreenState extends State<NavigationScreen>
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.18),
+                          color: AppColors.textOnDark.withOpacity(0.18),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Icon(
                           _bannerIcon,
-                          color: Colors.white,
+                          color: AppColors.textOnDark,
                           size: 26,
                         ),
                       ),
@@ -836,7 +845,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                               Text(
                                 _bannerSubtitle,
                                 style: const TextStyle(
-                                  color: Colors.white70,
+                                  color: _kOnMapSoft,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w500,
                                   letterSpacing: 0.2,
@@ -846,7 +855,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                             Text(
                               _bannerStreetName,
                               style: const TextStyle(
-                                color: Colors.white,
+                                color: AppColors.textOnDark,
                                 fontSize: 20,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: -0.3,
@@ -891,7 +900,7 @@ class _NavigationScreenState extends State<NavigationScreen>
     return Positioned.fill(
       child: IgnorePointer(
         child: Container(
-          color: Colors.black.withOpacity(0.30),
+          color: _kMapShadow.withOpacity(0.30),
           child: Center(
             child: Container(
               padding: const EdgeInsets.symmetric(
@@ -901,7 +910,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                 borderRadius: BorderRadius.circular(16),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.15),
+                    color: _kMapShadow.withOpacity(0.15),
                     blurRadius: 20,
                   ),
                 ],
@@ -942,10 +951,10 @@ class _NavigationScreenState extends State<NavigationScreen>
         decoration: BoxDecoration(
           color: AppColors.warningBg,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.orange.shade300),
+          border: Border.all(color: AppColors.warning),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.10),
+              color: _kMapShadow.withOpacity(0.10),
               blurRadius: 8,
             ),
           ],
@@ -953,14 +962,14 @@ class _NavigationScreenState extends State<NavigationScreen>
         child: Row(
           children: [
             Icon(Icons.warning_amber_rounded,
-                size: 16, color: Colors.orange.shade700),
+                size: 16, color: AppColors.warning),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 _warningMsg!,
                 style: TextStyle(
                   fontSize: 12,
-                  color: Colors.orange.shade800,
+                  color: AppColors.warning,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -968,7 +977,7 @@ class _NavigationScreenState extends State<NavigationScreen>
             GestureDetector(
               onTap: () => setState(() => _warningMsg = null),
               child: Icon(Icons.close_rounded,
-                  size: 16, color: Colors.orange.shade500),
+                  size: 16, color: AppColors.warning),
             ),
           ],
         ),
@@ -1010,7 +1019,7 @@ class _NavigationScreenState extends State<NavigationScreen>
           borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.20),
+              color: _kMapShadow.withOpacity(0.20),
               blurRadius: 24,
               offset: const Offset(0, -2),
             ),
@@ -1076,8 +1085,8 @@ class _NavigationScreenState extends State<NavigationScreen>
                             _totalDuration.isNotEmpty
                                 ? _totalDuration
                                 : _waypoints.isEmpty ? 'Route' : '${_waypoints.length} ${_waypoints.length == 1 ? 'stop' : 'stops'}',
-                            style: const TextStyle(
-                              color: Color(0xFFE37400),
+                            style: TextStyle(
+                              color: AppColors.warning,
                               fontSize: 26,
                               fontWeight: FontWeight.w700,
                               height: 1.1,
@@ -1176,7 +1185,7 @@ class _NavigationScreenState extends State<NavigationScreen>
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep going')),
               FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
+                style: FilledButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: AppColors.textOnDark),
                 onPressed: () => Navigator.pop(ctx, true),
                 child: const Text('Stop'),
               ),
@@ -1253,10 +1262,7 @@ class _NavigationScreenState extends State<NavigationScreen>
     if (hrMatch  != null) minutes += int.parse(hrMatch.group(1)!)  * 60;
     if (minMatch != null) minutes += int.parse(minMatch.group(1)!);
     final eta = now.add(Duration(minutes: minutes));
-    final h   = eta.hour   % 12 == 0 ? 12 : eta.hour   % 12;
-    final m   = eta.minute.toString().padLeft(2, '0');
-    final ampm = eta.hour < 12 ? 'AM' : 'PM';
-    return '$h:$m $ampm';
+    return AppDateFmt.time(eta); // UI (15 Oct): AppDateFmt
   }
 
   Widget _buildSheetContent(double bottomPad) {
@@ -1333,7 +1339,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                 _StatPill(
                   icon:  Icons.schedule_rounded,
                   label: _totalDuration,
-                  color: const Color(0xFF0A5F4D),
+                  color: AppColors.tealMid,
                 ),
               if (_totalDuration.isNotEmpty)
                 const SizedBox(width: 8),
@@ -1341,7 +1347,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                 icon:  _travelIcon,
                 label: _travelMode[0].toUpperCase() +
                     _travelMode.substring(1).toLowerCase(),
-                color: const Color(0xFFF59E0B),
+                color: AppColors.warning,
               ),
             ],
           ),
@@ -1381,7 +1387,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                           ? AppColors.successBg
                           : AppColors.tealDarkLt,
                       iconColor: wp.visited
-                          ? const Color(0xFF1F9D78)
+                          ? AppColors.greenDot
                           : _navBlue,
                       isDone:    wp.visited,
                       stopNumber: wp.index + 1,
@@ -1436,7 +1442,7 @@ class _OriginMarker extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.success,
         shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 3),
+        border: Border.all(color: AppColors.textOnDark, width: 3),
         boxShadow: [
           BoxShadow(
             color: AppColors.success.withOpacity(0.5),
@@ -1446,7 +1452,7 @@ class _OriginMarker extends StatelessWidget {
         ],
       ),
       child: const Icon(Icons.my_location_rounded,
-          color: Colors.white, size: 20),
+          color: AppColors.textOnDark, size: 20),
     );
   }
 }
@@ -1462,7 +1468,7 @@ class _DestinationMarker extends StatelessWidget {
           decoration: BoxDecoration(
             color: AppColors.error,
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 3),
+            border: Border.all(color: AppColors.textOnDark, width: 3),
             boxShadow: [
               BoxShadow(
                 color: AppColors.error.withOpacity(0.50),
@@ -1472,7 +1478,7 @@ class _DestinationMarker extends StatelessWidget {
             ],
           ),
           child: const Icon(Icons.flag_rounded,
-              color: Colors.white, size: 20),
+              color: AppColors.textOnDark, size: 20),
         ),
         Container(
           width: 3, height: 12,
@@ -1493,7 +1499,7 @@ class _WaypointMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg    = visited ? const Color(0xFF1F9D78) : AppColors.tealLight;
+    final bg    = visited ? AppColors.greenDot : AppColors.tealLight;
     final label = index.toString();
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1503,7 +1509,7 @@ class _WaypointMarker extends StatelessWidget {
           decoration: BoxDecoration(
             color: bg,
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2.5),
+            border: Border.all(color: AppColors.textOnDark, width: 2.5),
             boxShadow: [
               BoxShadow(
                 color: bg.withOpacity(0.45),
@@ -1514,12 +1520,12 @@ class _WaypointMarker extends StatelessWidget {
           ),
           child: visited
               ? const Icon(Icons.check_rounded,
-              color: Colors.white, size: 16)
+              color: AppColors.textOnDark, size: 16)
               : Center(
             child: Text(
               label,
               style: const TextStyle(
-                color: Colors.white,
+                color: AppColors.textOnDark,
                 fontSize: 13,
                 fontWeight: FontWeight.w800,
               ),
@@ -1555,9 +1561,9 @@ class _UserLocationMarker extends StatelessWidget {
             height: 48 * pulse.value,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: const Color(0xFF1A73E8).withOpacity(0.15),
+              color: _kUserDotBlue.withOpacity(0.15),
               border: Border.all(
-                color: const Color(0xFF1A73E8).withOpacity(0.35),
+                color: _kUserDotBlue.withOpacity(0.35),
                 width: 1.5,
               ),
             ),
@@ -1566,12 +1572,12 @@ class _UserLocationMarker extends StatelessWidget {
           Container(
             width: 20, height: 20,
             decoration: BoxDecoration(
-              color: const Color(0xFF1A73E8),
+              color: _kUserDotBlue,
               shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 3),
+              border: Border.all(color: AppColors.textOnDark, width: 3),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF1A73E8).withOpacity(0.50),
+                  color: _kUserDotBlue.withOpacity(0.50),
                   blurRadius: 8,
                   spreadRadius: 2,
                 ),
@@ -1610,7 +1616,7 @@ class _GmapsCircleBtn extends StatelessWidget {
           shape: BoxShape.circle,
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.20),
+              color: _kMapShadow.withOpacity(0.20),
               blurRadius: 10,
               offset: const Offset(0, 2),
             ),
@@ -1700,7 +1706,7 @@ class _StopRow extends StatelessWidget {
                   ),
                   child: isDone && !isLast && !isFirst
                       ? const Icon(Icons.check_rounded,
-                      size: 14, color: Color(0xFF1F9D78))
+                      size: 14, color: AppColors.greenDot)
                       : Icon(icon, size: 14, color: iconColor),
                 ),
                 if (!isLast)
@@ -1710,7 +1716,7 @@ class _StopRow extends StatelessWidget {
                       margin: const EdgeInsets.symmetric(vertical: 3),
                       decoration: BoxDecoration(
                         color: isDone
-                            ? const Color(0xFF1F9D78).withOpacity(0.4)
+                            ? AppColors.greenDot.withOpacity(0.4)
                             : AppColors.divider,
                         borderRadius: BorderRadius.circular(1),
                       ),
@@ -1791,7 +1797,7 @@ class _ActionButton extends StatelessWidget {
         height: 50,
         decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: [color, Color.lerp(color, Colors.black, 0.35)!],
+            colors: [color, Color.lerp(color, _kMapShadow, 0.35)!],
             begin: Alignment.topLeft,
             end:   Alignment.bottomRight,
           ),
@@ -1808,12 +1814,12 @@ class _ActionButton extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: Colors.white, size: 18),
+            Icon(icon, color: AppColors.textOnDark, size: 18),
             const SizedBox(width: 8),
             Text(
               label,
               style: const TextStyle(
-                color: Colors.white,
+                color: AppColors.textOnDark,
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.3,

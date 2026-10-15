@@ -62,7 +62,7 @@ void main() {
 
     await t.pumpWidget(MaterialApp(home: DeviceHealthScreen(gather: gather)));
     await t.pumpAndSettle();
-    expect(find.text('Device Health Check'), findsOneWidget);
+    expect(find.text('Device health check'), findsOneWidget);
     expect(find.text('2 things need attention'), findsOneWidget);
     expect(find.text('T gps_on'), findsOneWidget);
     expect(find.text('E network'), findsOneWidget);

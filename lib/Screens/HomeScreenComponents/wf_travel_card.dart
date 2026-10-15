@@ -163,13 +163,14 @@ class _WfTravelCardState extends State<WfTravelCard> {
             Container(
               width: 46, height: 46,
               decoration: BoxDecoration(
+                // UI (15 Oct): brand banner colours from AppColors.
                 gradient: const LinearGradient(
-                  colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
+                  colors: [AppColors.bannerStart, AppColors.bannerEnd],
                   begin: Alignment.topLeft, end: Alignment.bottomRight,
                 ),
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Icon(Icons.directions_car_rounded, size: 22, color: Colors.white),
+              child: const Icon(Icons.directions_car_rounded, size: 22, color: AppColors.textOnDark),
             ),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -179,11 +180,13 @@ class _WfTravelCardState extends State<WfTravelCard> {
             ])),
           ]),
           const SizedBox(height: 12),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.tealLight, shape: const StadiumBorder(), minimumSize: const Size.fromHeight(46)),
+          // UI (15 Oct): shared AppButton instead of a custom FilledButton style.
+          AppButton(
+            label: trT('Start Travel', 'بدء السفر'),
+            icon: Icons.play_arrow_rounded,
+            loading: _busy,
+            height: 46,
             onPressed: _busy ? null : _start,
-            icon: const Icon(Icons.play_arrow_rounded, size: 18),
-            label: Text(trT('Start Travel', 'بدء السفر')),
           ),
         ]),
       );
@@ -197,7 +200,7 @@ class _WfTravelCardState extends State<WfTravelCard> {
       decoration: BoxDecoration(
         color: AppColors.warningBg,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFFF2C77C)),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.35)), // UI (15 Oct): AppColors
         boxShadow: AppColors.cardShadow,
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -215,11 +218,14 @@ class _WfTravelCardState extends State<WfTravelCard> {
           ])),
         ]),
         const SizedBox(height: 10),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(backgroundColor: AppColors.warning, shape: const StadiumBorder(), minimumSize: const Size.fromHeight(46)),
+        // UI (15 Oct): shared AppButton instead of a custom FilledButton style.
+        AppButton(
+          label: trT('End Travel', 'إنهاء السفر'),
+          icon: Icons.stop_rounded,
+          kind: AppButtonKind.secondary,
+          loading: _busy,
+          height: 46,
           onPressed: _busy ? null : _end,
-          icon: const Icon(Icons.stop_rounded, size: 18),
-          label: Text(trT('End Travel', 'إنهاء السفر')),
         ),
       ]),
     );
@@ -272,10 +278,10 @@ class _StartSheetState extends State<_StartSheet> {
           ]),
         ],
         const SizedBox(height: 16),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: AppColors.tealLight, minimumSize: const Size.fromHeight(52), shape: const StadiumBorder()),
+        // UI (15 Oct): shared AppButton.
+        AppButton(
+          label: trT('Start Travel', 'بدء السفر'),
           onPressed: _reason == null ? null : () => Navigator.pop(context, {'reason': _reason, 'destination': _dest.text, 'locationId': _locationId}),
-          child: Text(trT('Start Travel', 'بدء السفر')),
         ),
       ])),
     ));
@@ -293,7 +299,7 @@ ButtonStyle get _popCancel => TextButton.styleFrom(
 );
 ButtonStyle get _popPrimary => FilledButton.styleFrom(
   backgroundColor: AppColors.tealLight,
-  foregroundColor: Colors.white,
+  foregroundColor: AppColors.textOnDark,
   minimumSize: const Size(110, 48),
   padding: const EdgeInsets.symmetric(horizontal: 22),
   shape: const StadiumBorder(),
@@ -303,6 +309,6 @@ Widget _popIcon(IconData icon, Color color) => Container(
       width: 56,
       height: 56,
       margin: const EdgeInsets.only(bottom: 14),
-      decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(18)),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(18)),
       child: Icon(icon, size: 28, color: color),
     );

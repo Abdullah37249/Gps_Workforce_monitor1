@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import '../AppColors.dart';
 import 'app_feedback.dart';
 import 'app_busy.dart';
+import 'offline_banner.dart';
 
 // ── Tokens ──────────────────────────────────────────────────────────────────
 class AppUi {
@@ -286,6 +287,8 @@ class BannerScaffold extends StatelessWidget {
   final GlobalKey<ScaffoldState>? scaffoldKey;
   final Future<void> Function()? onRefresh;
   final EdgeInsets padding;
+  // UI (15 Oct): opt-in connectivity bar (OfflineBanner) under the banner; off by default.
+  final bool showOfflineBanner;
 
   const BannerScaffold({
     super.key,
@@ -299,6 +302,7 @@ class BannerScaffold extends StatelessWidget {
     this.scaffoldKey,
     this.onRefresh,
     this.padding = const EdgeInsets.fromLTRB(16, 0, 16, 24),
+    this.showOfflineBanner = false,
   }) : assert(children != null || body != null);
 
   @override
@@ -330,7 +334,15 @@ class BannerScaffold extends StatelessWidget {
               offset: const Offset(0, -AppUi.overlap),
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 0),
-                child: content,
+                child: showOfflineBanner
+                    ? Column(children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: ClipRRect(borderRadius: BorderRadius.circular(12), child: const OfflineBanner()),
+                        ),
+                        Expanded(child: content),
+                      ])
+                    : content,
               ),
             ),
           ),

@@ -151,63 +151,54 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.surface,
-      // v10.10 (run 1, P6): edge to edge (Android 15) — the content never scrolls under the clock
-      body: StatusBarScrim(
-        child: CustomScrollView(
-          physics: const BouncingScrollPhysics(),
-          slivers: [
-            _buildAppBar(),
-            SliverToBoxAdapter(child: _buildContent()),
-          ],
-        ),
+    // UI (15 Oct): BannerScaffold like the other screens; the profile card lifts over the banner.
+    return BannerScaffold(
+      banner: AppBanner(
+        eyebrow: 'My account',
+        title: 'My profile',
+        subtitle: 'Your employee record',
+        leading: BannerBackButton(onTap: () => Navigator.pop(context)),
+        action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _initAndFetch),
+      ),
+      body: CustomScrollView(
+        physics: const BouncingScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(child: _buildHeaderCard()),
+          SliverToBoxAdapter(child: _buildContent()),
+        ],
       ),
     );
   }
 
-  Widget _buildAppBar() {
-    return SliverToBoxAdapter(
-      child: Column(
-        children: [
-          AppBanner(
-            eyebrow: 'My account',
-            title: 'My profile',
-            subtitle: 'Your employee record',
-            leading: BannerBackButton(onTap: () => Navigator.pop(context)),
-            action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _initAndFetch),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 16, 14, 0),
-            child: SizedBox(
-              width: double.infinity,
-              child: AppCard(
-                padding: const EdgeInsets.all(16),
-                child: Column(
+  Widget _buildHeaderCard() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 0),
+      child: SizedBox(
+        width: double.infinity,
+        child: AppCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              _buildAvatar(),
+              if (!isLoading && errorMessage.isEmpty) ...[
+                const SizedBox(height: 8),
+                Text(_empName, textAlign: TextAlign.center, style: AppUi.title.copyWith(fontSize: 19, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 2),
+                Text(_job, textAlign: TextAlign.center, style: AppUi.caption),
+                const SizedBox(height: 10),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
-                    _buildAvatar(),
-                    if (!isLoading && errorMessage.isEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(_empName, textAlign: TextAlign.center, style: AppUi.title.copyWith(fontSize: 19, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 2),
-                      Text(_job, textAlign: TextAlign.center, style: AppUi.caption),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          if (_empId.isNotEmpty) StatusChip(label: _empId, icon: Icons.badge_outlined),
-                          if (_email.isNotEmpty) StatusChip(label: _email == '—' ? 'No email' : _email, icon: Icons.mail_outline_rounded),
-                        ],
-                      ),
-                    ],
+                    if (_empId.isNotEmpty) StatusChip(label: _empId, icon: Icons.badge_outlined),
+                    if (_email.isNotEmpty) StatusChip(label: _email == '—' ? 'No email' : _email, icon: Icons.mail_outline_rounded),
                   ],
                 ),
-              ),
-            ),
+              ],
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -218,8 +209,8 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
       width: 80, height: 80,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: const LinearGradient(
-          colors: [Color(0xFF8FE3C6), Color(0xFF3DAF93)],
+        gradient: const LinearGradient( // UI (15 Oct): AppColors
+          colors: [AppColors.bannerEyebrow, AppColors.tealLighter],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -239,13 +230,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
   }
 
   Widget _avatarPlaceholder() => Container(
-    decoration: const BoxDecoration(
-      gradient: LinearGradient(
-        colors: [Color(0xFF0B6B57), Color(0xFF0A5F4D), Color(0xFF083C32)],
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-      ),
-    ),
+    decoration: const BoxDecoration(gradient: AppColors.brandGradient), // UI (15 Oct): AppColors
     child: Center(
       child: Icon(
         Icons.person,
@@ -262,39 +247,28 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
     return _buildProfile();
   }
 
-  Widget _stateLoading() => SizedBox(height: 400, child: Center(
-    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-      const SizedBox(width: 44, height: 44,
-          child: CircularProgressIndicator(strokeWidth: 2.5,
-              valueColor: AlwaysStoppedAnimation<Color>(AppColors.cyanBright))),
-      const SizedBox(height: 18),
-      Text('Loading profile...',
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-    ]),
-  ));
+  // UI (15 Oct): shared loading / empty-state widgets.
+  Widget _stateLoading() => const Padding(
+    padding: EdgeInsets.fromLTRB(14, 16, 14, 0),
+    child: AppLoadingList(message: 'Loading profile...'),
+  );
 
-  Widget _stateError() => SizedBox(height: 400, child: Center(
-    child: Padding(padding: const EdgeInsets.all(32),
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Container(width: 72, height: 72,
-            decoration: BoxDecoration(shape: BoxShape.circle,
-                color: AppColors.error.withOpacity(0.08)),
-            child: Icon(Icons.error_outline_rounded,
-                color: AppColors.error, size: 34)),
-        const SizedBox(height: 20),
-        Text('Couldn’t load your profile',
-            style: TextStyle(color: AppColors.textPrimary, fontSize: 17,
-                fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        Text(errorMessage, textAlign: TextAlign.center,
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-        const SizedBox(height: 24),
-        _btn('Try Again', Icons.refresh_rounded, AppColors.cyan, _initAndFetch),
-        const SizedBox(height: 12),
-        _btn('Logout', Icons.logout_rounded, AppColors.error, _logout),
+  Widget _stateError() => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
+    child: AppCard(
+      child: Column(children: [
+        AppEmptyState(
+          icon: Icons.error_outline_rounded,
+          title: 'Couldn’t load your profile',
+          message: errorMessage,
+          actionLabel: 'Try Again',
+          actionIcon: Icons.refresh_rounded,
+          onAction: _initAndFetch,
+        ),
+        AppButton(label: 'Logout', icon: Icons.logout_rounded, kind: AppButtonKind.danger, onPressed: _logout),
       ]),
     ),
-  ));
+  );
 
   Widget _buildProfile() {
     return FadeTransition(
@@ -413,7 +387,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
               gradient: brand ? AppColors.primaryButtonGradient : null,
               color: brand ? null : color.withOpacity(0.12),
               borderRadius: BorderRadius.circular(10)),
-          child: Icon(icon, size: 16, color: brand ? Colors.white : color),
+          child: Icon(icon, size: 16, color: brand ? AppColors.textOnDark : color),
         ),
         const SizedBox(width: 10),
         Text(title,
@@ -491,26 +465,6 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
   Color _color(String val) {
     if (val == '—') return AppColors.textSecondary;
     return AppColors.textPrimary;
-  }
-
-  Widget _btn(String label, IconData icon, Color color, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 13),
-        decoration: BoxDecoration(
-          gradient: AppColors.primaryButtonGradient,
-          borderRadius: BorderRadius.circular(999),
-          boxShadow: AppColors.cyanGlow,
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, color: Colors.white, size: 18),
-          const SizedBox(width: 8),
-          Text(label, style: const TextStyle(
-              color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14)),
-        ]),
-      ),
-    );
   }
 
   // v9.3 (§19.8): the same full sign-out as the side menu

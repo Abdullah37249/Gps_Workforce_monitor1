@@ -187,25 +187,31 @@ class _DeviceHealthScreenState extends State<DeviceHealthScreen> with WidgetsBin
     final sorted = checks == null
         ? const <HealthCheck>[]
         : ([...checks]..sort((a, b) => _rank(a).compareTo(_rank(b))));
-    return Scaffold(
-      backgroundColor: AppColors.surface,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        foregroundColor: AppColors.textPrimary,
-        title: Text('Device Health Check',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+    // UI (15 Oct): banner layout; "Check again" moves to the app bottom bar.
+    return BannerScaffold(
+      banner: const AppBanner(
+        eyebrow: 'Settings',
+        title: 'Device health check',
+        subtitle: 'What your phone needs for accurate tracking',
+        leading: BannerBackButton(),
       ),
-      body: SafeArea(
-        child: Column(children: [
+      bottomBar: AppBottomBar(
+        child: AppButton(
+          label: _reading ? 'Checking…' : 'Check again',
+          height: 50,
+          onPressed: _reading ? null : _read,
+        ),
+      ),
+      body: Column(children: [
           Expanded(
             child: checks == null
-                ? Center(child: _readError != null && !_reading
-                    ? Padding(padding: const EdgeInsets.all(24),
-                        child: Text(_readError!, textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: AppColors.textPrimary)))
-                    : CircularProgressIndicator(color: AppColors.tealLight))
+                ? (_readError != null && !_reading
+                    ? ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+                        AppCard(child: AppEmptyState(icon: Icons.health_and_safety_outlined, title: 'Couldn\'t check this phone', message: _readError!)),
+                      ])
+                    : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: const [AppLoadingList()]))
                 : ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     children: [
                       if (_readError != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: _banner(_readError!)),
                       _summary(checks, bad),
@@ -229,19 +235,7 @@ class _DeviceHealthScreenState extends State<DeviceHealthScreen> with WidgetsBin
                     ],
                   ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: SizedBox(
-              width: double.infinity,
-              child: AppButton(
-                label: _reading ? 'Checking…' : 'Check again',
-                height: 50,
-                onPressed: _reading ? null : _read,
-              ),
-            ),
-          ),
         ]),
-      ),
     );
   }
 

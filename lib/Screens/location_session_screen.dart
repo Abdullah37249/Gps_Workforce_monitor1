@@ -282,13 +282,13 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
       statusBarIconBrightness: Brightness.light,
     ));
 
-    return Scaffold(
-      backgroundColor: AppColors.surface,
+    // UI (15 Oct): BannerScaffold like the other screens (body lifts over the banner edge).
+    return BannerScaffold(
+      banner: _buildHeader(),
       body: FadeTransition(
         opacity: _fadeAnim,
         child: Column(
           children: [
-            _buildHeader(),
             if (_isOffline) _buildOfflineBanner(),
             Expanded(child: _buildBody()),
           ],
@@ -298,18 +298,24 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
   }
 
   Widget _buildOfflineBanner() {
+    // UI (15 Oct): theme warning colours (readable in light and dark).
     return Container(
       width: double.infinity,
-      color: Colors.orange.shade700,
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+      margin: const EdgeInsets.fromLTRB(18, 0, 18, 4),
+      decoration: BoxDecoration(
+        color: AppColors.warningBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 14),
       child: Row(
         children: [
-          const Icon(Icons.wifi_off_rounded, color: Colors.white, size: 16),
+          Icon(Icons.wifi_off_rounded, color: AppColors.warning, size: 16),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               '${netOfflineLabel()} – showing saved work sites',
-              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+              style: TextStyle(color: AppColors.warning, fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ),
           GestureDetector(
@@ -317,10 +323,10 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.25),
+                color: AppColors.warning.withValues(alpha: 0.15),
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: const Text('Retry', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+              child: Text('Retry', style: TextStyle(color: AppColors.warning, fontSize: 11, fontWeight: FontWeight.w700)),
             ),
           ),
         ],
@@ -335,25 +341,27 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
   }
 
   Widget _buildLoader() {
-    return Center(child: CircularProgressIndicator(color: AppColors.primary));
+    // UI (15 Oct): shared skeleton loader.
+    return ListView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 24), children: const [AppLoadingList()]);
   }
 
   Widget _buildError() {
     return Center(
       child: SingleChildScrollView(
-        child: AppEmptyState(
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        child: AppCard(child: AppEmptyState(
           icon: _isOffline ? Icons.wifi_off_rounded : Icons.location_off_rounded,
           title: 'Could not load work sites',
           message: _error ?? '',
           actionLabel: 'Try Again',
           actionIcon: Icons.refresh_rounded,
           onAction: _fetchLocations,
-        ),
+        )),
       ),
     );
   }
 
-  Widget _buildHeader() {
+  AppBanner _buildHeader() {
     return AppBanner(
       eyebrow: 'Attendance',
       title: 'Select work site',
@@ -386,7 +394,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
         children: [
           // ── Professional Search Bar ──
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
             child: Container(
               decoration: BoxDecoration(
                 color: AppColors.cardBg,
@@ -400,7 +408,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
                 style: TextStyle(fontSize: 14, color: AppColors.textPrimary),
                 decoration: InputDecoration(
                   hintText: 'Search work site...',
-                  hintStyle: TextStyle(color: AppColors.textSecondary.withOpacity(0.6), fontSize: 14),
+                  hintStyle: TextStyle(color: AppColors.textSecondary.withValues(alpha: 0.6), fontSize: 14),
                   prefixIcon: Icon(Icons.search_rounded, color: AppColors.textSecondary, size: 22),
                   suffixIcon: _searchQuery.value.isNotEmpty
                       ? IconButton(
@@ -449,7 +457,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
                     fit: BoxFit.scaleDown,
                     child: Text(
                       'Searching: "$query"',
-                      style: TextStyle(color: AppColors.primary.withOpacity(0.7), fontSize: 11, fontWeight: FontWeight.w600),
+                      style: TextStyle(color: AppColors.primary.withValues(alpha: 0.7), fontSize: 11, fontWeight: FontWeight.w600),
                     ),
                   ),
               ],
@@ -465,17 +473,11 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (filteredLocations.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 40),
-                      child: Center(
-                        child: Column(
-                          children: [
-                            Icon(Icons.search_off_rounded, size: 48, color: AppColors.textSecondary.withOpacity(0.3)),
-                            const SizedBox(height: 12),
-                            Text('No work site matches "$query"', style: TextStyle(color: AppColors.textSecondary, fontSize: 14, fontWeight: FontWeight.w500)),
-                          ],
-                        ),
-                      ),
+                    // UI (15 Oct): shared empty state.
+                    AppEmptyState(
+                      icon: Icons.search_off_rounded,
+                      title: 'No matches',
+                      message: 'No work site matches "$query"',
                     )
                   else
                     ...List.generate(filteredLocations.length, (i) {
@@ -515,7 +517,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
                 gradient: AppColors.primaryButtonGradient,
                 borderRadius: BorderRadius.circular(18),
               ),
-              child: const Icon(Icons.location_on_rounded, size: 26, color: Colors.white),
+              child: Icon(Icons.location_on_rounded, size: 26, color: AppColors.textOnDark),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -594,9 +596,9 @@ class _InfoPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.08),
+        color: color.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withOpacity(0.18)),
+        border: Border.all(color: color.withValues(alpha: 0.18)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

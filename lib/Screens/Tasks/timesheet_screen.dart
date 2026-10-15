@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_tasks.dart';
+import '../../Services/wf_today.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'task_widgets.dart';
@@ -33,13 +34,26 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
   bool _clockedIn = false;
 
   static DateTime _d(DateTime x) => DateTime(x.year, x.month, x.day);
+  // UI (15 Oct): "today" is the company's date, not the phone's.
+  static DateTime get _today => _d(WfToday.lastCompanyToday ?? DateTime.now());
 
   @override
   void initState() {
     super.initState();
-    _day = _d(DateTime.now());
+    _day = _today;
     _weekStart = _day.subtract(Duration(days: _day.weekday - 1));
     _load();
+    // UI (15 Oct): settle on the company's date once it is known; reload only if it moved the day.
+    WfToday.companyToday().then((t) {
+      if (!mounted || t == _day) return;
+      setState(() {
+        _day = t;
+        _weekStart = t.subtract(Duration(days: t.weekday - 1));
+        _s = null;
+        _error = null;
+      });
+      _load();
+    }).catchError((_) {});
   }
 
   Future<void> _readClock() async {
@@ -68,7 +82,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
 
   void _week(int dir) {
     final next = _weekStart.add(Duration(days: 7 * dir));
-    if (next.isAfter(_d(DateTime.now()))) return;
+    if (next.isAfter(_today)) return;
     setState(() {
       _weekStart = next;
       _day = next;
@@ -103,17 +117,17 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
     // Run 2 (F22): the running task's time so far (the server writes it when the clock stops)
     final live = s == null ? null : runningTimesheetEntry(running: s['running'], dayEntries: entries, day: _day, now: DateTime.now());
     final liveMin = (live?['minutes'] as int?) ?? 0;
-    final liveToday = s == null ? 0 : (runningTimesheetEntry(running: s['running'], dayEntries: WfTasks.rows(s, 'entries').where((e) => e['work_date'] == WfTasks.day(DateTime.now())).toList(),
-        day: _d(DateTime.now()), now: DateTime.now())?['minutes'] as int? ?? 0);
+    final liveToday = s == null ? 0 : (runningTimesheetEntry(running: s['running'], dayEntries: WfTasks.rows(s, 'entries').where((e) => e['work_date'] == WfTasks.day(_today)).toList(),
+        day: _today, now: DateTime.now())?['minutes'] as int? ?? 0);
     if (live != null) entries.insert(0, live);
     final week = days.fold<int>(0, (n, x) => n + (int.tryParse('${x['minutes'] ?? 0}') ?? 0)) + liveMin;
     final submitted = d?['status'] == 'submitted';
-    final future = _day.isAfter(_d(DateTime.now()));
+    final future = _day.isAfter(_today);
     final noEmployee = s != null && s['employee'] == null;
     // Audit (15 Oct): the server now counts today's sessions (open one too) — its value only, no phone add-on.
     final clocked = d?['clocked_minutes'] == null ? null : int.tryParse('${d!['clocked_minutes']}');
     // Audit (15 Oct): the timesheet answer has no clocked-in flag yet, so this is the phone's view — worded softly.
-    final runningNotClocked = s != null && s['running'] is Map && !_clockedIn && _dayKey == WfTasks.day(DateTime.now());
+    final runningNotClocked = s != null && s['running'] is Map && !_clockedIn && _dayKey == WfTasks.day(_today);
     return BannerScaffold(
       banner: const AppBanner(eyebrow: 'Task Manager', title: 'My timesheet', subtitle: 'Time on tasks is recorded automatically', leading: BannerBackButton()),
       onRefresh: _load,
@@ -191,7 +205,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
     final key = WfTasks.day(day);
     final x = days.where((d) => d['work_date'] == key).firstOrNull;
     final sel = key == _dayKey;
-    final future = day.isAfter(_d(DateTime.now()));
+    final future = day.isAfter(_today);
     return InkWell(
       borderRadius: BorderRadius.circular(16),
       onTap: future ? null : () => setState(() => _day = day),
@@ -202,7 +216,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
         child: Column(children: [
           Text(DateFormat('E').format(day), style: AppUi.caption.copyWith(fontSize: 11, color: sel ? Colors.white70 : null)),
           Text('${day.day}', style: TextStyle(fontWeight: FontWeight.w800, color: sel ? Colors.white : future ? AppColors.textMuted : AppColors.textPrimary)),
-          Text(x == null && (key != WfTasks.day(DateTime.now()) || liveMin == 0) ? '' : hm((int.tryParse('${x?['minutes'] ?? 0}') ?? 0) + (key == WfTasks.day(DateTime.now()) ? liveMin : 0)), style: TextStyle(fontSize: 10.5, color: sel ? Colors.white70 : AppColors.textSecondary)),
+          Text(x == null && (key != WfTasks.day(_today) || liveMin == 0) ? '' : hm((int.tryParse('${x?['minutes'] ?? 0}') ?? 0) + (key == WfTasks.day(_today) ? liveMin : 0)), style: TextStyle(fontSize: 10.5, color: sel ? Colors.white70 : AppColors.textSecondary)),
           Icon(
             x?['status'] == 'submitted' ? Icons.check_circle_rounded : x?['status'] == 'returned' ? Icons.undo_rounded : Icons.circle_outlined,
             size: 12,

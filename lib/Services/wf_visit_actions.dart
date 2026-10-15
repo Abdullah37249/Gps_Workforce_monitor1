@@ -31,6 +31,7 @@ import 'wf_evidence.dart';
 import 'wf_refused.dart';
 import 'wf_outbox.dart';
 import 'wf_vault.dart';
+import 'wf_today.dart';
 
 class WfVisitActions {
   WfVisitActions._();
@@ -212,7 +213,8 @@ class WfVisitActions {
     }
   }
 
-  static String _today() => DateFormat('yyyy-MM-dd').format(DateTime.now());
+  // UI (15 Oct): company day (server clock + shift), not the phone date.
+  static String _today() => DateFormat('yyyy-MM-dd').format(WfToday.lastCompanyToday ?? DateTime.now());
 
   // ── storage ─────────────────────────────────────────────────────────────
 

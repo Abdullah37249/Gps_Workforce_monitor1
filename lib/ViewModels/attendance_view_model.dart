@@ -27,6 +27,7 @@ import '../Services/background_tracker.dart';
 import '../ui/app_toast.dart';
 import '../Services/wf_sync_scheduler.dart';
 import '../Services/wf_policy.dart';
+import '../Services/wf_today.dart';
 class AttendanceViewModel extends GetxController {
   final AttendanceRepository _repo = AttendanceRepository();
   final LocationViewModel _locationVM = Get.put(LocationViewModel());
@@ -211,7 +212,8 @@ class AttendanceViewModel extends GetxController {
     }
 
     final lastDateStr = prefs.getString(_keyLastDate);
-    final currentDate = DateFormat('dd-MMM-yyyy').format(DateTime.now());
+    // UI (15 Oct): company day, not the phone's.
+    final currentDate = DateFormat('dd-MMM-yyyy').format(await WfToday.companyToday());
 
     if (lastDateStr != currentDate) {
       // Audit (15 Oct): new day → reset the pref counter, but still check the
@@ -272,7 +274,8 @@ class AttendanceViewModel extends GetxController {
   Future<void> _checkAndResetSerialCounter() async {
     final prefs = await SharedPreferences.getInstance();
     final lastDateStr = prefs.getString(_keyLastDate);
-    final currentDate = DateFormat('dd-MMM-yyyy').format(DateTime.now());
+    // UI (15 Oct): company day, not the phone's.
+    final currentDate = DateFormat('dd-MMM-yyyy').format(await WfToday.companyToday());
 
     if (lastDateStr != currentDate) {
       // Audit (15 Oct): no early return — server / local DB max still applies.
@@ -634,7 +637,8 @@ class AttendanceViewModel extends GetxController {
   // PRIVATE – ATD ID BUILDER
   // ─────────────────────────────────────────────────────────────────────────
   String _buildAttendanceId({required String empId}) {
-    final now = DateTime.now();
+    // Contract (15 Oct): the same company day the serial check used (WfToday.companyToday sets it)
+    final now = WfToday.lastCompanyToday ?? DateTime.now();
     final day = DateFormat('dd').format(now);
     final month = DateFormat('MMM').format(now);
     final year = DateFormat('yy').format(now); // same day/month next year ≠ same id

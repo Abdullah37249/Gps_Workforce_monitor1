@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import '../Services/wf_today.dart';
 
 class AttendanceModel {
   dynamic attendance_in_id;
@@ -69,7 +70,8 @@ class AttendanceModel {
     } else if (attendance_in_date is String) {
       dateString = attendance_in_date;
     } else {
-      dateString = DateFormat('dd-MMM-yyyy').format(DateTime.now());
+      // UI (15 Oct): last known company day, phone day as fallback.
+      dateString = DateFormat('dd-MMM-yyyy').format(WfToday.lastCompanyToday ?? DateTime.now());
     }
 
     String timeString;

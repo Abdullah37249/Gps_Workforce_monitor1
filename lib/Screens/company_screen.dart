@@ -417,7 +417,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
           color: isActive ? null : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
           boxShadow: isActive
-              ? [BoxShadow(color: const Color(0xFF083C32).withOpacity(0.30), blurRadius: 12, spreadRadius: -4, offset: const Offset(0, 6))]
+              ? [BoxShadow(color: AppColors.bannerEnd.withOpacity(0.30), blurRadius: 12, spreadRadius: -4, offset: const Offset(0, 6))]
               : [],
         ),
         child: Row(
@@ -430,7 +430,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
               height: 18,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: isActive ? Colors.white : _textDark,
+                color: isActive ? AppColors.textOnDark : _textDark,
               ),
               child: Icon(
                 Icons.question_mark_rounded,
@@ -438,7 +438,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
                 color: isActive ? _teal : AppColors.cardBg,
               ),
             )
-                : Icon(icon, size: 18, color: isActive ? Colors.white : _textDark),
+                : Icon(icon, size: 18, color: isActive ? AppColors.textOnDark : _textDark),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
@@ -447,7 +447,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: isActive ? Colors.white : _textDark,
+                  color: isActive ? AppColors.textOnDark : _textDark,
                 ),
               ),
             ),
@@ -736,7 +736,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(gradient: AppColors.primaryButtonGradient, borderRadius: BorderRadius.circular(15)),
-                        child: Icon(item.icon, color: Colors.white, size: 21),
+                        child: Icon(item.icon, color: AppColors.textOnDark, size: 21),
                       ),
                       const SizedBox(width: 12),
                       Expanded(

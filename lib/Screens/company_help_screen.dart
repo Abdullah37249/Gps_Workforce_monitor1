@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../AppColors.dart';
 
 import '../ui/app_toast.dart';
+import '../ui/app_ui.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 // company_help_tab.dart
 //
@@ -355,7 +356,7 @@ class _CompanyHelpTabState extends State<CompanyHelpTab> {
           child: Text(
             '$number',
             style: const TextStyle(
-                fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white),
+                fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textOnDark),
           ),
         ),
         const SizedBox(width: 14),
@@ -578,11 +579,11 @@ class _CompanyHelpTabState extends State<CompanyHelpTab> {
                 gradient: const LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
+                  colors: [AppColors.bannerStart, AppColors.bannerEnd],
                 ),
                 borderRadius: BorderRadius.circular(18),
               ),
-              child: Icon(category.icon, color: Colors.white, size: 26),
+              child: Icon(category.icon, color: AppColors.textOnDark, size: 26),
             ),
             const SizedBox(height: 12),
             Text(
@@ -645,15 +646,14 @@ class _CompanyHelpTabState extends State<CompanyHelpTab> {
     );
   }
 
+  // UI (15 Oct): the shared empty state.
   Widget _buildEmptyTopics() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 30),
-      child: Column(
-        children: [
-          Icon(Icons.search_off_rounded, size: 42, color: _textGray.withOpacity(0.5)),
-          const SizedBox(height: 10),
-          Text('No topics found', style: TextStyle(color: _textGray, fontSize: 14)),
-        ],
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 12),
+      child: AppEmptyState(
+        icon: Icons.search_off_rounded,
+        title: 'No topics found',
+        message: 'Try a different word, or clear the search to see every topic.',
       ),
     );
   }

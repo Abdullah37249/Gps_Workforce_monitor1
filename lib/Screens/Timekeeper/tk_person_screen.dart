@@ -3,6 +3,7 @@
 //   Both are requests: HR decides in the portal, the decision comes to my inbox.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
+// UI (15 Oct): dialog TextButtons → AppButton (same actions).
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
@@ -204,8 +205,8 @@ class _TkTerminationScreenState extends State<TkTerminationScreen> {
       title: const Text('Request termination?'),
       content: Text('${widget.person.name}, last working day ${foDay(_last)}. HR confirms or rejects it.'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Send request', style: TextStyle(color: AppColors.error))),
+        AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
+        AppButton(label: 'Send request', kind: AppButtonKind.danger, height: 44, onPressed: () => Navigator.pop(ctx, true)),
       ],
     ));
     FocusManager.instance.primaryFocus?.unfocus();
@@ -274,8 +275,8 @@ Widget tkDiscardGuard(BuildContext context, {required bool Function() filled, re
           title: const Text('Leave this form?'),
           content: const Text('What you typed is not sent and will be lost.'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Stay')),
-            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Discard')),
+            AppButton(label: 'Stay', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(c, false)),
+            AppButton(label: 'Discard', kind: AppButtonKind.danger, height: 44, onPressed: () => Navigator.pop(c, true)),
           ],
         ));
         if (go == true && nav.mounted) nav.pop();

@@ -21,6 +21,9 @@ import 'fo_shop_detail_screen.dart';
 import 'fo_visit_form_screen.dart';
 import 'fo_widgets.dart';
 
+// UI (15 Oct): map-specific colours kept as named local constants (AppColors is not edited).
+const Color _kMapNoteText = Color(0xDD000000); // map-tile attribution note text
+
 class FoShopsMapScreen extends StatefulWidget {
   const FoShopsMapScreen({super.key});
   @override
@@ -154,9 +157,9 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(color: _color(s), borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: Colors.white, width: 1.5)),
+                        border: Border.all(color: AppColors.textOnDark, width: 1.5)),
                     child: Text(foName(s), maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                        style: const TextStyle(color: AppColors.textOnDark, fontSize: 10.5, fontWeight: FontWeight.w800)),
                   ),
                   Icon(Icons.location_on_rounded, color: _color(s), size: 30),
                 ]),
@@ -164,13 +167,13 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
             ),
           if (_fix != null)
             Marker(point: LatLng(_fix!.lat, _fix!.lng), width: 22, height: 22,
-                child: Container(decoration: BoxDecoration(color: AppColors.info, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3)))),
+                child: Container(decoration: BoxDecoration(color: AppColors.info, shape: BoxShape.circle, border: Border.all(color: AppColors.textOnDark, width: 3)))),
         ]),
         if (_session?.note != null)
           Align(alignment: Alignment.bottomLeft, child: Container(
             margin: const EdgeInsets.all(8), padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(6)),
-            child: Text(_session!.note!, style: const TextStyle(fontSize: 11, color: Colors.black87)),
+            decoration: BoxDecoration(color: AppColors.textOnDark.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(6)),
+            child: Text(_session!.note!, style: const TextStyle(fontSize: 11, color: _kMapNoteText)),
           )),
       ],
     );

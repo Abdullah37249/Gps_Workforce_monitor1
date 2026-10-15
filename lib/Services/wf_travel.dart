@@ -27,7 +27,12 @@ import 'wf_refused.dart';
 import 'wf_status.dart';
 
 /// English / Arabic for the travel screens (the app shows Arabic when the phone runs in Arabic).
-String trT(String en, String ar) => Get.locale?.languageCode == 'ar' ? ar : en;
+// UI (15 Oct): English is the default. Arabic only when the app locale is explicitly Arabic;
+// a null/unknown locale (or any non-Arabic phone) always gets English.
+String trT(String en, String ar) {
+  final code = Get.locale?.languageCode;
+  return (code != null && code.toLowerCase() == 'ar') ? ar : en;
+}
 
 class WfTravelResult {
   final bool queued;

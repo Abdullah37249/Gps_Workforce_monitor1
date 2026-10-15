@@ -121,7 +121,11 @@ class WfToday {
     // sessions are the source (an open session's workedMinutes runs to the time of the reply)
     final total = day['totals'] is Map ? day['totals'] as Map : day;
     final fromSessions = sessions.fold<int>(0, (a, s) => a + (n(s['workedMinutes']) ?? 0));
-    var minutes = sessions.isNotEmpty ? fromSessions : (n(total['workedMinutes']) ?? 0);
+    // Work-Force: while a session is open the day row has no total yet → sum the sessions; once the
+    // day is closed the server's total applies the shift rules (unpaid breaks, gaps) and wins
+    final open = sessions.any((s) => s['open'] == true);
+    final dayTotal = n(total['workedMinutes']);
+    var minutes = open || dayTotal == null ? (sessions.isNotEmpty ? fromSessions : (dayTotal ?? 0)) : dayTotal;
     var sec = minutes * 60;
     if (sessions.any((s) => s['open'] == true)) {
       final gone = now.difference(fetchedAt).inSeconds;

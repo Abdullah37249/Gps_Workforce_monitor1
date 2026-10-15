@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+// UI (15 Oct): dialog TextButtons → AppButton (same actions).
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -117,8 +118,8 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
         title: const Text('No location'),
         content: Text('${e is FoFixError ? e.message : 'Your position could not be read.'}\n\nSend the mark without your location? It will be flagged.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Send without location')),
+          AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
+          AppButton(label: 'Send without location', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),
         ],
       ));
       return (null, go == true);
@@ -139,8 +140,8 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
         title: const Text('Mark out?'),
         content: Text('${row['full_name'] ?? ''} is marked out now${row['in_at'] == null ? '' : ' (in since ${foWhen(row['in_at'])})'}.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Mark out')),
+          AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
+          AppButton(label: 'Mark out', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),
         ],
       ));
       if (go != true || !mounted) return;
@@ -187,8 +188,8 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
       content: Text('Mark ${rows.length} ${rows.length == 1 ? 'person' : 'people'} in now?'
           '${rules.photoAtIn ? rules.groupPhoto ? '\n\nTake one group photo of everyone.' : '\n\nYou take a photo of each person.' : ''}'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Mark all')),
+        AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
+        AppButton(label: 'Mark all', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),
       ],
     ));
     if (ok != true || !mounted) return;
@@ -216,9 +217,9 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
               title: Text('Photo ${i + 1} of ${rows.length}'),
               content: Text('${p.name}${p.code.isEmpty ? '' : ' · ${p.code}'}'),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx, 'stop'), child: const Text('Stop here')),
-                TextButton(onPressed: () => Navigator.pop(ctx, 'skip'), child: const Text('Skip')),
-                TextButton(onPressed: () => Navigator.pop(ctx, 'take'), child: const Text('Take photo')),
+                AppButton(label: 'Stop here', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, 'stop')),
+                AppButton(label: 'Skip', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, 'skip')),
+                AppButton(label: 'Take photo', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, 'take')),
               ],
             ));
             if (next == 'stop') break;

@@ -459,7 +459,6 @@ class _SummaryCard extends StatelessWidget {
     required this.totalMinutes,
   });
 
-  static const Color _tealDark  = Color(0xFF0C5143);
 
   @override
   Widget build(BuildContext context) {
@@ -470,7 +469,7 @@ class _SummaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: _tealDark.withOpacity(0.30),
+            color: AppColors.tealDark.withOpacity(0.30), // UI (15 Oct): AppColors
             blurRadius: 24,
             spreadRadius: -10,
             offset: const Offset(0, 12),
@@ -1157,7 +1156,7 @@ class _ShortBreakCard extends StatelessWidget {
 
   Color _colorForBreakType(String type) {
     final t = type.toLowerCase();
-    if (t.contains('smoke')) return const Color(0xFFFCD34D);
+    if (t.contains('smoke')) return AppColors.warning; // UI (15 Oct): theme amber (was #FCD34D, unreadable on light cards)
     if (t.contains('tea'))   return AppColors.greenTeal;
     // Run 1 (B4): Prayer was grey (textSecondary), which read as "disabled" next to the
     // green Tea chips — it now uses the default colour
@@ -1195,20 +1194,21 @@ class _ActiveShortBreakView extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFCD34D).withOpacity(0.12),
+                  // UI (15 Oct): theme warning colours (light + dark)
+                  color: AppColors.warningBg,
                   borderRadius: BorderRadius.circular(30),
-                  border: Border.all(color: const Color(0xFFFCD34D).withOpacity(0.3)),
+                  border: Border.all(color: AppColors.warning.withOpacity(0.3)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.coffee_rounded,
-                        size: 16, color: Color(0xFFFCD34D)),
+                    Icon(Icons.coffee_rounded,
+                        size: 16, color: AppColors.warning),
                     const SizedBox(width: 8),
                     Text(
                       vm.activeBreakType.value,
-                      style: const TextStyle(
-                        color: Color(0xFFFCD34D),
+                      style: TextStyle(
+                        color: AppColors.warning,
                         fontWeight: FontWeight.w700,
                         fontSize: 14,
                         letterSpacing: 0.3,
@@ -1317,7 +1317,7 @@ class _ActiveShortBreakView extends StatelessWidget {
                         ? []
                         : [
                       BoxShadow(
-                        color: const Color(0xFFB42318).withOpacity(0.4),
+                        color: AppColors.error.withOpacity(0.4),
                         blurRadius: 18,
                         offset: const Offset(0, 6),
                       ),
@@ -1359,7 +1359,7 @@ class _ShortTimerRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const color = Color(0xFFFCD34D);
+    final color = AppColors.warning; // UI (15 Oct): readable in light and dark
     return Container(
       width: 180, height: 180,
       decoration: BoxDecoration(
@@ -1383,7 +1383,7 @@ class _ShortTimerRing extends StatelessWidget {
         children: [
           Text(
             timerDisplay,
-            style: const TextStyle(
+            style: TextStyle(
               color: color,
               fontSize: 42,
               fontWeight: FontWeight.w800,

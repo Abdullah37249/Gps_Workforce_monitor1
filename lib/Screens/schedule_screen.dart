@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../ui/app_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../AppColors.dart';
+import '../Services/wf_today.dart';
 import 'route_map_screen.dart';
 import 'navigation_screen.dart';
 import '../Services/wf_server.dart';
@@ -37,7 +38,8 @@ String scheduleDayText(dynamic raw, {DateTime? now}) {
   if (s.isEmpty || s == 'null') return '—';
   final d = DateTime.tryParse(s.length >= 10 ? s.substring(0, 10) : s);
   if (d == null) return s;
-  return DateFormat(d.year == (now ?? DateTime.now()).year ? 'EEE d MMM' : 'EEE d MMM yyyy').format(d);
+  // UI (15 Oct): company today (server clock + shift) when no [now] is given.
+  return DateFormat(d.year == (now ?? WfToday.lastCompanyToday ?? DateTime.now()).year ? 'EEE d MMM' : 'EEE d MMM yyyy').format(d);
 }
 
 /// 850 → '850 m', 1530 → '1.5 km', 109325 → '109 km' (SC11).
@@ -128,7 +130,6 @@ class ScheduleScreen extends StatefulWidget {
 
 class _ScheduleScreenState extends State<ScheduleScreen> {
   // ── Design tokens ──────────────────────────────────────────────────────
-  static Color get _bgPage => AppColors.surface;
   static Color get _teal => AppColors.tealLight;
 
   // ── State ──────────────────────────────────────────────────────────────
@@ -315,7 +316,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       List<Map<String, dynamic>> items) {
     final period = widget.periodFilter;
     if (period == null || period == 'Kanban') return items;
-    final today = DateTime.now();
+    // UI (15 Oct): company today (server clock + shift), not the phone date.
+    final today = WfToday.lastCompanyToday ?? DateTime.now();
     final ref   = widget.referenceDate ?? today;
     return items.where((r) {
       final d = _getRawDate(r);
@@ -351,25 +353,16 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       return _buildBody();
     }
 
-    return Scaffold(
-      backgroundColor: _bgPage,
-      body: Column(
-        children: [
-          AppBanner(
-            eyebrow: 'Field operations',
-            title: 'Schedule',
-            subtitle: 'Your assigned sites',
-            leading: BannerBackButton(onTap: () => Navigator.maybePop(context)),
-            action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _loadEmployeeAndFetch),
-          ),
-          Expanded(
-            child: Transform.translate(
-              offset: const Offset(0, -36),
-              child: _buildBody(),
-            ),
-          ),
-        ],
+    // UI (15 Oct): standard BannerScaffold + AppBanner like the other hubs.
+    return BannerScaffold(
+      banner: AppBanner(
+        eyebrow: 'Field operations',
+        title: 'Schedule',
+        subtitle: 'Your assigned sites',
+        leading: const BannerBackButton(),
+        action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _loadEmployeeAndFetch),
       ),
+      body: _buildBody(),
     );
   }
 
@@ -412,53 +405,26 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       );
     }
 
+    // UI (15 Oct): error / empty states use the shared AppEmptyState.
     if (_error != null) {
       return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.error_outline, color: Colors.redAccent, size: 48),
-              const SizedBox(height: 16),
-              Text(
-                _error!,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                onPressed: _loadEmployeeAndFetch,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _teal,
-                  foregroundColor: Colors.white,
-                  shape: const StadiumBorder(),
-                ),
-              ),
-            ],
+        child: SingleChildScrollView(
+          child: AppEmptyState(
+            icon: Icons.cloud_off_rounded,
+            title: 'Could not load routes',
+            message: _error!,
+            actionLabel: 'Retry',
+            actionIcon: Icons.refresh_rounded,
+            onAction: _loadEmployeeAndFetch,
           ),
         ),
       );
     }
 
     if (_routes.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.calendar_today_outlined,
-                color: _teal.withOpacity(0.5), size: 56),
-            const SizedBox(height: 16),
-            Text(
-              'No routes scheduled',
-              style: TextStyle(
-                  color: AppColors.textMuted,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500),
-            ),
-          ],
+      return const Center(
+        child: SingleChildScrollView(
+          child: AppEmptyState(icon: Icons.calendar_today_outlined, title: 'No routes scheduled', message: ''),
         ),
       );
     }
@@ -679,7 +645,7 @@ class _RouteCard extends StatelessWidget {
                     horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
+                    colors: [AppColors.bannerStart, AppColors.bannerEnd],
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                   ),
@@ -690,7 +656,7 @@ class _RouteCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: Colors.white,
+                    color: AppColors.textOnDark,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
@@ -928,14 +894,14 @@ class _GpsViewButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
-            colors: [Color(0xFF0B6B57), Color(0xFF083C32)],
+            colors: [AppColors.bannerStart, AppColors.bannerEnd],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
           borderRadius: BorderRadius.circular(999),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF083C32).withOpacity(0.30),
+              color: AppColors.bannerEnd.withOpacity(0.30),
               blurRadius: 12,
               spreadRadius: -4,
               offset: const Offset(0, 6),
@@ -945,12 +911,12 @@ class _GpsViewButton extends StatelessWidget {
         child: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.map_rounded, size: 15, color: Colors.white),
+            Icon(Icons.map_rounded, size: 15, color: AppColors.textOnDark),
             SizedBox(width: 6),
             Text(
               'GPS View',
               style: TextStyle(
-                color: Colors.white,
+                color: AppColors.textOnDark,
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
               ),

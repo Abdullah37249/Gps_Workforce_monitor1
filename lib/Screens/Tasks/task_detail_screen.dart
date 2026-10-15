@@ -420,10 +420,9 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
             Icon(_running ? Icons.timer_rounded : Icons.timer_off_rounded, color: _running ? AppColors.success : AppColors.textMuted),
             const SizedBox(width: 10),
             Expanded(child: Text(_running ? 'The clock is running on this task' : 'The clock is paused', style: AppUi.body)),
-            TextButton(
-              onPressed: _busy ? null : _toggleClock,
-              child: Text(_running ? 'Pause' : 'Start clock'),
-            ),
+            // UI (15 Oct): raw TextButton → AppButton
+            AppButton(label: _running ? 'Pause' : 'Start clock', kind: AppButtonKind.secondary, height: 40,
+                onPressed: _busy ? null : _toggleClock),
           ]),
         ),
       SectionCard(
@@ -593,9 +592,11 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         SectionCard(
           title: total > 0 ? 'Subtasks · $done/$total done' : 'Subtasks',
           trailing: t['canEdit'] == true || t['canWork'] == true
-              ? TextButton.icon(
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Add subtask'),
+              ? AppButton( // UI (15 Oct): raw TextButton → AppButton
+                  icon: Icons.add_rounded,
+                  label: 'Add subtask',
+                  kind: AppButtonKind.ghost,
+                  height: 36,
                   onPressed: () => Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => TaskFormScreen(parentId: widget.id, parentLabel: '${t['code']}')))
                       .then((made) { if (made == true) _load(); }),
                 )
@@ -615,9 +616,11 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         SectionCard(title: 'More details', children: [CustomFieldValues(fields: _fields, values: custom, people: _people)]),
       SectionCard(
         title: 'Followers (${watchers.length})',
-        trailing: TextButton(
+        trailing: AppButton( // UI (15 Oct): raw TextButton → AppButton
+          label: t['watching'] == true ? 'Unfollow' : 'Follow',
+          kind: AppButtonKind.ghost,
+          height: 36,
           onPressed: _busy ? null : () => _run(() => WfTasks.watch(widget.id, t['watching'] != true), t['watching'] == true ? 'You no longer follow this task' : 'You follow this task'),
-          child: Text(t['watching'] == true ? 'Unfollow' : 'Follow'),
         ),
         children: [
           Text(watchers.isEmpty ? 'Nobody follows this task.' : watchers.map((w) => '${w['name']}').join(', '), style: AppUi.caption),
@@ -666,9 +669,11 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
             Text(tidyPlurals('Waits for ${m['blocked_by_open']} open task(s).'), style: AppUi.caption.copyWith(color: AppColors.error)),
           Align(
             alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              icon: const Icon(Icons.checklist_rounded, size: 18),
-              label: const Text('Checklist, files and time'),
+            child: AppButton( // UI (15 Oct): raw TextButton → AppButton
+              icon: Icons.checklist_rounded,
+              label: 'Checklist, files and time',
+              kind: AppButtonKind.ghost,
+              height: 40,
               onPressed: () => _open('${m['id']}'),
             ),
           ),

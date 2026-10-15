@@ -14,6 +14,7 @@ import 'package:intl/intl.dart';
 import '../../Database/util.dart' show emp_id, emp_job;
 import '../../ui/app_ui.dart';
 import '../../AppColors.dart';
+import '../../Services/wf_today.dart';
 
 // ── StatefulWidget so we can show loading spinner on the button ──────────────
 class Navbar extends StatefulWidget implements PreferredSizeWidget {
@@ -132,7 +133,8 @@ class _NavbarState extends State<Navbar> {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: AppBanner(
-        eyebrow: widget.eyebrow ?? DateFormat('EEEE, d MMMM').format(DateTime.now()),
+        // UI (15 Oct): company day, not the phone date.
+        eyebrow: widget.eyebrow ?? DateFormat('EEEE, d MMMM').format(WfToday.lastCompanyToday ?? DateTime.now()),
         title: widget.title ?? '$_greeting, $first',
         subtitle: widget.subtitle ?? sub,
         leading: BannerIconButton(

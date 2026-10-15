@@ -11,6 +11,7 @@ import 'package:intl/intl.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_today.dart';
 import '../../ui/app_ui.dart';
 import 'self_service_ui.dart';
 
@@ -32,6 +33,7 @@ class TeamScreen extends StatelessWidget {
   const TeamScreen({super.key});
   @override
   Widget build(BuildContext context) => BannerScaffold(
+        showOfflineBanner: true, // UI (15 Oct): connectivity bar under the banner
         banner: selfBanner(context, eyebrow: 'My team', title: 'Team attendance', subtitle: 'Who is in, late, absent or on leave'),
         body: const TeamTodayView(),
       );
@@ -73,7 +75,7 @@ class _TeamTodayViewState extends State<TeamTodayView> {
   }
 
   Future<void> _pickDate() async {
-    final now = _companyToday ?? DateTime.now();
+    final now = _companyToday ?? WfToday.lastCompanyToday ?? DateTime.now();   // UI (15 Oct)
     final d = await showDatePicker(context: context, initialDate: _date, firstDate: now.subtract(const Duration(days: 60)), lastDate: now);
     if (d != null) {
       if (!mounted) return;   // v10.5: the screen may be closed by now

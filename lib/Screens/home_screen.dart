@@ -131,19 +131,11 @@ class AppSetupDialog extends StatelessWidget {
                     'Please ensure the following requirements are met',
                     style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary),
                   ),
-                  const SizedBox(height: 2),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      'براہ کرم درج ذیل شرائط کو یقینی بنائیں',
-                      textDirection: TextDirection.rtl,
-                      style: TextStyle(fontSize: 12.5, height: 1.5, color: AppColors.textSecondary),
-                    ),
-                  ),
                 ],
               ),
             ),
 
+            // UI (15 Oct): English only — the hard-coded Urdu lines were removed.
             // ── Requirements List ──
             const Flexible(
               child: SingleChildScrollView(
@@ -153,47 +145,38 @@ class AppSetupDialog extends StatelessWidget {
                     _RequirementTile(
                       icon: Icons.gps_fixed_rounded,
                       title: 'Location Services (GPS) are enabled',
-                      urduTitle: 'لوکیشن سروسز (GPS) فعال ہیں',
                     ),
                     _RequirementTile(
                       icon: Icons.radar_rounded,
                       title: 'High Accuracy mode is selected',
-                      urduTitle: 'ہائی ایکوریسی موڈ منتخب ہے',
                     ),
                     _RequirementTile(
                       icon: Icons.schedule_rounded,
                       title: 'Automatic Date & Time are enabled',
-                      urduTitle: 'خودکار تاریخ اور وقت فعال ہیں',
                     ),
                     _RequirementTile(
                       icon: Icons.wifi_rounded,
                       title: 'Internet connection is active',
-                      urduTitle: 'انٹرنیٹ کنکشن فعال ہے',
                     ),
                     _RequirementTile(
                       icon: Icons.check_circle_outline_rounded,
                       title: 'Required permissions are granted',
-                      urduTitle: 'مطلوبہ اجازتیں دی گئی ہیں',
                     ),
                     _RequirementTile(
                       icon: Icons.battery_charging_full_rounded,
                       title: 'Battery Saver mode is disabled',
-                      urduTitle: 'بیٹری سیور موڈ غیر فعال ہے',
                     ),
                     _RequirementTile(
                       icon: Icons.location_off_rounded,
                       title: 'Mock/Fake Location is disabled',
-                      urduTitle: 'جھوٹی لوکیشن غیر فعال ہے',
                     ),
                     _RequirementTile(
                       icon: Icons.vpn_lock_rounded,
                       title: 'VPN or location spoofing tools are not being used',
-                      urduTitle: 'VPN یا لوکیشن اسپوفنگ ٹولز استعمال نہیں ہو رہے',
                     ),
                     _RequirementTile(
                       icon: Icons.phone_android_rounded,
                       title: 'Keep the app active while attendance is being recorded',
-                      urduTitle: 'حاضری ریکارڈ ہونے کے دوران ایپ کو فعال رکھیں',
                     ),
                   ],
                 ),
@@ -226,18 +209,6 @@ class AppSetupDialog extends StatelessWidget {
                               color: Color(0xFF9A4A06),
                               fontWeight: FontWeight.w600,
                               height: 1.5,
-                            ),
-                          ),
-                          SizedBox(height: 6),
-                          Text(
-                            'ان شرائط کو پورا نہ کرنے سے حاضری یا لوکیشن ٹریکنگ درست نہیں ہو سکتی',
-                            textDirection: TextDirection.rtl,
-                            textAlign: TextAlign.right,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: Color(0xFF9A4A06),
-                              fontWeight: FontWeight.w500,
-                              height: 1.6,
                             ),
                           ),
                         ],
@@ -286,12 +257,10 @@ class AppSetupDialog extends StatelessWidget {
 class _RequirementTile extends StatelessWidget {
   final IconData icon;
   final String title;
-  final String urduTitle;
 
   const _RequirementTile({
     required this.icon,
     required this.title,
-    required this.urduTitle,
   });
 
   @override
@@ -327,16 +296,6 @@ class _RequirementTile extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                     height: 1.35,
                     color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  urduTitle,
-                  textDirection: TextDirection.rtl,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.4,
-                    color: AppColors.textSecondary,
                   ),
                 ),
               ],

@@ -120,10 +120,11 @@ class _ChatsScreenState extends State<ChatsScreen>
     if (c['last_deleted'] == true) return 'This message was deleted';
     final who = c['last_sender'] != null ? '${c['last_sender']}: ' : '';
     return switch ('${c['last_kind']}') {
-      'voice' => '$who🎤 Voice note',
-      'image' => '$who📷 Photo',
-      'file' => '$who📎 File',
-      'location' => '$who📍 Location',
+      // UI (15 Oct): plain words instead of emoji
+      'voice' => '${who}Voice message',
+      'image' => '${who}Photo',
+      'file' => '${who}File',
+      'location' => '${who}Location',
       'system' => humanizeDatesIn('${c['last_text'] ?? ''}'),
       _ => '$who${humanizeDatesIn('${c['last_text'] ?? ''}')}',
     };

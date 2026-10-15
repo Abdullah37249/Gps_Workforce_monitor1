@@ -332,7 +332,7 @@ class _CodeScreenState extends State<CodeScreen>
                                             shadowColor: Colors.transparent,
                                             foregroundColor: isOffline
                                                 ? AppColors.textSecondary
-                                                : Colors.white,
+                                                : AppColors.textOnDark,
                                             shape: const StadiumBorder(),
                                           ),
                                           child: isLoading
@@ -340,7 +340,7 @@ class _CodeScreenState extends State<CodeScreen>
                                             width: 24,
                                             height: 24,
                                             child: CircularProgressIndicator(
-                                              color: Colors.white,
+                                              color: AppColors.textOnDark,
                                               strokeWidth: 2.8,
                                             ),
                                           )
@@ -403,7 +403,7 @@ class _CodeScreenState extends State<CodeScreen>
                           child: Text(
                             'Your company code links this app to your organization’s attendance policies and work sites.',
                             textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 12.5, height: 1.5, color: Colors.white.withOpacity(0.7)),
+                            style: TextStyle(fontSize: 12.5, height: 1.5, color: AppColors.textOnDark.withOpacity(0.7)),
                           ),
                         ),
                       ],

@@ -335,13 +335,13 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           padding: const EdgeInsets.all(2),
           decoration: const BoxDecoration(
             shape: BoxShape.circle,
-            gradient: LinearGradient(colors: [Color(0xFF8FE3C6), Color(0xFF3DAF93)]),
+            gradient: LinearGradient(colors: [AppColors.bannerEyebrow, AppColors.tealLighter]),
           ),
           child: Container(
             alignment: Alignment.center,
-            decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0A5F4D)),
+            decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.bannerMid),
             child: Text(initials,
-                style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+                style: const TextStyle(color: AppColors.textOnDark, fontSize: 17, fontWeight: FontWeight.w800)),
           ),
         ),
         const SizedBox(width: 14),
@@ -350,25 +350,25 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             Text(display,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+                style: const TextStyle(color: AppColors.textOnDark, fontSize: 17, fontWeight: FontWeight.w800)),
             if (sub.isNotEmpty) ...[
               const SizedBox(height: 2),
               Text(sub,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: Colors.white.withOpacity(0.78), fontSize: 12.5)),
+                  style: TextStyle(color: AppColors.textOnDark.withOpacity(0.78), fontSize: 12.5)),
             ],
             if (_company.isNotEmpty) ...[
               const SizedBox(height: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.12),
+                  color: AppColors.textOnDark.withOpacity(0.12),
                   borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: Colors.white.withOpacity(0.18)),
+                  border: Border.all(color: AppColors.textOnDark.withOpacity(0.18)),
                 ),
                 child: Text(_company,
-                    style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    style: const TextStyle(color: AppColors.textOnDark, fontSize: 11.5, fontWeight: FontWeight.w700)),
               ),
             ],
           ]),
@@ -381,7 +381,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   Widget _themeCard(AppThemeChoice v, {required bool selected, required VoidCallback onTap}) {
     Widget mini(bool dark) {
       final bg = dark ? const Color(0xFF0E1715) : const Color(0xFFF4F6F5);
-      final card = dark ? const Color(0xFF17221F) : Colors.white;
+      final card = dark ? const Color(0xFF17221F) : AppColors.textOnDark;
       final line = dark ? const Color(0xFF33433E) : const Color(0xFFD5DDDA);
       return Container(
         color: bg,
@@ -467,7 +467,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               width: 30,
               height: 30,
               decoration: BoxDecoration(gradient: AppColors.primaryButtonGradient, borderRadius: BorderRadius.circular(10)),
-              child: Icon(icon, size: 16, color: Colors.white),
+              child: Icon(icon, size: 16, color: AppColors.textOnDark),
             ),
             const SizedBox(width: 10),
             Text(title,
@@ -509,7 +509,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Icon(icon(v), size: 16, color: v == selected ? Colors.white : AppColors.textSecondary),
+                  Icon(icon(v), size: 16, color: v == selected ? AppColors.textOnDark : AppColors.textSecondary),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(label(v),
@@ -517,7 +517,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
-                          color: v == selected ? Colors.white : AppColors.textSecondary,
+                          color: v == selected ? AppColors.textOnDark : AppColors.textSecondary,
                         )),
                   ),
                 ]),
@@ -559,7 +559,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             value: value,
             onChanged: onChanged,
             activeTrackColor: AppColors.tealLight,
-            thumbColor: const WidgetStatePropertyAll(Colors.white),
+            thumbColor: const WidgetStatePropertyAll(AppColors.textOnDark),
           ),
         ]),
       ),

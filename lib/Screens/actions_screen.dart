@@ -581,7 +581,7 @@ class _ActionCardWidgetState extends State<_ActionCardWidget> {
                     ),
                   ],
                 ),
-                child: Icon(card.icon, size: 23, color: Colors.white),
+                child: Icon(card.icon, size: 23, color: AppColors.textOnDark),
               ),
               const SizedBox(width: 12),
               Expanded(

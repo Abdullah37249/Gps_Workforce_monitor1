@@ -8,6 +8,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+// UI (15 Oct): dialog TextButtons → AppButton (same actions).
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -109,9 +110,9 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
         title: const Text('Leave this form?'),
         content: const Text('What you typed can be kept as a draft. Photos are not kept.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, 'stay'), child: const Text('Stay')),
-          TextButton(onPressed: () => Navigator.pop(c, 'discard'), child: const Text('Discard')),
-          TextButton(onPressed: () => Navigator.pop(c, 'keep'), child: const Text('Keep draft')),
+          AppButton(label: 'Stay', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(c, 'stay')),
+          AppButton(label: 'Discard', kind: AppButtonKind.danger, height: 44, onPressed: () => Navigator.pop(c, 'discard')),
+          AppButton(label: 'Keep draft', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(c, 'keep')),
         ],
       ),
     );
