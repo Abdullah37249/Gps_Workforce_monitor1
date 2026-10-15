@@ -155,6 +155,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // setState() the whole card (and Obx rebuilt it a second time) every second
   final RxString _elapsedRx = '00:00:00'.obs;
   int _earlierTodaySec = 0; // run 2 (F60): earlier sessions today
+  int _sessionsToday = 1;
+  final RxString _todayRx = ''.obs;   // "Today 3 h 56 m · 3 sessions"
+  String? _autoOutLine;               // "Clocked out automatically at 2:15 PM (shift end)"
   Timer? _wallClockTimer;
   // v10.12 (P2 distance): today's live estimate on the card (null = hidden / clocked out)
   String? _liveKm;
@@ -548,6 +551,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         DateTime eventTime = WfApi.atUtcOf({'at_utc': prefs.getString('event_at_utc')}) ?? DateTime.parse(eventTimeStr);
         debugPrint(
             '🚨 [CRITICAL EVENT] Occurred at: $eventTime, Reason: $eventReason');
+        // Owner (15 Oct): said on the home card for the rest of the day
+        await WfWorkedToday.noteAutoOut(prefs, eventTime.toLocal(), eventReason ?? '');
+        _autoOutLine = WfWorkedToday.autoOutLine(prefs.getString(WfWorkedToday.kLastAutoOut), DateTime.now(), (d) => DateFormat('h:mm a').format(d));
 
         AppToast.getSnackbar(
           'Automatically clocked out',
@@ -1818,6 +1824,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             if (ci != null) {
               await WfWorkedToday.record(prefs, ci, DateTime.now());
               _earlierTodaySec = WfWorkedToday.earlierSeconds(prefs, ci);
+              _sessionsToday = WfWorkedToday.sessions(prefs, ci);
+              _autoOutLine = WfWorkedToday.autoOutLine(prefs.getString(WfWorkedToday.kLastAutoOut), DateTime.now(), (d) => DateFormat('h:mm a').format(d));
             }
           }
 
@@ -1831,12 +1839,13 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
               duration.inSeconds.remainder(60))}';
 
           attendanceViewModel.elapsedTime.value = _localElapsedTime;
-          // Run 2 (F20/F60): on screen, today's sessions minus short breaks (as the server counts)
-          _elapsedRx.value = WfWorkedToday.text(
-            earlierSec: _earlierTodaySec,
-            session: duration,
-            breakSec: Get.isRegistered<ShortBreakViewModel>() ? Get.find<ShortBreakViewModel>().breakSecondsToday : 0,
-          );
+          // Owner (15 Oct): the big timer is THIS session; the day total (all sessions minus
+          // short breaks, as the server counts) is the line under it — a day total in the big
+          // timer read as "I just clocked in and worked 4 hours?"
+          _elapsedRx.value = _localElapsedTime;
+          final todaySec = _earlierTodaySec + duration.inSeconds -
+              (Get.isRegistered<ShortBreakViewModel>() ? Get.find<ShortBreakViewModel>().breakSecondsToday : 0);
+          _todayRx.value = WfWorkedToday.todayLine(todaySec < 0 ? 0 : todaySec, _sessionsToday);
 
           // v10.10 (audit H11): saved every 30 s (was a disk write every second)
           if (timer.tick % 30 == 0) {
@@ -4015,7 +4024,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                isClockedIn ? 'Worked today' : 'Current time',
+                                isClockedIn ? 'This session' : 'Current time',
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w500,
@@ -4050,6 +4059,19 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                 if (_liveKmNote != null)
                                   Text(_liveKmNote!, maxLines: 1, overflow: TextOverflow.ellipsis,
                                       style: TextStyle(fontSize: 11.5, color: Colors.white.withOpacity(0.7))),
+                              ],
+                              if (isClockedIn)
+                                Obx(() => _todayRx.value.isEmpty
+                                    ? const SizedBox.shrink()
+                                    : Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(_todayRx.value, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+                                      )),
+                              if (_autoOutLine != null) ...[
+                                const SizedBox(height: 4),
+                                Text(_autoOutLine!, maxLines: 2, overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFFDE68A))),
                               ],
                               if (todaySummary != null) ...[
                                 const SizedBox(height: 4),

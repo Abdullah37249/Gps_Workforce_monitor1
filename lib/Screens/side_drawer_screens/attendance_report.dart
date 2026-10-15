@@ -9,6 +9,7 @@ import '../../Services/wf_api.dart';
 import '../SelfService/self_service_ui.dart' show errorText;
 import '../../ui/app_date_fmt.dart';
 import 'attendance_report_rules.dart';
+import '../../Services/wf_day_sessions.dart';
 
 // Navigate simply:  Get.to(() => const AttendanceReportScreen());
 
@@ -714,8 +715,11 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
   void _showDay(Map<String, dynamic> row, String status, String times, String duration) {
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (c) => SafeArea(
-        child: Padding(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.85),
+          child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(row['pending'] == true ? 'Not sent yet' : _formatDateHeader(_dateOnly(_inDate(row))),
@@ -728,9 +732,13 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
               const SizedBox(height: 4),
               Text('Worked: $duration', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
             ],
+            // Owner (15 Oct): every clock-in / clock-out of the day, with its place and how it ended
+            if (row['pending'] != true && DateTime.tryParse(_dateOnly(_inDate(row))) != null)
+              _DaySessions(date: DateTime.parse(_dateOnly(_inDate(row)))),
             const SizedBox(height: 16),
             SizedBox(width: double.infinity, child: AppButton(label: 'Close', kind: AppButtonKind.secondary, height: 46, onPressed: () => Navigator.pop(c))),
           ]),
+        ),
         ),
       ),
     );
@@ -930,3 +938,77 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     );
   }
 }
+
+/// Owner (15 Oct): the day's sessions — place, times, length, how it ended, sent later, breaks.
+class _DaySessions extends StatefulWidget {
+  final DateTime date;
+  const _DaySessions({required this.date});
+
+  @override
+  State<_DaySessions> createState() => _DaySessionsState();
+}
+
+class _DaySessionsState extends State<_DaySessions> {
+  late final Future<List<ClockSession>> _f =
+      WfSelf.attendanceDay(widget.date).then(ClockSession.listFrom);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<ClockSession>>(
+        future: _f,
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const Padding(padding: EdgeInsets.only(top: 16), child: LinearProgressIndicator(minHeight: 2));
+          }
+          final list = snap.data ?? const <ClockSession>[];
+          if (snap.hasError || list.isEmpty) {
+            return Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Text(snap.hasError ? 'Could not load the sessions of this day.' : 'No clock-ins recorded on this day.',
+                  style: AppUi.caption),
+            );
+          }
+          final now = DateTime.now();
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const SizedBox(height: 16),
+            Text('${list.length} session${list.length == 1 ? '' : 's'}',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+            for (final x in list) _row(x, now),
+          ]);
+        },
+      );
+
+  Widget _row(ClockSession x, DateTime now) {
+    final later = [x.inP?.sentLater == null ? null : 'In ${x.inP!.sentLater}', x.outP?.sentLater == null ? null : 'Out ${x.outP!.sentLater}']
+        .whereType<String>().join(' · ');
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.place_rounded, size: 16, color: AppColors.tealLight),
+          const SizedBox(width: 6),
+          Expanded(child: Text(x.place, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary))),
+          if (x.workedMinutes != null)
+            Text(sessionMinutes(x.workedMinutes!), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+        ]),
+        const SizedBox(height: 4),
+        Text([x.times(now), if (x.inP?.inside == false) 'outside the place', if (x.overtime) 'overtime'].join(' · '),
+            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+        if (x.breakCount > 0)
+          Text('${x.breakCount} break${x.breakCount == 1 ? '' : 's'}${x.breakMinutes == null ? '' : ' · ${sessionMinutes(x.breakMinutes!)}'}',
+              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+        const SizedBox(height: 4),
+        Text(x.ended,
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600,
+                color: x.open ? AppColors.success : (x.automatic ? AppColors.warning : AppColors.textSecondary))),
+        if (later.isNotEmpty) Text(later, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+      ]),
+    );
+  }
+}
+

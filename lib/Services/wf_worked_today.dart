@@ -45,6 +45,46 @@ class WfWorkedToday {
     return _read(prefs, _key(clockIn)).entries.where((e) => e.key != me).fold(0, (a, e) => a + e.value);
   }
 
+  /// Sessions today (the current one included once it has been recorded).
+  static int sessions(SharedPreferences prefs, DateTime clockIn) => _read(prefs, _key(clockIn)).length;
+
+  // ── Owner (15 Oct): the last automatic clock-out, said plainly on the home card ──
+  static const String kLastAutoOut = 'wf_last_auto_out';   // {"atMs":…, "reason":"…"}
+
+  static Future<void> noteAutoOut(SharedPreferences prefs, DateTime at, String reason) =>
+      prefs.setString(kLastAutoOut, jsonEncode({'atMs': at.millisecondsSinceEpoch, 'reason': reason}));
+
+  /// Pure: why, in plain words, from the native reason text.
+  static String autoOutWhy(String reason) {
+    final r = reason.toLowerCase();
+    if (r.contains('shift end')) return 'shift end';
+    if (r.contains('location off')) return 'location turned off';
+    if (r.contains('permission')) return 'location permission removed';
+    if (r.contains('auto time')) return 'automatic time turned off';
+    if (r.contains('overtime')) return 'overtime ended';
+    if (r.contains('midnight')) return 'end of day';
+    return 'by the app';
+  }
+
+  /// Pure: "Clocked out automatically at 2:15 PM (shift end)" — only for today, else null.
+  static String? autoOutLine(String? raw, DateTime now, String Function(DateTime) hm) {
+    try {
+      final m = jsonDecode(raw ?? '') as Map;
+      final at = DateTime.fromMillisecondsSinceEpoch((m['atMs'] as num).toInt());
+      if (dayOf(at) != dayOf(now)) return null;
+      return 'Clocked out automatically at ${hm(at)} (${autoOutWhy('${m['reason'] ?? ''}')})';
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Pure: "Today 3 h 56 m · 3 sessions" (minutes only).
+  static String todayLine(int seconds, int sessions) {
+    final m = seconds ~/ 60;
+    final t = m >= 60 ? '${m ~/ 60} h ${(m % 60).toString().padLeft(2, '0')} m' : '$m m';
+    return 'Today $t${sessions > 1 ? ' · $sessions sessions' : ''}';
+  }
+
   /// Pure: the "Worked today" text.
   static String text({required int earlierSec, required Duration session, required int breakSec}) {
     var s = earlierSec + session.inSeconds - breakSec;

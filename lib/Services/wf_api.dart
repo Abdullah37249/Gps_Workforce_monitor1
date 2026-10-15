@@ -2545,6 +2545,9 @@ class WfSelf {
   static Future<Map<String, dynamic>> attendanceHistory({DateTime? from, DateTime? to}) =>
       _get('/attendance/history${_q({'from': from == null ? null : day(from), 'to': to == null ? null : day(to)})}');
 
+  /// Owner (15 Oct): one day in full — clockSessions[] (wf_day_sessions.dart) plus the day totals.
+  static Future<Map<String, dynamic>> attendanceDay(DateTime date) => _get('/me/day/${day(date)}');
+
   // ── payslips (replaces salaryslip/get) ───────────────────────────────────
   /// {items:[{runId, month, runType, status, currency, gross, deductions, net, lockedAt, paidAt}]}
   static Future<Map<String, dynamic>> payslips() => _get('/payslips');

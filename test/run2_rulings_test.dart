@@ -106,4 +106,18 @@ void main() {
       expect(WfEventChain.leaseFree('b', 5000, 'a', 1000), isFalse);
     });
   });
+
+  group('home card (owner 15 Oct)', () {
+    test('today line', () {
+      expect(WfWorkedToday.todayLine(3 * 3600 + 56 * 60 + 30, 3), 'Today 3 h 56 m · 3 sessions');
+      expect(WfWorkedToday.todayLine(600, 1), 'Today 10 m');
+    });
+    test('auto clock-out line only today, in plain words', () {
+      final now = DateTime(2026, 10, 15, 14, 30);
+      final raw = '{"atMs":${DateTime(2026, 10, 15, 14, 15).millisecondsSinceEpoch},"reason":"System Clock out - On Shift end"}';
+      expect(WfWorkedToday.autoOutLine(raw, now, (d) => '2:15 PM'), 'Clocked out automatically at 2:15 PM (shift end)');
+      expect(WfWorkedToday.autoOutLine(raw, DateTime(2026, 10, 16, 9), (d) => 'x'), isNull);
+      expect(WfWorkedToday.autoOutWhy('System Clockout - Location Off'), 'location turned off');
+    });
+  });
 }
