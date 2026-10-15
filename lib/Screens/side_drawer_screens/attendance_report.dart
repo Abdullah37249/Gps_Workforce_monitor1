@@ -149,6 +149,10 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
               if (lateMin > 0) '$lateMin min late',
               if (ot > 0) 'overtime ${AttendanceReportRules.duration(ot)}',
               if (uncounted != null) uncounted,
+              // Owner (15 Oct): a day of several sessions / automatic clock-outs says so in the list
+              if (((d['sessionCount'] as num?)?.toInt() ?? 0) > 1) '${(d['sessionCount'] as num).toInt()} sessions',
+              if (((d['autoClockOuts'] as num?)?.toInt() ?? 0) > 0)
+                '${(d['autoClockOuts'] as num).toInt()} automatic clock-out${(d['autoClockOuts'] as num).toInt() == 1 ? '' : 's'}',
             ].join(' · '),
           });
         }
