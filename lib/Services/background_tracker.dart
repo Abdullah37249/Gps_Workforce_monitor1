@@ -42,8 +42,13 @@ Future<void> markClockedOut(SharedPreferences prefs) async {
   try { await WfLive.instance.stop(); } catch (_) {}
   // v10.6 (audit 4): the "Shift Active" foreground service stops with EVERY clock-out (it stayed
   // after automatic clock-outs, which never called the screen's stop)
+  // Field test (F80): NOT while a clock-out is still unsent. With no foreground service left,
+  // Android froze the app 11 s after the 14:45 shift end and the clock-out reached the server
+  // only when someone tapped the alarm (2 min later). The service's own repeat sends it and
+  // then stops itself (home_screen MyTaskHandler).
   try {
-    if (await FlutterForegroundTask.isRunningService) await FlutterForegroundTask.stopService();
+    final unsent = (prefs.getBool('hasFastClockOutData') ?? false) || (prefs.getBool('has_critical_event_pending') ?? false);
+    if (!unsent && await FlutterForegroundTask.isRunningService) await FlutterForegroundTask.stopService();
   } catch (_) {}
 }
 

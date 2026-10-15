@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../Services/background_tracker.dart' show shiftServiceShouldStop;
+import '../Repositories/attendance_out_repository.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../Services/interval_selfie_service.dart';
@@ -1118,7 +1119,15 @@ class MyTaskHandler extends TaskHandler {
       if (!sent) return;
       final p = await SharedPreferences.getInstance();
       await p.reload();
-      if (shiftServiceShouldStop(p)) await FlutterForegroundTask.stopService();
+      if (!shiftServiceShouldStop(p)) return;
+      // Field test (F80): a clock-out the app made (not only a native one) is sent from here
+      // too, and the service stays until nothing is left to send
+      final repo = AttendanceOutRepository();
+      if ((await repo.getUnposted()).isNotEmpty) {
+        await repo.syncUnposted();
+        if ((await repo.getUnposted()).isNotEmpty) return;
+      }
+      await FlutterForegroundTask.stopService();
     } catch (_) {}
   }
 
