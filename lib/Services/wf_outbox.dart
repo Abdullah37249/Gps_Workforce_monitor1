@@ -449,7 +449,8 @@ class WfOutbox {
     } catch (_) {
       return _Res.retry;
     }
-    if (r.statusCode == 401) return _Res.expired;
+    // Contract (15 Oct): AFTER_SIGN_OUT is final — falls through to the drop below.
+    if (r.statusCode == 401 && WfApi.codeOf(r.body) != 'AFTER_SIGN_OUT') return _Res.expired;
     // v10.5: 423 (company frozen) = later as well — records made before the freeze are accepted (FRZ-05)
     // v10.10 (§3.2, audit M1): 408 is "later" too; 409 CONSENT_REQUIRED keeps the record (§3.2)
     // v10.10 (audit week 1): a module / feature switched off (403) is kept as well, not deleted

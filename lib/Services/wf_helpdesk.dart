@@ -56,7 +56,16 @@ class WfHelpDesk {
   static Future<bool> enabled() async => WfFeatures.on('helpdesk');
 
   /// A 403 (MODULE_DISABLED or not entitled) means "hide Help Desk".
-  static bool disabled(Object e) => e is WfApiError && e.status == 403;
+  /// Contract (15 Oct): only a module / plan 403 hides Help Desk — a coded refusal (NOT_YOURS …) does not.
+  static bool disabled(Object e) =>
+      e is WfApiError && e.status == 403 && const {'MODULE_DISABLED', 'FEATURE_NOT_ENTITLED', 'HTTP_403'}.contains(e.code);
+
+  /// Contract (15 Oct): Help Desk sub-features come from GET /helpdesk/home `features` (cached
+  /// with the home), not /config.
+  static Future<bool> slaOn() async => feature(await cachedHome(), 'sla');
+  static Future<bool> customFieldsOn() async => feature(await cachedHome(), 'customFields');
+  static Future<bool> assetsOn() async => feature(await cachedHome(), 'assets');
+  static Future<bool> fieldJobsOn() async => feature(await cachedHome(), 'fieldJobs');
 
   static Map<String, dynamic> _json(http.Response r) => WfFieldOps.decode(r, module: 'Help Desk');
 

@@ -1,7 +1,6 @@
 import 'package:package_info_plus/package_info_plus.dart';
 
 
-import '../../Services/wf_timekeeper.dart';
 import '../Timekeeper/tk_hub_screen.dart';
 import 'package:flutter/material.dart';
 import '../../ui/app_ui.dart';
@@ -31,6 +30,7 @@ import '../FieldOps/field_ops_hub_screen.dart';
 import '../Crm/crm_hub_screen.dart';
 import '../HelpDesk/hd_hub_screen.dart';
 import '../../Services/wf_helpdesk.dart';
+import '../../Services/wf_modules.dart';
 
 import '../../ui/app_toast.dart';
 import '../settings_screen.dart';
@@ -69,9 +69,11 @@ class _AppDrawerState extends State<AppDrawer>
     () async {
       final p = await WfFeatures.on('payslip'), t = await WfFeatures.on('team'), a = await WfFeatures.on('announcements'), ts = await WfFeatures.on('timesheet'), tk = await WfFeatures.on('tasks');
       final fo = await WfFeatures.on('fieldOps');   // v10.0 (D-98)
-      final crm = await WfFeatures.on('crm');        // v10.8 (D-104)
+      // Contract (15 Oct): CRM / Timekeeper from the same switches as the bottom bar (WfModules)
+      await WfModules.refresh();
+      final crm = WfModules.crmOn;
       final hd = await WfHelpDesk.enabled();          // v10.10 (D-109)
-      final tkp = await WfTimekeeper.enabled();        // v10.10 (D-117)
+      final tkp = WfModules.timekeeperOn;
       if (mounted) setState(() { _fPayslip = p; _fTeam = t; _fAnnouncements = a; _fTimesheet = ts; _fTasks = tk; _fFieldOps = fo; _fCrm = crm; _fHelpDesk = hd; _fTimekeeper = tkp; });
     }();
     _ctrl = AnimationController(

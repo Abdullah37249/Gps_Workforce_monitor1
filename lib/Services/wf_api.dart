@@ -345,8 +345,10 @@ class WfApi {
 
   /// [isLater], plus 403 FEATURE_NOT_ENTITLED / MODULE_DISABLED and 409 CONSENT_REQUIRED
   /// ([code] = the answer's error code, see [errorCode] / [codeOf]).
+  // Contract (15 Oct): AFTER_SIGN_OUT is final whatever the status — drop, never retry.
   static bool isHold(int status, [String code = '']) =>
-      isLater(status) || ((status == 403 || status == 409) && holdCodes.contains(code));
+      code != 'AFTER_SIGN_OUT' &&
+      (isLater(status) || ((status == 403 || status == 409) && holdCodes.contains(code)));
 
   /// v10.10 (run 1 S7): one rule for a queue's answer — 'sent' (any 2xx), 'keep' (hold / try
   /// later, see [isHold]) or 'refused' (any other answer: list it in WfRefused and drop it).

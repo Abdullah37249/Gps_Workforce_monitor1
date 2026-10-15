@@ -27,6 +27,7 @@ import 'wf_api.dart';
 import 'wf_evidence.dart';
 import 'wf_field_ops.dart';
 import 'wf_identity.dart';
+import 'wf_modules.dart';
 
 /// The `timekeeper_rules` policy in force (§27.1). Defaults: photo at clock-in required.
 class TkRules {
@@ -111,6 +112,7 @@ class WfTimekeeper {
       await prefs.remove(_kOff);
       try { await WfConfig.load(force: true); } catch (_) {}
     }
+    await WfModules.refresh();   // Contract (15 Oct): bottom bar + side menu follow at once
   }
 
   /// §27.2: a person's / request's photo (`photo_url`, a path under /api/v1, or null) on the API
@@ -168,10 +170,10 @@ class WfTimekeeper {
     final prefs = await SharedPreferences.getInstance();
     try {
       final v = await f();
-      if (today && (prefs.getBool(_kOff) ?? false)) await prefs.remove(_kOff);
+      if (today && (prefs.getBool(_kOff) ?? false)) { await prefs.remove(_kOff); await WfModules.refresh(); }
       return v;
     } on WfApiError catch (e) {
-      if (isRoleEnded(e) && today) await prefs.setBool(_kOff, true);
+      if (isRoleEnded(e) && today) { await prefs.setBool(_kOff, true); await WfModules.refresh(); }
       rethrow;
     }
   }

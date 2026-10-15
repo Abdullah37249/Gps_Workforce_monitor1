@@ -46,10 +46,9 @@ class WfPolicy {
 
   /// Pure: the trackingNotices switch in [cfg] (only a real `false` turns it off).
   static bool trackingNoticesOf(Map<String, dynamic>? cfg) {
-    for (final k in const ['flags', 'features']) {
-      final m = cfg?[k];
-      if (m is Map && m['trackingNotices'] is bool) return m['trackingNotices'] as bool;
-    }
+    // Contract (15 Oct): only flags.trackingNotices exists on the server (no features key)
+    final m = cfg?['flags'];
+    if (m is Map && m['trackingNotices'] is bool) return m['trackingNotices'] as bool;
     return true;
   }
 
@@ -95,6 +94,7 @@ class WfPolicy {
 
   /// Pure: the reliabilityV1 switch in [cfg] (only a real `true` turns it on).
   static bool reliabilityV1Of(Map<String, dynamic>? cfg) {
+    // Contract (15 Oct): the server sends flags.reliabilityV1 (features kept only as a fallback)
     for (final k in const ['flags', 'features']) {
       final m = cfg?[k];
       if (m is Map && m['reliabilityV1'] is bool) return m['reliabilityV1'] as bool;

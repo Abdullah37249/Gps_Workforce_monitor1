@@ -60,7 +60,21 @@ class WfAuth {
       // Keystore data from an older install can be unreadable (BAD_DECRYPT):
       // wipe the secure store once and write again.
       debugPrint('⚠️ [WF AUTH] token write failed, resetting secure storage: $e');
+      // Security (15 Oct): the database and vault keys survive the reset when they can still be
+      // read — losing them would make the encrypted database (unsent records) unreadable
+      final keep = <String, String>{};
+      for (final k in const ['wf_db_key', 'wf_vault_key']) {
+        try {
+          final v = await _storage.read(key: k);
+          if (v != null) keep[k] = v;
+        } catch (_) {}
+      }
       await _storage.deleteAll();
+      for (final e in keep.entries) {
+        try {
+          await _storage.write(key: e.key, value: e.value);
+        } catch (_) {}
+      }
       await _storage.write(key: _kToken, value: t);
     }
   }

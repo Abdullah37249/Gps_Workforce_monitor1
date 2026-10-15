@@ -1,6 +1,12 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite/sqflite.dart';
+// Security (15 Oct): SQLCipher build of sqflite — the local DB (locations, attendance, events) is encrypted.
+import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:path/path.dart';
 
 import '../Services/app_usage_service.dart';
@@ -55,19 +61,207 @@ class DBHelper {
   static Future<void> closeForWipe() async {
     try { await _database?.close(); } catch (_) {}
     _database = null;
+    _openedPlain = false;
+    _dbKey = null;   // Security (15 Oct): the key is deleted by the wipe too
     _pointsHaveSpeedAccuracy = null;
   }
 
+  // ── Security (15 Oct): DB encryption key + one-time plain → encrypted migration ──
+  /// Secure-storage key name of the DB passphrase (same store / options as WfAuth, like `wf_vault_key`).
+  static const String dbKeyName = 'wf_db_key';
+  static const _secure = FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true));
+  static String? _dbKey;
+  /// True while this isolate still uses the old unencrypted file (migration pending or failed).
+  static bool _openedPlain = false;
+  static Future<Database>? _opening;
+
+  /// Security (15 Oct): deleted by the sign-out wipe together with the DB file.
+  static Future<void> deleteDbKey() async {
+    _dbKey = null;
+    try { await _secure.delete(key: dbKeyName); } catch (_) {}
+  }
+
+  /// Reads the key; creates it only when the store answered "no key" (a read error throws,
+  /// so a flaky Keystore never replaces a key an encrypted file still needs).
+  static Future<String> _key({required bool create}) async {
+    if (_dbKey != null) return _dbKey!;
+    Object? lastErr;
+    for (var i = 0; i < 3; i++) {
+      try {
+        final v = await _secure.read(key: dbKeyName);
+        if (v != null && v.isNotEmpty) return _dbKey = v;
+        if (!create) throw StateError('no DB key');
+        final r = Random.secure();
+        final k = base64UrlEncode(List<int>.generate(32, (_) => r.nextInt(256)));
+        await _secure.write(key: dbKeyName, value: k);
+        // read back: another isolate may have written its key first — use the stored one
+        final back = await _secure.read(key: dbKeyName);
+        return _dbKey = (back != null && back.isNotEmpty) ? back : k;
+      } catch (e) {
+        if (e is StateError) rethrow;
+        lastErr = e;
+        await Future.delayed(const Duration(milliseconds: 300));
+      }
+    }
+    throw StateError('DB key unavailable: $lastErr');
+  }
+
+  /// A plain SQLite file starts with "SQLite format 3\0"; an SQLCipher file looks random.
+  static Future<bool?> _isPlainFile(String path) async {
+    final f = File(path);
+    if (!await f.exists() || await f.length() == 0) return null;
+    final raf = await f.open();
+    try {
+      final head = await raf.read(16);
+      return head.length == 16 && utf8.decode(head.sublist(0, 15), allowMalformed: true) == 'SQLite format 3';
+    } finally {
+      await raf.close();
+    }
+  }
+
+  static File _lockFile(String path) => File('$path.migrating');
+
+  /// Waits while another isolate migrates the file (a stale lock older than 2 min is ignored).
+  static Future<void> _waitForMigration(String path) async {
+    final lock = _lockFile(path);
+    for (var i = 0; i < 120 && lock.existsSync(); i++) {
+      try {
+        if (DateTime.now().difference(lock.lastModifiedSync()).inMinutes >= 2) return;
+      } catch (_) { return; }
+      await Future.delayed(const Duration(milliseconds: 500));
+    }
+  }
+
+  /// Copies the plain DB into an encrypted one, checks every table's row count, then swaps the
+  /// files. Returns false (plain file untouched) on any failure — retried on the next start.
+  static Future<bool> _migrateToEncrypted(String path, String key) async {
+    final lock = _lockFile(path);
+    try {
+      await lock.create(exclusive: true);   // only one isolate migrates
+    } catch (_) {
+      try {
+        if (DateTime.now().difference(lock.lastModifiedSync()).inMinutes < 2) return false;
+        await lock.delete();
+        await lock.create(exclusive: true);
+      } catch (_) { return false; }
+    }
+    final tmp = '$path.enc-tmp';
+    try {
+      await _deleteFileSet(tmp);
+      final esc = key.replaceAll("'", "''");
+      final counts = <String, int>{};
+      final plain = await openDatabase(path, password: null, singleInstance: false);
+      try {
+        final ver = Sqflite.firstIntValue(await plain.rawQuery('PRAGMA user_version')) ?? 0;
+        for (final r in await plain.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")) {
+          final t = r['name'] as String;
+          counts[t] = Sqflite.firstIntValue(await plain.rawQuery('SELECT COUNT(*) FROM "$t"')) ?? 0;
+        }
+        await plain.execute("ATTACH DATABASE '${tmp.replaceAll("'", "''")}' AS enc KEY '$esc'");
+        await plain.rawQuery("SELECT sqlcipher_export('enc')");
+        await plain.execute('PRAGMA enc.user_version = $ver');
+        await plain.execute('DETACH DATABASE enc');
+      } finally {
+        await plain.close();
+      }
+      // verify: same tables, same row counts, readable with the key
+      final enc = await openDatabase(tmp, password: key, singleInstance: false);
+      try {
+        for (final e in counts.entries) {
+          final n = Sqflite.firstIntValue(await enc.rawQuery('SELECT COUNT(*) FROM "${e.key}"')) ?? -1;
+          if (n != e.value) throw StateError('count mismatch in ${e.key}: ${e.value} → $n');
+        }
+      } finally {
+        await enc.close();
+      }
+      // swap: plain → .plain-bak, encrypted → path, then drop the backup
+      final bak = '$path.plain-bak';
+      await _deleteFileSet(bak);
+      await File(path).rename(bak);
+      try {
+        await File(tmp).rename(path);
+      } catch (e) {
+        await File(bak).rename(path);   // put the plain file back
+        rethrow;
+      }
+      for (final s in ['-journal', '-wal', '-shm']) {
+        final f = File('$path$s');
+        if (await f.exists()) await f.delete();
+      }
+      await _deleteFileSet(bak);
+      debugPrint('🔐 [DB] migrated to encrypted DB (${counts.length} tables)');
+      return true;
+    } catch (e) {
+      debugPrint('⚠️ [DB] encryption migration failed, keeping plain DB: $e');
+      try { await _deleteFileSet(tmp); } catch (_) {}
+      return false;
+    } finally {
+      try { await lock.delete(); } catch (_) {}
+    }
+  }
+
+  static Future<void> _deleteFileSet(String p) async {
+    for (final s in ['', '-journal', '-wal', '-shm']) {
+      final f = File('$p$s');
+      if (await f.exists()) await f.delete();
+    }
+  }
+
   Future<Database> get database async {
+    // Security (15 Oct): an isolate still on the plain file re-opens once another isolate migrated it.
+    if (_database != null && _openedPlain) {
+      final path = join(await getDatabasesPath(), dbName);
+      if (_lockFile(path).existsSync()) await _waitForMigration(path);
+      if (await _isPlainFile(path) == false) {
+        try { await _database!.close(); } catch (_) {}
+        _database = null;
+        _openedPlain = false;
+      }
+    }
     if (_database != null) return _database!;
-    _database = await _initDB();
+    final f = _opening ??= _initDB();
+    try {
+      _database = await f;
+    } finally {
+      _opening = null;
+    }
     return _database!;
   }
 
   Future<Database> _initDB() async {
     String path = join(await getDatabasesPath(), dbName);
+    // Security (15 Oct): encrypted with a random key from secure storage; an old plain file is
+    // migrated once (on failure the plain file is kept and used, and the migration retried next start).
+    await _waitForMigration(path);
+    String? password;
+    final plain = await _isPlainFile(path);
+    if (plain == true) {
+      String? key;
+      try { key = await _key(create: true); } catch (_) {}
+      if (key != null && await _migrateToEncrypted(path, key)) {
+        password = key;
+      } else if (await _isPlainFile(path) == false) {
+        password = await _key(create: false);   // another isolate finished the migration
+      }
+    } else if (plain == false) {
+      try {
+        password = await _key(create: false);
+      } on StateError catch (e) {
+        if (!e.message.contains('no DB key')) rethrow;
+        // the key is definitely gone (secure store reset): the file can never be read again —
+        // keep it aside (not deleted) and start a new encrypted DB
+        debugPrint('⚠️ [DB] encrypted DB without key — moved aside');
+        await File(path).rename('$path.unreadable-${DateTime.now().millisecondsSinceEpoch}');
+        password = await _key(create: true);
+      }
+    } else {
+      password = await _key(create: true);   // new install / after wipe
+    }
+    _openedPlain = password == null;
     return await openDatabase(
       path,
+      password: password,
       version: 28, // v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
       onCreate: _createDB,
       onUpgrade: _onUpgrade,

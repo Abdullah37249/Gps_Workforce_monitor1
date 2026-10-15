@@ -12,6 +12,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:get/get.dart';
@@ -114,6 +115,12 @@ class WfWipe {
       await _quiet(() => WfLive.instance.stop());   // v10.3
       await _quiet(() => FlutterForegroundTask.stopService());
       await _quiet(() => FlutterLocalNotificationsPlugin().cancelAll());
+      // Security (15 Oct): native alarms (interval selfies, shift end, overtime) + location/OT services.
+      // (Workmanager is not used in the Dart code — nothing to cancel there.)
+      if (Platform.isAndroid) {
+        await _quiet(() => const MethodChannel('com.metaxperts.GPS_Workforce_Monitor/location_monitor')
+            .invokeMethod('cancelAllScheduled'));
+      }
       if (FcmService.isRegistered) await _quiet(() => FcmService.instance.onLogout());
 
       // 5. secure storage: the token and any saved sign-in secrets (the unsent-records stores stay)
@@ -132,6 +139,12 @@ class WfWipe {
       for (final name in databases) {
         await _quiet(() async => deleteDatabase(p.join(await getDatabasesPath(), name)));
       }
+      await _quiet(() async {   // Security (15 Oct): leftovers of the encryption migration
+        await for (final f in Directory(await getDatabasesPath()).list()) {
+          if (f is File && p.basename(f.path).startsWith('${DBHelper.dbName}.')) await f.delete();
+        }
+      });
+      await _quiet(() => DBHelper.deleteDbKey());   // Security (15 Oct): the DB encryption key goes with the DB
 
       // 8. files: temp folder (chat / comment / task downloads, voice notes, temp images),
       //    stored selfies and the image cache

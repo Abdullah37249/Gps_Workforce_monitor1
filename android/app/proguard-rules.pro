@@ -52,4 +52,8 @@
     public static int d(...);
     public static int i(...);
     public static int w(...);
+    public static int e(...);   # Security (15 Oct): strip error logs too (may carry PII / tokens)
 }
+
+# Security (15 Oct): SQLCipher (sqflite_sqlcipher) native bindings
+-keep class net.zetetic.** { *; }

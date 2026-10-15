@@ -80,7 +80,16 @@ String niceMonth(dynamic ym) {
 
 /// A readable message for any failure (offline, refused, …).
 String errorText(Object e) {
-  if (e is WfApiError) return e.message;
+  if (e is WfApiError) {
+    // Contract (15 Oct): every refusal shows the server's message; a feature outside the plan says so
+    if (e.code == 'FEATURE_NOT_ENTITLED') {
+      return e.message.trim().isEmpty ? 'This is not in your company’s plan.' : '${e.message} (not in your plan)';
+    }
+    // Contract (15 Oct): 409 OVER_BALANCE carries the balance left — show it
+    final bal = e.data?['balance'];
+    if (e.code == 'OVER_BALANCE' && bal != null && !e.message.contains('$bal')) return '${e.message} (balance: $bal)';
+    return e.message;
+  }
   if (e is SocketException) return 'Can\'t reach the server. Check your internet and try again.';   // run 2 (F23): also when only the server is down
   return 'Something went wrong. Please try again.';
 }

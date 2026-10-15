@@ -186,9 +186,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
   /// Filter tabs:
   /// - hide TimeKeeper unless the logged-in user has the role.
   /// - hide CRM unless /config.features.crm (LoginViewModel.isCrmEnabled, v10.8 D-104).
-  /// - hide Add Shop / Shop Visit unless the company's SHOP_VISIT flag is 'Y'
-  ///   (LoginViewModel.isShopVisitEnabled).
-  List<_NavTab> _visibleTabs(bool isTimekeeper, bool isCrmEnabled, bool isShopVisitEnabled) =>
+  List<_NavTab> _visibleTabs(bool isTimekeeper, bool isCrmEnabled) =>
       _allTabs
           .where((t) => !t.isTimekeeper || isTimekeeper)
           .where((t) => !t.isCrm || isCrmEnabled)
@@ -460,7 +458,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     final loginVM       = Get.find<LoginViewModel>();
 
     return Obx(() {
-      final tabs = _visibleTabs(loginVM.isTimekeeper.value, loginVM.isCrmEnabled.value, loginVM.isShopVisitEnabled.value);
+      final tabs = _visibleTabs(loginVM.isTimekeeper.value, loginVM.isCrmEnabled.value);
       // Up to 7 tabs fit on screen (labels scale down); more than that scroll as before.
 
       return Container(

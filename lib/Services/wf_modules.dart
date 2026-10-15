@@ -18,12 +18,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../AppColors.dart';
 import '../ViewModels/login_view_model.dart';
 import '../constants.dart';
+import 'wf_api.dart';
 import '../ui/app_ui.dart';
 
 class WfModules {
   WfModules._();
 
-  static const String shops = 'shops';
   static const String crm = 'crm';
   static const String timekeeper = 'timekeeper';
 
@@ -33,17 +33,27 @@ class WfModules {
   /// Called whenever /config is read (WfConfig.applyToLegacyPrefs).
   static Future<void> apply(Map features) async {
     final prefs = await SharedPreferences.getInstance();
-    final crmOn = features[crm] == true, shopsOn = features[shops] == true, tkOn = features[timekeeper] == true;
+    // Contract (15 Oct): features.shops is dead on the server — no shops switch any more.
+    // Contract (15 Oct): ONE Timekeeper switch for the bottom bar and the side menu — the plan's
+    // features.timekeeper AND not answered NOT_TIMEKEEPER since (wf_tk_off, WfTimekeeper).
+    final crmOn = features[crm] == true;
+    final tkOn = features[timekeeper] == true && !(prefs.getBool('wf_tk_off') ?? false);
+    await prefs.remove('is_shop_visit_enabled');
     await prefs.setBool('is_crm_enabled', crmOn);
-    await prefs.setBool('is_shop_visit_enabled', shopsOn);
     await prefs.setBool(prefIsTimekeeper, tkOn);
     if (Get.isRegistered<LoginViewModel>()) {
       final vm = Get.find<LoginViewModel>();
       vm.isCrmEnabled.value = crmOn;
-      vm.isShopVisitEnabled.value = shopsOn;
       vm.isTimekeeper.value = tkOn;
     }
   }
+
+  /// Contract (15 Oct): re-applies the saved /config features (after the Timekeeper role changed).
+  static Future<void> refresh() async => apply(await WfFeatures.all());
+
+  /// The one CRM / Timekeeper switches (LoginViewModel, kept by [apply]) — bottom bar and side menu.
+  static bool get crmOn => Get.isRegistered<LoginViewModel>() && Get.find<LoginViewModel>().isCrmEnabled.value;
+  static bool get timekeeperOn => Get.isRegistered<LoginViewModel>() && Get.find<LoginViewModel>().isTimekeeper.value;
 }
 
 /// What every hidden module screen shows (also if one is reached some other way).

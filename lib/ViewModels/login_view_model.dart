@@ -37,7 +37,6 @@ class LoginViewModel extends GetxController {
   // Mapped from DB column: SHOP_VISIT (VARCHAR2) on REGISTERED_COMPANIES table.
   // Set by LoginRepository.isCompanyVersionValid() during login, and read
   // here to show/hide the Add Shop / Shop Visit tabs.
-  var isShopVisitEnabled = false.obs;
 
   // ── Biometric state ───────────────────────────────────────────────────────
   var isBiometricEnabled = false.obs;
@@ -56,7 +55,6 @@ class LoginViewModel extends GetxController {
     _loadBiometricState();
     _loadTimekeeperState();
     _loadCrmState();
-    _loadShopVisitState();
   }
 
   // ── TimeKeeper state ──────────────────────────────────────────────────────
@@ -77,11 +75,6 @@ class LoginViewModel extends GetxController {
 
   // ── Shop Visit state ────────────────────────────────────────────────────────
 
-  Future<void> _loadShopVisitState() async {
-    final prefs = await SharedPreferences.getInstance();
-    isShopVisitEnabled.value = prefs.getBool('is_shop_visit_enabled') ?? false;
-    debugPrint('🏬 [SHOP VISIT] Flag restored from prefs: ${isShopVisitEnabled.value}');
-  }
 
   // ── Company loading ───────────────────────────────────────────────────────
 
@@ -170,8 +163,7 @@ class LoginViewModel extends GetxController {
         // Already written to prefs by LoginRepository.isCompanyVersionValid()
         // (called inside getUserByCredentials above). Re-read here so the
         // navbar updates immediately for this session.
-        isShopVisitEnabled.value = prefs.getBool('is_shop_visit_enabled') ?? false;
-        debugPrint('🏬 [SHOP VISIT] enabled=${isShopVisitEnabled.value}');
+        // Contract (15 Oct): features.shops is dead on the server — removed.
         // ─────────────────────────────────────────────────────────────────
 
         debugPrint('✅ Login success: ${employee.emp_name} (${employee.job})');

@@ -704,8 +704,9 @@ class WfFieldOps {
           // v10.5 (audit 13): later = auth, frozen, update, rate limit, server errors, consent not yet
           // accepted, module switched off for now; only a validation refusal deletes the item
           final code = WfApi.errorCode(r);
-          if (WfApi.isLater(r.statusCode) ||
-              code == 'CONSENT_REQUIRED' || code == 'MODULE_DISABLED' || (r.statusCode == 403 && code != 'NOT_TIMEKEEPER')) {
+          // Contract (15 Oct): only the documented hold codes (and a bare 403) wait; AFTER_SIGN_OUT and
+          // every other coded 4xx (NOT_YOURS, EMPLOYEE_INACTIVE, ALREADY_REQUESTED …) is final.
+          if (WfApi.isHold(r.statusCode, code) || (r.statusCode == 403 && code.isEmpty)) {
             break;
           }
           // §27: NOT_TIMEKEEPER on a write = made after the role ended → refused (dropped below)

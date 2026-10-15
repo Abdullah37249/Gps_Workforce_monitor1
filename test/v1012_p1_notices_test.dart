@@ -9,9 +9,9 @@ void main() {
     expect(WfPolicy.trackingNoticesOf({}), isTrue);
     expect(WfPolicy.trackingNoticesOf({'flags': {'trackingNotices': 'no'}}), isTrue);
   });
-  test('only a real false turns it off; flags and features both read', () {
+  test('only a real false turns it off; read from flags only (server contract, 15 Oct)', () {
     expect(WfPolicy.trackingNoticesOf({'flags': {'trackingNotices': false}}), isFalse);
-    expect(WfPolicy.trackingNoticesOf({'features': {'trackingNotices': false}}), isFalse);
+    expect(WfPolicy.trackingNoticesOf({'features': {'trackingNotices': false}}), isTrue);   // features.* is not sent by the server
     expect(WfPolicy.trackingNoticesOf({'flags': {'trackingNotices': true}}), isTrue);
   });
   test('independent of reliabilityV1', () {

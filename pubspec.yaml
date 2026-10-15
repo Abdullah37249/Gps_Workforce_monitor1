@@ -48,7 +48,8 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
 
-  sqflite: ^2.4.1
+  sqflite: ^2.4.1   # Security (15 Oct): kept only for shared types (Sqflite utils); DBHelper uses sqflite_sqlcipher
+  sqflite_sqlcipher: 3.4.1   # Security (15 Oct): encrypted local DB (SQLCipher)
   path_provider: ^2.0.11
   get: ^4.6.6
   image_picker: ^1.1.2
