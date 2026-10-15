@@ -752,7 +752,8 @@ class WfApi {
         return [
           ev('GPS_FRAUD', {
             'level': (b['fraud_level'] ?? 'CLEAN').toString(),
-            'satellites': b['satellites_used'] ?? 0,
+            // field test (Work-Force): -1 = not known → left out, not sent as a number
+            if (b['satellites_used'] is num && (b['satellites_used'] as num) >= 0) 'satellites': b['satellites_used'],
             'accuracyM': _d(b['accuracy_meters']) ?? 0,
           }, when: at(['timestamp']))
         ];

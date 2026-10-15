@@ -68,6 +68,7 @@ class GpsFraudDetectionService {
   // Native Android side must implement 'getSatelliteCount' on this channel.
   // It should return the int count from the most-recent GnssStatus callback.
   // (Kotlin example is in README / inline comments below.)
+  static DateTime? _lastCleanSent;   // field test: one CLEAN report per 10 min
   static const MethodChannel _channel =
   MethodChannel('com.metaxperts.GPS_Workforce_Monitor/gps_fraud');
 
@@ -260,6 +261,14 @@ class GpsFraudDetectionService {
       if (empId.isEmpty) {
         debugPrint('⚠️  [GPS FRAUD POST] emp_id is empty — skipping post');
         return;
+      }
+      // Field test (Work-Force): a passed check (CLEAN) came 4× in 30 s at sign-in. A clean result
+      // is sent at most once per 10 minutes; anything else is always sent.
+      if (result.fraudLevel == 'CLEAN') {
+        final now = DateTime.now();
+        final last = _lastCleanSent;
+        if (last != null && now.difference(last) < const Duration(minutes: 10)) return;
+        _lastCleanSent = now;
       }
 
       final Map<String, dynamic> payload = {

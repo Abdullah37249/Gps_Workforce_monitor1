@@ -1272,7 +1272,7 @@ class IntervalSelfieButton extends StatelessWidget {
       final seconds     = secondsLeft % 60;
       final countdown   = '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
 
-      debugPrint('📸 [INTERVAL SELFIE BUTTON] Rendering — graceLeft=$countdown');
+      // run 2 retest (F73): no log line here — it ran every second and pushed the tracker's lines out of the phone log
 
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
