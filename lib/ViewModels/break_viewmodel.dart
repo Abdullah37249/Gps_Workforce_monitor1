@@ -3,6 +3,7 @@ import '../ui/app_feedback.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
 import '../Services/wf_shift_clock.dart';
+import '../Services/wf_today.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -319,7 +320,8 @@ class BreakViewModel extends GetxController {
       'Monday', 'Tuesday', 'Wednesday', 'Thursday',
       'Friday', 'Saturday', 'Sunday'
     ];
-    return days[DateTime.now().weekday - 1];
+    // Contract (15 Oct): the company's day (server time), not the phone's weekday
+    return days[(WfToday.lastCompanyToday ?? DateTime.now()).weekday - 1];
   }
 
   // ── Per-day break time from cached shift schedule ─────────────────────────
@@ -396,6 +398,39 @@ class BreakViewModel extends GetxController {
     }
   }
 
+  /// Contract (15 Oct): today's /me/shift entry (company day) + its breaks[] (start/end "HH:mm").
+  /// true = applied, false = no break today (day off / none), null = no /me/shift copy.
+  Future<bool?> _applyMeShiftBreak(SharedPreferences prefs) async {
+    try {
+      final me = await WfToday.shift();
+      if (me == null) return null;
+      final today = WfToday.currentEntry(me, WfToday.dayKey(await WfToday.companyToday()), DateTime.now());
+      if (today == null) return null;
+      final times = WfToday.entryTimes(today);
+      if (times == null) return false;
+      final brk = (me['breaks'] as List? ?? const []).whereType<Map>()
+          .where((b) => b['start'] != null && b['end'] != null).toList();
+      if (brk.isEmpty) return false;
+      final w = WfShiftClock.breakWindow({'start': times.start.toIso8601String()}, brk.first);
+      if (w == null) return false;
+      final startTime = DateFormat('HH:mm').format(w.start);
+      final endTime = DateFormat('HH:mm').format(w.end);
+      _winStart = w.start;
+      _winEnd = w.end;
+      scheduledBreak.value = ScheduledBreak(breakStart: startTime, breakEnd: endTime);
+      await prefs.setString(_keyScheduledBreakStart, startTime);
+      await prefs.setString(_keyScheduledBreakEnd, endTime);
+      await prefs.setString(_keyBreakWinStart, w.start.toIso8601String());
+      await prefs.setString(_keyBreakWinEnd, w.end.toIso8601String());
+      scheduledBreakInfo.value =
+          '${_formatTimeOfDay(TimeOfDay.fromDateTime(w.start))} – ${_formatTimeOfDay(TimeOfDay.fromDateTime(w.end))}';
+      return true;
+    } catch (e) {
+      debugPrint('[BreakSchedule] ⚠️ /me/shift break: $e');
+      return null;
+    }
+  }
+
   Future<bool> _applyTodayBreakFromSchedule() async {
     try {
       debugPrint('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
@@ -407,6 +442,9 @@ class BreakViewModel extends GetxController {
       await prefs.remove(_keyBreakWinStart);
       await prefs.remove(_keyBreakWinEnd);
       if (await _applyRunningShiftBreak(prefs)) return true;
+      // Contract (15 Oct): today's shift from GET /me/shift; cached_shift_schedule only offline
+      final fromMe = await _applyMeShiftBreak(prefs);
+      if (fromMe != null) return fromMe;
       final raw   = prefs.getString('cached_shift_schedule') ?? '';
 
       if (raw.isEmpty) {
@@ -504,7 +542,7 @@ class BreakViewModel extends GetxController {
       String breakStartStr = '';
       String breakEndStr = '';
       final cfg = await WfConfig.load();
-      final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      final today = DateFormat('yyyy-MM-dd').format(await WfToday.companyToday());   // Contract (15 Oct)
       for (final d in (cfg?['shifts'] as List? ?? const [])) {
         if (d is! Map || d['date'] != today) continue;
         for (final b in (d['breaks'] as List? ?? const [])) {

@@ -32,6 +32,7 @@ import '../../Services/wf_api.dart';
 import '../../Services/wf_shift_clock.dart';
 import '../../Services/wf_loc_off_grace.dart';
 import '../../Services/wf_worked_today.dart';
+import '../../Services/wf_today.dart';
 import '../../Services/wf_clockin_blocked.dart';
 import '../../ui/notification_tap.dart';
 import '../../ViewModels/short_break_viewmodel.dart';
@@ -159,6 +160,30 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   int _sessionsToday = 1;
   final RxString _todayRx = ''.obs;   // "Today 3 h 56 m · 3 sessions"
   String? _autoOutLine;               // "Clocked out automatically at 2:15 PM (shift end)"
+  // Contract (15 Oct): today from the server — /me/shift today's entry and /me/day/<companyToday>
+  Map<String, dynamic>? _todayShift;          // null = no /me/shift copy → old cache
+  Map<String, dynamic>? _serverDay;           // null = offline → phone ledger "(estimated)"
+  DateTime? _serverDayAt;
+  Timer? _serverDayTimer;
+  String _hm(DateTime d) => DateFormat('h:mm a').format(d);
+
+  /// Contract (15 Oct): reads today's shift and today's day from the server (start, resume, 5 min).
+  Future<void> _refreshServerToday() async {
+    final shift = await WfToday.todayShift();
+    final d = await WfToday.today();
+    if (!mounted) return;
+    setState(() {
+      if (shift != null) _todayShift = shift;
+      if (d != null) {
+        _serverDay = d.day;
+        _serverDayAt = d.fetchedAt;
+        // the server's last automatic clock-out today; the pref stays the offline fallback
+        _autoOutLine = WfToday.autoOutFromDay(d.day, _hm) ?? _autoOutLine;
+      } else {
+        _serverDay = null;
+      }
+    });
+  }
   Timer? _wallClockTimer;
   // v10.12 (P2 distance): today's live estimate on the card (null = hidden / clocked out)
   String? _liveKm;
@@ -206,6 +231,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // shift ring — refreshed here, since the per-second tick only runs during a shift (H11)
     _refreshCardShiftInfo(force: true);
     _refreshLiveDistance();   // v10.12 (P2 distance)
+    _refreshServerToday();    // Contract (15 Oct)
+    _serverDayTimer = Timer.periodic(const Duration(minutes: 5), (_) { if (mounted) _refreshServerToday(); });
     _wallClockTimer = Timer.periodic(const Duration(seconds: 20), (_) async {
       if (!mounted) return;
       _refreshCardShiftInfo();
@@ -247,6 +274,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _wallClockTimer?.cancel();
+    _serverDayTimer?.cancel();
     _localBackupTimer?.cancel();
     WfSyncScheduler.unregister('home-card');
     _connectivitySubscription?.cancel();
@@ -269,6 +297,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _checkAndProcessCriticalEvent();
       _restoreEverything();
+      _refreshServerToday();   // Contract (15 Oct)
       _checkConnectivityAndSync();
       _drainBulkPendingNow('app-resumed'); // ✅ NEW: level-triggered bulk drain
       _scheduleShiftEndClockOut(); // ✅ NEW
@@ -558,6 +587,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         // Owner (15 Oct): said on the home card for the rest of the day
         await WfWorkedToday.noteAutoOut(prefs, eventTime.toLocal(), eventReason ?? '');
         _autoOutLine = WfWorkedToday.autoOutLine(prefs.getString(WfWorkedToday.kLastAutoOut), DateTime.now(), (d) => DateFormat('h:mm a').format(d));
+        unawaited(_refreshServerToday());   // Contract (15 Oct): the server's version once it has it
 
         AppToast.getSnackbar(
           'Automatically clocked out',
@@ -779,8 +809,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (scheduleJson == null || scheduleJson.isEmpty) return null;
       final dynamic decoded = jsonDecode(scheduleJson);
       if (decoded is! Map<String, dynamic>) return null;
+      // Contract (15 Oct): the company's day (server time), not the phone's
       final String dayName = DateFormat('EEEE').format(
-          DateTime.now()); // "Monday", etc.
+          WfToday.lastCompanyToday ?? DateTime.now()); // "Monday", etc.
       final dynamic dayData = decoded[dayName];
       if (dayData == null || dayData is! Map<String, dynamic>) return null;
       return dayData;
@@ -1829,7 +1860,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
               await WfWorkedToday.record(prefs, ci, DateTime.now());
               _earlierTodaySec = WfWorkedToday.earlierSeconds(prefs, ci);
               _sessionsToday = WfWorkedToday.sessions(prefs, ci);
-              _autoOutLine = WfWorkedToday.autoOutLine(prefs.getString(WfWorkedToday.kLastAutoOut), DateTime.now(), (d) => DateFormat('h:mm a').format(d));
+              // Contract (15 Oct): the phone's pref only while the server's day is unknown
+              if (_serverDay == null) {
+                _autoOutLine = WfWorkedToday.autoOutLine(prefs.getString(WfWorkedToday.kLastAutoOut),
+                    WfToday.lastCompanyToday ?? DateTime.now(), (d) => DateFormat('h:mm a').format(d));
+              }
             }
           }
 
@@ -1849,7 +1884,15 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           _elapsedRx.value = _localElapsedTime;
           final todaySec = _earlierTodaySec + duration.inSeconds -
               (Get.isRegistered<ShortBreakViewModel>() ? Get.find<ShortBreakViewModel>().breakSecondsToday : 0);
-          _todayRx.value = WfWorkedToday.todayLine(todaySec < 0 ? 0 : todaySec, _sessionsToday);
+          // Contract (15 Oct): the server's day totals + the open session since they were fetched;
+          // the phone's ledger only offline, marked "(estimated)"
+          final sd = _serverDay, sdAt = _serverDayAt;
+          if (sd != null && sdAt != null) {
+            final w = WfToday.workedFromDay(sd, sdAt, DateTime.now());
+            _todayRx.value = WfWorkedToday.todayLine(w.seconds, w.sessions);
+          } else {
+            _todayRx.value = WfWorkedToday.estimated(WfWorkedToday.todayLine(todaySec < 0 ? 0 : todaySec, _sessionsToday));
+          }
 
           // v10.10 (audit H11): saved every 30 s (was a disk write every second)
           if (timer.tick % 30 == 0) {
@@ -3845,6 +3888,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
   /// Today's shift start / end as DateTimes (end on the next day for a night shift).
   ({DateTime? start, DateTime? end}) _cardShiftTimes() {
+    // Contract (15 Oct): today's entry of GET /me/shift (company day); the old cache only offline
+    final ts = _todayShift;
+    if (ts != null) {
+      final t = WfToday.entryTimes(ts);
+      return (start: t?.start, end: t?.end);
+    }
     final ps = _cardShiftStart.isEmpty ? null : _parseTimeTo24h(_cardShiftStart);
     final pe = _cardShiftEnd.isEmpty ? null : _parseTimeTo24h(_cardShiftEnd);
     final now = DateTime.now();

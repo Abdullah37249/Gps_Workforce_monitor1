@@ -196,6 +196,18 @@ class WfFieldOps {
   static Future<Map<String, dynamic>> visit(String id) async =>
       _json(await WfApi.get('/field-ops/visits/${Uri.encodeComponent(id)}'));
 
+  // Contract (15 Oct): GET /field-ops/visits/:id/photos/:fileId (own visits, Bearer) — bytes,
+  // kept in memory for this run of the app (a failed load is not cached, so Retry asks again).
+  static final Map<String, Uint8List> _visitPhotoCache = {};
+  static Future<Uint8List> visitPhoto(String visitId, String fileId) async {
+    final key = '$visitId/$fileId';
+    final hit = _visitPhotoCache[key];
+    if (hit != null) return hit;
+    final (bytes, _) = await WfSelf.download('/field-ops/visits/${Uri.encodeComponent(visitId)}/photos/${Uri.encodeComponent(fileId)}');
+    if (_visitPhotoCache.length >= 60) _visitPhotoCache.remove(_visitPhotoCache.keys.first);
+    return _visitPhotoCache[key] = bytes;
+  }
+
   /// Pure: a visit photo's url as an absolute address on our server ([base] = WfApi.base).
   static String photoUrl(String url, String base) =>
       url.startsWith('http://') || url.startsWith('https://') ? url : '$base${url.startsWith('/') ? '' : '/'}$url';
@@ -404,7 +416,7 @@ class WfFieldOps {
   }
 
   /// Body fields that hold a LIST of file ids (v10.10 HD 3: a job's photos go as `fileIds`).
-  static bool isListField(String field) => field == 'photoFileIds' || field == 'fileIds';
+  static bool isListField(String field) => field == 'photoFileIds' || field == 'fileIds' || field == 'damageFileIds';   // fleet (15 Oct): several damage photos
 
   /// Pure: puts an uploaded file id into [body] at [field]. A list field gets it appended; a field
   /// `name@i` (§27.3 Timekeeper marks) goes into `body['marks'][i][name]`, and `name@*` into every

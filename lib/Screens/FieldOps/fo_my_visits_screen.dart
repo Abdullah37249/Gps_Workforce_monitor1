@@ -3,12 +3,13 @@
 // From / To (default today, no future dates), cards (visits, shops, shops visited more
 // than once, flagged) and the list with flags; visits still on the phone come first.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
-import '../../Services/wf_auth.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_fo_stock.dart';
 import '../../ui/app_ui.dart';
@@ -119,7 +120,6 @@ class FoVisitDetailScreen extends StatefulWidget {
 
 class _FoVisitDetailScreenState extends State<FoVisitDetailScreen> {
   Map<String, dynamic>? _full;
-  Map<String, String>? _headers;
   Object? _error;
   bool _notFound = false;
 
@@ -128,7 +128,6 @@ class _FoVisitDetailScreenState extends State<FoVisitDetailScreen> {
   @override
   void initState() {
     super.initState();
-    WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
     _load();
   }
 
@@ -148,7 +147,7 @@ class _FoVisitDetailScreenState extends State<FoVisitDetailScreen> {
   Widget build(BuildContext context) {
     final v = {...widget.visit, ...?_full};
     final flags = (v['flagLabels'] as List?) ?? const [];
-    final photoList = [for (final p in (_full?['photos'] as List? ?? const [])) if (p is Map && p['url'] != null) p];
+    final photoList = [for (final p in (_full?['photos'] as List? ?? const [])) if (p is Map && (p['fileId'] ?? p['file_id'] ?? p['id']) != null) p];
     final photos = _full != null ? photoList.length
         : v['photo_count'] ?? v['photoCount'] ?? (v['photos'] is List ? (v['photos'] as List).length : null);
     final delivery = _full?['delivery'] is Map ? Map<String, dynamic>.from(_full!['delivery'] as Map) : null;
@@ -215,16 +214,22 @@ class _FoVisitDetailScreenState extends State<FoVisitDetailScreen> {
     );
   }
 
+  // Contract (15 Oct): GET /field-ops/visits/:id/photos/:fileId with the bearer token (bytes cached
+  // in memory by WfFieldOps.visitPhoto); a failed load shows a broken image — tap to retry.
   Widget _photo(Map p) {
-    final url = WfFieldOps.photoUrl('${p['url']}', WfApi.base);
     const size = 96.0;
-    if (_headers == null) return const SizedBox(width: size, height: size);
-    Widget img(BoxFit fit, {double? w}) => Image.network(url, headers: _headers, width: w, height: w, fit: fit,
-        errorBuilder: (_, __, ___) => SizedBox(width: w, height: w, child: const Icon(Icons.broken_image_outlined)));
+    final fileId = '${p['fileId'] ?? p['file_id'] ?? p['id'] ?? ''}';
     return GestureDetector(
-      onTap: () => showDialog(context: context, builder: (_) => Dialog(child: InteractiveViewer(child: img(BoxFit.contain)))),
+      onTap: () => showDialog(context: context, builder: (_) => Dialog.fullscreen(
+          backgroundColor: Colors.black,
+          child: Stack(children: [
+            Positioned.fill(child: InteractiveViewer(child: Center(child: _FoVisitPhoto(visitId: _id, fileId: fileId, fit: BoxFit.contain)))),
+            Positioned(top: 8, right: 8, child: SafeArea(child: IconButton(icon: const Icon(Icons.close_rounded, color: Colors.white),
+                onPressed: () => Navigator.pop(context)))),
+          ]))),
       child: Stack(children: [
-        ClipRRect(borderRadius: BorderRadius.circular(8), child: img(BoxFit.cover, w: size)),
+        ClipRRect(borderRadius: BorderRadius.circular(8),
+            child: _FoVisitPhoto(visitId: _id, fileId: fileId, fit: BoxFit.cover, size: size)),
         if (p['reused'] == true)
           const Positioned(left: 4, bottom: 4, child: StatusChip(label: 'Reused', tone: ChipTone.warning)),
       ]),
@@ -258,4 +263,49 @@ class _FoVisitDetailScreenState extends State<FoVisitDetailScreen> {
           if (totals[k] != null) InfoRow(label, money(totals[k], cur)),
     ]);
   }
+}
+
+/// One visit photo's bytes (Contract 15 Oct): loading spinner, broken image with Retry on error.
+class _FoVisitPhoto extends StatefulWidget {
+  final String visitId, fileId;
+  final BoxFit fit;
+  final double? size;
+  const _FoVisitPhoto({required this.visitId, required this.fileId, required this.fit, this.size});
+  @override
+  State<_FoVisitPhoto> createState() => _FoVisitPhotoState();
+}
+
+class _FoVisitPhotoState extends State<_FoVisitPhoto> {
+  late Future<Uint8List> _f = _get();
+  Future<Uint8List> _get() => widget.fileId.isEmpty
+      ? Future.error(const WfApiError(404, 'NOT_FOUND', 'No photo id'))
+      : WfFieldOps.visitPhoto(widget.visitId, widget.fileId);
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget.size;
+    return FutureBuilder<Uint8List>(
+      future: _f,
+      builder: (_, s) {
+        if (s.hasData) {
+          return Image.memory(s.data!, width: w, height: w, fit: widget.fit, gaplessPlayback: true,
+              errorBuilder: (_, __, ___) => _broken(w));
+        }
+        if (s.hasError) return _broken(w);
+        return SizedBox(width: w ?? 96, height: w ?? 96, child: const Center(child: SizedBox(width: 20, height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2))));
+      },
+    );
+  }
+
+  Widget _broken(double? w) => SizedBox(width: w ?? 160, height: w ?? 160, child: Material(
+        color: Colors.black12,
+        child: InkWell(
+          onTap: () => setState(() => _f = _get()),
+          child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(Icons.broken_image_outlined),
+            Text('Retry', style: TextStyle(fontSize: 11)),
+          ]),
+        ),
+      ));
 }

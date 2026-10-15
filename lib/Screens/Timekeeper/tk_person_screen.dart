@@ -11,6 +11,7 @@ import '../../ui/app_toast.dart';
 import '../../ui/app_ui.dart';
 import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
+import 'tk_crew_screen.dart' show TkAvatar;
 
 class TkLeaveScreen extends StatefulWidget {
   final TkPerson person;
@@ -117,6 +118,7 @@ class _TkLeaveScreenState extends State<TkLeaveScreen> {
       onRefresh: _load,
       bottomBar: _info == null ? null : AppBottomBar(child: AppButton(label: 'Send to HR', icon: Icons.send_rounded, loading: _sending, onPressed: _sending ? null : _send)),
       children: [
+        tkPersonHeader(widget.person),
         if (_info == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
         if (_info == null && _error != null)
           AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: '${errorText(_error!)}\nOpen this once online; after that it works offline.', actionLabel: 'Try again', onAction: _load),
@@ -235,6 +237,7 @@ class _TkTerminationScreenState extends State<TkTerminationScreen> {
       bottomBar: AppBottomBar(child: AppButton(label: 'Send request', icon: Icons.person_off_rounded, kind: AppButtonKind.danger,
           loading: _sending, onPressed: _sending ? null : _send)),
       children: [
+        tkPersonHeader(widget.person),
         const AppInfoBanner(icon: Icons.info_outline_rounded, message: 'Nothing changes until HR confirms. Their decision comes to your inbox.'),
         SectionCard(title: 'Request', children: [
           OutlinedButton.icon(
@@ -279,3 +282,14 @@ Widget tkDiscardGuard(BuildContext context, {required bool Function() filled, re
       },
       child: child,
     );
+
+// Contract (15 Oct): the person's face (crew photo, or the wager request's while pending).
+Widget tkPersonHeader(TkPerson p) => AppCard(child: Row(children: [
+      TkAvatar(row: {'id': p.id, 'full_name': p.name, 'pending': p.pending, if (p.requestRef != null) '_unsentWager': true},
+          headers: null, request: p.pending),
+      const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(p.name, style: AppUi.title),
+        if (p.code.isNotEmpty) Text(p.code, style: AppUi.caption),
+      ])),
+    ]));

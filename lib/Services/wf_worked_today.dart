@@ -85,6 +85,9 @@ class WfWorkedToday {
     return 'Today $t${sessions > 1 ? ' · $sessions sessions' : ''}';
   }
 
+  /// Contract (15 Oct): the phone's own count, shown only offline — marked as an estimate.
+  static String estimated(String line) => line.isEmpty ? line : '$line (estimated)';
+
   /// Pure: the "Worked today" text.
   static String text({required int earlierSec, required Duration session, required int breakSec}) {
     var s = earlierSec + session.inSeconds - breakSec;

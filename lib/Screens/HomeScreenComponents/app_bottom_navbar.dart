@@ -14,6 +14,7 @@ import '../HelpDesk/hd_hub_screen.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../Services/wf_api.dart' show WfFeatures;
 import '../FieldOps/field_ops_hub_screen.dart';
+import '../Fleet/fleet_hub_screen.dart';
 import '../../ui/nav_guard.dart';
 import '../../ui/app_feedback.dart';
 
@@ -66,6 +67,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
   static const _activeLabel = Colors.white;
 
   bool _helpDeskOn = false;   // v10.10 (D-109)
+  bool _fleetOn = false;      // Fleet §29
   bool _fieldOpsOn = false;   // v10.10: Field Operations was only reachable from the side menu
 
 
@@ -119,6 +121,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     // v10.10 (D-109): the "More" sheet has a Help Desk tile when /config.features.helpdesk
     WfHelpDesk.enabled().then((on) { if (mounted && on != _helpDeskOn) setState(() => _helpDeskOn = on); }).catchError((_) {});
     WfFeatures.on('fieldOps').then((on) { if (mounted && on != _fieldOpsOn) setState(() => _fieldOpsOn = on); }).catchError((_) {});
+    WfFeatures.on('fleet').then((on) { if (mounted && on != _fleetOn) setState(() => _fleetOn = on); }).catchError((_) {});
 
     _pressControllers = List.generate(
       _maxTabs,
@@ -574,6 +577,11 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
                     _moreTile(const _NavTab(icon: Icons.storefront_outlined, activeIcon: Icons.storefront_rounded, label: 'Field Ops'), () {
                       Navigator.of(sheetCtx).pop();
                       NavGuard.push(context, (_) => const FieldOpsHubScreen());
+                    }),
+                  if (_fleetOn)
+                    _moreTile(const _NavTab(icon: Icons.local_shipping_outlined, activeIcon: Icons.local_shipping_rounded, label: 'Fleet'), () {
+                      Navigator.of(sheetCtx).pop();
+                      NavGuard.push(context, (_) => const FleetHubScreen());
                     }),
                   if (_helpDeskOn)
                     _moreTile(const _NavTab(icon: Icons.support_agent_outlined, activeIcon: Icons.support_agent_rounded, label: 'Help Desk'), () {

@@ -1,6 +1,7 @@
 import '../Services/power_off_service.dart';
 import '../main.dart' show bootClock, bootLine;
 import '../Services/wf_native_clockout.dart';
+import '../Services/wf_device_logs.dart';
 import '../ui/offline_banner.dart';
 import 'dart:async';
 import '../Database/util.dart' show loadEmployeeData;
@@ -408,6 +409,7 @@ class _HomeScreenState extends State<HomeScreen>
     _fadeCtrl.forward();
 
     WidgetsBinding.instance.addObserver(this);
+    WfDeviceLogs.init();   // Contract (15 Oct): log ring for SEND_LOGS (debugPrint wrapper, once)
 
     // v9.1: one permanent instance (their static .to getters are read from other screens too)
     if (!Get.isRegistered<SelfieNotificationPolicyService>()) Get.put(SelfieNotificationPolicyService(), permanent: true);
@@ -491,6 +493,8 @@ class _HomeScreenState extends State<HomeScreen>
     super.dispose();
   }
 
+  static DateTime? _lastResumeBeat;   // Contract (15 Oct): resume heartbeat throttle
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
@@ -500,6 +504,12 @@ class _HomeScreenState extends State<HomeScreen>
       unawaited(WfNativeClockOut.sendLocationOnIfBack());  // v10.10: close an open LOCATION_OFF
       debugPrint('🔄 [HOME] App resumed — re-checking developer options...');
       _checkDeveloperOptions();
+      // Contract (15 Oct): commands + inbox badge on every resume, clocked in or not (≤ once per 30 s)
+      final now = DateTime.now();
+      if (_lastResumeBeat == null || now.difference(_lastResumeBeat!) >= const Duration(seconds: 30)) {
+        _lastResumeBeat = now;
+        unawaited(WfApi.heartbeat(force: true).catchError((_) => null));
+      }
       // v10.5: the setup dialog is not shown again on every resume
     }
   }

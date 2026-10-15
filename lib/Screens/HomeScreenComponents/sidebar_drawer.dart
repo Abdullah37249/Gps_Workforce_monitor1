@@ -29,6 +29,7 @@ import '../SelfService/change_password_screen.dart';
 import '../FieldOps/field_ops_hub_screen.dart';
 import '../Crm/crm_hub_screen.dart';
 import '../HelpDesk/hd_hub_screen.dart';
+import '../Fleet/fleet_hub_screen.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../Services/wf_modules.dart';
 
@@ -69,12 +70,13 @@ class _AppDrawerState extends State<AppDrawer>
     () async {
       final p = await WfFeatures.on('payslip'), t = await WfFeatures.on('team'), a = await WfFeatures.on('announcements'), ts = await WfFeatures.on('timesheet'), tk = await WfFeatures.on('tasks');
       final fo = await WfFeatures.on('fieldOps');   // v10.0 (D-98)
+      final fl = await WfFeatures.on('fleet');      // Fleet §29
       // Contract (15 Oct): CRM / Timekeeper from the same switches as the bottom bar (WfModules)
       await WfModules.refresh();
       final crm = WfModules.crmOn;
       final hd = await WfHelpDesk.enabled();          // v10.10 (D-109)
       final tkp = WfModules.timekeeperOn;
-      if (mounted) setState(() { _fPayslip = p; _fTeam = t; _fAnnouncements = a; _fTimesheet = ts; _fTasks = tk; _fFieldOps = fo; _fCrm = crm; _fHelpDesk = hd; _fTimekeeper = tkp; });
+      if (mounted) setState(() { _fPayslip = p; _fTeam = t; _fAnnouncements = a; _fTimesheet = ts; _fTasks = tk; _fFieldOps = fo; _fCrm = crm; _fHelpDesk = hd; _fTimekeeper = tkp; _fFleet = fl; });
     }();
     _ctrl = AnimationController(
       vsync:    this,
@@ -140,7 +142,7 @@ class _AppDrawerState extends State<AppDrawer>
   }
 
   // ── Nav sections ──────────────────────────────────────────────────────────
-  bool _fPayslip = false, _fTeam = false, _fAnnouncements = false, _fTimesheet = false, _fTasks = false, _fFieldOps = false, _fCrm = false, _fHelpDesk = false, _fTimekeeper = false;   // v9: Task notifications; v10.10: Timekeeper
+  bool _fPayslip = false, _fTeam = false, _fAnnouncements = false, _fTimesheet = false, _fTasks = false, _fFieldOps = false, _fCrm = false, _fHelpDesk = false, _fTimekeeper = false, _fFleet = false;   // v9: Task notifications; v10.10: Timekeeper
 
   List<_NavSection> get _sections => [
     _NavSection(header: 'MAIN', items: [
@@ -174,6 +176,13 @@ class _AppDrawerState extends State<AppDrawer>
           icon:  Icons.storefront_rounded,
           label: 'Field Operations',
           onTap: () => NavGuard.to(() => const FieldOpsHubScreen()),
+        ),
+      // Fleet §29: ONE entry for Fleet; vehicle check-out / check-in, fuel, defects, trips open inside it
+      if (_fFleet)
+        _NavItem(
+          icon:  Icons.local_shipping_rounded,
+          label: 'Fleet',
+          onTap: () => NavGuard.to(() => const FleetHubScreen()),
         ),
       // v10.8 (D-104): ONE entry for CRM; leads, pipeline, activities, visits and contacts open inside it
       if (_fCrm)
@@ -252,7 +261,7 @@ class _AppDrawerState extends State<AppDrawer>
   // Presentation-only grouping of the menu items (same items, same order inside a group).
   static const _groupOf = <String, String>{
     'Home': 'ME', 'Profile': 'ME', 'Attendance': 'ME', 'Salary Slip': 'ME',
-    'Field Operations': 'WORK', 'CRM': 'WORK', 'My Team': 'WORK', 'My Timesheet': 'WORK',
+    'Field Operations': 'WORK', 'Fleet': 'WORK', 'CRM': 'WORK', 'My Team': 'WORK', 'My Timesheet': 'WORK',
     'My Performance': 'WORK', 'Task Notifications': 'WORK',
     'News & Policies': 'COMPANY',
     'Change Password': 'ACCOUNT', 'Settings': 'ACCOUNT',
@@ -469,6 +478,7 @@ class _AppDrawerState extends State<AppDrawer>
     'Attendance': Icons.event_available_outlined,
     'Salary Slip': Icons.receipt_long_outlined,
     'Field Operations': Icons.storefront_outlined,
+    'Fleet': Icons.local_shipping_outlined,
     'CRM': Icons.handshake_outlined,
     'My Team': Icons.groups_outlined,
     'My Timesheet': Icons.schedule_outlined,

@@ -19,6 +19,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -135,6 +136,22 @@ class WfTimekeeper {
     return request ? '$apiBase/timekeeper/wagers/requests/${row['id']}/photo'
         : row['pending'] == true ? '$apiBase/timekeeper/wagers/requests/${row['id']}/photo'
         : '$apiBase/timekeeper/people/${row['id']}/photo';
+  }
+
+  // Contract (15 Oct): a person's (GET /timekeeper/people/:id/photo) or wager request's
+  // (GET /timekeeper/wagers/requests/:id/photo) face, loaded with the bearer token. Small memory
+  // cache kept 300 s (the wager photo's max-age). 404 / 409 PENDING_WAGER throw WfApiError.
+  static final Map<String, (Uint8List, DateTime)> _photoCache = {};
+  static Future<Uint8List> photoBytes(String url) async {
+    final hit = _photoCache[url];
+    if (hit != null && DateTime.now().isBefore(hit.$2)) return hit.$1;
+    final base = WfApi.base;
+    if (!url.startsWith(base)) throw const WfApiError(404, 'NOT_FOUND', 'Photo is not on this server.');
+    final (bytes, _) = await WfSelf.download(url.substring(base.length));
+    _photoCache.removeWhere((_, v) => DateTime.now().isAfter(v.$2));
+    if (_photoCache.length >= 80) _photoCache.remove(_photoCache.keys.first);
+    _photoCache[url] = (bytes, DateTime.now().add(const Duration(seconds: 300)));
+    return bytes;
   }
 
   /// Photo addresses that failed to load (404 …) — shown as the initial from then on.
@@ -449,6 +466,9 @@ class WfTimekeeper {
         'ALREADY_IN' => 'Already marked in',
         'NOT_IN' => 'Not marked in yet',
         'ON_LEAVE' => 'On leave today',
+        // Contract (15 Oct): about the crew member, never about you — the app keeps running
+        'PERSON_INACTIVE' || 'EMPLOYEE_INACTIVE' => message ?? 'This person is not active',
+        'PENDING_WAGER' => message ?? 'This person is still waiting for approval',
         _ => message ?? 'Not accepted',
       };
 

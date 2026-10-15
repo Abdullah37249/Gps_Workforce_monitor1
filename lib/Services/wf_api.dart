@@ -39,6 +39,7 @@ import 'package:uuid/uuid.dart';
 
 import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'fcm_service.dart';
+import 'wf_today.dart';
 import 'wf_auth.dart';
 import 'wf_evidence.dart';
 import 'wf_late_selfie.dart';
@@ -62,6 +63,9 @@ import 'wf_net_monitor.dart';
 import 'wf_health.dart';
 import 'wf_reliability.dart';
 import 'wf_event_chain.dart';
+import 'wf_integrity.dart';
+import 'wf_device_logs.dart';
+import 'wf_wipe.dart';
 
 class WfApi {
   /// v10.3 (D-101, §22.1): the server's apiUrl after sign-in (built-in address as fallback).
@@ -188,7 +192,10 @@ class WfApi {
         // v9.6 (D-96): a revoked phone or "Reset device" removes the remembered password at once
         if (code == 'DEVICE_REVOKED' || code == 'TOKEN_REVOKED' || code == 'APP_ACCESS_OFF') await WfSavedLogin.forget();
         if (code == 'APP_ACCESS_OFF') {   // v10.10 (§27): shown on the sign-in screen
-          await prefs.setString(kDeviceSignedOut, jsonEncode({'code': code, 'message': WfAuth.timekeeperMessage}));
+          // Contract (15 Oct): the server's own message when it sends one
+          var msg = WfAuth.timekeeperMessage;
+          try { msg = ((jsonDecode(r.body) as Map)['message'] ?? msg).toString(); } catch (_) {}
+          await prefs.setString(kDeviceSignedOut, jsonEncode({'code': code, 'message': msg}));
         }
         if (code == 'SIGNED_IN_ELSEWHERE' || code == 'DEVICE_REVOKED') {
           String msg = code == 'SIGNED_IN_ELSEWHERE'
@@ -708,7 +715,8 @@ class WfApi {
   }
 
   /// Event types that describe a state (sent on change only, §9.2).
-  static const Set<String> _stateTypes = {'DEV_OPTIONS', 'BATTERY_MODE', 'AUTO_TIME', 'TIMEZONE'};
+  // Contract (15 Oct): ROOT / EMULATOR / CLONE are states too (sent on change only)
+  static const Set<String> _stateTypes = {'DEV_OPTIONS', 'BATTERY_MODE', 'AUTO_TIME', 'TIMEZONE', 'ROOT', 'EMULATOR', 'CLONE'};
 
   /// The "last state sent" key: per type, and per kind for AUTO_TIME (time vs zone are two states).
   static String _stateKey(Map<String, dynamic> e) {
@@ -825,6 +833,16 @@ class WfApi {
         return [
           ev('DEV_OPTIONS', {'on': (b['developer_opions'] ?? b['developer_options'] ?? '').toString() == 'on'},
               when: at(['timestamp']))
+        ];
+
+      case 'ROOT':
+      case 'EMULATOR':
+      case 'CLONE':   // Contract (15 Oct): {detected, signals} — at_utc stays out of the state
+        return [
+          ev(type, {
+            'detected': b['detected'] == true,
+            'signals': [for (final x in (b['signals'] as List? ?? const [])) '$x'],
+          }, when: atUtcOf(b))
         ];
 
       case 'CRASH':
@@ -1194,8 +1212,13 @@ class WfApi {
       if (b64.isNotEmpty && fileId == null) 'selfieTaken': true,
       'batteryPct': await _battery(),
       'offline': offline,
-      'checks': await lastChecks(when),
+      // Contract (15 Oct): phone tests (root / emulator / clone / SDK) + the punch fix's mock / accuracy
+      'checks': {
+        ...await lastChecks(when),
+        ...WfIntegrity.checksBody(await WfIntegrity.read(), mock: fix?.mock, accuracyM: fix?.accuracy),
+      },
     };
+    unawaited(WfIntegrity.reportChanges());
     // §28: trusted time as `timeEvidence` (`evidence` is the signed punch text), kept from when the
     // clock-in was saved
     final te = await WfEvidence.recall('in|$id', madeJustNow: fresh);
@@ -1380,6 +1403,11 @@ class WfApi {
       'batteryPct': await _battery(),
       'offline': offline,
       'distanceKm': _d(p['total_distance']),
+      // Contract (15 Oct): checks as clock-in
+      'checks': {
+        ...await lastChecks(when),
+        ...WfIntegrity.checksBody(await WfIntegrity.read(), mock: fix?.mock, accuracyM: fix?.accuracy),
+      },
     };
     final te = await WfEvidence.recall('out|$id', madeJustNow: DateTime.now().difference(when).inMinutes.abs() <= 2);   // §28
     if (te != null) body['timeEvidence'] = te;
@@ -1548,8 +1576,11 @@ class WfApi {
     if (beat['serverTime'] != null) await prefs.setString(kLastServerTime, beat['serverTime'].toString());
 
     for (final c in (beat['commands'] as List? ?? const [])) {
-      await handleCommand((c is Map ? c['type'] : c)?.toString() ?? '');
+      await handleCommand((c is Map ? c['type'] : c)?.toString() ?? '', c is Map ? Map<String, dynamic>.from(c) : null);
     }
+    // Contract (15 Oct): SEND_LOGS requests that waited for the network; ROOT / EMULATOR / CLONE on change
+    unawaited(WfDeviceLogs.drain());
+    unawaited(WfIntegrity.reportChanges());
     // Events the native (Kotlin) services queued while the app was closed.
     unawaited(drainNativeOutbox());
     // Run 2 (F48): the server answers again — send any record still waiting (clock-out first)
@@ -1721,7 +1752,7 @@ class WfApi {
   }
 
   /// Heartbeat command or push data.type (§9.3, §13).
-  static Future<void> handleCommand(String type) async {
+  static Future<void> handleCommand(String type, [Map<String, dynamic>? cmd]) async {
     final prefs = await SharedPreferences.getInstance();
     switch (type.toUpperCase()) {
       case 'RELOAD_CONFIG':
@@ -1734,8 +1765,24 @@ class WfApi {
       case 'UPDATE_APP':
         await prefs.setBool('wf_update_prompt', true);
         break;
+      case 'WIPE':   // Contract (15 Oct): like SIGN_OUT, with the wipe (unsent records are kept and sent)
+        if (_wiping) break;
+        _wiping = true;
+        Timer(const Duration(milliseconds: 300), () async {
+          try {
+            await WfWipe.signOutAndWipe(message: 'Your administrator signed this phone out and removed your data from it.');
+          } finally {
+            _wiping = false;
+          }
+        });
+        break;
+      case 'SEND_LOGS':   // Contract (15 Oct)
+        await WfDeviceLogs.onCommand(cmd?['requestId']?.toString());
+        break;
     }
   }
+
+  static bool _wiping = false;
 
   /// Old servertime/get → {"server_time": "yyyy-MM-dd HH:mm:ss"} (local).
   static Future<http.Response> legacyServerTime(Uri _, {Map<String, String>? headers}) async {
@@ -1858,12 +1905,12 @@ class WfConfig {
           tz_data.initializeTimeZones();
           _tzReady = true;
         }
-        final n = tz.TZDateTime.now(tz.getLocation(zone));
+        // Contract (15 Oct): the SERVER's time (last heartbeat serverTime + elapsed), not the phone clock
+        final n = tz.TZDateTime.from((await WfToday.companyNow()).toUtc(), tz.getLocation(zone));
         return DateTime(n.year, n.month, n.day);
       }
     } catch (_) {}
-    final n = DateTime.now();
-    return DateTime(n.year, n.month, n.day);
+    return WfToday.companyToday();
   }
 
   static Future<Map<String, dynamic>?> cached() async {

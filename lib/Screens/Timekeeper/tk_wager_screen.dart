@@ -2,7 +2,7 @@
 // tk_wager_screen.dart — Add wager and My requests (v10.10, D-117, MOBILE_API §27.4)
 //   A new daily-wage worker: short form, ID in the country's format, camera photo (required),
 //   ID card photos (optional), pay basis daily | monthly + rate. Waits for HR approval; works offline.
-//   409 DUPLICATE_ID shows who already has that ID; 409 SEAT_LIMIT (was WAGER_LIMIT); field errors
+//   409 DUPLICATE_ID shows who already has that ID; 409 SEAT_LIMIT; field errors
 //   under the field. Leaving a filled form asks first and can keep a draft (v10.10, phone test).
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
@@ -195,7 +195,7 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
       if (e.code == 'DUPLICATE_ID') {
         final ex = e.data?['existing'] is Map ? e.data!['existing'] as Map : const {};
         setState(() => _errors['cnic'] = 'Already belongs to ${ex['name'] ?? 'someone'}${ex['code'] == null ? '' : ' (${ex['code']})'}${ex['status'] == null ? '' : ', ${ex['status']}'}');
-      } else if (e.code == 'SEAT_LIMIT' || e.code == 'WAGER_LIMIT') {
+      } else if (e.code == 'SEAT_LIMIT') {
         setState(() => _topError = e.message.isEmpty ? "No free employee seat in the company's package. Ask HR." : e.message);
       } else if (e.field != null) {
         setState(() => _errors[e.field!] = e.message);

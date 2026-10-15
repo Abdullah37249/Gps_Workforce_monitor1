@@ -6,6 +6,7 @@
 //   or one group photo when rules.groupPhoto). One result per mark; offline marks wait on the phone.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -487,24 +488,63 @@ ChipTone tkStateTone(String s) => switch (s) {
     };
 
 /// The person's photo (§27.2, loaded with the token) or the first letter of the name.
-class TkAvatar extends StatelessWidget {
+// Contract (15 Oct): bytes via WfTimekeeper.photoBytes (bearer, 300 s cache); 404 / 409
+// PENDING_WAGER → the initial (and not asked again this run); other errors → initial, tap retries.
+class TkAvatar extends StatefulWidget {
   final Map row;
-  final Map<String, String>? headers;
+  final Map<String, String>? headers;   // kept for callers; the photo is fetched with the token
   final bool request;
-  const TkAvatar({super.key, required this.row, required this.headers, this.request = false});
+  final double radius;
+  const TkAvatar({super.key, required this.row, required this.headers, this.request = false, this.radius = 22});
+  @override
+  State<TkAvatar> createState() => _TkAvatarState();
+}
+
+class _TkAvatarState extends State<TkAvatar> {
+  Future<Uint8List>? _f;
+  String? _url;
+
+  void _start() {
+    _url = WfTimekeeper.photoUrl(widget.row, request: widget.request);
+    _f = _url == null ? null : WfTimekeeper.photoBytes(_url!).catchError((Object e) {
+      if (e is WfApiError && (e.status == 404 || e.status == 409)) { WfTimekeeper.failedPhotos.add(_url!); }
+      throw e;
+    });
+  }
+
+  @override
+  void initState() { super.initState(); _start(); }
+
+  @override
+  void didUpdateWidget(TkAvatar old) {
+    super.didUpdateWidget(old);
+    if (WfTimekeeper.photoUrl(widget.row, request: widget.request) != _url) _start();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final name = '${row['full_name'] ?? row['fullName'] ?? ''}'.trim();
-    final letter = Text(name.isEmpty ? '?' : name[0].toUpperCase(), style: TextStyle(color: AppColors.tealLight, fontWeight: FontWeight.w800));
-    final url = headers == null ? null : WfTimekeeper.photoUrl(row, request: request);
+    final name = '${widget.row['full_name'] ?? widget.row['fullName'] ?? ''}'.trim();
+    final initials = name.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).take(2).map((w) => w[0].toUpperCase()).join();
+    final letter = Text(initials.isEmpty ? '?' : initials, style: TextStyle(color: AppColors.tealLight, fontWeight: FontWeight.w800));
+    final d = widget.radius * 2;
     return CircleAvatar(
-      radius: 22,
+      radius: widget.radius,
       backgroundColor: AppColors.tealSurface,
-      child: url == null ? letter : ClipOval(child: Image.network(url, headers: headers, width: 44, height: 44, fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) {
-            WfTimekeeper.failedPhotos.add(url);   // WF #13: not asked for again (no 404 loop)
-            return letter;
-          })),
+      child: _f == null ? letter : FutureBuilder<Uint8List>(
+        future: _f,
+        builder: (_, s) {
+          if (s.hasData) {
+            return ClipOval(child: Image.memory(s.data!, width: d, height: d, fit: BoxFit.cover, gaplessPlayback: true,
+                errorBuilder: (_, __, ___) => letter));
+          }
+          if (s.hasError) {
+            final e = s.error;
+            if (e is WfApiError && (e.status == 404 || e.status == 409)) return letter;
+            return GestureDetector(onTap: () => setState(_start), child: letter);
+          }
+          return letter;
+        },
+      ),
     );
   }
 }

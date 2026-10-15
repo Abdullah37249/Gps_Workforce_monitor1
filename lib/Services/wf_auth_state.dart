@@ -82,7 +82,8 @@ class WfAuthState {
     if (r.statusCode == 401 && (sessionEnded.contains(code) || code == 'APP_ACCESS_OFF')) {
       if (_signingOut || await WfAuth.token() == null) return;
       _signingOut = true;
-      final msg = code == 'APP_ACCESS_OFF' ? WfAuth.timekeeperMessage : _message(r, code == 'SIGNED_IN_ELSEWHERE'
+      // Contract (15 Oct): 401 APP_ACCESS_OFF {offAt} shows the server's own message (flush, then wipe)
+      final msg = code == 'APP_ACCESS_OFF' ? _message(r, WfAuth.timekeeperMessage) : _message(r, code == 'SIGNED_IN_ELSEWHERE'
           ? 'You signed in on another phone, so this phone was signed out.'
           : code == 'DEVICE_REVOKED'
               ? 'This phone is no longer authorized for your account. Please contact your administrator.'
