@@ -544,6 +544,9 @@ class LocationBulkTracker {
       await Geolocator.requestPermission();
     }
 
+    // Run 2 retest (F68): with location off each request opened Google's "turn on location"
+    // prompt (they stacked up during the 2-minute grace) — no request, no point this time
+    if (!await Geolocator.isLocationServiceEnabled()) throw const LocationServiceDisabledException();
     // Increased timeout to 12s to reduce missed ticks on slow devices
     return Geolocator.getCurrentPosition(
       desiredAccuracy: LocationAccuracy.high,

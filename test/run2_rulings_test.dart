@@ -88,6 +88,7 @@ void main() {
     test('mock wins over geofence; nothing failed → nothing sent', () {
       expect(clockInBlockedPick({'geofence': 'Outside', 'mock': 'Mock'})?.key, 'mock');
       expect(clockInBlockedPick({}), isNull);
+      expect(clockInBlockedPick({'geofence': 'Location is off', 'gpsfix': 'No GPS fix', 'locsvc': 'Off'})?.key, 'locsvc');
     });
     test('source is "user"', () {
       expect(WfApi.eventDefaults({'type': 'CLOCK_IN_BLOCKED'}, null)['source'], 'user');

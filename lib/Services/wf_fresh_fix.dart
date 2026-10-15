@@ -39,6 +39,11 @@ class WfFreshFix {
   static Future<Position?> get({Duration wait = maxWait, ValueNotifier<int>? secondsLeft}) async {
     final ready = recent();
     if (ready != null) return ready;
+    // Run 2 retest (F68): with location off every request opened Google's "turn on location"
+    // prompt — one clock-in attempt stacked 14 of them. Location off = no fix, nothing asked.
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return null;
+    } catch (_) {}
 
     final done = Completer<Position?>();
     void offer(Position p) {

@@ -66,6 +66,7 @@ class LocationViewModel extends GetxController {
         lat = f.lat;
         lng = f.lng;
       } else {
+        if (!await Geolocator.isLocationServiceEnabled()) return;   // run 2 retest (F68): no prompt
         final pos = await Geolocator.getCurrentPosition(
           locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 10)),
         );

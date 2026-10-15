@@ -1799,6 +1799,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             await prefs.reload();
             final isFrozen = prefs.getBool(KEY_IS_TIMER_FROZEN) ?? false;
             if (isFrozen) {
+              // Run 2 retest: an automatic clock-out can be dated earlier (location off → the
+              // moment it went off); the session's length in "Worked today" ends there too
+              final ci = _localClockInTime;
+              final end = DateTime.tryParse(prefs.getString('event_at_utc') ?? '')?.toLocal() ??
+                  DateTime.tryParse(prefs.getString('fastClockOutTime') ?? '');
+              if (ci != null && end != null && end.isAfter(ci)) await WfWorkedToday.record(prefs, ci, end);
               timer.cancel();
               return;
             }
@@ -2552,6 +2558,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         timeout: const Duration(seconds: 35),
         progress: gpsProgress,
         run: () async {
+          // Run 2 retest (F68): location off → fail at once (asking opened Google's prompt each time)
+          if (!await Geolocator.isLocationServiceEnabled()) {
+            return const CheckOutcome.fail('No GPS fix', 'Turn on Location first.');
+          }
           // v10.10 (audit S1): a fresh fix only (≤10 s old, up to 30 s, asked again every 3 s) —
           // never the phone's last-known position, which could be from somewhere else
           final left = ValueNotifier<int>(30);
@@ -2591,6 +2601,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             }
             return const CheckOutcome.warn('Mock location detected — your company will see this clock-in flagged');
           }
+          if (fix == null) return const CheckOutcome.warn('Not checked — no GPS fix');   // run 2 retest (F68)
           final r = await GpsFraudDetectionService.runChecks(accuracyMeters: _preflightAccuracy);
           if (r.fraudLevel == 'FAKE_GPS') {
             return CheckOutcome.fail('Fake GPS', r.reason.isEmpty ? 'Disable fake-GPS apps and re-check.' : r.reason);
@@ -2614,6 +2625,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           final name = prefs.getString('selected_location_name') ?? '';
           if (lat == null || lng == null || radius == null || name.isEmpty) {
             return const CheckOutcome.fail('No work site selected', 'Select your work site first.');
+          }
+          // Run 2 retest (F68): no position can be taken with location off — say so, ask nothing
+          if (!await Geolocator.isLocationServiceEnabled()) {
+            return const CheckOutcome.fail('Location is off', 'Turn on Location, then re-check.');
           }
           final ok = await _isWithinGeofence(
             allowedLat: lat, allowedLng: lng, radiusMeters: radius,

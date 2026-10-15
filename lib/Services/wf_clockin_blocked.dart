@@ -25,7 +25,7 @@ String clockInBlockedReason(String checkId) => switch (checkId) {
     };
 
 /// Pure: the order the reasons are picked in when several steps failed (the one that matters most).
-const List<String> _priority = ['mock', 'geofence', 'locsvc', 'locperm', 'precise', 'gpsfix', 'autotime'];
+const List<String> _priority = ['mock', 'locsvc', 'locperm', 'precise', 'gpsfix', 'geofence', 'autotime'];   // a geofence fail without GPS is only a symptom
 
 /// Pure: the failed step to report, from the steps that failed ({id: message}).
 MapEntry<String, String>? clockInBlockedPick(Map<String, String> failed) {
