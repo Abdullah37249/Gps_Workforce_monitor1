@@ -117,9 +117,11 @@ class WfToday {
   static ({int seconds, int sessions}) workedFromDay(Map<dynamic, dynamic> day, DateTime fetchedAt, DateTime now) {
     final sessions = (day['clockSessions'] as List?)?.whereType<Map>().toList() ?? const <Map>[];
     int? n(dynamic v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+    // Pixel retest (15 Oct): the day-level workedMinutes read 1 while the sessions held ~7 h — the
+    // sessions are the source (an open session's workedMinutes runs to the time of the reply)
     final total = day['totals'] is Map ? day['totals'] as Map : day;
-    var minutes = n(total['workedMinutes']) ??
-        sessions.fold<int>(0, (a, s) => a + (n(s['workedMinutes']) ?? 0));
+    final fromSessions = sessions.fold<int>(0, (a, s) => a + (n(s['workedMinutes']) ?? 0));
+    var minutes = sessions.isNotEmpty ? fromSessions : (n(total['workedMinutes']) ?? 0);
     var sec = minutes * 60;
     if (sessions.any((s) => s['open'] == true)) {
       final gone = now.difference(fetchedAt).inSeconds;
@@ -147,13 +149,26 @@ class WfToday {
         if (at != null) when = hm(at.toLocal());
       }
       if (when == null) continue;
-      final label = (out['reasonLabel']?.toString().trim().isNotEmpty ?? false)
-          ? out['reasonLabel'].toString().trim()
-          : reason.replaceAll('_', ' ');
+      // short words — the server's reasonLabel is a whole sentence ("Clocked out automatically at …")
+      final label = autoOutReasonWords(reason);
       return 'Clocked out automatically at $when ($label)';
     }
     return null;
   }
+
+  /// Pure: the reason code in a few words for the home line.
+  static String autoOutReasonWords(String reason) => switch (reason) {
+        'shift_end' => 'shift end',
+        'overtime_end' => 'overtime ended',
+        'location_off' => 'location turned off',
+        'permission_revoked' => 'location permission removed',
+        'auto_time_off' => 'automatic time turned off',
+        'midnight' => 'end of day',
+        'stale_session' => 'session left open',
+        'admin' || 'admin_signout' => 'by an administrator',
+        'app_data_cleared' => 'app data cleared',
+        _ => reason.replaceAll('_', ' '),
+      };
 
   /// Contract (15 Oct): the /attendance/status reply as a list of per-ref maps (list, {items}, or
   /// a map keyed by clientRef).
