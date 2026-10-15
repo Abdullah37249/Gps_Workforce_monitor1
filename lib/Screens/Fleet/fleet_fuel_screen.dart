@@ -48,6 +48,8 @@ class _FleetFuelScreenState extends State<FleetFuelScreen> {
     super.dispose();
   }
 
+  // Contract (15 Oct): home.vehicle → vehicle_id (its `id` is the driver-period row, never send it);
+  // a pool vehicle has no vehicle_id and its `id` IS the vehicle id
   String? _vehicleId(Map? v) => v == null ? null : '${v['vehicle_id'] ?? v['id']}';
 
   Future<Map?> _sheet(String title, List<Map> rows, String Function(Map) label) => showModalBottomSheet<Map>(
