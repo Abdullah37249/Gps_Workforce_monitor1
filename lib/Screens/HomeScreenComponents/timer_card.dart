@@ -500,7 +500,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   }
 
   Future<void> _checkAndProcessCriticalEvent() async {
-    unawaited(_silenceShiftEndAlarm());
+    // Field test (F78): only an employee who OPENED the app silences the alarm
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) unawaited(_silenceShiftEndAlarm());
     // v10.6 (audit 4): one clock-out at a time — the automatic clock-out and the native
     // service's critical event never both write one
     if (_criticalEventProcessing || _autoClockOutInProgress) return;
@@ -585,9 +586,14 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // notification stays in the tray even after the event is fully processed,
       // causing a confusing UX where the trigger appears stuck at 1 while the
       // notification is visible.
-      try {
-        await flutterLocalNotificationsPlugin.cancel(9999);
-      } catch (_) {}
+      // Field test (F78): only when the employee has the app OPEN. Processed in the background
+      // (screen off, app alive), this cancelled the insistent shift-end alarm 2 s after it rang;
+      // the alarm stops when the app is opened (_silenceShiftEndAlarm on resume) or tapped.
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        try {
+          await flutterLocalNotificationsPlugin.cancel(9999);
+        } catch (_) {}
+      }
     } finally {
       _criticalEventProcessing = false;
     }
