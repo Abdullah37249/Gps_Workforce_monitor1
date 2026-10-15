@@ -120,4 +120,11 @@ void main() {
       expect(WfWorkedToday.autoOutWhy('System Clockout - Location Off'), 'location turned off');
     });
   });
+
+  test('F79: heartbeat configVersion never missing when a version is known', () {
+    expect(WfApi.heartbeatConfigVersion('abc', '"zzz"'), 'abc');
+    expect(WfApi.heartbeatConfigVersion(null, '"e1e312c76627525f"'), 'e1e312c76627525f');
+    expect(WfApi.heartbeatConfigVersion('', 'W/"x1"'), 'x1');
+    expect(WfApi.heartbeatConfigVersion(null, null), isNull);
+  });
 }

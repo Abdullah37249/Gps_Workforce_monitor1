@@ -955,6 +955,8 @@ class WfApi {
             'endedAt': b['endedAt'],
           }, when: DateTime.tryParse('${b['endedAt'] ?? ''}'))
         ];
+      case 'NOTIFICATION_SHOWN': // field test (F81): the same data the native logger sends
+        return [ev('NOTIFICATION_SHOWN', {'title': '${b['title'] ?? ''}'}, when: atUtcOf(b))];
       case 'CLOCK_IN_BLOCKED': // run 2 (F15, §9.7): a clock-in the app itself stopped (record only)
         return [
           ev('CLOCK_IN_BLOCKED', {
@@ -1490,6 +1492,15 @@ class WfApi {
     _stateClaims.clear();   // run 1: the first state after the next sign-in is sent again
   }
 
+  /// Pure (F79): the configVersion the heartbeat sends — the stored /config's, else the saved
+  /// ETag without its quotes; null only when neither exists.
+  static String? heartbeatConfigVersion(dynamic fromConfig, String? etag) {
+    final v = fromConfig?.toString().trim();
+    if (v != null && v.isNotEmpty) return v;
+    final e = etag?.replaceAll('"', '').replaceFirst(RegExp(r'^W/'), '').trim();
+    return e == null || e.isEmpty ? null : e;
+  }
+
   /// POST /heartbeat, at most once a minute (callers poll more often).
   /// Acts on commands: RELOAD_CONFIG, SIGN_OUT, UPDATE_APP.
   static Future<Map<String, dynamic>?> heartbeat({bool force = false, double? lat, double? lng}) async {
@@ -1502,6 +1513,8 @@ class WfApi {
 
     final clockedIn = prefs.getBool('isClockedIn') ?? false;
     final cfg = await WfConfig.cached();
+    final cfgVersion = heartbeatConfigVersion(cfg?['configVersion'], prefs.getString(WfConfig.kEtag));
+    debugPrint('💓 [HEARTBEAT] configVersion=$cfgVersion');
     final loc = (lat != null && lng != null) ? {'lat': lat, 'lng': lng, 'accuracyM': null} : null;
     final r = await post('/heartbeat', {
       'at': utcIso(DateTime.now()),
@@ -1513,7 +1526,9 @@ class WfApi {
       'charging': null,
       // v10.12 (P1 send): the current network state (§9.5) only with reliabilityV1 on
       'network': WfPolicy.reliabilityV1 ? WfNetMonitor.heartbeatNetwork() : null,
-      'configVersion': cfg?['configVersion'],
+      // F79: never null — right after an app start the stored /config may not be read yet; the
+      // saved ETag is the same version (Work-Force: plain string equality, without the quotes)
+      'configVersion': cfgVersion,
       // v9.4 (D-94): real counts of records on this phone not yet accepted by the server
       'pending': await WfOutbox.pendingCounts(),
     });
@@ -1815,6 +1830,7 @@ class WfApi {
 class WfConfig {
   static const String _kConfig = 'wf_config';
   static const String _kEtag = 'wf_config_etag';
+  static const String kEtag = _kEtag;   // F79: read by the heartbeat
   static const String _kFetchedAt = 'wf_config_fetched_at';
 
   /// Whether the company's selfie policy asks for a selfie at clock-in / clock-out

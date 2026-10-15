@@ -469,6 +469,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       notificationDetails,
       payload: payload,
     );
+    // Field test (F81): reported like the native alarm (NotificationApiLogger → NOTIFICATION_SHOWN)
+    unawaited(WfApi.eventPostQueued('NOTIFICATION_SHOWN', {'title': title}));
 
     debugPrint(
         '⏰ [SHIFT END ALARM] Sent with device alarm sound + 60s vibration: $title');
