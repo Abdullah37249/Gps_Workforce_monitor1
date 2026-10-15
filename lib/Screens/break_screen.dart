@@ -1279,8 +1279,12 @@ class _ActiveShortBreakView extends StatelessWidget {
                     ),
                     const SizedBox(width: 14),
                     Expanded(
+                      // Run 2 retest (F70): once time is up this line says so ("please end your
+                      // break …") instead of a second banner that pushed End below the screen
                       child: Text(
-                        'Your short break is active. Return within the allotted time.',
+                        vm.statusMessage.value.isNotEmpty
+                            ? vm.statusMessage.value
+                            : 'Your short break is active. Return within the allotted time.',
                         style: TextStyle(
                           color: AppColors.textSecondary,
                           fontSize: 13,
@@ -1292,12 +1296,6 @@ class _ActiveShortBreakView extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 32),
-
-              // ── Status message ──────────────────────────────────────────
-              if (vm.statusMessage.value.isNotEmpty) ...[
-                _StatusBanner(message: vm.statusMessage.value),
-                const SizedBox(height: 20),
-              ],
 
               // ── End Break button ────────────────────────────────────────
               SizedBox(

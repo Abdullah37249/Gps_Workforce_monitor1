@@ -104,6 +104,8 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
     // Run 2 (F22): the running task's time so far (the server writes it when the clock stops)
     final live = s == null ? null : runningTimesheetEntry(running: s['running'], dayEntries: entries, day: _day, now: DateTime.now());
     final liveMin = (live?['minutes'] as int?) ?? 0;
+    final liveToday = s == null ? 0 : (runningTimesheetEntry(running: s['running'], dayEntries: WfTasks.rows(s, 'entries').where((e) => e['work_date'] == WfTasks.day(DateTime.now())).toList(),
+        day: _d(DateTime.now()), now: DateTime.now())?['minutes'] as int? ?? 0);
     if (live != null) entries.insert(0, live);
     final week = days.fold<int>(0, (n, x) => n + (int.tryParse('${x['minutes'] ?? 0}') ?? 0)) + liveMin;
     final submitted = d?['status'] == 'submitted';
@@ -155,7 +157,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
                             IconButton(icon: const Icon(Icons.chevron_right_rounded), onPressed: () => _week(1)),
                           ]),
                           Row(children: [
-                            for (var i = 0; i < 7; i++) Expanded(child: _dayChip(_weekStart.add(Duration(days: i)), days)),
+                            for (var i = 0; i < 7; i++) Expanded(child: _dayChip(_weekStart.add(Duration(days: i)), days, liveMin: liveToday)),
                           ]),
                         ]),
                       ),
@@ -182,7 +184,8 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
     );
   }
 
-  Widget _dayChip(DateTime day, List<Map<String, dynamic>> days) {
+  /// [liveMin] run 2 retest (F72): the running task's minutes, added to today's chip.
+  Widget _dayChip(DateTime day, List<Map<String, dynamic>> days, {int liveMin = 0}) {
     final key = WfTasks.day(day);
     final x = days.where((d) => d['work_date'] == key).firstOrNull;
     final sel = key == _dayKey;
@@ -197,7 +200,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
         child: Column(children: [
           Text(DateFormat('E').format(day), style: AppUi.caption.copyWith(fontSize: 11, color: sel ? Colors.white70 : null)),
           Text('${day.day}', style: TextStyle(fontWeight: FontWeight.w800, color: sel ? Colors.white : future ? AppColors.textMuted : AppColors.textPrimary)),
-          Text(x == null ? '' : hm(x['minutes']), style: TextStyle(fontSize: 10.5, color: sel ? Colors.white70 : AppColors.textSecondary)),
+          Text(x == null && (key != WfTasks.day(DateTime.now()) || liveMin == 0) ? '' : hm((int.tryParse('${x?['minutes'] ?? 0}') ?? 0) + (key == WfTasks.day(DateTime.now()) ? liveMin : 0)), style: TextStyle(fontSize: 10.5, color: sel ? Colors.white70 : AppColors.textSecondary)),
           Icon(
             x?['status'] == 'submitted' ? Icons.check_circle_rounded : x?['status'] == 'returned' ? Icons.undo_rounded : Icons.circle_outlined,
             size: 12,
