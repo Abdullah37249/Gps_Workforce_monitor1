@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_api.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_breaks.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_event_chain.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_clockin_blocked.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_loc_off_grace.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_short_break_reminders.dart';
@@ -92,6 +93,17 @@ void main() {
     });
     test('source is "user"', () {
       expect(WfApi.eventDefaults({'type': 'CLOCK_IN_BLOCKED'}, null)['source'], 'user');
+    });
+  });
+
+  group('chain lease (retest fork at seq 88)', () {
+    test('free when nobody holds it, it is ours, or it ran out', () {
+      expect(WfEventChain.leaseFree(null, null, 'a', 1000), isTrue);
+      expect(WfEventChain.leaseFree('a', 5000, 'a', 1000), isTrue);
+      expect(WfEventChain.leaseFree('b', 900, 'a', 1000), isTrue);
+    });
+    test('held by the other isolate → wait', () {
+      expect(WfEventChain.leaseFree('b', 5000, 'a', 1000), isFalse);
     });
   });
 }
