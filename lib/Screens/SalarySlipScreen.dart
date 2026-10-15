@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:open_file/open_file.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../ui/app_toast.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
@@ -127,7 +128,15 @@ class _SalarySlipDetailScreenState extends State<SalarySlipDetailScreen> {
       final dir = await getTemporaryDirectory();
       final f = File('${dir.path}/payslip-${widget.month}.pdf');
       await f.writeAsBytes(bytes);
-      await OpenFile.open(f.path);
+      // Audit (15 Oct): say so when the phone has no app that opens PDFs
+      final res = await OpenFile.open(f.path);
+      if (res.type != ResultType.done && mounted) {
+        AppToast.show(
+            res.type == ResultType.noAppToOpen
+                ? 'No app on this phone can open PDF files. Install a PDF viewer and try again.'
+                : 'Could not open the payslip: ${res.message}',
+            tone: ToastTone.error);
+      }
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {

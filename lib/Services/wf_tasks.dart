@@ -89,12 +89,15 @@ class WfTasks {
   /// reachable) the saved copy is shown with '_cached': true instead of "Could not load".
   /// Searches are not kept.
   static Future<Map<String, dynamic>> _get(String path) async {
-    final keep = !path.startsWith('/tasks/search');
+    // Audit (15 Oct): older chat pages (?before=…) are not kept — only the first page — so prefs stay small.
+    final keep = !path.startsWith('/tasks/search') && !(path.startsWith('/chats/') && path.contains('before='));
     final key = 'wf_tasks_cache_$path';
+    await _dropPagedCacheOnce();
     try {
       final j = _json(await WfApi.get(path));
       if (keep) {
-        try { await (await SharedPreferences.getInstance()).setString(key, jsonEncode(j)); } catch (_) {}
+        // Audit (15 Oct): the saved time goes with the copy so screens can say "last updated …".
+        try { await (await SharedPreferences.getInstance()).setString(key, jsonEncode({...j, '_savedAt': DateTime.now().toIso8601String()})); } catch (_) {}
       }
       return j;
     } on SocketException {
@@ -104,6 +107,21 @@ class WfTasks {
     } on http.ClientException {
       return await _saved(key) ?? (throw const SocketException('offline'));
     }
+  }
+
+  static bool _pagedCleaned = false;
+  // Audit (15 Oct): one-time clean-up of chat-page copies saved by older builds.
+  static Future<void> _dropPagedCacheOnce() async {
+    if (_pagedCleaned) return;
+    _pagedCleaned = true;
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (p.getBool('wf_tasks_cache_paged_cleaned') == true) return;
+      for (final k in p.getKeys().where((k) => k.startsWith('wf_tasks_cache_/chats/') && k.contains('before=')).toList()) {
+        await p.remove(k);
+      }
+      await p.setBool('wf_tasks_cache_paged_cleaned', true);
+    } catch (_) {}
   }
 
   static Future<Map<String, dynamic>?> _saved(String key) async {
@@ -259,6 +277,8 @@ class WfTasks {
 
   /// [{event, enabled}]
   static Future<List<Map<String, dynamic>>> notificationSettings() async => rows(await _get('/tasks/notifications/settings'));
+  // Audit (15 Oct): the whole answer (keeps '_cached' / '_savedAt' for the offline note).
+  static Future<Map<String, dynamic>> notificationSettingsPage() => _get('/tasks/notifications/settings');
   static Future<List<Map<String, dynamic>>> saveNotificationSettings(List<Map<String, dynamic>> prefs) async =>
       rows(await _put('/tasks/notifications/settings', {'prefs': prefs}));
 
@@ -335,6 +355,8 @@ String hm(dynamic minutes) {
 /// The phone adds the open session (from its clock-in, clipped to [day] and [now]).
 /// Never adds the two up: the larger wins, so a server that later counts the open
 /// session too is not doubled. null = nothing to show ("–").
+// Audit (15 Oct): no longer used by My timesheet (the server now counts today's open session);
+// kept because tests use it.
 int? liveClockedMinutes({required dynamic serverMinutes, required DateTime day, DateTime? clockIn,
     required bool clockedIn, required DateTime now}) {
   final server = serverMinutes == null ? null : int.tryParse('$serverMinutes');

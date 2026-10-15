@@ -150,7 +150,8 @@ class WfCrm {
   /// A call / meeting / … logged (done: true) or planned (plannedAt). Planned ones get a reminder.
   static Future<FoResult> logActivity(Map<String, dynamic> body) async {
     final r = await WfFieldOps.submitQueued('crm_activity', '/crm/activities', withRecordedAt(body, DateTime.now()), const [], label: '${kCrmActivityTypes[body['type']] ?? 'Activity'} "${body['subject']}"');
-    final id = r.answer?['id']?.toString();
+    // Audit (15 Oct): queued offline → no server id yet; the reminder uses the clientRef as its local id
+    final id = r.answer?['id']?.toString() ?? (r.queued ? body['clientRef']?.toString() : null);
     if (id != null && body['done'] != true) await scheduleReminder(id, body);
     return r;
   }
@@ -163,7 +164,13 @@ class WfCrm {
         withRecordedAt({'clientRef': WfApi.newRef(), ...body}, DateTime.now()), const [],
         label: 'Completing an activity');
     final next = r.answer?['next'];
-    if (next is Map && next['id'] != null && body['next'] is Map) await scheduleReminder('${next['id']}', Map<String, dynamic>.from(body['next'] as Map));
+    if (next is Map && next['id'] != null && body['next'] is Map) {
+      await scheduleReminder('${next['id']}', Map<String, dynamic>.from(body['next'] as Map));
+    } else if (r.queued && body['next'] is Map) {
+      // Audit (15 Oct): queued offline → the next step's reminder uses a local id (its clientRef, else a new one)
+      final n = Map<String, dynamic>.from(body['next'] as Map);
+      await scheduleReminder('${n['clientRef'] ?? WfApi.newRef()}', n);
+    }
     return r;
   }
 
@@ -408,8 +415,9 @@ class WfCrm {
 class CrmParts {
   final bool products, quotations, commissions, targets, affiliates;
   const CrmParts({this.products = false, this.quotations = false, this.commissions = false, this.targets = false, this.affiliates = false});
+  /// Any CRM 2 part on (used by tests and the hub).
+  bool get any => products || quotations || commissions || targets || affiliates;
   factory CrmParts.of(Map<String, dynamic> f) => CrmParts(
         products: f['crmProducts'] == true, quotations: f['crmQuotations'] == true, commissions: f['crmCommissions'] == true,
         targets: f['crmTargets'] == true, affiliates: f['crmAffiliates'] == true);
-  bool get any => products || quotations || commissions || targets || affiliates;
 }

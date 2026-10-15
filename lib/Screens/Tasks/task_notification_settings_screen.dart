@@ -7,6 +7,7 @@ import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
+import 'task_widgets.dart';
 
 const _labels = <String, (String, String)>{
   'assigned': ('A task is given to me', 'When someone assigns you a task'),
@@ -36,6 +37,7 @@ class _TaskNotificationSettingsScreenState extends State<TaskNotificationSetting
   List<Map<String, dynamic>>? _prefs;
   Object? _error;
   bool _saving = false;
+  Map<String, dynamic>? _raw;
 
   @override
   void initState() {
@@ -45,8 +47,8 @@ class _TaskNotificationSettingsScreenState extends State<TaskNotificationSetting
 
   Future<void> _load() async {
     try {
-      final p = await WfTasks.notificationSettings();
-      if (mounted) setState(() { _prefs = p; _error = null; });
+      final raw = await WfTasks.notificationSettingsPage();
+      if (mounted) setState(() { _raw = raw; _prefs = WfTasks.rows(raw); _error = null; });
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -59,7 +61,7 @@ class _TaskNotificationSettingsScreenState extends State<TaskNotificationSetting
     setState(() => p['enabled'] = on);
     try {
       final saved = await WfTasks.saveNotificationSettings([{'event': p['event'], 'enabled': on}]);
-      if (saved.isNotEmpty && mounted) setState(() => _prefs = saved);
+      if (saved.isNotEmpty && mounted) setState(() { _prefs = saved; _raw = null; });
     } catch (e) {
       if (mounted) {
         setState(() => p['enabled'] = before);
@@ -81,6 +83,7 @@ class _TaskNotificationSettingsScreenState extends State<TaskNotificationSetting
           : prefs == null
               ? const [AppLoadingList(count: 4)]
               : [
+                  OfflineCopyNote(_raw),
                   if (_saving) LinearProgressIndicator(color: AppColors.tealLight),
                   AppCard(
                     padding: EdgeInsets.zero,
@@ -90,7 +93,8 @@ class _TaskNotificationSettingsScreenState extends State<TaskNotificationSetting
                         SwitchListTile(
                           activeThumbColor: Colors.white, activeTrackColor: AppColors.tealLight,
                           value: prefs[i]['enabled'] == true,
-                          onChanged: (v) => _set(prefs[i], v),
+                          // Audit (15 Oct): offline copy → switches are read-only.
+                          onChanged: OfflineCopyNote.isOffline(_raw) ? null : (v) => _set(prefs[i], v),
                           title: Text(_labels['${prefs[i]['event']}']?.$1 ?? '${prefs[i]['event']}'.replaceAll('_', ' ')),
                           subtitle: _labels['${prefs[i]['event']}'] == null ? null : Text(_labels['${prefs[i]['event']}']!.$2, style: AppUi.caption),
                         ),

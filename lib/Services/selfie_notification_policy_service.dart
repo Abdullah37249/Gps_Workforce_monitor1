@@ -1,5 +1,6 @@
 
 
+import '../ui/notification_tap.dart';
 import 'wf_api.dart';
 import 'wf_policy.dart';
 import 'wf_vault.dart';
@@ -283,8 +284,10 @@ class SelfieNotificationPolicyService extends GetxService {
 
     await _notifPlugin.initialize(
       initSettings,
-      onDidReceiveNotificationResponse: (res) =>
-          debugPrint('📲 [$_TAG] Notification tapped: ${res.payload}'),
+      onDidReceiveNotificationResponse: (res) {
+        debugPrint('📲 [$_TAG] Notification tapped: ${res.payload}');
+        openFromNotificationPayload(res.payload);   // audit (15 Oct)
+      },
     );
 
     // Create dedicated notification channel

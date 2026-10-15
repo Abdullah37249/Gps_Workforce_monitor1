@@ -1,7 +1,10 @@
+import 'dart:async';
+
 
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'camera_screen.dart';
 import 'location_screen.dart';
 import 'notification_screen.dart';
@@ -64,5 +67,21 @@ class _PermissionsFlowState extends State<PermissionsFlow> {
         ],
       ),
     );
+  }
+}
+
+/// Audit (15 Oct): a permanently denied permission can only be given in Settings — open them and,
+/// when the employee comes back to the app, check again (true = given).
+Future<bool> openSettingsAndRecheck(Permission permission) async {
+  final back = Completer<void>();
+  final listener = AppLifecycleListener(onResume: () {
+    if (!back.isCompleted) back.complete();
+  });
+  try {
+    if (!await openAppSettings()) return false;
+    await back.future.timeout(const Duration(minutes: 10), onTimeout: () {});
+    return await permission.status.isGranted;
+  } finally {
+    listener.dispose();
   }
 }

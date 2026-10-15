@@ -33,6 +33,7 @@ import '../../Services/wf_shift_clock.dart';
 import '../../Services/wf_loc_off_grace.dart';
 import '../../Services/wf_worked_today.dart';
 import '../../Services/wf_clockin_blocked.dart';
+import '../../ui/notification_tap.dart';
 import '../../ViewModels/short_break_viewmodel.dart';
 import '../../Services/wf_sync_scheduler.dart';
 import '../../Services/wf_policy.dart';
@@ -346,6 +347,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       initSettings,
       onDidReceiveNotificationResponse: (NotificationResponse response) async {
         debugPrint('Notification tapped: ${response.payload}');
+        await openFromNotificationPayload(response.payload);   // audit (15 Oct)
       },
     );
 

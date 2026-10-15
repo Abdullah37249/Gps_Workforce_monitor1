@@ -64,7 +64,9 @@ class _CrmHubScreenState extends State<CrmHubScreen> {
       final h = await WfCrm.home();
       if (mounted) setState(() { _home = h; _error = null; _openVisit = open; if (refused.isNotEmpty) _refused = refused; });
     } catch (e) {
-      final cached = await WfCrm.cachedHome();
+      // Audit (15 Oct): a 403 is shown as "Not enabled"; other errors show the last copy marked as such
+      final cached = WfCrm.notEntitled(e) ? null : await WfCrm.cachedHome();
+      if (cached != null) cached['offline'] = true;
       if (mounted) setState(() { _home = cached; _error = cached == null ? e : null; _openVisit = open; if (refused.isNotEmpty) _refused = refused; });
     }
   }
@@ -110,7 +112,7 @@ class _CrmHubScreenState extends State<CrmHubScreen> {
           ]),
           if (h['offline'] == true)
             const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning,
-                message: 'You are offline. Leads, contacts, activities and visits you save now are kept on this phone and sent when you are online.'),
+                message: 'Offline copy — numbers may be out of date. Leads, contacts, activities and visits you save now are kept on this phone and sent when you are online.'),
           ValueListenableBuilder<int>(
             valueListenable: WfFieldOps.queued,
             builder: (_, n, __) => n == 0

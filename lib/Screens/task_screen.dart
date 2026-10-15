@@ -83,6 +83,7 @@ class _TaskScreenState extends State<TaskScreen> {
   bool _loading = true;
   Object? _error;
   Map<String, dynamic>? _summary;
+  bool _summaryFailed = false;   // Audit (15 Oct): said under the tiles, not a silent "–"
   List<Map<String, dynamic>> _rows = [];
   /// The Current list's rows with the same filters, for the Open / Overdue / Due today tiles.
   List<Map<String, dynamic>>? _boardRows;
@@ -120,12 +121,15 @@ class _TaskScreenState extends State<TaskScreen> {
         if (_tab != 0) list('board', null),
       ]);
       if (!mounted || seq != _loadSeq) return;
+      // Audit (15 Oct): /tasks has no assignee/person parameter, so this stays a phone filter of the
+      // loaded rows — the list says so ("Showing loaded tasks only").
       // v9: a person from Search — the rows the employee may see, kept to that person's tasks
       List<Map<String, dynamic>> keep(List<Map<String, dynamic>> rows) => widget.assigneeId == null
           ? rows
           : rows.where((t) => (t['assignees'] as List? ?? const []).any((a) => '${(a as Map)['id']}' == widget.assigneeId)).toList();
       setState(() {
         _summary = results[0] as Map<String, dynamic>?;
+        _summaryFailed = _summary == null;
         _rows = keep(results[1] as List<Map<String, dynamic>>);
         _boardRows = _tab == 0 ? _rows : keep(results[2] as List<Map<String, dynamic>>);
         _loading = false;
@@ -285,6 +289,11 @@ class _TaskScreenState extends State<TaskScreen> {
                   ]),
                 ),
               ]),
+              // Audit (15 Oct): offline copy (the summary is read with the list) / summary failure
+              OfflineCopyNote(_summary),
+              if (_summaryFailed && _error == null) loadFailedNote('"Done this week"'),
+              if (widget.assigneeId != null)
+                Text('Showing loaded tasks only', style: AppUi.caption),
               AppFilterChips(labels: _tabs, index: _tab, onChanged: (i) {
                 setState(() {
                   _tab = i;

@@ -475,7 +475,22 @@ class _CrmOutcomeSheetState extends State<CrmOutcomeSheet> {
 
 /// Complete / cancel a planned activity from any list.
 Future<void> crmActivityActions(BuildContext context, Map a, {String? name, VoidCallback? onChanged}) async {
-  if (a['status'] != 'planned') return;
+  if (a['status'] != 'planned') {
+    // Audit (15 Oct): a tap on a non-planned row did nothing — a visit in progress opens for check-out,
+    // others say what they are
+    final st = WfCrm.effectiveState(a, DateTime.now());
+    if (a['type'] == 'visit' && (st == 'in_progress' || (a['check_in_at'] != null && a['check_out_at'] == null && st != 'done' && st != 'cancelled'))) {
+      await Get.to(() => CrmVisitScreen(activity: a), preventDuplicates: false);
+      onChanged?.call();
+      return;
+    }
+    if (!context.mounted) return;
+    final when = a['done_at'] ?? a['planned_at'];
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        '${kCrmActivityTypes[a['type']] ?? 'Activity'} · ${WfCrm.stateLabel(st)}${when == null ? '' : ' · ${foWhen(when)}'}'
+        '${(a['outcome'] ?? '').toString().isEmpty ? '' : '\n${a['outcome']}'}')));
+    return;
+  }
   final pick = await showModalBottomSheet<String>(context: context, builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
     if (a['type'] == 'visit')
       ListTile(leading: Icon(Icons.add_location_alt_rounded, color: AppColors.tealLight), title: const Text('Check in now (GPS + photo)'),
@@ -562,17 +577,25 @@ Future<String?> crmPick(BuildContext context, String title, List<Map> items, Str
 /// A labelled value that opens a picker (same look as the Field Operations forms).
 class CrmPickField extends StatelessWidget {
   final String label, value;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;   // Audit (15 Oct): null = fixed value, shown read-only
   const CrmPickField({super.key, required this.label, required this.value, required this.onTap});
   @override
   Widget build(BuildContext context) => InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppUi.rInput),
         child: InputDecorator(
-          decoration: fieldDecoration(label, suffix: const Icon(Icons.expand_more_rounded)),
+          decoration: fieldDecoration(label, suffix: onTap == null ? const Icon(Icons.lock_outline_rounded, size: 18) : const Icon(Icons.expand_more_rounded)),
           child: Text(value.isEmpty ? 'Choose' : value, style: value.isEmpty ? AppUi.caption : AppUi.body),
         ),
       );
+}
+
+/// Audit (15 Oct): stages / reasons / pipelines come from /crm/home — the kept copy, else one fetch
+/// (null when neither is available: the screen says so).
+Future<Map<String, dynamic>?> crmHomeOrFetch() async {
+  final h = await WfCrm.cachedHome();
+  if (h != null) return h;
+  try { return await WfCrm.home(); } catch (_) { return null; }
 }
 
 /// Money in the company currency (its decimals).

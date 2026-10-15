@@ -14,6 +14,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
+import 'task_widgets.dart';
 
 class TimesheetScreen extends StatefulWidget {
   const TimesheetScreen({super.key});
@@ -30,7 +31,6 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
   bool _busy = false;
   // v10.11 (run 1 TK1/TK6): the phone's own attendance state (the server counts closed sessions only)
   bool _clockedIn = false;
-  DateTime? _clockIn;
 
   static DateTime _d(DateTime x) => DateTime(x.year, x.month, x.day);
 
@@ -47,10 +47,8 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       _clockedIn = prefs.getBool('isClockedIn') ?? false;
-      _clockIn = DateTime.tryParse(prefs.getString('clockInTime') ?? '');
     } catch (_) {
       _clockedIn = false;
-      _clockIn = null;
     }
   }
 
@@ -75,6 +73,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
       _weekStart = next;
       _day = next;
       _s = null;
+      _error = null;   // Audit (15 Oct): a new week starts clean
     });
     _load();
   }
@@ -111,7 +110,9 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
     final submitted = d?['status'] == 'submitted';
     final future = _day.isAfter(_d(DateTime.now()));
     final noEmployee = s != null && s['employee'] == null;
-    final clocked = liveClockedMinutes(serverMinutes: d?['clocked_minutes'], day: _day, clockIn: _clockIn, clockedIn: _clockedIn, now: DateTime.now());
+    // Audit (15 Oct): the server now counts today's sessions (open one too) — its value only, no phone add-on.
+    final clocked = d?['clocked_minutes'] == null ? null : int.tryParse('${d!['clocked_minutes']}');
+    // Audit (15 Oct): the timesheet answer has no clocked-in flag yet, so this is the phone's view — worded softly.
     final runningNotClocked = s != null && s['running'] is Map && !_clockedIn && _dayKey == WfTasks.day(DateTime.now());
     return BannerScaffold(
       banner: const AppBanner(eyebrow: 'Task Manager', title: 'My timesheet', subtitle: 'Time on tasks is recorded automatically', leading: BannerBackButton()),
@@ -139,6 +140,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
               : noEmployee
                   ? [const AppEmptyState(icon: Icons.schedule_rounded, title: 'No timesheet', message: 'Timesheets are kept by employees.')]
                   : [
+                      OfflineCopyNote(s),
                       StatStrip(items: [
                         StatItem(hm((int.tryParse('${d?['minutes'] ?? 0}') ?? 0) + liveMin), 'This day'),
                         StatItem(clocked == null ? '–' : hm(clocked), 'Clocked in',
@@ -164,7 +166,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
                       // v10.11 (run 1 TK6): a task clock running while not clocked in is called out
                       if (runningNotClocked)
                         const AppInfoBanner(icon: Icons.timer_off_rounded, tone: InfoTone.warning,
-                            message: 'A task clock is running but you are not clocked in. Clock in on Home, or pause the task.'),
+                            message: 'A task clock is running, and this phone does not show you clocked in. If that is right, clock in on Home or pause the task.'),
                       if (d?['status'] == 'returned')
                         AppInfoBanner(icon: Icons.undo_rounded, tone: InfoTone.warning, message: 'Sent back by ${d!['returned_by_label'] ?? ''}: ${d['return_note'] ?? ''}'),
                       if (submitted) const AppInfoBanner(icon: Icons.check_circle_rounded, tone: InfoTone.success, message: 'This day is submitted.'),
@@ -262,6 +264,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
 
   Future<void> _addWork() async {
     List<Map<String, dynamic>> tasks = const [];
+    var tasksFailed = false;
     try {
       // v10.5 (audit MEDIUM): time goes on MY assignment of a group task (the group has no
       // assignees), and only open tasks can be picked
@@ -272,7 +275,9 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
                 ? {...t, 'id': (t['my_assignment'] as Map)['id'], 'code': (t['my_assignment'] as Map)['code'] ?? t['code']}
                 : t,
       ];
-    } catch (_) {}
+    } catch (_) {
+      tasksFailed = true;   // Audit (15 Oct): said in the sheet, not swallowed
+    }
     if (!mounted) return;
     var kind = 'meeting';
     String? taskId;
@@ -303,6 +308,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
                   problem = null;
                 }),
               ),
+            if (kind == 'task' && tasksFailed) loadFailedNote('your tasks'),
             const SizedBox(height: 8),
             Row(children: [
               Expanded(

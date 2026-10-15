@@ -198,7 +198,6 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       ).timeout(const Duration(seconds: 15));
 
       debugPrint('📅 [ScheduleScreen] Status: ${response.statusCode}');
-      debugPrint('📅 [ScheduleScreen] Body  : ${response.body}');
 
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
@@ -213,12 +212,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           items = decoded['routes'] as List<dynamic>;
         }
 
+        if (!mounted) return;   // Audit (15 Oct): the screen may be closed by now
         setState(() {
           _routes    = items.map((e) => Map<String, dynamic>.from(e as Map)).toList();
           _isLoading = false;
         });
         widget.onRoutesLoaded?.call(_routes);
       } else {
+        if (!mounted) return;
         setState(() {
           _error     = 'Server error: ${response.statusCode}';
           _isLoading = false;

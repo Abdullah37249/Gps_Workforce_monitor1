@@ -144,6 +144,7 @@ class DeviceHealthScreen extends StatefulWidget {
 class _DeviceHealthScreenState extends State<DeviceHealthScreen> with WidgetsBindingObserver {
   List<HealthCheck>? _checks;
   bool _reading = false;
+  String? _readError;   // Audit (15 Oct): the check itself failed
 
   @override
   void initState() {
@@ -170,8 +171,10 @@ class _DeviceHealthScreenState extends State<DeviceHealthScreen> with WidgetsBin
     setState(() => _reading = true);
     try {
       final c = await (widget.gather ?? WfHealth.gather)();
-      if (mounted) setState(() => _checks = c);
-    } catch (_) {
+      if (mounted) setState(() { _checks = c; _readError = null; });
+    } catch (e) {
+      debugPrint('⚠️ [DeviceHealth] gather: $e');
+      if (mounted) setState(() => _readError = 'Could not read this phone\'s state. Tap "Check again".');
     } finally {
       if (mounted) setState(() => _reading = false);
     }
@@ -197,10 +200,14 @@ class _DeviceHealthScreenState extends State<DeviceHealthScreen> with WidgetsBin
         child: Column(children: [
           Expanded(
             child: checks == null
-                ? Center(child: CircularProgressIndicator(color: AppColors.tealLight))
+                ? Center(child: _readError != null && !_reading
+                    ? Padding(padding: const EdgeInsets.all(24),
+                        child: Text(_readError!, textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: AppColors.textPrimary)))
+                    : CircularProgressIndicator(color: AppColors.tealLight))
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                     children: [
+                      if (_readError != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: _banner(_readError!)),
                       _summary(checks, bad),
                       ValueListenableBuilder<List<RecoveryAlert>>(
                         valueListenable: WfRecovery.alerts,

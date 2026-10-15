@@ -9,7 +9,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../AppColors.dart';
 import '../constants.dart';
 import '../Services/wf_api.dart';
-import '../Services/wf_auth.dart';
 import '../Services/wf_wipe.dart';
 import '../Services/battery_sync.dart';
 import '../Services/attendance_sync_service.dart';
@@ -319,13 +318,13 @@ class LocationConsentDialog {
   }
 
   /// POST /consent {accepted: false}: the server records it and ends the sign-in.
-  /// The token is removed here too, so the app is signed out even when offline.
+  /// Audit (15 Oct): the token is NOT removed here — WfWipe needs it to keep the unsent
+  /// records (step 3) and clears it itself (step 5), also when offline.
   static Future<void> _refuse(Map<String, dynamic> notice) async {
     await WfApi.answerConsent(notice['version'].toString(), false);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(prefLocationConsentGiven, false);
     await WfConsent.markRequired(prefs, true);   // v10.10 (D-86): nothing recorded until accepted (declined)
-    await WfAuth.clearToken();
   }
 
   static Future<void> _markAccepted(SharedPreferences prefs) async {

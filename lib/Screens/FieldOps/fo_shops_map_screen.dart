@@ -34,6 +34,7 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
   List<Map<String, dynamic>>? _shops;
   Map<String, dynamic>? _selected;
   Object? _error;
+  bool _noFix = false;   // Audit (15 Oct): GPS failed — the list is not sorted by distance
   bool _list = false;
   // F1 (test run 1): the map stayed blank until "my location" was tapped (no camera move after the
   // map was ready), or never loaded. Now: centred once ready and again when the position comes;
@@ -69,8 +70,11 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
   Future<void> _load() async {
     try {
       _fix = await FoFix.take();
+      _noFix = false;
       if (_mapReady) _recenter();
-    } catch (_) {}
+    } catch (_) {
+      _noFix = true;
+    }
     try {
       final r = await WfFieldOps.shops(lat: _fix?.lat, lng: _fix?.lng, limit: 1000);
       if (mounted) setState(() { _shops = r; _error = null; });
@@ -214,6 +218,9 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
           ? RefreshIndicator(
               onRefresh: _load,
               child: ListView(padding: const EdgeInsets.all(16), children: [
+                if (_noFix && _shops != null)
+                  const Padding(padding: EdgeInsets.only(bottom: 10), child: AppInfoBanner(icon: Icons.location_off_rounded, tone: InfoTone.warning,
+                      message: 'Location unavailable — shops not sorted by distance')),
                 if (_error != null && _shops == null)
                   AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
                 else if (_shops == null)

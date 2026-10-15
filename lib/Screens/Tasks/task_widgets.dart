@@ -1,6 +1,7 @@
 // Task Manager (v8): shared bits — task card, status / priority chips, dates.
 import '../../ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_tasks.dart';
@@ -195,3 +196,32 @@ final ButtonStyle _popPrimary = FilledButton.styleFrom(
   shape: const StadiumBorder(),
   textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
 );
+
+// Audit (15 Oct): a saved (offline) copy says so — "Offline copy — last updated <time>".
+class OfflineCopyNote extends StatelessWidget {
+  final Map<String, dynamic>? data;
+  const OfflineCopyNote(this.data, {super.key});
+
+  static bool isOffline(Map<String, dynamic>? d) => d?['_cached'] == true;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isOffline(data)) return const SizedBox.shrink();
+    final at = DateTime.tryParse('${data?['_savedAt'] ?? ''}')?.toLocal();
+    final when = at == null ? '' : ' — last updated ${DateFormat('d MMM, h:mm a').format(at)}';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(children: [
+        Icon(Icons.cloud_off_rounded, size: 16, color: AppColors.textMuted),
+        const SizedBox(width: 6),
+        Expanded(child: Text('Offline copy$when', style: AppUi.caption)),
+      ]),
+    );
+  }
+}
+
+// Audit (15 Oct): a small inline "Could not load …" instead of a silently empty section.
+Widget loadFailedNote(String what) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Text('Could not load $what', style: AppUi.caption.copyWith(color: AppColors.error)),
+    );

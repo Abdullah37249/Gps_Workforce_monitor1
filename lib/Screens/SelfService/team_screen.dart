@@ -24,7 +24,8 @@ ChipTone _tone(String s) => switch (s) {
       'leave' => ChipTone.info,
       _ => ChipTone.neutral,
     };
-const List<String?> _filters = [null, 'present', 'late', 'absent', 'leave', 'not_in'];
+// Audit (15 Oct): 'off' too — the server sends it (summary.off and state 'off')
+const List<String?> _filters = [null, 'present', 'late', 'absent', 'leave', 'not_in', 'off'];
 
 /// Full screen (from the menu).
 class TeamScreen extends StatelessWidget {

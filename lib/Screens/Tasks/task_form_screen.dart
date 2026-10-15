@@ -13,6 +13,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
+import 'task_widgets.dart';
 import '../../ui/online_gate.dart';
 import '../../ui/unsaved_guard.dart';
 import '../SelfService/self_service_ui.dart';
@@ -57,6 +58,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
   List<Map<String, dynamic>> _fields = [];
   final Map<String, dynamic> _custom = {};
   List<Map<String, dynamic>> _templates = [];
+  bool _templatesFailed = false, _fieldsFailed = false;   // Audit (15 Oct): said, not silently empty
   Map<String, dynamic>? _template;   // "From a template" chosen
   Map<String, String?>? _startValues;   // v10.10 (run 1, G3): the form as it opened (null = still loading)
 
@@ -80,8 +82,12 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
     try {
       final o = await WfTasks.options();
       // v9: custom fields and templates (a subtask inherits its main task's values; templates only for a main task)
-      final fields = widget.parentId == null ? await WfTasks.fields() : <Map<String, dynamic>>[];
-      final templates = widget.parentId == null ? await WfTasks.templates() : <Map<String, dynamic>>[];
+      var fields = <Map<String, dynamic>>[], templates = <Map<String, dynamic>>[];
+      // Audit (15 Oct): fields / templates are optional — a failure is said under the form, the form still opens
+      if (widget.parentId == null) {
+        try { fields = await WfTasks.fields(); _fieldsFailed = false; } catch (_) { _fieldsFailed = true; }
+        try { templates = await WfTasks.templates(); _templatesFailed = false; } catch (_) { _templatesFailed = true; }
+      }
       if (!mounted) return;
       _fields = fields;
       _templates = templates;
@@ -104,9 +110,12 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
       if (!mounted) return;
       setState(() {
         _fields = f;
+        _fieldsFailed = false;
         _custom.removeWhere((k, _) => !f.any((x) => '${x['id']}' == k));
       });
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _fieldsFailed = true);
+    }
   }
 
   Future<void> _pickStart() async {
@@ -223,6 +232,8 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
           : _opts == null
               ? const [AppLoadingList(count: 2)]
               : [
+                  if (_templatesFailed) loadFailedNote('templates'),
+                  if (_fieldsFailed) loadFailedNote('extra fields'),
                   // v9: "From a template" — the template gives title, details, checklist, subtasks and field values
                   if (_templates.isNotEmpty)
                     AppCard(

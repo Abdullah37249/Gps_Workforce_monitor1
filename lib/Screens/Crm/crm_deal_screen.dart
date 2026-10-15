@@ -29,12 +29,13 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
   CrmParts _parts = const CrmParts();
   Object? _error;
   bool _busy = false;
+  bool _homeTried = false;
   String _quoteRef = WfApi.newRef();   // one per "Create quotation" until it is accepted or queued
 
   @override
   void initState() {
     super.initState();
-    WfCrm.cachedHome().then((h) { if (mounted) setState(() => _home = h); });
+    crmHomeOrFetch().then((h) { if (mounted) setState(() { _home = h; _homeTried = true; }); });   // Audit (15 Oct): fetch once when not cached
     _load();
   }
 
@@ -161,6 +162,7 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
 
   Future<void> _lost() async {
     if (_busy || !await OnlineGate.require(context) || !mounted) return;   // v10.12 (P1 feedback): before the reason
+    if (_home == null) { showError(context, const WfApiError(400, 'VALIDATION', 'The lost reasons are not on this phone yet — pull to refresh when online')); return; }
     final r = await crmPickReason(context, 'Why was the deal lost?', _list('lostReasons'));
     if (r == null || !mounted) return;
     await _run(() => WfCrm.lost(widget.id, reasonId: r.$1, note: r.$2), 'Marked as lost');
@@ -197,6 +199,8 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
             if (d['rotting'] == true) const StatusChip(label: 'Stuck', tone: ChipTone.warning, icon: Icons.hourglass_bottom_rounded),
           ]),
           const SizedBox(height: 10),
+          if (_homeTried && _home == null) const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning,
+              message: 'Stages and reasons are not on this phone yet. Connect to the internet and pull to refresh.'),
           SectionCard(title: 'Stage', children: [
             Text(open ? 'Tap a stage to move the deal.' : 'Tap an open stage to reopen the deal.', style: AppUi.caption),
             const SizedBox(height: 6),

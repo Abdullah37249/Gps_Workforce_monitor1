@@ -52,7 +52,8 @@ class _MyTimelineScreenState extends State<MyTimelineScreen> {
         _error = d == null ? 'Could not load this day. Please try again.' : null;
       });
     } catch (_) {
-      if (mounted) setState(() => _error = 'Can\'t reach Work-Force right now. Check your internet, then pull down to try again.');
+      // Audit (15 Oct): drop the previous day's rows so they don't show under the new date
+      if (mounted) setState(() { _day = null; _error = 'Can\'t reach Work-Force right now. Check your internet, then pull down to try again.'; });
     } finally {
       if (mounted) setState(() => _loading = false);
     }

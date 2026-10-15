@@ -141,6 +141,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
   }
 
   Future<void> _fetchLocations() async {
+    if (!mounted) return;   // Audit (15 Oct): mounted checks after every await
     setState(() { _isLoading = true; _error = null; _isOffline = false; });
 
     try {
@@ -158,15 +159,17 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
 
         if (items.isEmpty) {
           _saveToCache([]);
+          if (!mounted) return;
           setState(() {
             _isLoading = false;
-            _error = 'No locations assigned to your account.\nPlease contact admin.';
+            _error = 'No work sites assigned to you — contact admin.';
           });
           return;
         }
 
         final parsed = _parseItems(items);
         _saveToCache(items);
+        if (!mounted) return;
         setState(() { _locations = parsed; _isLoading = false; });
         return;
       }
@@ -190,12 +193,15 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
   Future<void> _loadFromCache() async {
     try {
       final prefs      = await SharedPreferences.getInstance();
-      final cachedJson = prefs.getString('cached_locations');
+      // Audit (15 Oct): a shared phone must not show another employee's sites
+      final cachedFor  = prefs.get('cached_locations_emp_id')?.toString() ?? '';
+      final cachedJson = cachedFor == _empId ? prefs.getString('cached_locations') : null;
+      if (!mounted) return;
 
       if (cachedJson == null || cachedJson.isEmpty) {
         setState(() {
           _isLoading = false;
-          _error = 'No internet connection and no cached locations found.\nPlease connect and try again.';
+          _error = 'Work sites not loaded yet — check internet and try again.';
         });
         return;
       }
@@ -206,7 +212,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
       if (parsed.isEmpty) {
         setState(() {
           _isLoading = false;
-          _error = 'No locations found in cache.\nConnect to internet and retry.';
+          _error = 'No work sites assigned to you — contact admin.';
         });
         return;
       }

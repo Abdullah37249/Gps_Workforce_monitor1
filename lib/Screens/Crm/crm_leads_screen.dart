@@ -41,12 +41,15 @@ class _CrmLeadsScreenState extends State<CrmLeadsScreen> {
     super.dispose();
   }
 
+  int _req = 0;   // Audit (15 Oct): only the latest search/tab answer is shown (a slow older one is ignored)
+
   Future<void> _load() async {
+    final req = ++_req;
     try {
       final d = await WfCrm.leads(tab: _tabs[_tab], q: _q);
-      if (mounted) setState(() { _data = d; _error = null; });
+      if (mounted && req == _req) setState(() { _data = d; _error = null; });
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted && req == _req) setState(() => _error = e);
     }
   }
 
@@ -76,6 +79,9 @@ class _CrmLeadsScreenState extends State<CrmLeadsScreen> {
           onChanged: (v) { _q = v.trim(); _debounce?.cancel(); _debounce = Timer(const Duration(milliseconds: 400), _load); },
         ),
         const SizedBox(height: 10),
+        // Audit (15 Oct): the last copy kept on the phone is marked, like Products / Contacts
+        if (_data?['offline'] == true)
+          const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning, message: 'You are offline: leads from your last visit to this page.'),
         if (_error != null)
           AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
         else if (_data == null)

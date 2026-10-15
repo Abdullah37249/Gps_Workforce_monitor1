@@ -259,12 +259,16 @@ class _HdJobScreenState extends State<HdJobScreen> {
   }
 
   Future<void> _checkOut() async {
+    if (_busy) return;   // Audit (15 Oct): no second check-out while a step is running
     final j = _j!;
     final signatureNeeded = j['signature_required'] == true;   // §26.8: ask before "done" only when true
     final r = await Get.to<Map<String, dynamic>>(() => _CheckOutScreen(job: j, signatureNeeded: signatureNeeded));
-    if (r == null || !mounted) return;
+    if (r == null || !mounted || _busy) return;
+    setState(() => _busy = true);   // Audit (15 Oct): busy while the location is taken, so _step is not skipped by a 2nd tap
     FoFix? fix;
     try { fix = await FoFix.take(); } catch (_) {}
+    if (!mounted) return;
+    setState(() => _busy = false);
     await _step(() => WfHelpDesk.checkOut(widget.id, outcome: r['outcome'] as String, note: r['note'] as String?,
         reason: r['reason'] as String?, signerName: r['signerName'] as String?,
         signature: r['signature'] == null ? null : FoPhoto(r['signature'] as Uint8List, DateTime.now()),
@@ -580,6 +584,11 @@ class _CheckOutScreenState extends State<_CheckOutScreen> {
           : png;
     }
     if (!mounted) return;
+    if (done && widget.signatureNeeded && sig == null) {
+      // Audit (15 Oct): never check out without the required signature
+      setState(() { _busy = false; _error = 'The signature could not be saved — ask the customer to sign again'; });
+      return;
+    }
     Navigator.pop(context, <String, dynamic>{
       'outcome': _outcome,
       if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),

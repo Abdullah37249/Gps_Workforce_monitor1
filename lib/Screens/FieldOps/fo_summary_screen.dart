@@ -37,13 +37,16 @@ class _FoSummaryScreenState extends State<FoSummaryScreen> {
     };
   }
 
+  int _req = 0;   // Audit (15 Oct): only the latest period's answer is shown
+
   Future<void> _load() async {
     final (f, t) = _range;
+    final req = ++_req;
     try {
       final r = await WfFieldOps.summary(f, t);
-      if (mounted) setState(() { _r = r; _error = null; });
+      if (mounted && req == _req) setState(() { _r = r; _error = null; });
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted && req == _req) setState(() => _error = e);
     }
   }
 
@@ -80,7 +83,7 @@ class _FoSummaryScreenState extends State<FoSummaryScreen> {
           subtitle: _r == null ? null : '${_day(_r!['from'])} – ${_day(_r!['to'])} · vs. previous period'),
       onRefresh: _load,
       children: [
-        AppFilterChips(labels: const ['Today', 'This month', 'Last 30 days'], index: _period, onChanged: (i) { setState(() => _period = i); _load(); }),
+        AppFilterChips(labels: const ['Today', 'This month', 'Last 30 days'], index: _period, onChanged: (i) { setState(() { _period = i; _r = null; _error = null; }); _load(); }),
         if (_error != null && _r == null)
           AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
         else if (_r == null)

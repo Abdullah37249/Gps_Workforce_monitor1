@@ -49,9 +49,13 @@ class NewsItem {
 
 class NewsService {
 
-  static Future<List<NewsItem>> fetchKind(String kind) async {
+  // Audit (15 Oct): also says whether this is the offline copy WfSelf kept ('_cached': true).
+  static Future<({List<NewsItem> items, bool cached})> fetchKind(String kind) async {
     final j = await WfSelf.announcements(kind: kind);
-    return [for (final a in (j['items'] as List? ?? const [])) NewsItem.fromServer(Map<String, dynamic>.from(a as Map))];
+    return (
+      items: [for (final a in (j['items'] as List? ?? const [])) NewsItem.fromServer(Map<String, dynamic>.from(a as Map))],
+      cached: j['_cached'] == true,
+    );
   }
 
 }

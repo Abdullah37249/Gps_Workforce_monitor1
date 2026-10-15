@@ -438,7 +438,7 @@ class _NavigationScreenState extends State<NavigationScreen>
       _distToNextStep = 0;
     });
 
-    final profile = _osrmProfile(_travelMode);
+    final profile = _routeProfile(_travelMode);
 
     // v7: road route through our server (POST /geo/directions), never public OSRM.
     // Our server returns the road path (no turn-by-turn maneuvers): guidance is
@@ -477,7 +477,7 @@ class _NavigationScreenState extends State<NavigationScreen>
     }
   }
 
-  String _osrmProfile(String mode) {
+  String _routeProfile(String mode) {
     final m = mode.toLowerCase();
     if (m == 'walking' || m == 'walk')   return 'foot';
     if (m == 'cycling' || m == 'cycle')  return 'cycling';
@@ -537,13 +537,8 @@ class _NavigationScreenState extends State<NavigationScreen>
       debugPrint('📤 [Nav] POST → $uri');
       debugPrint('📤 [Nav] Body : ${jsonEncode(payload)}');
 
-      final res = await WfApi.eventPost('NAVIGATION_SUMMARY', uri,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
-      ).timeout(const Duration(seconds: 15));
-
-      debugPrint('📤 [Nav] Status: ${res.statusCode}');
-      debugPrint('📤 [Nav] Body  : ${res.body}');
+      // Audit (15 Oct): queued — kept on the phone and sent later when offline
+      await WfApi.eventPostQueued('NAVIGATION_SUMMARY', payload);
     } catch (e) {
       debugPrint('❌ [Nav] Route status POST error: $e');
     }

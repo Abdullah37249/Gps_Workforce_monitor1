@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
+import 'task_widgets.dart';
 import '../SelfService/self_service_ui.dart';
 import '../task_screen.dart';
 
@@ -73,6 +74,7 @@ class _TaskPerformanceScreenState extends State<TaskPerformanceScreen> {
       ),
       onRefresh: _load,
       children: [
+        OfflineCopyNote(r),
         // Soft fade at the right edge hints that more periods scroll into view.
         ShaderMask(
           shaderCallback: (r) => const LinearGradient(

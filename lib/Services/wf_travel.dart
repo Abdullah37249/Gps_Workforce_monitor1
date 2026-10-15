@@ -82,11 +82,23 @@ class WfTravel {
     }
   }
 
+  /// Audit (15 Oct): true when the last refresh() could not reach the server,
+  /// so the shown travel status may be stale.
+  static bool lastRefreshFailed = false;
+
   static Future<void> refresh() async {
     try {
       final r = await WfApi.get('/travel');
-      if (r.statusCode == 200) await applyServer(r.body.isEmpty ? null : jsonDecode(r.body));
-    } catch (_) {}
+      if (r.statusCode == 200) {
+        await applyServer(r.body.isEmpty ? null : jsonDecode(r.body));
+        lastRefreshFailed = false;
+      } else {
+        lastRefreshFailed = true;
+      }
+    } catch (e) {
+      lastRefreshFailed = true;
+      debugPrint('⚠️ [WfTravel] refresh: $e');
+    }
   }
 
   static Future<Position?> _fix() async {

@@ -30,6 +30,7 @@ import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
 import 'task_detail_screen.dart';
+import 'task_widgets.dart';
 
 class ChatThreadScreen extends StatefulWidget {
   final String chatId;
@@ -57,6 +58,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
   bool _muted = false;
   bool _loading = true;
   bool _older = true;
+  Map<String, dynamic>? _page;    // Audit (15 Oct): first page as answered (offline-copy note)
+  bool _olderFailed = false;
   bool _sending = false;
   bool _recording = false;
   DateTime? _recStart;
@@ -121,6 +124,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
         final firstNew = got.isEmpty ? null : '${got.first['created_at']}';
         final older = firstNew == null ? <Map<String, dynamic>>[] : _msgs.where((m) => '${m['created_at']}'.compareTo(firstNew) < 0).toList();
         _msgs = [...older, ...got];
+        _page = j;
         _members = WfTasks.rows(j, 'members');
         _muted = j['muted'] == true;
         _loading = false;
@@ -148,9 +152,11 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
         setState(() {
           _msgs = [...got, ..._msgs];
           _older = got.length >= 50;
+          _olderFailed = false;
         });
       }
     } catch (_) {
+      if (mounted) setState(() => _olderFailed = true);   // Audit (15 Oct): said, not swallowed
     } finally {
       _loadingOlder = false;
     }
@@ -372,7 +378,16 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
           BannerIconButton(icon: _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, tooltip: _muted ? 'Unmute' : 'Mute', onTap: _toggleMute),
         ]),
       ),
-      body: _error != null
+      body: Column(children: [
+        // Audit (15 Oct): offline copy / older-page failure shown above the list
+        if (_error == null && OfflineCopyNote.isOffline(_page))
+          Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: OfflineCopyNote(_page)),
+        if (_olderFailed && _error == null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: InkWell(onTap: () { setState(() => _olderFailed = false); _loadOlder(); }, child: loadFailedNote('older messages — tap to try again')),
+          ),
+        Expanded(child: _error != null
               ? AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
               : _loading
                   ? const Center(child: CircularProgressIndicator())
@@ -391,7 +406,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
                             if (at == null || !startsNewDay(older, at)) return bubble;
                             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_DaySeparator(chatDayLabel(at, DateTime.now())), bubble]);
                           },
-                        ),
+                        )),
+      ]),
       // the composer stays below the lifted body (not shifted under the list)
       bottomBar: Column(mainAxisSize: MainAxisSize.min, children: [
         if (_replyTo != null)
@@ -597,21 +613,36 @@ class _ChatImage extends StatefulWidget {
 
 class _ChatImageState extends State<_ChatImage> {
   Uint8List? _bytes;
+  bool _failed = false;
 
   @override
   void initState() {
     super.initState();
     _bytes = _ChatImage._cache[widget.messageId];
-    if (_bytes == null) {
-      WfTasks.messageFile(widget.chatId, widget.messageId).then((r) {
-        _ChatImage._cache[widget.messageId] = r.$1;
-        if (mounted) setState(() => _bytes = r.$1);
-      }).catchError((_) {});
-    }
+    if (_bytes == null) _fetch();
+  }
+
+  void _fetch() {
+    WfTasks.messageFile(widget.chatId, widget.messageId).then((r) {
+      _ChatImage._cache[widget.messageId] = r.$1;
+      if (mounted) setState(() => _bytes = r.$1);
+    }).catchError((_) {
+      if (mounted) setState(() => _failed = true);   // Audit (15 Oct): no endless spinner
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_bytes == null && _failed) {
+      return InkWell(
+        onTap: () { setState(() => _failed = false); _fetch(); },
+        child: SizedBox(width: 200, height: 150, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(Icons.broken_image_outlined, size: 36, color: AppColors.textMuted),
+          const SizedBox(height: 4),
+          Text('Tap to try again', style: AppUi.caption),
+        ])),
+      );
+    }
     if (_bytes == null) return const SizedBox(width: 200, height: 150, child: Center(child: CircularProgressIndicator(strokeWidth: 2)));
     return GestureDetector(
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(

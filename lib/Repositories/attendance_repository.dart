@@ -147,7 +147,9 @@ class AttendanceRepository {
   // API: GET /attendanceinserial/get/:emp_id?company_code=xxx
   // ✅ UPDATED: Using Remote Config for base URL
   // ─────────────────────────────────────────────────────────────────────────
-  Future<int> fetchMaxSerialFromServer({
+  // Audit (15 Oct): returns null when the server could not be asked, never a
+  // silent 0 — the caller then falls back to the local DB max.
+  Future<int?> fetchMaxSerialFromServer({
     required String empId,
     required String companyCode,
   }) async {
@@ -171,7 +173,7 @@ class AttendanceRepository {
       }
       final r = await WfApi.post('/attendance/verify', {'refs': ids.keys.toList()})
           .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
-      if (r.statusCode != 200) return 0;
+      if (r.statusCode != 200) return null;
       // v10.5 (audit 2): found[] holds objects {ref, id, …}
       final found = ((jsonDecode(r.body) as Map)['found'] as List? ?? const []).map((e) => (e is Map ? e['ref'] : e).toString());
       var max = 0;
@@ -183,7 +185,7 @@ class AttendanceRepository {
       return max;
     } catch (e) {
       debugPrint('⚠️ [AttendanceRepo] fetchMaxSerial error: $e');
-      return 0;
+      return null;
     }
   }
 
@@ -197,7 +199,7 @@ class AttendanceRepository {
     required String companyCode,
   }) async {
     // v7: today's records on OUR server (see fetchMaxSerialFromServer).
-    return (await fetchMaxSerialFromServer(empId: empId, companyCode: companyCode)) > 0;
+    return ((await fetchMaxSerialFromServer(empId: empId, companyCode: companyCode)) ?? 0) > 0;
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -213,7 +215,7 @@ class AttendanceRepository {
         companyCode: companyCode,
       );
 
-      if (maxSerial == 0) return null;
+      if (maxSerial == null || maxSerial == 0) return null;
 
       final now = DateTime.now();
       final day = DateFormat('dd').format(now);

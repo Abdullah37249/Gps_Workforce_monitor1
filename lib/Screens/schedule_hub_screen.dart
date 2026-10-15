@@ -20,6 +20,18 @@ import 'schedule_filter.dart';
 import '../Services/wf_server.dart';
 
 import '../ui/app_toast.dart';
+/// Pure (audit 15 Oct): the label for a server visit status; null = no server status yet
+/// ("planned" — the phone's own start / done for today still applies).
+String? visitServerLabel(String status) => switch (status) {
+      'completed' => 'Completed',
+      'started' => 'Started',
+      'not_done' => 'Not done',
+      'rescheduled' => 'Rescheduled',
+      'missed' => 'Missed',
+      'cancelled' => 'Cancelled',
+      _ => null,
+    };
+
 class ScheduleHubScreen extends StatefulWidget {
   final int currentIndex;
   final int chatBadgeCount;
@@ -63,8 +75,6 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
   String _companyCode = '';
 
 
-  static const String _STATUS_GET_API =
-      '${WfServer.mobile}/config';
 
   // Cache for location statuses - key is SCHEDULE_NO (e.g., "SCH-000021")
   final Map<String, Map<String, String>> _statusCache = {};
@@ -126,72 +136,32 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
   String _getScheduleNo(Map<String, dynamic> r) =>
       (r['schedule_no'] ?? r['SCHEDULE_NO'] ?? '').toString();
 
+  /// Audit (15 Oct): each visit's real status from the server (GET /visits?from&to, Work-Force) —
+  /// before, only the phone's memory of today: yesterday's completed visit showed "Missed",
+  /// a reinstall showed "Pending", portal moves / cancellations never reached the app.
+  /// Not available (older server) → the phone's own status, as before.
   Future<void> _fetchLocationStatuses() async {
     try {
-      final uri = Uri.parse(_STATUS_GET_API).replace(queryParameters: {
-        'emp_id': _empId,
-        'company_code': _companyCode,
-      });
-
-      debugPrint('📊 [STATUS] Fetching: $uri');
-
-      final response = await WfApi.legacyGet('visit_status', 
-        uri,
-        headers: {'Content-Type': 'application/json'},
-      ).timeout(const Duration(seconds: 15));
-
-      debugPrint('📊 [STATUS] Status: ${response.statusCode}');
-      debugPrint('📊 [STATUS] Body: ${response.body}');
-
-      if (response.statusCode == 200) {
-        final decoded = jsonDecode(response.body);
-
-        List<dynamic> items = [];
-        if (decoded is List) {
-          items = decoded;
-        } else if (decoded is Map && decoded.containsKey('items')) {
-          items = decoded['items'] as List<dynamic>;
-        }
-
-        _statusCache.clear();
-
-        for (final item in items) {
-          // ✅ Use SCHEDULE_NO from STATUS API
-          final scheduleNo = item['schedule_no']?.toString() ?? '';
-          if (scheduleNo.isEmpty) continue;
-
-          final completeAction = item['complete_action']?.toString() ?? '';
-          final startAction = item['start_action']?.toString() ?? '';
-
-          if (completeAction == 'COMPLETED' || completeAction == 'Y') {
-            _statusCache[scheduleNo] = {
-              'start_action': startAction,
-              'start_action_time': item['start_action_time']?.toString() ?? '',
-              'complete_action': 'COMPLETED',
-              'complete_action_time': item['complete_action_time']?.toString() ?? '',
-            };
-            debugPrint('📊 [STATUS] ✅ COMPLETED for SCHEDULE_NO: $scheduleNo');
-          } else if (!_statusCache.containsKey(scheduleNo)) {
-            _statusCache[scheduleNo] = {
-              'start_action': startAction,
-              'start_action_time': item['start_action_time']?.toString() ?? '',
-              'complete_action': completeAction,
-              'complete_action_time': item['complete_action_time']?.toString() ?? '',
-            };
-            debugPrint('📊 [STATUS] ⏳ Status for SCHEDULE_NO: $scheduleNo');
-          }
-        }
-
-        debugPrint('📊 [STATUS] Loaded ${_statusCache.length} status records');
-
-        if (mounted) {
-          setState(() {});
-        }
+      final now = DateTime.now();
+      String d(DateTime x) => DateFormat('yyyy-MM-dd').format(x);
+      final r = await WfApi.get('/visits?from=${d(now.subtract(const Duration(days: 55)))}&to=${d(now.add(const Duration(days: 6)))}')
+          .timeout(const Duration(seconds: 15));
+      if (r.statusCode != 200) return;
+      final decoded = jsonDecode(r.body);
+      final items = decoded is Map && decoded['items'] is List ? decoded['items'] as List : const [];
+      _statusCache.clear();
+      for (final item in items.whereType<Map>()) {
+        final id = '${item['id'] ?? ''}';
+        final label = visitServerLabel('${item['status'] ?? ''}');
+        if (id.isEmpty || label == null) continue;
+        _statusCache[id] = {'label': label, 'updated_at': '${item['updatedAt'] ?? ''}'};
       }
+      if (mounted) setState(() {});
     } catch (e) {
-      debugPrint('❌ [STATUS] Fetch error: $e');
+      debugPrint('⚠️ [STATUS] visit status not loaded (the phone\'s own status is shown): $e');
     }
   }
+
 
   Future<void> _fetchLocations() async {
     setState(() {
@@ -207,10 +177,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     try {
       final uri = Uri.parse(
         '${WfServer.mobile}/config',
-      ).replace(queryParameters: {
-        'emp_id': _empId,
-        'company_code': _companyCode,
-      });
+      );   // Audit (15 Oct): no emp_id / company_code — the token identifies the employee
 
       debugPrint('📍 [ScheduleHubScreen] Fetching: $uri');
 
@@ -220,7 +187,6 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
       ).timeout(const Duration(seconds: 15));
 
       debugPrint('📍 [ScheduleHubScreen] Status: ${response.statusCode}');
-      debugPrint('📍 [ScheduleHubScreen] Body: ${response.body}');
 
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
@@ -232,6 +198,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
           items = decoded['items'] as List<dynamic>;
         }
 
+        if (!mounted) return;   // Audit (15 Oct): the screen may be closed by now
         setState(() {
           _locations = items.map((e) => Map<String, dynamic>.from(e as Map)).toList();
           _isLoadingLocations = false;
@@ -239,6 +206,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
 
         debugPrint('📍 [ScheduleHubScreen] Loaded ${_locations.length} locations');
       } else {
+        if (!mounted) return;
         setState(() {
           _locationsError = 'Server error: ${response.statusCode}';
           _isLoadingLocations = false;
@@ -709,7 +677,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     if (success) {
       _showStatusSnackBar(
         title: 'Completed Successfully',
-        subtitle: 'You have completed your visit to "$name" on ${DateTime.now().toString().substring(0, 19)}.',
+        subtitle: 'You have completed your visit to "$name" at ${DateFormat('h:mm a').format(DateTime.now())}.',
         icon: Icons.check_circle_rounded,
         color: AppColors.tealLight,
       );
@@ -1063,15 +1031,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
           // ✅ Get status from cache using SCHEDULE_NO
           String status = 'Pending';
           if (_statusCache.containsKey(scheduleNo)) {
-            final statusData = _statusCache[scheduleNo]!;
-            final completeAction = statusData['complete_action'] ?? '';
-            final startAction = statusData['start_action'] ?? '';
-
-            if (completeAction == 'COMPLETED' || completeAction == 'Y') {
-              status = 'Completed';
-            } else if (startAction == 'STARTED' || startAction == 'Y') {
-              status = 'Started';
-            }
+            status = _statusCache[scheduleNo]!['label'] ?? 'Pending';   // Audit (15 Oct): the server's status
           } else {
             // ✅ Fallback to local status
             status = loc['_local_status'] ?? _savedStatus[_getScheduleNo(loc)] ?? 'Pending';

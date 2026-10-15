@@ -214,11 +214,12 @@ class AttendanceViewModel extends GetxController {
     final currentDate = DateFormat('dd-MMM-yyyy').format(DateTime.now());
 
     if (lastDateStr != currentDate) {
+      // Audit (15 Oct): new day → reset the pref counter, but still check the
+      // server / local DB below (a reinstall or second device may have used 001).
       _serialCounter = 1;
       await _saveSerialCounter();
       await prefs.setString(_keyLastDate, currentDate);
       debugPrint('📅 [VM] New day - serial counter reset to 1');
-      return;
     }
 
     debugPrint('🔢 [VM] Fetching max serial from server for emp_id=$empId, company=$companyCode');
@@ -231,7 +232,7 @@ class AttendanceViewModel extends GetxController {
 
       // NEVER lower the counter: the server value is a string MAX over all
       // rows (not today's max serial) and was resetting it to used serials.
-      _serialCounter = await _highestOf(prefs, maxSerial + 1);
+      _serialCounter = await _highestOf(prefs, (maxSerial ?? 0) + 1);
       await _saveSerialCounter();
 
       debugPrint('✅ [VM] Serial counter initialized: server max=$maxSerial → next=$_serialCounter');
@@ -259,7 +260,7 @@ class AttendanceViewModel extends GetxController {
       );
 
       final prefs = await SharedPreferences.getInstance();
-      _serialCounter = await _highestOf(prefs, maxSerial + 1);
+      _serialCounter = await _highestOf(prefs, (maxSerial ?? 0) + 1);
       await _saveSerialCounter();
 
       debugPrint('✅ [VM] Serial counter restored: server max=$maxSerial → next=$_serialCounter');
@@ -274,15 +275,22 @@ class AttendanceViewModel extends GetxController {
     final currentDate = DateFormat('dd-MMM-yyyy').format(DateTime.now());
 
     if (lastDateStr != currentDate) {
+      // Audit (15 Oct): no early return — server / local DB max still applies.
       _serialCounter = 1;
       await _saveSerialCounter();
       await prefs.setString(_keyLastDate, currentDate);
       debugPrint('📅 [VM] New day detected! Reset serial counter to 1');
-      return;
     }
 
     final String? empId = prefs.getString(prefUserId);
     final String? companyCode = DBHelper.getCompanyCode();
+
+    // Audit (15 Oct): local DB max first, so a server timeout can't skip it.
+    final int dbNext = (await _repo.maxLocalSerialToday()) + 1;
+    if (dbNext > _serialCounter) {
+      _serialCounter = dbNext;
+      await _saveSerialCounter();
+    }
 
     if (empId != null && companyCode != null) {
       try {
@@ -292,9 +300,7 @@ class AttendanceViewModel extends GetxController {
           companyCode: companyCode,
         ).timeout(const Duration(seconds: 3));
 
-        final int dbNext = (await _repo.maxLocalSerialToday()) + 1;
-        if (dbNext > _serialCounter) _serialCounter = dbNext;
-        final expectedNext = maxSerial + 1;
+        final expectedNext = (maxSerial ?? 0) + 1;
         if (expectedNext > _serialCounter) {
           debugPrint('⚠️ [VM] Server has higher serial ($maxSerial) than local ($_serialCounter) - syncing');
           _serialCounter = expectedNext;

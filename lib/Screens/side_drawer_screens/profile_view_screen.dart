@@ -7,7 +7,6 @@ import '../../Services/wf_api.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../AppColors.dart';
-import '../../Database/util.dart';
 import '../../Services/wf_wipe.dart';
 
 import '../../ui/app_toast.dart';
@@ -27,23 +26,11 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
   Map<String, dynamic>? employee;
   bool isLoading = true;
   String errorMessage = '';
-  String _resolvedId = '';
-  String _companyCode = '';
 
   late AnimationController _animController;
   late Animation<double> _fadeAnim;
   late Animation<Offset> _slideAnim;
 
-
-  static const List<String> _possibleIdKeys = [
-    'emp_id', 'user_id', 'userId', 'employee_id', 'employeeId',
-    'id', 'ID', 'EMP_ID', 'USER_ID', 'prefUserId',
-  ];
-
-  static const List<String> _possibleCompanyCodeKeys = [
-    'company_code', 'companyCode', 'company', 'COMPANY_CODE',
-    'COMPANY', 'company_id', 'companyId',
-  ];
 
   @override
   void initState() {
@@ -62,85 +49,15 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
     super.dispose();
   }
 
-  Future<String> _resolveEmpId() async {
-    if (widget.empId != null && widget.empId!.trim().isNotEmpty) {
-      return widget.empId!.trim();
-    }
+  // Audit (15 Oct): /me needs only the sign-in token — no employee id / company code
+  // hunting in the saved settings (it blocked the profile when no code was found).
+  Future<void> _initAndFetch() => _fetchEmployee();
 
-    try {
-      await loadEmployeeData();
-      if (emp_id.trim().isNotEmpty) return emp_id.trim();
-    } catch (e) {
-      debugPrint('⚠️ [Profile] employee data: $e');
-    }
-
-    final prefs = await SharedPreferences.getInstance();
-    for (final key in _possibleIdKeys) {
-      final val = prefs.get(key)?.toString().trim() ?? '';
-      if (val.isNotEmpty) return val;
-    }
-    for (final key in prefs.getKeys()) {
-      final val = prefs.get(key)?.toString().trim() ?? '';
-      if (val.isNotEmpty && int.tryParse(val) != null) return val;
-    }
-    return '';
-  }
-
-  Future<String> _resolveCompanyCode() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    for (final key in _possibleCompanyCodeKeys) {
-      final val = prefs.get(key)?.toString().trim() ?? '';
-      if (val.isNotEmpty) return val;
-    }
-
-    for (final key in prefs.getKeys()) {
-      final val = prefs.get(key)?.toString().trim() ?? '';
-      if (val.isNotEmpty && val.length <= 3 && RegExp(r'^\d+$').hasMatch(val)) {
-        return val;
-      }
-    }
-
-    return '';
-  }
-
-  Future<void> _initAndFetch() async {
-    _resolvedId = await _resolveEmpId();
-    _companyCode = await _resolveCompanyCode();
-
-    if (_resolvedId.isEmpty) {
-      if (!mounted) return;   // v10.5: the screen may be closed by now
-      setState(() {
-        errorMessage = 'Could not find Employee ID.\nPlease log out and log in again.';
-        isLoading = false;
-      });
-      return;
-    }
-
-    if (_companyCode.isEmpty) {
-      setState(() {
-        errorMessage = 'Could not find Company Code.\nPlease log out and log in again.';
-        isLoading = false;
-      });
-      return;
-    }
-
-    await _fetchEmployee();
-  }
-
-  // ✅ UPDATED: Using Remote Config base URL
   Future<void> _fetchEmployee() async {
+    if (!mounted) return;   // Audit (15 Oct)
     setState(() { isLoading = true; errorMessage = ''; employee = null; });
     _animController.reset();
     try {
-      if (_resolvedId.isEmpty) {
-        throw Exception('Employee ID is required');
-      }
-
-      if (_companyCode.isEmpty) {
-        throw Exception('Company Code is required');
-      }
-
       // v7: GET /mobile/me on OUR server (old empinfo/get removed). Pay amounts
       // and bank numbers are not sent to the app; the ID number comes masked.
       final me = await WfSelf.me();
@@ -151,7 +68,8 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
         'contact_no': me['phone'], 'email': me['email'], 'address': me['address'], 'gender': PlainLabel.of(me['gender']),
         'dob': AppDateFmt.calendarDate(me['dateOfBirth']), 'dep_name': me['department'], 'job': me['designation'],
         'hiring_date': AppDateFmt.calendarDate(me['hiringDate']),
-        'active': 'Y' /* the server refuses every call of an inactive employee */, 'branch': me['branch'], 'company': me['company'], 'manager': me['managerName'],
+        // Audit (15 Oct): the server's status when it sends one (no made-up 'Y'); else no badge
+        'active': me['status'] ?? me['active'], 'branch': me['branch'], 'company': me['company'], 'manager': me['managerName'],
         'employment_type': PlainLabel.of(me['employmentType']), 'id_type': me['idType'], 'city': me['city'],
         'manager_code': me['managerCode'], 'probation_end': AppDateFmt.calendarDate(me['probationEndDate']),
         'confirmation': AppDateFmt.calendarDate(me['confirmationDate']),
@@ -171,7 +89,8 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
     } catch (e) {
       if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
-        errorMessage = e.toString().replaceFirst('Exception: ', '');
+        // Audit (15 Oct): a readable line, never a raw SocketException
+        errorMessage = e is WfApiError ? e.message : 'Can\'t reach the server. Check your internet and try again.';
         isLoading = false;
       });
     }
@@ -227,7 +146,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
 
   bool get _isActive {
     final s = _active.toLowerCase();
-    return s == 'y' || s == 'yes' || s == '1' || s == 'active';
+    return s == 'y' || s == 'yes' || s == '1' || s == 'active' || s == 'true';
   }
 
   @override
@@ -339,7 +258,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
   Widget _buildContent() {
     if (isLoading)               return _stateLoading();
     if (errorMessage.isNotEmpty) return _stateError();
-    if (employee == null)        return _stateEmpty();
+    if (employee == null)        return _stateLoading();
     return _buildProfile();
   }
 
@@ -377,18 +296,6 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
     ),
   ));
 
-  Widget _stateEmpty() => SizedBox(height: 400, child: Center(
-    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-      Icon(Icons.person_search_rounded, size: 64, color: AppColors.cyanMid),
-      const SizedBox(height: 16),
-      Text('No data found for ID: $_resolvedId\nCompany: $_companyCode',
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
-          textAlign: TextAlign.center),
-      const SizedBox(height: 16),
-      _btn('Refresh', Icons.refresh_rounded, AppColors.cyan, _initAndFetch),
-    ]),
-  ));
-
   Widget _buildProfile() {
     return FadeTransition(
       opacity: _fadeAnim,
@@ -398,7 +305,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
           padding: const EdgeInsets.fromLTRB(14, 14, 14, 48),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _activeBadge(),
+                if (_active != '—') _activeBadge(),
                 const SizedBox(height: 18),
                 _sectionHeader('Personal Information',
                     Icons.person_outline_rounded, AppColors.tealLight),
@@ -539,21 +446,17 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
 
   Widget _pair(
       String lLabel, String lVal,
-      String rLabel, String rVal, {
-        bool leftYesNo  = false,
-        bool rightYesNo = false,
-      }) {
+      String rLabel, String rVal) {
     return IntrinsicHeight(
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Expanded(child: _cell(lLabel, lVal, yesNo: leftYesNo)),
+        Expanded(child: _cell(lLabel, lVal)),
         VerticalDivider(width: 1, thickness: 1, color: AppColors.divider),
-        Expanded(child: _cell(rLabel, rVal, yesNo: rightYesNo)),
+        Expanded(child: _cell(rLabel, rVal)),
       ]),
     );
   }
 
-  Widget _full(String label, String val,
-      {bool yesNo = false, Color? valueColor}) {
+  Widget _full(String label, String val, {Color? valueColor}) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -564,12 +467,12 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
         Text(val,
             style: TextStyle(fontSize: 13, fontWeight: val == '—' ? FontWeight.w400 : FontWeight.w600,
                 fontStyle: val == '—' ? FontStyle.italic : FontStyle.normal,
-                color: val == '—' ? AppColors.textMuted : (valueColor ?? _color(val, yesNo: yesNo)))),
+                color: val == '—' ? AppColors.textMuted : (valueColor ?? _color(val)))),
       ]),
     );
   }
 
-  Widget _cell(String label, String val, {bool yesNo = false}) {
+  Widget _cell(String label, String val) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -580,18 +483,13 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
         Text(val,
             style: TextStyle(fontSize: 13, fontWeight: val == '—' ? FontWeight.w400 : FontWeight.w600,
                 fontStyle: val == '—' ? FontStyle.italic : FontStyle.normal,
-                color: val == '—' ? AppColors.textMuted : _color(val, yesNo: yesNo))),
+                color: val == '—' ? AppColors.textMuted : _color(val))),
       ]),
     );
   }
 
-  Color _color(String val, {bool yesNo = false}) {
+  Color _color(String val) {
     if (val == '—') return AppColors.textSecondary;
-    if (yesNo) {
-      final v = val.toLowerCase();
-      if (v == 'no'  || v == 'n' || v == '0') return AppColors.error;
-      if (v == 'yes' || v == 'y' || v == '1') return AppColors.success;
-    }
     return AppColors.textPrimary;
   }
 

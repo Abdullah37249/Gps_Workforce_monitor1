@@ -81,6 +81,7 @@ class _FoShopDetailScreenState extends State<FoShopDetailScreen> {
   // F8: the shop's open orders (check / withdraw), with the orders feature
   bool _ordersOn = false;
   List<Map<String, dynamic>>? _orders;
+  bool _ordersFailed = false;   // Audit (15 Oct): a failed load is not "no orders"
   double? _tolerance;
 
   @override
@@ -92,9 +93,13 @@ class _FoShopDetailScreenState extends State<FoShopDetailScreen> {
   Future<void> _loadOrders() async {
     final on = await WfFoStock.ordersOn();
     if (!on) return;
-    List<Map<String, dynamic>> o = const [];
-    try { o = await WfFoStock.shopOrders(widget.shopId); } catch (_) {}
-    if (mounted) setState(() { _ordersOn = true; _orders = o; });
+    if (mounted) setState(() { _ordersOn = true; _ordersFailed = false; });
+    try {
+      final o = await WfFoStock.shopOrders(widget.shopId);
+      if (mounted) setState(() => _orders = o);
+    } catch (_) {
+      if (mounted) setState(() => _ordersFailed = true);
+    }
   }
 
   Future<void> _load() async {
@@ -170,7 +175,10 @@ class _FoShopDetailScreenState extends State<FoShopDetailScreen> {
                 onPressed: () async { await foFixLocation(context, s); _load(); }),
           if (_ordersOn) ...[
             Text('OPEN ORDERS OF THIS SHOP', style: AppUi.overline),
-            if (_orders == null)
+            if (_ordersFailed)
+              AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load orders', message: 'Check your connection and try again.',
+                  actionLabel: 'Try again', onAction: _loadOrders)
+            else if (_orders == null)
               const AppLoadingList(count: 1)
             else if (_orders!.isEmpty)
               Text('No open orders.', style: AppUi.caption)

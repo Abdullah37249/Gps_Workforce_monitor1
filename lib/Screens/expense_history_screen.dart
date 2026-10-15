@@ -239,7 +239,9 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                         Row(children: [Expanded(child: Text('Status', style: AppUi.title)), stateChip('${r['state']}')]),
                         const SizedBox(height: 8),
                         InfoRow('Total', money(r['total'], cur)),
-                        if ('${r['payable']}' != '${r['total']}') InfoRow('Payable', money(r['payable'], cur)),
+                        // Audit (15 Oct): compared as numbers ("100" vs "100.00" is the same amount)
+                        if (r['payable'] != null && double.tryParse('${r['payable']}') != double.tryParse('${r['total']}'))
+                          InfoRow('Payable', money(r['payable'], cur)),
                         if (r['payInMonth'] != null) InfoRow('Paid with salary of', niceMonth(r['payInMonth'])),
                         if (r['paidOn'] != null) InfoRow('Paid on', niceDate(r['paidOn'])),
                         InfoRow('Sent', niceDate(r['submittedAt'], withTime: true)),
@@ -267,7 +269,8 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
           ]),
         ),
         Text(money(l['amount'], l['currency'] ?? cur), style: AppUi.mono.copyWith(fontSize: 13)),
-        if (l['hasReceipt'] == true)
+        // Audit (15 Oct): no receipt button when the line has no number (it crashed on a missing lineNo)
+        if (l['hasReceipt'] == true && l['lineNo'] is num)
           IconButton(
             tooltip: 'View receipt',
             icon: Icon(Icons.receipt_rounded, color: AppColors.tealLight),

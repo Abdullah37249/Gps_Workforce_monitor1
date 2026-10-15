@@ -56,6 +56,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   // optional parts (fields, people, reminders, my part, group, clock) load beside it in the background.
   static final Map<String, Map<String, dynamic>> _cache = {};
   bool _fresh = false;     // the task itself came from the server on this visit
+  List<String> _extrasFailed = const [];   // Audit (15 Oct): optional sections that did not load
   bool _extras = false;    // my part / clock / fields loaded (a group's buttons wait for my part)
   int _loadGen = 0;        // a newer load wins over an older one still running
   bool _asking = false;    // v10.11 (run 1, G4): one note dialog at a time
@@ -139,6 +140,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     final mine = mineRow == null ? null : (r[3] as Map<String, dynamic>?) ?? mineRow;
     final s = r[5] as Map<String, dynamic>?;
     setState(() {
+      _extrasFailed = [if (r[0] == null) 'extra fields', if (r[1] == null) 'people', if (r[2] == null) 'reminders', if (r[5] == null) 'the task clock'];
       _fields = (r[0] as List<Map<String, dynamic>>?) ?? [];
       _people = r[1] == null ? [] : WfTasks.rows(r[1] as Map<String, dynamic>, 'people');
       _reminders = (r[2] as List<Map<String, dynamic>>?) ?? [];
@@ -373,6 +375,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     final files = WfTasks.rows(t, 'files');
     final people = (t['assignees'] as List? ?? const []).map((a) => '${(a as Map)['name']}').join(', ');
     return [
+      if (OfflineCopyNote.isOffline(t)) OfflineCopyNote(t),
+      if (_extrasFailed.isNotEmpty) loadFailedNote(_extrasFailed.join(', ')),
       AppCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${t['title'] ?? ''}', style: AppUi.title.copyWith(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2)),

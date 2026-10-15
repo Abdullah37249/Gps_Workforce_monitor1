@@ -9,6 +9,7 @@ import '../../AppColors.dart';
 import '../../ui/auth_flow.dart';
 
 import '../../ui/app_toast.dart';
+import 'permission_flow.dart';
 class CameraScreen extends StatelessWidget {
   final VoidCallback? onNext;
 
@@ -119,11 +120,12 @@ class CameraScreen extends StatelessWidget {
                                       colorText: Colors.white,
                                       duration: const Duration(seconds: 4),
                                     );
-                                    await openAppSettings();
+                                    // Audit (15 Oct): checked again on return from Settings
+                                    if (await openSettingsAndRecheck(Permission.camera)) onNext?.call();
                                   } else {
                                     AppToast.getSnackbar(
                                       'Permission required',
-                                      'Camera access is needed to continue.',
+                                      'Camera access is needed to continue. Tap the button again and choose "Allow".',
                                       snackPosition: SnackPosition.BOTTOM,
                                       backgroundColor: AppColors.warning,
                                       colorText: Colors.white,

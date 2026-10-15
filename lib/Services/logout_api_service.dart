@@ -21,6 +21,8 @@ class LogoutApiService {
       final status = await WfAuth.signOut(withToken: token);
       if (status == 0) throw const SocketException('offline');
       debugPrint('🚪 [LOGOUT API] sign-out → $status');
+      // Audit (15 Oct): 5xx / 429 / 408 / 423 are not final — kept and retried like flushPendingLogouts
+      if (_retry(status) && token != null) await _enqueue(token);
       await WfAuth.clearToken();
     } on SocketException {
       debugPrint('⚠️ [LOGOUT API] offline — sign-out kept for later');
@@ -30,6 +32,10 @@ class LogoutApiService {
       debugPrint('⚠️ [LOGOUT API] error: $e');
     }
   }
+
+  /// Not final: offline, timeout, locked, rate-limited or a server error — sent again later.
+  static bool _retry(int status) =>
+      status == 0 || status == 408 || status == 423 || status == 429 || status >= 500;
 
   static bool _flushing = false;
 
@@ -52,7 +58,7 @@ class LogoutApiService {
           status = 0;
         }
         // 2xx done; 401 = the token was already ended; anything else is tried again later
-        if (status == 0 || status == 408 || status == 423 || status == 429 || status >= 500) still.add(e);
+        if (_retry(status)) still.add(e);
       }
       await _save(still);
       debugPrint('🚪 [LOGOUT QUEUE] sent ${queue.length - still.length}, left ${still.length}');

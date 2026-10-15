@@ -97,17 +97,26 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     if (!mounted) return;
     setState(() => _syncing = true);
     int before = 0, after = 0, refused = 0;
+    String? why;   // Audit (15 Oct): the actual reason, not only "N still waiting"
     try {
       before = SettingsSync.waiting(await SyncStreams.load());
       await WfOutbox.syncAll();
       final streams = await SyncStreams.load();
       after = SettingsSync.waiting(streams);
       refused = streams.fold<int>(0, (a, x) => a + x.refused) + await SyncStreams.refusedCount();
-    } catch (_) {
+      for (final x in streams) {
+        if (!x.allSent && x.lastErrorPlain != null) {
+          why = '${x.title}: ${x.lastErrorPlain}';
+          break;
+        }
+      }
+    } catch (e) {
       after = before;
+      why = plainError('$e');
     }
     if (!mounted) return;
-    final text = SettingsSync.result(before: before, after: after, refused: refused);
+    final base = SettingsSync.result(before: before, after: after, refused: refused);
+    final text = why == null || (after == 0 && refused == 0) ? base : '$base\n$why';
     setState(() {
       _syncing = false;
       _syncAllSent = after == 0 && refused == 0;

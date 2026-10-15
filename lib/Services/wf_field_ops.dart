@@ -359,6 +359,10 @@ class WfFieldOps {
     } on TimeoutException {
       await _enqueue(kind, path, body, photos, label: label);
       return const FoResult.queued();
+    } on http.ClientException {
+      // Audit (15 Oct): a dropped connection is offline too (queued, same clientRef)
+      await _enqueue(kind, path, body, photos, label: label);
+      return const FoResult.queued();
     }
   }
 

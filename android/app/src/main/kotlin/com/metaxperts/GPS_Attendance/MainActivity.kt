@@ -15,12 +15,9 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewTreeObserver
-import android.telephony.SubscriptionManager
 import androidx.core.content.ContextCompat
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.security.ProviderInstaller
-import com.google.android.play.core.integrity.IntegrityManagerFactory
-import com.google.android.play.core.integrity.IntegrityTokenRequest
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
@@ -30,9 +27,7 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
 
     private val LOCATION_CHANNEL        = "com.metaxperts.GPS_Workforce_Monitor/location_monitor"
     private val SERVICE_CHANNEL            = "com.metaxperts.gps_workforce/service"
-    private val SIM_CHANNEL             = "sim_info_channel"
     private val AUTO_TIME_CHANNEL       = "com.metaxperts.GPS_Workforce_Monitor/auto_time_check"
-    private val PLAY_INTEGRITY_CHANNEL  = "play_integrity"
     private val GPS_FRAUD_CHANNEL = "com.metaxperts.GPS_Workforce_Monitor/gps_fraud"
     private val STORAGE_INFO_CHANNEL    = "metaxperts/storage_info"
     private val COMPATIBILITY_CHANNEL   = "com.metaxperts.GPS_Workforce_Monitor/compatibility_warning"
@@ -194,31 +189,6 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
             }
 
         // ══════════════════════════════════════════════════════════════════
-        // ✅ PLAY INTEGRITY CHANNEL
-        // ══════════════════════════════════════════════════════════════════
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PLAY_INTEGRITY_CHANNEL)
-            .setMethodCallHandler { call, result ->
-                if (call.method == "getIntegrityToken") {
-                    val cloudProjectNumber = call.argument<String>("cloudProjectNumber")?.toLongOrNull()
-                        ?: run {
-                            result.error("INVALID_ARG", "cloudProjectNumber is required", null)
-                            return@setMethodCallHandler
-                        }
-                    val nonce = call.argument<String>("nonce") ?: java.util.UUID.randomUUID().toString()
-                    val integrityManager = IntegrityManagerFactory.create(applicationContext)
-                    val request = IntegrityTokenRequest.builder()
-                        .setCloudProjectNumber(cloudProjectNumber)
-                        .setNonce(nonce)
-                        .build()
-                    integrityManager.requestIntegrityToken(request)
-                        .addOnSuccessListener { response -> result.success(response.token()) }
-                        .addOnFailureListener { e -> result.error("INTEGRITY_ERROR", e.message, null) }
-                } else {
-                    result.notImplemented()
-                }
-            }
-
-        // ══════════════════════════════════════════════════════════════════
         // ✅ AUTO TIME CHECK CHANNEL
         // ══════════════════════════════════════════════════════════════════
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AUTO_TIME_CHANNEL)
@@ -246,7 +216,6 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
 
                     // v10.12 (P1 time check): an unreadable setting is null ("unknown"), never false
                     "isAutoTimeZoneEnabled" -> result.success(WfTimeCheckNative.readGlobalFlag(contentResolver, Settings.Global.AUTO_TIME_ZONE))
-                    "isAutoTimeEnabled" -> result.success(WfTimeCheckNative.readGlobalFlag(contentResolver, Settings.Global.AUTO_TIME))
                     // v10.12 (P1 time check): settings + the phone's network / GNSS time clocks (API 33+)
                     "timeCheck" -> result.success(WfTimeCheckNative.snapshot(contentResolver))
 
@@ -312,13 +281,6 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
                         }
                     }
 
-                    "isServiceRunning" -> {
-                        val manager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
-                        val running = manager.getRunningServices(Integer.MAX_VALUE)
-                            .any { it.service.className == LocationMonitorService::class.java.name }
-                        result.success(running)
-                    }
-
                     "startOvertimeMonitor" -> {
                         android.util.Log.d("MainActivity", "▶️ [OT] startOvertimeMonitor called from Flutter")
                         OvertimeMonitorService.start(this)
@@ -333,11 +295,6 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
 
                     "scheduleIntervalSelfieAlarms" -> {
                         IntervalSelfieAlarmReceiver.scheduleAll(applicationContext)
-                        result.success(true)
-                    }
-
-                    "cancelIntervalSelfieAlarms" -> {
-                        IntervalSelfieAlarmReceiver.cancelAll(applicationContext)
                         result.success(true)
                     }
 
@@ -464,31 +421,8 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
         // ══════════════════════════════════════════════════════════════════
         // v10.5: the unused real_location channel is gone
 
-        // ══════════════════════════════════════════════════════════════════
-        // ✅ SIM INFO CHANNEL (unchanged)
-        // ══════════════════════════════════════════════════════════════════
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SIM_CHANNEL)
-            .setMethodCallHandler { call, result ->
-                if (call.method == "getSimInfo") {
-                    try {
-                        val subManager = getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager
-                        val subs = subManager.activeSubscriptionInfoList
-                        if (!subs.isNullOrEmpty()) {
-                            val simInfo = subs.mapIndexed { i, info ->
-                                "SIM${i + 1}: ${info.carrierName ?: "Unknown"}"
-                            }.joinToString(", ")
-                            result.success(simInfo)
-                        } else {
-                            result.success("No SIM")
-                        }
-                    } catch (e: Exception) {
-                        result.success("unavailable")
-                    }
-                } else {
-                    result.notImplemented()
-                }
-            }
-
+        // Audit (15 Oct): the unused play_integrity and sim_info channels and the isServiceRunning,
+        // cancelIntervalSelfieAlarms and isAutoTimeEnabled methods are gone (Dart never called them)
         // v10.5: the old task_notifications channel is gone (Task Manager uses the server's push)
 
         // ══════════════════════════════════════════════════════════════════

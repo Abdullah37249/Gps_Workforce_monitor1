@@ -81,7 +81,10 @@ class _LoanHistoryScreenState extends State<LoanHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final state = _loanFilters[_filter];
-    final shown = state == null ? _items : _items.where((r) => r['state'] == state || (state == 'withdrawn' && r['state'] == 'cancelled')).toList();
+    // Audit (15 Oct): "Approved" lists what the Approved tile counts (incl. running / repaid / closed)
+    final shown = state == null
+        ? _items
+        : _items.where((r) => state == 'approved' ? isApprovedState(r['state']) : (r['state'] == state || (state == 'withdrawn' && r['state'] == 'cancelled'))).toList();
     final cur = _summary['currency'];
     final outstanding = double.tryParse('${_summary['outstanding'] ?? ''}') ?? 0;
     final counts = RequestCounts.of(_items);

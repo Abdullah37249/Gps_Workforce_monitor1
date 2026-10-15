@@ -164,11 +164,12 @@ class _CompanyHelpTabState extends State<CompanyHelpTab> {
       title: 'How to Submit a Leave Request',
       subtitle: 'Apply for leave and track its approval status.',
       steps: [
+        // Audit (15 Oct): the real path (Requests → Leaves card → New Request; History for status)
         'Open the Requests tab.',
-        'Tap New Request and choose Leave.',
+        'On the Leaves card, tap New Request (for part of a day, use the Half Day card).',
         'Select the leave type and date range.',
-        'Add a reason and attach documents if needed.',
-        'Submit and track the status from the same screen.',
+        'Add a reason and attach a document if needed.',
+        'Tap Send for approval, then follow the status with History on the Leaves card.',
       ],
     ),
     _HelpTopic(

@@ -1,63 +1,3 @@
-//// ═══════════════════════════════════════════════════════════════════════════════
-//// FILE: android/app/src/main/kotlin/com/metaxperts/GPS_Workforce_Monitor/
-////       IntervalSelfieAlarmReceiver.kt
-////
-//// BACKGROUND INTERVAL SELFIE NOTIFICATION HANDLER
-////
-//// What this does:
-////   • Reads clock-in time + NOTIF_COUNT from FlutterSharedPreferences.
-////   • Schedules exact AlarmManager alarms at 2-hour intervals after clock-in.
-////   • When alarm fires (even if app is fully killed): shows a notification +
-////     sets  flutter.interval_selfie_notif_pending = true  in SharedPrefs +
-////     writes grace expiry timestamp so Flutter can restore the countdown.
-////
-//// HOW TO REGISTER:
-////   In AndroidManifest.xml inside <application>:
-////
-////   <receiver
-////       android:name=".IntervalSelfieAlarmReceiver"
-////       android:exported="false" />
-////
-//// HOW TO SCHEDULE FROM KOTLIN (call from LocationMonitorService or MainActivity):
-////
-////   IntervalSelfieAlarmReceiver.scheduleAll(context)   // on clock-in
-////   IntervalSelfieAlarmReceiver.cancelAll(context)      // on clock-out
-////
-//// HOW TO CALL FROM FLUTTER via MethodChannel:
-////   In MainActivity.kt, add to the MethodChannel handler:
-////     "scheduleIntervalSelfieAlarms" -> IntervalSelfieAlarmReceiver.scheduleAll(context)
-////     "cancelIntervalSelfieAlarms"   -> IntervalSelfieAlarmReceiver.cancelAll(context)
-////
-//// ═══════════════════════════════════════════════════════════════════════════════
-//// ─── SharedPreferences constants ─────────────────────────────────────────────
-//// ─── Notification channel ─────────────────────────────────────────────────────
-//private const val CHANNEL_ID   = "interval_selfie_channel"
-//private const val CHANNEL_NAME = "Interval Selfie Verification"
-//private const val CHANNEL_DESC = "Periodic selfie verification reminders during shift"
-//
-//// ─── Alarm request code base ──────────────────────────────────────────────────
-//// Each notification index gets: BASE + index  (e.g. 4001, 4002, 4003)
-//private const val ALARM_REQ_BASE = 4000
-//
-//// ─── Intent extras ────────────────────────────────────────────────────────────
-//private const val EXTRA_NOTIF_INDEX   = "notif_index"
-//private const val EXTRA_NOTIF_COUNT   = "notif_count"
-//private const val EXTRA_NOTIF_TIME_MIN= "notif_time_min"
-//
-//// ─── Notification ID base ─────────────────────────────────────────────────────
-//// ═══════════════════════════════════════════════════════════════════════════════
-//// HOW TO HOOK INTO LocationMonitorService (optional — for deep background support)
-////
-//// In LocationMonitorService.handleCriticalEvent(), at the END where clockout
-//// happens, add:
-////   IntervalSelfieAlarmReceiver.cancelAll(applicationContext)
-////
-//// In LocationMonitorService.onStartCommand(), where clockedIn && !isFrozen:
-////   IntervalSelfieAlarmReceiver.scheduleAll(applicationContext)
-////
-//// These two lines are safe no-ops if interval selfie is not configured (notifCount=0).
-//// ═══════════════════════════════════════════════════════════════════════════════
-
 // ═══════════════════════════════════════════════════════════════════════════════
 // FILE: android/app/src/main/kotlin/com/metaxperts/GPS_Workforce_Monitor/
 //       IntervalSelfieAlarmReceiver.kt
@@ -83,10 +23,10 @@
 //   IntervalSelfieAlarmReceiver.scheduleAll(context)   // on clock-in
 //   IntervalSelfieAlarmReceiver.cancelAll(context)      // on clock-out
 //
+// Audit (15 Oct): a commented-out duplicate of this header and its constants was removed.
 // HOW TO CALL FROM FLUTTER via MethodChannel:
 //   In MainActivity.kt, add to the MethodChannel handler:
 //     "scheduleIntervalSelfieAlarms" -> IntervalSelfieAlarmReceiver.scheduleAll(context)
-//     "cancelIntervalSelfieAlarms"   -> IntervalSelfieAlarmReceiver.cancelAll(context)
 //
 // ═══════════════════════════════════════════════════════════════════════════════
 

@@ -11,6 +11,7 @@ import '../../ui/auth_flow.dart';
 import '../../Services/background_location_permission.dart';
 
 import '../../ui/app_toast.dart';
+import 'permission_flow.dart';
 class LocationScreen extends StatelessWidget {
   final VoidCallback? onNext;
 
@@ -134,12 +135,33 @@ class LocationScreen extends StatelessWidget {
                                         colorText: Colors.white,
                                         duration: const Duration(seconds: 4),
                                       );
-                                      await openAppSettings();
+                                      // Audit (15 Oct): checked again on return from Settings
+                                      if (await openSettingsAndRecheck(Permission.locationAlways)) onNext?.call();
+                                    } else {
+                                      // Audit (15 Oct): plain denial was silent — say what to do
+                                      AppToast.getSnackbar(
+                                        'Permission required',
+                                        'Choose "Allow all the time". Tap the button to try again.',
+                                        snackPosition: SnackPosition.BOTTOM,
+                                        backgroundColor: AppColors.warning,
+                                        colorText: Colors.white,
+                                      );
                                     }
+                                  } else if (status.isPermanentlyDenied || status.isRestricted) {
+                                    // Audit (15 Oct): the system no longer asks — only Settings can give it
+                                    AppToast.getSnackbar(
+                                      'Permission denied',
+                                      'Please allow Location from Settings.',
+                                      snackPosition: SnackPosition.BOTTOM,
+                                      backgroundColor: AppColors.error,
+                                      colorText: Colors.white,
+                                      duration: const Duration(seconds: 4),
+                                    );
+                                    if (await openSettingsAndRecheck(Permission.location)) onNext?.call();
                                   } else {
                                     AppToast.getSnackbar(
                                       'Permission required',
-                                      'Location access is required for tracking.',
+                                      'Location access is required for tracking. Tap the button again and choose "Allow".',
                                       snackPosition: SnackPosition.BOTTOM,
                                       backgroundColor: AppColors.error,
                                       colorText: Colors.white,

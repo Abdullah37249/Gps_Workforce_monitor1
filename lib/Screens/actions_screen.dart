@@ -15,6 +15,7 @@ import 'loan_history_screen.dart';
 import 'leave_report_get_screen.dart';
 import 'complaint_screen.dart';
 import '../Services/wf_api.dart';
+import '../Services/wf_config_refresher.dart';
 import 'suggestion_screen.dart';
 import 'requests_common.dart';
 import '../ui/app_feedback.dart';
@@ -60,6 +61,8 @@ class _ActionsScreenState extends State<ActionsScreen> {
   // /config features: cards the company's plan does not have are hidden
   bool _fLeave = false, _fLoans = false, _fExpenses = false, _fComplaints = false, _fSuggestions = false;
   String _empName     = 'Employee';
+  /// Audit (15 Oct): no /config features saved yet (every card hidden) — say so instead of blank tabs.
+  bool _noSettings = false;
 
   // ── Design Tokens  (mapped to AppColors) ──────────────────────────────
   static Color get _bgColor => AppColors.surface;
@@ -136,11 +139,18 @@ class _ActionsScreenState extends State<ActionsScreen> {
       if (!on) continue;
       final pending = switch (c.title) {
         'Leaves' => (_leaveSum?['pending'] as num?)?.toInt() ?? 0,
+        'Half Day' => (_leaveSum?['_halfPending'] as int?) ?? 0,   // Audit (15 Oct): pending half days from the rows
         'Loan / Advance' => (_loanSum?['pending'] as num?)?.toInt() ?? 0,
         'Expense Claim' => (_expenseSum?['pending'] as num?)?.toInt() ?? 0,
         _ => 0,
       };
-      out.add(_ActionCard(iconBg: c.iconBg, icon: c.icon, title: c.title, subtitle: c.subtitle, pendingCount: pending));
+      final failed = switch (c.title) {
+        'Leaves' || 'Half Day' => _leaveSum?['_failed'] == true,
+        'Loan / Advance' => _loanSum?['_failed'] == true,
+        'Expense Claim' => _expenseSum?['_failed'] == true,
+        _ => false,
+      };
+      out.add(_ActionCard(iconBg: c.iconBg, icon: c.icon, title: c.title, subtitle: c.subtitle, pendingCount: pending, loadFailed: failed));
     }
     return out;
   }
@@ -155,6 +165,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
   Future<void> _loadAndFetch() async {
     final prefs  = await SharedPreferences.getInstance();
     _empName     = prefs.getString('userName') ?? 'Employee';
+    _noSettings  = (await WfFeatures.all()).isEmpty;
     _fLeave    = await WfFeatures.on('leave');
     _fLoans    = await WfFeatures.on('loans');
     _fExpenses = await WfFeatures.on('expenses');
@@ -163,17 +174,20 @@ class _ActionsScreenState extends State<ActionsScreen> {
     if (!mounted) return;
     setState(() => _sumLoading = true);
 
-    // Summaries from the new server (D-87); a failure leaves the tiles empty.
+    // Summaries from the new server (D-87).
+    // Audit (15 Oct): a failed list is marked ('_failed') so its card and the totals say so.
     Future<Map<String, dynamic>?> sum(bool on, Future<Map<String, dynamic>> Function() f) async {
       if (!on) return null;
       try {
         final j = await f();
+        final rows = requestItems(j);
         return {
           ...Map<String, dynamic>.from(j['summary'] as Map? ?? const {}),
-          '_counts': RequestCounts.of(requestItems(j)),
+          '_counts': RequestCounts.of(rows),
+          '_halfPending': rows.where((r) => isHalfDayLeave(r) && RequestCounts.of([r]).pending == 1).length,
         };
       } catch (_) {
-        return null;
+        return const {'_failed': true};
       }
     }
     final r = await Future.wait([
@@ -186,10 +200,22 @@ class _ActionsScreenState extends State<ActionsScreen> {
       _leaveSum = r[0];
       _loanSum = r[1];
       _expenseSum = r[2];
-      final parts = [for (final m in r) if (m?['_counts'] is RequestCounts) m!['_counts'] as RequestCounts];
+      final parts = [for (final m in r) if (m?['_counts'] is RequestCounts) m!['_counts'] as RequestCounts];   // failed lists are left out (noted under the tiles)
       _counts = parts.isEmpty ? null : parts.fold<RequestCounts>(RequestCounts.empty, (a, b) => a + b);
       _sumLoading = false;
     });
+  }
+
+  List<String> get _failedLists => [
+        if (_leaveSum?['_failed'] == true) 'leaves',
+        if (_loanSum?['_failed'] == true) 'loans',
+        if (_expenseSum?['_failed'] == true) 'expenses',
+      ];
+
+  /// Audit (15 Oct): pull to refresh — fetches /config first when it was never loaded.
+  Future<void> _refresh() async {
+    if (_noSettings) await WfConfigRefresher.refresh(maxAge: Duration.zero);
+    await _loadAndFetch();
   }
 
   @override
@@ -216,8 +242,11 @@ class _ActionsScreenState extends State<ActionsScreen> {
       )
           : null,
       body: SafeArea(
-        child: CustomScrollView(
-          physics: const BouncingScrollPhysics(),
+        child: RefreshIndicator(
+          color: AppColors.tealLight,
+          onRefresh: _refresh,
+          child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
           slivers: [
             // ── Subtitle (one quiet caption line) ────────────────────────
             SliverToBoxAdapter(
@@ -250,6 +279,15 @@ class _ActionsScreenState extends State<ActionsScreen> {
                 loading: _sumLoading,
               ),
             ),
+            // Audit (15 Oct): totals without a list that failed to load are partial — say which.
+            if (!_sumLoading && _failedLists.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                  child: Text('Could not load ${_failedLists.join(', ')} — totals leave them out. Pull down to retry.',
+                      style: TextStyle(fontSize: 12, color: AppColors.error)),
+                ),
+              ),
 
             // ── Tab selector (sticky) ─────────────────────────────────────
             SliverPersistentHeader(
@@ -303,6 +341,15 @@ class _ActionsScreenState extends State<ActionsScreen> {
             ),
 
             // ── Action Cards ──────────────────────────────────────────────
+            if (_noSettings && _currentCards.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                  child: Text('Settings not loaded yet — pull to refresh.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13.5, color: _textGray)),
+                ),
+              ),
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
               sliver: SliverList(
@@ -324,6 +371,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
               ),
             ),
           ],
+          ),
         ),
       ),
     );
@@ -429,6 +477,7 @@ class _ActionCard {
   final String title;
   final String subtitle;
   final int pendingCount;
+  final bool loadFailed;   // Audit (15 Oct): its list could not be loaded
 
   const _ActionCard({
     required this.iconBg,
@@ -436,6 +485,7 @@ class _ActionCard {
     required this.title,
     required this.subtitle,
     required this.pendingCount,
+    this.loadFailed = false,
   });
 }
 
@@ -557,7 +607,9 @@ class _ActionCardWidgetState extends State<_ActionCardWidget> {
                   ],
                 ),
               ),
-              if (card.pendingCount > 0) ...[
+              if (card.loadFailed)
+                Text('Could not load', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.error))
+              else if (card.pendingCount > 0) ...[
                 Container(
                   padding:
                   const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -610,10 +662,13 @@ class _ActionCardWidgetState extends State<_ActionCardWidget> {
                       Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const ExpenseClaimScreen()))
                           .then((sent) { if (sent == true) widget.onChanged?.call(); });
                     } else if (card.title == 'Suggestion') {
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const SuggestionScreen()));
+                      // Audit (15 Oct): refresh once it was sent
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const SuggestionScreen()))
+                          .then((_) => widget.onChanged?.call());
                     } else if (card.title == 'Complaint') {
                       // v10.10 (run 1, R1): New Request opens the form (it opened the list)
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const NewComplaintScreen()));
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const NewComplaintScreen()))
+                          .then((_) => widget.onChanged?.call());
                     }
                   },
                   child: AnimatedContainer(

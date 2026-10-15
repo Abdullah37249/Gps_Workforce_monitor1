@@ -56,7 +56,11 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
     _load();
   }
 
+  // Audit (15 Oct): a newer load (All ↔ Unread switch) wins; older replies are dropped.
+  int _req = 0;
+
   Future<void> _load({bool next = false}) async {
+    final req = ++_req;
     setState(() {
       _loading = true;
       _error = null;
@@ -66,8 +70,8 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       final beforeId = next && _items.isNotEmpty ? '${_items.last['id']}' : null;
       final j = await WfSelf.notifications(unreadOnly: _unreadOnly, before: before, beforeId: beforeId, limit: _page);
       final got = (j['items'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      if (!mounted || req != _req) return;
       if (!next) unawaited(WfTimekeeper.applyRoleEvents([for (final n in got) '${n['event']}']));   // §27.6
-      if (!mounted) return;
       setState(() {
         if (!next) _items.clear();
         _items.addAll(got);
@@ -75,11 +79,13 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || req != _req) return;
       setState(() {
         _error = e;
         _loading = false;
       });
+      // Audit (15 Oct): with items on screen the empty-state error is hidden — tell the user.
+      if (_items.isNotEmpty) showError(context, e);
     }
   }
 
@@ -113,8 +119,8 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       // v10.5 (audit MEDIUM): read only once the server confirmed it (offline it stays unread)
       WfSelf.markRead(['${n['id']}']).then((_) {
         if (mounted) {
+          // Audit (15 Oct): markRead already set the badge from the server's count — no extra -1.
           setState(() => n['readAt'] = DateTime.now().toUtc().toIso8601String());
-          if (WfInbox.unread.value > 0) WfInbox.setUnread(WfInbox.unread.value - 1);
         }
       }).catchError((_) {});
     }
@@ -132,7 +138,7 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       return;
     }
     final id = n['refId']?.toString();
-    if (id == null) return;
+    if (id == null) return _showText(n);
     final Widget? screen = switch ('${n['refType']}') {
       'leave_request' => LeaveHistoryScreen(openId: id),
       'loan' => LoanHistoryScreen(openId: id),
@@ -152,7 +158,21 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       'fo_order' => FoOrderScreen(id: id),
       _ => null,
     };
-    if (screen != null && mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+    if (screen == null) return _showText(n);
+    if (mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+  }
+
+  // Audit (15 Oct): a notice with no screen of its own shows its text instead of doing nothing.
+  Future<void> _showText(Map<String, dynamic> n) async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(InboxText.tidy('${n['title'] ?? ''}')),
+        content: SingleChildScrollView(child: Text(InboxText.tidy('${n['body'] ?? ''}'))),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+      ),
+    );
   }
 
   IconData _icon(Map<String, dynamic> n) => switch ('${n['kind']}') {

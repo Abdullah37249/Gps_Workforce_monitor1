@@ -19,6 +19,7 @@ import '../../Services/wf_api.dart';
 import '../../constants.dart'; // v10.10 (audit L6): routeHome
 
 import '../side_drawer_screens/attendance_report.dart';
+import '../my_timeline_screen.dart';
 import '../side_drawer_screens/profile_view_screen.dart';
 import '../Tasks/timesheet_screen.dart';
 import '../../Services/wf_saved_login.dart';
@@ -159,6 +160,12 @@ class _AppDrawerState extends State<AppDrawer>
         label: 'Attendance',
         onTap: () => NavGuard.to(() => const AttendanceReportScreen()),
       ),
+      // Audit (15 Oct): the employee's own day, next to Attendance
+      _NavItem(
+        icon:  Icons.timeline_rounded,
+        label: 'My timeline',
+        onTap: () => NavGuard.to(() => const MyTimelineScreen()),
+      ),
       // v10.0 (D-98): ONE entry for the whole module; its screens open as cards inside it
       if (_fFieldOps)
         _NavItem(
@@ -235,12 +242,6 @@ class _AppDrawerState extends State<AppDrawer>
         label: 'Settings',
         onTap: () => NavGuard.to(() => const SettingsScreen()),
       ),
-
-      // _NavItem(
-      //   icon: Icons.person_rounded,
-      //   label: 'ChatBot',
-      //   onTap: () => Get.to(() => ChatbotScreen()),
-      // ),
 
     ]),
   ];

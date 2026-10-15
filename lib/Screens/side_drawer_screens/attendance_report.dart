@@ -30,6 +30,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
   bool   isLoading    = true;
   String errorMessage = '';
   String _resolvedId  = '';
+  String _serverNotice = '';   // Audit (15 Oct): server failed, only local rows shown
 
   DateTime? _fromDate;
   DateTime? _toDate;
@@ -91,9 +92,11 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
   }
 
   Future<void> _fetchAttendance() async {
+    if (!mounted) return;
     setState(() {
       isLoading    = true;
       errorMessage = '';
+      _serverNotice = '';
       records      = [];
       _filtered    = [];
     });
@@ -161,6 +164,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
       }
       if (parsed.isEmpty && serverError != null) throw Exception(errorText(serverError));
         debugPrint('=== AttendanceScreen: parsed ${parsed.length} records');
+        if (!mounted) return;   // Audit (15 Oct): closed while loading
 
         if (parsed.isEmpty) {
           setState(() {
@@ -170,10 +174,9 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
           return;
         }
 
-        debugPrint('API keys: ${parsed.first.keys.toList()}');
-        debugPrint('First record: ${parsed.first}');
-
         setState(() {
+          // Audit (15 Oct): say so when only the unsent rows could be shown
+          _serverNotice = serverError != null ? 'Could not load history from the server' : '';
           records   = parsed;
           _filtered = parsed;
           isLoading = false;
@@ -187,10 +190,6 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
       });
     }
   }
-
-  // Rest of the file remains the same (filter methods, UI builders, etc.)
-  // ... (keep all your existing UI code below - _applyFilter, _clearFilter,
-  //     _buildAppBar, _buildContent, etc. - they don't need changes)
 
   void _applyFilter() {
     setState(() {
@@ -535,6 +534,10 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
             children: [
               _filterBar(),
               const SizedBox(height: 12),
+              if (_serverNotice.isNotEmpty) ...[
+                Text(_serverNotice, style: TextStyle(fontSize: 12.5, color: Colors.orange.shade800)),
+                const SizedBox(height: 8),
+              ],
               if (_filtered.isEmpty)
                 _noFilterResults()
               else

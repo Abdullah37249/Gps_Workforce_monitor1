@@ -17,6 +17,7 @@ import '../../ui/app_ui.dart';
 import '../HomeScreenComponents/app_bottom_navbar.dart';
 import '../SelfService/self_service_ui.dart';
 import 'chat_thread_screen.dart';
+import 'task_widgets.dart';
 
 class ChatsScreen extends StatefulWidget {
   final int currentIndex;
@@ -35,6 +36,7 @@ class _ChatsScreenState extends State<ChatsScreen>
   bool _loading = true;
   bool _unreadOnly = false;
   Object? _error;
+  Map<String, dynamic>? _page;   // Audit (15 Oct): the answer as read (offline-copy note)
   String _q = '';
   Timer? _poll;
   Timer? _typing;   // v10.11 (run 1 TK13): search as you type
@@ -89,6 +91,7 @@ class _ChatsScreenState extends State<ChatsScreen>
       if (!mounted) return;
       setState(() {
         _chats = rows;
+        _page = j;
         _loading = false;
         _error = null;
       });
@@ -173,6 +176,7 @@ class _ChatsScreenState extends State<ChatsScreen>
                 setState(() => _unreadOnly = i == 1);
                 _load();
               }),
+              if (_error == null) OfflineCopyNote(_page),
               if (_error != null)
                 AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
               else if (_loading && _chats.isEmpty)

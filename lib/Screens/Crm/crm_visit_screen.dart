@@ -151,10 +151,20 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
   }
 
   Future<void> _checkOutFlow() async {
+    // Audit (15 Oct): check-out needs a fresh fix — the old one (check-in time/place) is never reused
+    setState(() => _fix = null);
     await _locate();
     if (!mounted) return;
-    if (_fix == null) { showError(context, WfApiError(400, 'VALIDATION', _fixError ?? 'Capture your location first')); return; }
+    if (_fix == null) {
+      showError(context, WfApiError(400, 'VALIDATION', 'Could not get your current location${_fixError == null ? '' : ' ($_fixError)'}. Tap Check out to try again.'));
+      return;
+    }
     final o = _open!;
+    // Audit (15 Oct): no server id and no check-in ref — nothing to check out against (never send 'null')
+    if (o['id'] == null && o['ref'] == null) {
+      showError(context, const WfApiError(400, 'VALIDATION', 'This visit cannot be found on the phone. Pull to refresh the list and try again.'));
+      return;
+    }
     // v10.10 (CRM rules): check-out not before check-in (the fix time is never in the future)
     final inAt = DateTime.tryParse('${o['at'] ?? ''}');
     if (inAt != null && _fix!.at.isBefore(inAt)) {
@@ -167,7 +177,7 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
       isDismissible: false,   // v10.10 (run 1, G4): the 2nd tap of a double tap must not close it
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
       builder: (_) => CrmOutcomeSheet(title: 'Check out', subtitle: '${o['customer'] ?? o['subject'] ?? ''}', name: '${o['customer'] ?? ''}', doneAt: _fix!.at.toLocal(),
-          onSave: (outcome, result, next) => WfCrm.checkOut(visitId: o['id']?.toString(), checkInRef: '${o['ref']}', body: {
+          onSave: (outcome, result, next) => WfCrm.checkOut(visitId: o['id']?.toString(), checkInRef: '${o['ref'] ?? o['id']}', body: {
                 'at': WfApi.utcIso(_fix!.at), 'lat': _fix!.lat, 'lng': _fix!.lng, 'accuracy': _fix!.accuracy, 'outcome': outcome, 'result': result, 'next': next,
               })),
     );
@@ -225,14 +235,15 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
               message: 'You are not clocked in. A visit now is outside your working time.'),
         SectionCard(number: 1, title: 'Customer', children: [
           CrmPickField(label: 'Who are you visiting? *', value: '${_customer?['name'] ?? ''}',
-              onTap: widget.activity != null || widget.customer != null ? () {} : _pickCustomer),
+              onTap: widget.activity != null || widget.customer != null ? null : _pickCustomer),   // Audit (15 Oct): fixed → read-only
           TextField(controller: _subject, maxLength: 200, decoration: fieldDecoration('Purpose')),
         ]),
         SectionCard(number: 2, title: 'Location & photos', children: [
           _gpsCard(),
           if (rules['visitRadiusM'] != null)
             Text('Stand at the customer: visits further than ${rules['visitRadiusM']} m from their map point are flagged.', style: AppUi.caption),
-          Text('Photos * (camera only, up to $_maxPhotos)', style: AppUi.caption),
+          // Audit (15 Oct): the camera-only wording follows rules.cameraOnly from /crm/home (shown when unknown)
+          Text('Photos * (${rules['cameraOnly'] == false ? '' : 'camera only, '}up to $_maxPhotos)', style: AppUi.caption),
           FoPhotoStrip(photos: _photos, max: _maxPhotos, onChanged: () => setState(() {}), fix: () => _fix),
         ]),
       ],
@@ -252,23 +263,25 @@ class _CustomerPickerState extends State<_CustomerPicker> {
   List<Map> _all = const [];
   String _q = '';
   bool _loading = true;
+  bool _failed = false;   // Audit (15 Oct): a list could not be loaded (offline, no copy) — not "nothing found"
 
   @override
   void initState() {
     super.initState();
     () async {
       final out = <Map>[];
+      var failed = false;
       try {
         for (final c in WfCrm.items(await WfCrm.contacts())) {
           out.add({'kind': 'contact', 'id': c['id'], 'name': c['full_name'], 'sub': [c['code'], c['company_name'], c['phone']].where((x) => x != null).join(' · ')});
         }
-      } catch (_) {}
+      } catch (_) { failed = true; }
       try {
         for (final l in WfCrm.items(await WfCrm.leads())) {
           out.add({'kind': 'lead', 'id': l['id'], 'name': l['full_name'], 'sub': ['Lead ${l['code']}', l['company_name'], l['phone']].where((x) => x != null).join(' · ')});
         }
-      } catch (_) {}
-      if (mounted) setState(() { _all = out; _loading = false; });
+      } catch (_) { failed = true; }
+      if (mounted) setState(() { _all = out; _failed = failed; _loading = false; });
     }();
   }
 
@@ -290,7 +303,7 @@ class _CustomerPickerState extends State<_CustomerPicker> {
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : rows.isEmpty
-                      ? Center(child: Text('Nothing found. Add the contact first.', style: AppUi.caption))
+                      ? Center(child: Text(_failed ? 'Could not load customers (offline?). Try again when online.' : 'Nothing found. Add the contact first.', style: AppUi.caption))
                       : ListView.builder(
                           itemCount: rows.length,
                           itemBuilder: (_, i) => ListTile(

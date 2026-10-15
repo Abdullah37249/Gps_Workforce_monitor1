@@ -121,19 +121,16 @@ class _CompanyScreenState extends State<CompanyScreen> {
   // ── User info ────────────────────────────────────────────────────────────
   String _empName = 'Employee';
 
-  // ── News — loaded from the Oracle ORDS APP_NOTIFICATIONS API ────────────
-  // (see news_service.dart). Items whose START_DATE/END_DATE window does not
-  // include today are filtered out automatically inside NewsService.fetchNews().
+  // ── News / Policy — GET /announcements?kind=news|policy (our server) ────
   List<_CompanyItem> _newsItems = [];
   bool _newsLoading = true;
   String? _newsError;
+  bool _newsCached = false;   // Audit (15 Oct): offline copy kept on the phone
 
-  // ── Policy — loaded from the Oracle ORDS APP_NOTIFICATIONS API ──────────
-  // (see policy_service.dart). Rows with MSG_TYPE = 'policy' that fall within
-  // their START_DATE/END_DATE window are shown here.
   List<_CompanyItem> _policyItems = [];
   bool _policyLoading = true;
   String? _policyError;
+  bool _policyCached = false;
 
 
   /// v7: "My team" only for employees who lead a team or head a department (/config features.team).
@@ -150,7 +147,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
     WfFeatures.on('team').then((v) { if (mounted) setState(() => _showTeam = v); });
     WfFeatures.all().then((f) {
       if (!mounted) return;
-      final on = f['announcements'] != false;
+      final on = f['announcements'] == true;   // audit (15 Oct): same rule as the side menu (WfFeatures.on)
       setState(() {
         _showNews = on;
         if (!on && (_selectedTab == _CompanyTab.news || _selectedTab == _CompanyTab.policy)) _selectedTab = _CompanyTab.help;
@@ -223,7 +220,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
     if (mounted) setState(() => _isRefreshing = false);
   }
 
-  // ── Fetch News from Oracle ORDS (APP_NOTIFICATIONS) ─────────────────────
+  // ── Fetch News ──────────────────────────────────────────────────────────
   Future<void> _loadNews() async {
     setState(() {
       _newsLoading = true;
@@ -233,13 +230,15 @@ class _CompanyScreenState extends State<CompanyScreen> {
       final fetched = await NewsService.fetchKind('news');   // v10.5: GET /announcements?kind=news
       if (!mounted) return;
       setState(() {
-        _newsItems = fetched.map(_toCompanyItem).toList();
+        _newsItems = fetched.items.map(_toCompanyItem).toList();
+        _newsCached = fetched.cached;
         _newsLoading = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _newsError = 'Could not load news. Pull down to retry.';
+        // Audit (15 Oct): the server's own reason (e.g. 403 not enabled) instead of a generic line
+        _newsError = e is WfApiError ? e.message : 'Could not load news. Check your internet and pull down to retry.';
         _newsLoading = false;
       });
     }
@@ -258,7 +257,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
     );
   }
 
-  // ── Fetch Policy from Oracle ORDS (APP_NOTIFICATIONS, MSG_TYPE='policy') ──
+  // ── Fetch Policy ────────────────────────────────────────────────────────
   Future<void> _loadPolicy() async {
     setState(() {
       _policyLoading = true;
@@ -268,13 +267,15 @@ class _CompanyScreenState extends State<CompanyScreen> {
       final fetched = await NewsService.fetchKind('policy');   // v10.5: GET /announcements?kind=policy
       if (!mounted) return;
       setState(() {
-        _policyItems = fetched.map(_toPolicyItem).toList();
+        _policyItems = fetched.items.map(_toPolicyItem).toList();
+        _policyCached = fetched.cached;
         _policyLoading = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _policyError = 'Could not load policies. Pull down to retry.';
+        // Audit (15 Oct): the server's own reason (e.g. 403 not enabled) instead of a generic line
+        _policyError = e is WfApiError ? e.message : 'Could not load policies. Check your internet and pull down to retry.';
         _policyLoading = false;
       });
     }
@@ -587,45 +588,69 @@ class _CompanyScreenState extends State<CompanyScreen> {
   }
 
   // ── List of cards (News / Policy / Help) ────────────────────────────────
+  // Audit (15 Oct): "Pull down to retry" now really works (RefreshIndicator), and an
+  // offline copy says so.
   Widget _buildList() {
+    final cached = _selectedTab == _CompanyTab.news ? _newsCached : _policyCached;
+    final loading = _selectedTab == _CompanyTab.news ? _newsLoading : _policyLoading;
+    final error = _selectedTab == _CompanyTab.news ? _newsError : _policyError;
+    return RefreshIndicator(
+      color: _teal,
+      onRefresh: () => _selectedTab == _CompanyTab.policy ? _loadPolicy() : _loadNews(),
+      child: Column(children: [
+        if (cached && !loading && error == null)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(color: _orangeBg, borderRadius: BorderRadius.circular(12)),
+            child: Text('Offline copy — the last list saved on this phone. Pull down to update.',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _orangeTx)),
+          ),
+        Expanded(child: _buildListBody()),
+      ]),
+    );
+  }
+
+  Widget _errorView(String msg) => LayoutBuilder(
+        builder: (_, c) => ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            SizedBox(
+              height: c.maxHeight,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.cloud_off_rounded, size: 46, color: _textGray.withOpacity(0.5)),
+                    const SizedBox(height: 10),
+                    Text(msg, textAlign: TextAlign.center, style: TextStyle(color: _textGray, fontSize: 14)),
+                  ]),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _buildListBody() {
     if (_selectedTab == _CompanyTab.news && _newsLoading) {
       return Center(
         child: CircularProgressIndicator(strokeWidth: 2, color: _teal),
       );
     }
-    if (_selectedTab == _CompanyTab.news && _newsError != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.cloud_off_rounded, size: 46, color: _textGray.withOpacity(0.5)),
-            const SizedBox(height: 10),
-            Text(_newsError!, style: TextStyle(color: _textGray, fontSize: 14)),
-          ],
-        ),
-      );
-    }
+    if (_selectedTab == _CompanyTab.news && _newsError != null) return _errorView(_newsError!);
     if (_selectedTab == _CompanyTab.policy && _policyLoading) {
       return Center(
         child: CircularProgressIndicator(strokeWidth: 2, color: _teal),
       );
     }
-    if (_selectedTab == _CompanyTab.policy && _policyError != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.cloud_off_rounded, size: 46, color: _textGray.withOpacity(0.5)),
-            const SizedBox(height: 10),
-            Text(_policyError!, style: TextStyle(color: _textGray, fontSize: 14)),
-          ],
-        ),
-      );
-    }
+    if (_selectedTab == _CompanyTab.policy && _policyError != null) return _errorView(_policyError!);
     final items = _currentItems;
     if (items.isEmpty) {
       // Polished empty state: mint icon tile, title and one line, in a white card.
       return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
           Container(
@@ -658,6 +683,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
       );
     }
     return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
       itemCount: items.length,
       itemBuilder: (context, index) {

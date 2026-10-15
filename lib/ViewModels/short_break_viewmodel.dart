@@ -1059,7 +1059,13 @@ class ShortBreakViewModel extends GetxController {
 
   Future<void> _loadTodayBreaks() async {
     try {
-      final m = jsonDecode((await SharedPreferences.getInstance()).getString(_todayKey()) ?? '{}') as Map;
+      final prefs = await SharedPreferences.getInstance();
+      // Audit (15 Oct): drop earlier days' sb_today_ keys so they don't pile up
+      final todaySuffix = '_${_today()}';
+      for (final k in prefs.getKeys().toList()) {
+        if (k.startsWith('sb_today_') && !k.endsWith(todaySuffix)) await prefs.remove(k);
+      }
+      final m = jsonDecode(prefs.getString(_todayKey()) ?? '{}') as Map;
       todayShortCount.value = (m['count'] as num?)?.toInt() ?? 0;
       todayShortSeconds.value = (m['seconds'] as num?)?.toInt() ?? 0;
     } catch (_) {}

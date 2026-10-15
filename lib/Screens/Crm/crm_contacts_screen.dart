@@ -48,12 +48,15 @@ class _CrmContactsScreenState extends State<CrmContactsScreen> {
     super.dispose();
   }
 
+  int _req = 0;   // Audit (15 Oct): only the latest search/tab answer is shown (a slow older one is ignored)
+
   Future<void> _load() async {
+    final req = ++_req;
     try {
       final d = await WfCrm.contacts(q: _q);
-      if (mounted) setState(() { _data = d; _error = null; });
+      if (mounted && req == _req) setState(() { _data = d; _error = null; });
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted && req == _req) setState(() => _error = e);
     }
   }
 

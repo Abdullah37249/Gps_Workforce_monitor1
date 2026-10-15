@@ -35,7 +35,7 @@ class RequestCounts {
       switch ('${i['state'] ?? i['status'] ?? ''}'.trim().toLowerCase()) {
         case 'pending' || 'submitted' || 'in_review':
           p++;
-        case 'approved' || 'paid' || 'repaid' || 'running' || 'closed':
+        case _ when isApprovedState(i['state'] ?? i['status']):
           a++;
         case 'rejected':
           r++;
@@ -49,6 +49,11 @@ class RequestCounts {
   RequestCounts operator +(RequestCounts o) =>
       RequestCounts(pending: pending + o.pending, approved: approved + o.approved, rejected: rejected + o.rejected, closed: closed + o.closed);
 }
+
+/// Audit (15 Oct): one rule for the Approved tile and the Approved filter chip — an approved
+/// request and its later states (paid, repaid, running, closed).
+bool isApprovedState(dynamic state) =>
+    const {'approved', 'paid', 'repaid', 'running', 'closed'}.contains('${state ?? ''}'.trim().toLowerCase());
 
 /// The rows of a list answer ({summary, items}) as maps.
 List<Map<String, dynamic>> requestItems(Map<String, dynamic>? j) =>

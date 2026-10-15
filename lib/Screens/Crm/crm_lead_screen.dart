@@ -31,7 +31,7 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
   @override
   void initState() {
     super.initState();
-    WfCrm.cachedHome().then((h) { if (mounted) setState(() => _home = h); });
+    crmHomeOrFetch().then((h) { if (mounted) setState(() => _home = h); });   // Audit (15 Oct): fetch once when not cached
     _load();
   }
 
@@ -62,6 +62,7 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
 
   Future<void> _drop() async {
     if (_busy || !await OnlineGate.require(context) || !mounted) return;   // v10.12 (P1 feedback)
+    if (_home == null) { showError(context, const WfApiError(400, 'VALIDATION', 'The reasons are not on this phone yet — pull to refresh when online')); return; }
     final r = await crmPickReason(context, 'Why is this lead dropped?', _list('disqualifyReasons'));
     if (r == null || !mounted) return;  // v10.10 (audit M13)
     await _run(() => WfCrm.leadStatus(widget.id, 'disqualified', reasonId: r.$1, note: r.$2), 'Lead dropped');
@@ -89,12 +90,15 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
 
   Future<void> _convert() async {
     // v10.10 (CRM rules): converting needs a name and a phone or e-mail
+    // Audit (15 Oct): a WhatsApp number counts as a way to reach the customer too
     final l = _l!;
-    if ('${l['full_name'] ?? ''}'.trim().isEmpty || ('${l['phone'] ?? ''}'.trim().isEmpty && '${l['email'] ?? ''}'.trim().isEmpty)) {
-      showError(context, const WfApiError(400, 'VALIDATION', 'Add the name and a phone or e-mail (Edit) before making a deal'));
+    String t(String k) => '${l[k] ?? ''}'.trim();
+    if (t('full_name').isEmpty || (t('phone').isEmpty && t('email').isEmpty && t('whatsapp').isEmpty)) {
+      showError(context, const WfApiError(400, 'VALIDATION', 'Add the name and a phone, WhatsApp or e-mail (Edit) before making a deal'));
       return;
     }
     if (_busy || !await OnlineGate.require(context) || !mounted) return;   // v10.12 (P1 feedback): before the sheet
+    if (_home == null) { showError(context, const WfApiError(400, 'VALIDATION', 'The pipelines are not on this phone yet — pull to refresh when online')); return; }
     final pipes = _list('pipelines');
     final out = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,

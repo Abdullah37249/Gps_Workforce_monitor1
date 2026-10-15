@@ -164,7 +164,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
     });
 
     // Map TRAVEL_MODE → OSRM profile
-    final profile = _osrmProfile(_travelMode);
+    final profile = _routeProfile(_travelMode);
 
     // v10.5 (audit 14): the route's own line from /config (with all its stops), no metered call
     final saved = WfGeo.decodePolyline(widget.route['polyline']?.toString());
@@ -195,7 +195,7 @@ class _RouteMapScreenState extends State<RouteMapScreen>
     }
   }
 
-  String _osrmProfile(String mode) {
+  String _routeProfile(String mode) {
     final m = mode.toLowerCase();
     if (m == 'walking' || m == 'walk') return 'foot';
     if (m == 'cycling' || m == 'cycle') return 'cycling';

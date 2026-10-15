@@ -68,8 +68,12 @@ class _FoPlanScreenState extends State<FoPlanScreen> {
     _load();
   }
 
-  double? _dist(Map p) => _fix == null ? null
-      : WfFieldOps.distanceM(_fix!.lat, _fix!.lng, (p['latitude'] as num).toDouble(), (p['longitude'] as num).toDouble());
+  // Audit (15 Oct): a shop without coordinates shows no distance instead of crashing
+  double? _dist(Map p) {
+    final la = p['latitude'], lo = p['longitude'];
+    if (_fix == null || la is! num || lo is! num) return null;
+    return WfFieldOps.distanceM(_fix!.lat, _fix!.lng, la.toDouble(), lo.toDouble());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -190,7 +194,9 @@ class _FoPlanMapScreenState extends State<FoPlanMapScreen> {
     WfMaps.open().then((m) { if (mounted) setState(() => _session = m); });
   }
 
-  List<List<double>> get _pts => [for (final p in widget.shops) [(p['latitude'] as num).toDouble(), (p['longitude'] as num).toDouble()]];
+  // Audit (15 Oct): shops without coordinates are left off the map
+  List<Map> get _located => [for (final p in widget.shops) if (p['latitude'] is num && p['longitude'] is num) p];
+  List<List<double>> get _pts => [for (final p in _located) [(p['latitude'] as num).toDouble(), (p['longitude'] as num).toDouble()]];
 
   void _fit() {
     final pts = _pts;
@@ -212,7 +218,9 @@ class _FoPlanMapScreenState extends State<FoPlanMapScreen> {
           actions: [IconButton(tooltip: 'Fit', icon: const Icon(Icons.fit_screen_rounded), onPressed: _fit)]),
       body: Stack(children: [
         const Positioned.fill(child: FoMapLoadingUnderlay()),
-        if (_session != null)
+        if (_session != null && pts.isEmpty)
+          const Center(child: Text('No location for these shops'))
+        else if (_session != null)
           FlutterMap(
             mapController: _map,
             options: MapOptions(backgroundColor: Colors.transparent, initialCenter: LatLng(pts.first[0], pts.first[1]), initialZoom: 14,
@@ -224,7 +232,7 @@ class _FoPlanMapScreenState extends State<FoPlanMapScreen> {
                 Polyline(points: [for (final q in pts) LatLng(q[0], q[1])], color: AppColors.tealLight.withValues(alpha: 0.8), strokeWidth: 4),
               ]),
               MarkerLayer(markers: [
-                for (final p in widget.shops)
+                for (final p in _located)
                   Marker(
                     point: LatLng((p['latitude'] as num).toDouble(), (p['longitude'] as num).toDouble()),
                     width: 150, height: 52, alignment: Alignment.topCenter,

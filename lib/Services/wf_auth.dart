@@ -6,11 +6,9 @@ import 'dart:io';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import 'device_info_service.dart';
 import 'session_beacon_service.dart';
@@ -252,14 +250,7 @@ class WfAuth {
       ...await DeviceInfoService.identity(),
       'installId': await SessionBeaconService.installId(),
     };
-    // sim only if the phone permission was already given (§4.2)
-    try {
-      if (await Permission.phone.isGranted.timeout(const Duration(seconds: 3))) {
-        const simChannel = MethodChannel('sim_info_channel');
-        final sim = await simChannel.invokeMethod<String>('getSimInfo').timeout(const Duration(seconds: 3));
-        if (sim != null && sim.isNotEmpty) device['sim'] = sim;
-      }
-    } catch (_) {}
+    // Audit (15 Oct): SIM block removed — READ_PHONE_STATE is not declared, so it never ran
     try {
       final push = await FirebaseMessaging.instance.getToken().timeout(const Duration(seconds: 5));
       if (push != null && push.isNotEmpty) device['pushToken'] = push;

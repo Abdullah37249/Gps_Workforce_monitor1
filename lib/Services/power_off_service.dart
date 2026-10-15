@@ -13,13 +13,11 @@ import 'wf_server.dart';
 class PowerOffService {
   // v7: power-off events go to our server only (POST /events, see below).
 
-  // Bridge keys — written once by PowerOffReceiver.kt (native side) or by
-  // _capturePendingShutdownTime() in main.dart. These are only read ONCE,
+  // Bridge keys — written once by PowerOffReceiver.kt (native side). These are only read ONCE,
   // moved into the local DB, then cleared. The DB — not SharedPreferences —
   // is now the source of truth for retry/offline safety.
   static const String _keyPowerOff = 'pending_power_off';
   static const String _keyPowerOffTime = 'pending_power_off_time';
-  static const String _keyLastActive = 'last_active_time';
 
   static StreamSubscription<List<ConnectivityResult>>? _connSub;
 
@@ -34,19 +32,6 @@ class PowerOffService {
         await syncPendingPowerOffEvents();
       }
     });
-  }
-
-  /// Har 60 second mein call karo — timer_card se
-  static Future<void> saveLastActiveTime() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final now = DateTime.now();
-      final time = _fmt(now);
-      await prefs.setString(_keyLastActive, time);
-      debugPrint('[PowerOff] last_active_time saved: $time');
-    } catch (e) {
-      debugPrint('[PowerOff] saveLastActiveTime error: $e');
-    }
   }
 
   /// Step 1: Move whatever the native PowerOffReceiver left in
@@ -92,7 +77,6 @@ class PowerOffService {
       // Clear the bridge keys now that it's safely in the DB.
       await prefs.remove(_keyPowerOff);
       await prefs.remove(_keyPowerOffTime);
-      await prefs.remove(_keyLastActive);
     } catch (e) {
       debugPrint('[PowerOff] migratePendingEventToDb error: $e');
     }

@@ -229,9 +229,9 @@ void main() {
 
     // v10.10 (audit M12): network posts that used to hold the splash — run once the UI is up
     unawaited(ExitReasonService.runOnLaunch());
-    // Run 1 (G12): the shutdown time is saved first, then the power-off row is sent
-    unawaited(_bootStep('shutdown time', _capturePendingShutdownTime)
-        .then((_) => PowerOffService.checkAndPostPowerOffEvent()));
+    // Audit (15 Oct): the shutdown time is saved by the native BootCompletedReceiver; here the
+    // power-off row is only moved into the DB and sent
+    unawaited(PowerOffService.checkAndPostPowerOffEvent());
     unawaited(FakeGpsLog.syncPending());
 
   }, (error, stack) {
@@ -408,71 +408,6 @@ void _startBatteryWatcher(SharedPreferences prefs) {
   } catch (e, st) {
     debugPrint('❌ [MAIN] Error starting battery watcher: $e');
     debugPrint('❌ [MAIN] StackTrace: $st');
-  }
-}
-
-/// ── ✅ EXACT COPY from rubyform_orderbooking ──
-Future<void> _capturePendingShutdownTime() async {
-  debugPrint('🔍 [ShutdownCapture] Checking for pending shutdown time...');
-
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
-
-    final pendingMillis = prefs.getInt('pending_shutdown_time');
-
-    if (pendingMillis == null) {
-      debugPrint('ℹ️ [ShutdownCapture] Koi pending shutdown time nahi mila');
-      return;
-    }
-
-    debugPrint('🔍 [ShutdownCapture] Pending millis mila: $pendingMillis');
-
-    final empId = prefs.getString('flutter.emp_id') ??
-        prefs.getString('emp_id') ??
-        prefs.getString('flutter.user_id') ??
-        prefs.getString('user_id') ?? '';
-
-    final empName = prefs.getString('flutter.emp_name') ??
-        prefs.getString('emp_name') ??
-        prefs.getString('flutter.user_name') ??
-        prefs.getString('user_name') ?? '';
-
-    final companyCode = prefs.getString('flutter.company_code') ??
-        prefs.getString('company_code') ?? '';
-
-    debugPrint('🔍 [ShutdownCapture] empId=$empId empName=$empName companyCode=$companyCode');
-
-    if (empId.isEmpty) {
-      debugPrint('⚠️ [ShutdownCapture] emp_id khali hai — record discard kar rahe hain');
-      await prefs.remove('pending_shutdown_time');
-      return;
-    }
-
-    final shutdownTime = DateTime.fromMillisecondsSinceEpoch(pendingMillis);
-    final formattedTime =
-        '${shutdownTime.year}-${shutdownTime.month.toString().padLeft(2, '0')}-${shutdownTime.day.toString().padLeft(2, '0')}'
-        'T${shutdownTime.hour.toString().padLeft(2, '0')}:${shutdownTime.minute.toString().padLeft(2, '0')}:${shutdownTime.second.toString().padLeft(2, '0')}';
-
-    debugPrint('💾 [ShutdownCapture] Shutdown captured → empId=$empId time=$formattedTime');
-
-    await DBHelper().insertPowerOffEvent(
-      empId: empId,
-      empName: empName,
-      companyCode: companyCode,
-      eventTime: formattedTime,
-      atUtc: DateTime.fromMillisecondsSinceEpoch(pendingMillis).toUtc().toIso8601String(),   // v10.6
-    );
-
-    await prefs.remove('pending_shutdown_time');
-    debugPrint('🧹 [ShutdownCapture] pending_shutdown_time key clear kar di');
-
-    // v10.10: the record is saved above; it is sent right after runApp (main), not while the
-    // splash waits on the network (up to 15 s)
-
-  } catch (e, stack) {
-    debugPrint('❌ [ShutdownCapture] Error: $e');
-    debugPrint('❌ [ShutdownCapture] Stack: $stack');
   }
 }
 

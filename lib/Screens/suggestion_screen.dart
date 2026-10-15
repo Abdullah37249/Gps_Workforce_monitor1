@@ -13,6 +13,7 @@ import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
 import '../ui/online_gate.dart';
+import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
 import 'requests_common.dart';
 
@@ -45,7 +46,8 @@ class _SuggestionScreenState extends State<SuggestionScreen> {
   bool _anonymous = false;
   bool _busy = false;
   WfDraft _draft = WfDraft();   // v10.5: a new ref when the text / anonymous switch changed after a failure
-  bool _loading = true;
+  // Audit (15 Oct): list state is used by the history view only (the form never loads)
+  late bool _loading = widget.history;
   Object? _error;
   List<Map<String, dynamic>> _items = [];
 
@@ -106,7 +108,10 @@ class _SuggestionScreenState extends State<SuggestionScreen> {
   @override
   Widget build(BuildContext context) => widget.history ? _historyView() : _formView();
 
-  Widget _formView() => BannerScaffold(
+  // Audit (15 Oct): Back with typed text asks first, like the other request forms.
+  Widget _formView() => UnsavedGuard(
+        isDirty: () => !_busy && _text.text.trim().isNotEmpty,
+        child: BannerScaffold(
         banner: selfBanner(context, eyebrow: 'HR', title: 'Suggestion box', subtitle: 'Ideas to make work better'),
         children: [
           AppCard(
@@ -133,6 +138,7 @@ class _SuggestionScreenState extends State<SuggestionScreen> {
             ]),
           ),
         ],
+        ),
       );
 
   Widget _historyView() => BannerScaffold(

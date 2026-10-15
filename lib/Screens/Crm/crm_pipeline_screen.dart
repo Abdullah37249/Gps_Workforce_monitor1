@@ -29,11 +29,12 @@ class _CrmPipelineScreenState extends State<CrmPipelineScreen> {
   Timer? _debounce;
   Map<String, dynamic>? _data, _home;
   Object? _error;
+  bool _homeTried = false;
 
   @override
   void initState() {
     super.initState();
-    WfCrm.cachedHome().then((h) { if (mounted) setState(() => _home = h); });
+    crmHomeOrFetch().then((h) { if (mounted) setState(() { _home = h; _homeTried = true; }); });   // Audit (15 Oct): fetch once when not cached
     _load();
   }
 
@@ -43,12 +44,15 @@ class _CrmPipelineScreenState extends State<CrmPipelineScreen> {
     super.dispose();
   }
 
+  int _req = 0;   // Audit (15 Oct): only the latest search/tab answer is shown (a slow older one is ignored)
+
   Future<void> _load() async {
+    final req = ++_req;
     try {
       final d = await WfCrm.deals(tab: _tabs[_tab], q: _q);
-      if (mounted) setState(() { _data = d; _error = null; });
+      if (mounted && req == _req) setState(() { _data = d; _error = null; });
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted && req == _req) setState(() => _error = e);
     }
   }
 
@@ -71,6 +75,9 @@ class _CrmPipelineScreenState extends State<CrmPipelineScreen> {
       banner: selfBanner(context, eyebrow: 'CRM', title: 'My pipeline', subtitle: _data == null ? null : 'Open ${crmMoney(_c('open_value'), cur)} · won ${crmMoney(_c('won_value'), cur)}'),
       onRefresh: _load,
       children: [
+        if (_homeTried && _home == null)
+          const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning,
+              message: 'The stages are not on this phone yet. Connect to the internet and pull to refresh.'),
         AppTabs(labels: ['Open (${_c('open')})', 'Won (${_c('won')})', 'Lost (${_c('lost')})'], index: _tab,
             onChanged: (i) { setState(() { _tab = i; _data = null; _stageId = null; }); _load(); }),
         const SizedBox(height: 10),

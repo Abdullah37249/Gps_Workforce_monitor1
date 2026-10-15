@@ -71,7 +71,8 @@ class _CrmCommissionsScreenState extends State<CrmCommissionsScreen> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: AppCard(
-                  onTap: c['deal_id'] == null ? null : () => Get.to(() => CrmDealScreen(id: '${c['deal_id']}')),
+                  // Audit (15 Oct): same navigation as the other CRM lists; reloaded on return
+                  onTap: c['deal_id'] == null ? null : () async { await Get.to(() => CrmDealScreen(id: '${c['deal_id']}'), preventDuplicates: false); _load(); },
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
                       Expanded(child: Text('${c['deal_title'] ?? c['deal_code'] ?? ''}', style: AppUi.title)),

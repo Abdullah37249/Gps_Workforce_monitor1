@@ -38,7 +38,6 @@ import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'timezone_check_service.dart';
 import 'auto_time_log_service.dart';
 import 'battery_sync.dart';
-import 'clockin_validation_log_service.dart';
 import 'developer_options_check_service.dart';
 import 'exit_reason_service.dart';
 import 'interval_selfie_service.dart';
@@ -205,7 +204,6 @@ class WfOutbox {
     await _run('dev options', () => DeveloperOptionsCheckService.syncPendingQueue());
     await _run('auto time', () => AutoTimeCheckService.syncPendingQueue());
     await _run('timezone', () => TimezoneCheckService.syncPendingQueue());
-    await _run('clock-in checks', () => ClockInValidationLogService.instance.flushQueue());
     await _run('exit reasons', () => ExitReasonService.flushPending());
     await _run('field operations', () => WfFieldOps.syncQueue());
     await _run('travel', () => WfTravel.syncQueue());

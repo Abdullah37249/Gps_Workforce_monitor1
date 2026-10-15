@@ -89,7 +89,9 @@ class WfHelpDesk {
       unawaited(jobs().then((_) {}, onError: (_) {}));   // F32: field jobs ready offline too
       unawaited(tickets().then((_) {}, onError: (_) {}));
       return j;
-    } on SocketException {
+    } on Exception catch (e) {
+      // Audit (15 Oct): a timeout / client error is offline too, like tickets()
+      if (e is! SocketException && e is! TimeoutException && e is! http.ClientException) rethrow;
       final c = await cachedHome();
       if (c != null) return {...c, '_cached': true};
       rethrow;
@@ -252,9 +254,10 @@ class WfHelpDesk {
   /// Reply to the customer (agent_reply) or internal note (internal_note), with up to 5 photos.
   /// A reply is shown on the customer's tracking page; a note never is.
   static Future<FoResult> message(String ticketId, {required String kind, required String body,
-      List<FoPhoto> photos = const [], List<String>? mentions}) =>
+      List<FoPhoto> photos = const [], List<String>? mentions, String? clientRef}) =>
+      // Audit (15 Oct): [clientRef] — the screen passes the same one for the same draft, so a resend is not a 2nd reply
       WfFieldOps.submitQueued('hd_message', '$_base/tickets/$ticketId/messages',
-          _withRecordedAt({'kind': kind, 'body': body.trim(), if (mentions != null && mentions.isNotEmpty) 'mentions': mentions}),
+          _withRecordedAt({if (clientRef != null) 'clientRef': clientRef, 'kind': kind, 'body': body.trim(), if (mentions != null && mentions.isNotEmpty) 'mentions': mentions}),
           [for (final p in photos.take(5)) ('helpdesk_photo', 'photoFileIds', p)],
           label: kind == 'internal_note' ? 'Internal note' : 'Reply to the customer');
 
@@ -328,7 +331,9 @@ class WfHelpDesk {
       final j = _json(await WfApi.get('$_base/jobs$query'));
       await prefs.setString(_jobsKey(query), jsonEncode(j));
       return j;
-    } on SocketException {
+    } on Exception catch (e) {
+      // Audit (15 Oct): a timeout / client error is offline too, like tickets()
+      if (e is! SocketException && e is! TimeoutException && e is! http.ClientException) rethrow;
       final raw = prefs.getString(_jobsKey(query));
       if (raw == null) rethrow;
       final j = Map<String, dynamic>.from(jsonDecode(raw) as Map);
@@ -362,7 +367,9 @@ class WfHelpDesk {
       final shown = pending.fold<Map<String, dynamic>>(j, (a, s) => applyLocalStep(a, s.$1, s.$2));
       await _saveJob(id, shown);
       return pending.isEmpty ? j : shown;
-    } on SocketException {
+    } on Exception catch (e) {
+      // Audit (15 Oct): a timeout / client error is offline too, like ticket()
+      if (e is! SocketException && e is! TimeoutException && e is! http.ClientException) rethrow;
       final c = await cachedJob(id);
       if (c != null) return {...c, '_cached': true};
       rethrow;
@@ -391,8 +398,14 @@ class WfHelpDesk {
     for (final q in (await WfFieldOps.queuedItems()).reversed) {   // oldest first
       final path = '${q['path'] ?? ''}';
       if (any && jobIdOfPath(path) == id) { out.add(('', const {})); continue; }
-      final m = RegExp('^$_base/jobs/${RegExp.escape(id)}/(on-the-way|check-in|photos|parts|check-out)\$').firstMatch(path);
-      if (m != null) out.add((m.group(1)!, Map<String, dynamic>.from((q['body'] as Map?) ?? const {})));
+      final m = RegExp('^$_base/jobs/${RegExp.escape(id)}/(on-the-way|check-in|photos|parts|check-out|parts/[^/]+/remove)\$').firstMatch(path);
+      // Audit (15 Oct): a queued part removal is re-applied too (as 'part-removed' with its partId)
+      final rm = m == null ? null : RegExp(r'^parts/([^/]+)/remove$').firstMatch(m.group(1)!);
+      if (rm != null) {
+        out.add(('part-removed', {...Map<String, dynamic>.from((q['body'] as Map?) ?? const {}), 'partId': rm.group(1)!}));
+      } else if (m != null) {
+        out.add((m.group(1)!, Map<String, dynamic>.from((q['body'] as Map?) ?? const {})));
+      }
     }
     return out;
   }
@@ -571,11 +584,13 @@ class WfHelpDesk {
 
   /// Removes a part; [partId] may be `{ref:<clientRef>}` of a part added offline (sent after it).
   static Future<FoResult> removePart(String jobId, String partId) async {
+    final body = _withRecordedAt({'clientRef': WfApi.newRef()});
+    final at = body['recordedAt'] as String;   // Audit (15 Oct): one time for the body, the offline mark and the local step
     final r = await WfFieldOps.submitQueued('hd_job', '$_base/jobs/$jobId/parts/$partId/remove',
-        _withRecordedAt({'clientRef': WfApi.newRef()}), const [], label: 'Remove part', afterQueued: await _waiting(jobId));
-    if (r.queued) await _rememberOffline(jobId, WfApi.utcIso(DateTime.now()));
+        body, const [], label: 'Remove part', afterQueued: await _waiting(jobId));
+    if (r.queued) await _rememberOffline(jobId, at);
     final c = await cachedJob(jobId);
-    if (c != null) await _saveJob(jobId, applyLocalStep(c, 'part-removed', {'partId': partId, if (r.queued) 'recordedAt': WfApi.utcIso(DateTime.now())}));
+    if (c != null) await _saveJob(jobId, applyLocalStep(c, 'part-removed', {'partId': partId, if (r.queued) 'recordedAt': at}));
     return r;
   }
 

@@ -44,6 +44,8 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   Map<String, String>? _headers;
   Object? _error;
   bool _busy = false, _sending = false;
+  // Audit (15 Oct): the clientRef of the draft being sent, kept until it went through (no double reply)
+  String? _draftRef, _draftKey;
   bool _note = false;   // composer: false = reply to the customer, true = internal note
   final _body = TextEditingController();
   final List<FoPhoto> _photos = [];
@@ -320,8 +322,12 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
       return;
     }
     setState(() => _sending = true);
+    final key = [_note, _body.text.trim(), for (final p in _photos) p.at.microsecondsSinceEpoch].join('|');
+    if (key != _draftKey) { _draftKey = key; _draftRef = WfApi.newRef(); }
     try {
-      final r = await WfHelpDesk.message(widget.id, kind: _note ? 'internal_note' : 'agent_reply', body: _body.text, photos: List.of(_photos));
+      final r = await WfHelpDesk.message(widget.id, kind: _note ? 'internal_note' : 'agent_reply', body: _body.text,
+          photos: List.of(_photos), clientRef: _draftRef);
+      _draftRef = _draftKey = null;
       if (!mounted) return;
       showDone(context, r.queued ? 'Saved on this phone — it will be sent by itself' : _note ? 'Note added' : 'Reply sent');
       _body.clear();

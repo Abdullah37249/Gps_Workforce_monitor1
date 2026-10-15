@@ -27,6 +27,7 @@
 //             android:exported="false" />
 // ═══════════════════════════════════════════════════════════════════════════════
 
+import '../ui/notification_tap.dart';
 import 'wf_api.dart';
 import 'wf_refused.dart';
 import 'wf_vault.dart';
@@ -279,6 +280,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
       initSettings,
       onDidReceiveNotificationResponse: (NotificationResponse response) async {
         debugPrint('📸 [INTERVAL SELFIE] Notification tapped actionId=${response.actionId} payload=${response.payload}');
+        if (await openFromNotificationPayload(response.payload)) return;   // audit (15 Oct)
 
         if (response.actionId == _actionOpenCamera) {
           // Open camera directly from the notification button.
