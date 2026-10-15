@@ -1436,7 +1436,8 @@ class WfApi {
         'at': utcIso(at),
         'lat': _d(r['lat_in']),
         'lng': _d(r['lng_in']),
-        'accuracyM': _d(r['accuracy']),
+        // Work-Force: a point with no fix sends no accuracy (0 read as "perfect")
+        'accuracyM': (_d(r['accuracy']) ?? 0) > 0 ? _d(r['accuracy']) : null,
         'speedMps': _d(r['speed']),
         'bearing': _d(r['bearing']),
         'altitudeM': _d(r['altitude']),
