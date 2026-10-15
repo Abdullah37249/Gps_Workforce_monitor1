@@ -3,6 +3,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_api.dart';
+import 'package:GPS_Workforce_Monitor/ViewModels/location_tracker_bulk_viewmodel.dart' show serviceYieldsToApp;
 import 'package:GPS_Workforce_Monitor/Services/wf_breaks.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_event_chain.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_clockin_blocked.dart';
@@ -126,5 +127,13 @@ void main() {
     expect(WfApi.heartbeatConfigVersion(null, '"e1e312c76627525f"'), 'e1e312c76627525f');
     expect(WfApi.heartbeatConfigVersion('', 'W/"x1"'), 'x1');
     expect(WfApi.heartbeatConfigVersion(null, null), isNull);
+  });
+
+  test('F82: the service takes over when the app holds the lease but stopped recording', () {
+    const now = 1000000;
+    expect(serviceYieldsToApp(leaseOwner: 'app', leaseUntil: now + 100000, lastPointMs: now - 30000, nowMs: now, intervalS: 60, heartbeatS: 60), isTrue);
+    expect(serviceYieldsToApp(leaseOwner: 'app', leaseUntil: now + 100000, lastPointMs: now - 90000, nowMs: now, intervalS: 60, heartbeatS: 60), isFalse);
+    expect(serviceYieldsToApp(leaseOwner: 'service', leaseUntil: now + 100000, lastPointMs: now - 10, nowMs: now, intervalS: 60, heartbeatS: 60), isFalse);
+    expect(serviceYieldsToApp(leaseOwner: 'app', leaseUntil: now - 1, lastPointMs: now - 10, nowMs: now, intervalS: 60, heartbeatS: 60), isFalse);
   });
 }

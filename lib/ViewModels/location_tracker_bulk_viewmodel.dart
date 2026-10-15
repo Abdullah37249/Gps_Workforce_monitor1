@@ -42,6 +42,16 @@ import '../Services/wf_refused.dart';
 ///     from the shift foreground service. No point is ever dropped for being old.
 ///   • Two isolates can tick (the app, and the shift foreground service when the app was
 ///     closed): a lease in SharedPreferences lets only one of them record at a time.
+/// Pure (F82): the background service leaves the tick to the app only while the app holds a
+/// live lease AND its last point is recent (within the larger of interval / heartbeat + 20 s).
+bool serviceYieldsToApp({String? leaseOwner, int? leaseUntil, int? lastPointMs, required int nowMs,
+    required int intervalS, required int heartbeatS}) {
+  if (leaseOwner != 'app' || leaseUntil == null || leaseUntil <= nowMs) return false;
+  if (lastPointMs == null) return true;   // nothing recorded yet: the app has just started
+  final fresh = (intervalS > heartbeatS ? intervalS : heartbeatS) * 1000 + 20000;
+  return nowMs - lastPointMs < fresh;
+}
+
 class LocationBulkTracker {
   LocationBulkTracker._();
   static final LocationBulkTracker instance = LocationBulkTracker._();
@@ -146,9 +156,16 @@ class LocationBulkTracker {
     await prefs.reload();
     final lease = _readLease(prefs);
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (lease != null && lease.$1 == 'app' && lease.$2 > now) return;   // the app is tracking
     final last = _readLast(prefs);
     final interval = await _currentIntervalSeconds();
+    final heartbeat = WfNetwork.stationarySeconds ?? prefs.getInt(_prefHeartbeatKey) ?? _defaultHeartbeatSeconds;
+    // Field test (F82): the app's lease (2.5 intervals) is honoured only while the app really
+    // records. When Android froze / slept the app right after it took the lease, this service
+    // waited the full 150 s — the 2.0–2.8 min "phone sent nothing" gaps on every phone.
+    if (serviceYieldsToApp(leaseOwner: lease?.$1, leaseUntil: lease?.$2, lastPointMs: last?.atMs, nowMs: now,
+        intervalS: interval, heartbeatS: heartbeat)) {
+      return;   // the app is tracking
+    }
     if (last != null && now - last.atMs < (interval - 2) * 1000) {
       unawaited(_syncFromDb(reason: 'service'));
       return;
