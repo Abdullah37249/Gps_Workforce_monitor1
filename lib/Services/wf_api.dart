@@ -145,7 +145,9 @@ class WfApi {
   /// its answer, "shown", the password change; sign-in / sign-out don't go through [_send]).
   static bool consentFreePath(String path) {
     final p = path.split('?').first;
-    return p == '/consent' || p == '/consent/shown' || p == '/auth/password' || p.startsWith('/auth/sign-');
+    // Contract (16 Oct, final): auth/password, auth/sign-out (sign-in), setup, GET/POST /consent
+    // and /consent/shown — nothing else (POST /device/logs and the outbox are held too)
+    return const {'/consent', '/consent/shown', '/auth/password', '/auth/sign-out', '/auth/sign-in', '/setup'}.contains(p);
   }
 
   /// The local answer for a call held back while consent is outstanding (same shape as the server's).
@@ -355,14 +357,18 @@ class WfApi {
   /// v10.10 (audit week 1): codes that mean "not now" although the status is a 4xx — the module or
   /// feature is switched off for the company (it may come back), or the employee has not accepted
   /// the current consent notice yet. A queue keeps the record; before, three queues deleted it.
-  static const Set<String> holdCodes = {'FEATURE_NOT_ENTITLED', 'MODULE_DISABLED', 'CONSENT_REQUIRED'};
+  // Contract (16 Oct, final): only 409 CONSENT_REQUIRED holds among the 4xx codes. A 403 (any
+  // code, MODULE_DISABLED / FEATURE_NOT_ENTITLED included) is a final refusal of THAT record.
+  static const Set<String> holdCodes = {'CONSENT_REQUIRED'};
 
-  /// [isLater], plus 403 FEATURE_NOT_ENTITLED / MODULE_DISABLED and 409 CONSENT_REQUIRED
-  /// ([code] = the answer's error code, see [errorCode] / [codeOf]).
+  /// [isLater], plus 409 CONSENT_REQUIRED ([code] = the answer's error code, see [errorCode] /
+  /// [codeOf]). A 403 never holds: the record is listed as refused and dropped, and the queue
+  /// goes on with the next item (other items / queues are never paused by a 403).
   // Contract (15 Oct): AFTER_SIGN_OUT is final whatever the status — drop, never retry.
   static bool isHold(int status, [String code = '']) =>
       code != 'AFTER_SIGN_OUT' &&
-      (isLater(status) || ((status == 403 || status == 409) && holdCodes.contains(code)));
+      status != 403 &&
+      (isLater(status) || (status == 409 && holdCodes.contains(code)));
 
   /// v10.10 (run 1 S7): one rule for a queue's answer — 'sent' (any 2xx), 'keep' (hold / try
   /// later, see [isHold]) or 'refused' (any other answer: list it in WfRefused and drop it).
@@ -1298,6 +1304,29 @@ class WfApi {
     return r;
   }
 
+  /// Pure (contract 16 Oct, final): /attendance/verify replies
+  /// {found:[{ref,id,event_type,at,received_at}], missing:[ref]}. Returns ref → server time
+  /// (received_at, else at, else ''); a bare string in found[] counts too. A ref also listed in
+  /// missing[] is never counted as found.
+  static Map<String, String> verifyFound(String body) {
+    final out = <String, String>{};
+    try {
+      final j = jsonDecode(body);
+      if (j is! Map) return out;
+      for (final f in (j['found'] is List ? j['found'] as List : const [])) {
+        if (f is Map && f['ref'] != null) {
+          out['${f['ref']}'] = '${f['received_at'] ?? f['at'] ?? ''}';
+        } else if (f is String && f.isNotEmpty) {
+          out[f] = '';
+        }
+      }
+      for (final m in (j['missing'] is List ? j['missing'] as List : const [])) {
+        out.remove('$m');
+      }
+    } catch (_) {}
+    return out;
+  }
+
   /// v9.5: a 200 with `duplicate: true` counts as sent ONLY when /attendance/verify confirms the
   /// server holds this record for this employee. Otherwise the record stays pending (503 here →
   /// the queue keeps it and sends it again).
@@ -1308,8 +1337,7 @@ class WfApi {
       if (j is! Map || j['duplicate'] != true) return r;
       final v = await post('/attendance/verify', {'refs': [clientRef]});
       if (v.statusCode == 200) {
-        final found = (jsonDecode(v.body) as Map)['found'] as List? ?? const [];
-        if (found.any((f) => (f is Map ? f['ref'] : f).toString() == clientRef)) return r;
+        if (verifyFound(v.body).containsKey(clientRef)) return r;
       }
       debugPrint('⚠️ [WfApi] duplicate not confirmed by verify — kept pending: $clientRef');
       return http.Response('{"code":"DUPLICATE_NOT_CONFIRMED","message":"Not on the server yet"}', 503);

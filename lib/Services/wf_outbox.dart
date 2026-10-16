@@ -44,6 +44,7 @@ import 'interval_selfie_service.dart';
 import 'power_off_service.dart';
 import 'selfie_notification_policy_service.dart';
 import 'wf_api.dart';
+import 'wf_consent.dart';
 import 'wf_sync_scheduler.dart';
 import 'wf_refused.dart';
 import 'logout_api_service.dart';
@@ -369,6 +370,9 @@ class WfOutbox {
       await _deleteStore(key, dir);   // cannot be read or sent any more
       return;
     }
+    // Contract (16 Oct, final): nothing but auth / setup / consent is sent while consent is
+    // outstanding — the records stay in the store (held, never dropped)
+    if (await WfApi.consentPending()) return;
     final map = await _readMap(dir, secret);   // placeholder file id → real file id
     var dropped = 0;
     for (final f in await _files(dir)) {
@@ -454,7 +458,13 @@ class WfOutbox {
     // v10.5: 423 (company frozen) = later as well — records made before the freeze are accepted (FRZ-05)
     // v10.10 (§3.2, audit M1): 408 is "later" too; 409 CONSENT_REQUIRED keeps the record (§3.2)
     // v10.10 (audit week 1): a module / feature switched off (403) is kept as well, not deleted
-    if (WfApi.isHold(r.statusCode, WfApi.codeOf(r.body))) return _Res.retry;
+    // Contract (16 Oct, final): a 403 (any code) is a refusal of this record only — dropped below
+    if (WfApi.isHold(r.statusCode, WfApi.codeOf(r.body))) {
+      if (r.statusCode == 409 && WfApi.codeOf(r.body) == 'CONSENT_REQUIRED') {
+        try { await WfConsent.markRequired(); } catch (_) {}   // hold: nothing sent until accepted
+      }
+      return _Res.retry;
+    }
     if (r.statusCode >= 200 && r.statusCode < 300) {
       try {
         final j = jsonDecode(r.body);

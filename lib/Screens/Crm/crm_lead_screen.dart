@@ -74,7 +74,8 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
     try {
       final r = await WfCrm.leadStatus(widget.id, 'qualified');
       if (!mounted) return;
-      if (r['dealId'] != null) {
+      // Contract (16 Oct, final): the reply may be {id, status} without a deal — no "open deal" then
+      if (r['dealId'] != null && '${r['dealId']}'.isNotEmpty) {
         showDone(context, 'Qualified — deal ${r['dealCode'] ?? ''} created');
         await _openDeal('${r['dealId']}');
         return;
@@ -115,7 +116,7 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
       // v10.10 (run 1, CR1): the lead is shown as converted at once (its buttons gone), so Back from
       // the deal can never offer "Make deal" again on a stale page
       setState(() => _l = {...?_l, 'status': 'converted', 'converted_deal_id': r['dealId']});
-      await _openDeal('${r['dealId']}');
+      if (r['dealId'] != null && '${r['dealId']}'.isNotEmpty) await _openDeal('${r['dealId']}');
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {

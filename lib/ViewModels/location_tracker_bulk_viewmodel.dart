@@ -560,10 +560,17 @@ class LocationBulkTracker {
               code: WfApi.codeOf(response.body), message: 'refused by the server', at: WfPointRules.pointTime(rows.first));
           debugPrint('⚠️ [BULK] point refused (400) — set aside');
         } else if (response.statusCode == 403) {
-          // 403 (module / access off): stop recording until the next /config says otherwise
-          debugPrint('⛔ [BULK] /locations 403 — tracking stopped, ${rows.length} points kept');
+          // Contract (16 Oct, final): a 403 is a final refusal of THIS batch — listed as refused and
+          // set aside, the loop goes on with the next batch. Recording itself still stops (module /
+          // access off) until the next /config says otherwise.
+          for (final row in rows) {
+            await _dbHelper.quarantinePoint(row['id'] as int, 'refused by the server (403)');
+          }
+          await WfRefused.add(stream: 'Location', what: '${rows.length} point(s)', status: 403,
+              code: WfApi.codeOf(response.body), message: WfApi.messageOf(response.body), at: WfPointRules.pointTime(rows.first));
+          debugPrint('⛔ [BULK] /locations 403 — ${rows.length} points refused, tracking stopped');
           try { await stopWithoutSending(); } catch (_) {}
-          break;
+          continue;
         } else {
           debugPrint('⚠️ [BULK] /locations ${response.statusCode} — ${rows.length} points kept ($reason)');
           failed = true;

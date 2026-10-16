@@ -15,8 +15,9 @@ void main() {
       for (final s in [0, 401, 408, 423, 426, 429, 500, 503]) {
         expect(WfApi.outcomeOf(s), 'keep', reason: '$s');
       }
-      expect(WfApi.outcomeOf(403, '{"code":"MODULE_DISABLED"}'), 'keep');
-      expect(WfApi.outcomeOf(403, '{"code":"FEATURE_NOT_ENTITLED"}'), 'keep');
+      // contract (16 Oct, final): a 403 refuses that record only
+      expect(WfApi.outcomeOf(403, '{"code":"MODULE_DISABLED"}'), 'refused');
+      expect(WfApi.outcomeOf(403, '{"code":"FEATURE_NOT_ENTITLED"}'), 'refused');
       expect(WfApi.outcomeOf(409, '{"code":"CONSENT_REQUIRED"}'), 'keep');
     });
     test('any other answer is refused (listed and dropped)', () {

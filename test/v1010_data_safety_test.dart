@@ -14,9 +14,9 @@ void main() {
         expect(WfApi.isHold(s), isTrue, reason: '$s');
       }
     });
-    test('module off / feature not in plan / consent missing are held', () {
-      expect(WfApi.isHold(403, 'FEATURE_NOT_ENTITLED'), isTrue);
-      expect(WfApi.isHold(403, 'MODULE_DISABLED'), isTrue);
+    test('consent missing is held; a 403 (module off / not in plan) is final (contract 16 Oct)', () {
+      expect(WfApi.isHold(403, 'FEATURE_NOT_ENTITLED'), isFalse);
+      expect(WfApi.isHold(403, 'MODULE_DISABLED'), isFalse);
       expect(WfApi.isHold(409, 'CONSENT_REQUIRED'), isTrue);
     });
     test('real refusals are final', () {

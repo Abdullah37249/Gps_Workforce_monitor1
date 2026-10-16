@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -477,11 +476,7 @@ class AttendanceSyncService {
         if (resp.statusCode != 200) {
           return (verified: verified, requeued: requeued, error: 'Server error ${resp.statusCode} during verification.');
         }
-        final j = jsonDecode(resp.body);
-        final found = <String, String>{};
-        for (final f in (j is Map ? (j['found'] as List? ?? const []) : const [])) {
-          if (f is Map) found[f['ref'].toString()] = (f['received_at'] ?? f['at'] ?? '').toString();
-        }
+        final found = WfApi.verifyFound(resp.body);   // {found[{ref,id,event_type,at,received_at}], missing[ref]}
         for (final ref in chunk) {
           final row = refToRow[ref]!;
           if (found.containsKey(ref)) {

@@ -737,7 +737,8 @@ class WfFieldOps {
           final code = WfApi.errorCode(r);
           // Contract (15 Oct): only the documented hold codes (and a bare 403) wait; AFTER_SIGN_OUT and
           // every other coded 4xx (NOT_YOURS, EMPLOYEE_INACTIVE, ALREADY_REQUESTED …) is final.
-          if (WfApi.isHold(r.statusCode, code) || (r.statusCode == 403 && code.isEmpty)) {
+          // Contract (16 Oct, final): any 403 is a refusal of this item only (listed, dropped below).
+          if (WfApi.isHold(r.statusCode, code)) {
             break;
           }
           // §27: NOT_TIMEKEEPER on a write = made after the role ended → refused (dropped below)
@@ -762,7 +763,7 @@ class WfFieldOps {
           break;
         } on WfApiError catch (e) {
           // a photo upload: later unless the server refused the picture itself (validation 4xx)
-          if (e.code == 'STORAGE_FULL' || e.status >= 500 || const {401, 403, 408, 409, 423, 426, 429}.contains(e.status)) break;
+          if (e.code == 'STORAGE_FULL' || e.status >= 500 || WfApi.isHold(e.status, e.code)) break;
           // audit 16 Oct: never dropped silently — listed as refused, and records naming it are dropped too
           await _refuse(item, body, path, ref, e.status, e.code, e.message.trim().isEmpty ? 'A photo was refused.' : e.message);
           await _remove(d, f, photos);

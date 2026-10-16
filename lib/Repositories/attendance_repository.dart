@@ -180,7 +180,7 @@ class AttendanceRepository {
           .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
       if (r.statusCode != 200) return null;
       // v10.5 (audit 2): found[] holds objects {ref, id, …}
-      final found = ((jsonDecode(r.body) as Map)['found'] as List? ?? const []).map((e) => (e is Map ? e['ref'] : e).toString());
+      final found = WfApi.verifyFound(r.body).keys;
       var max = 0;
       for (final ref in found) {
         final n = ids[ref] ?? 0;

@@ -17,6 +17,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
 import 'wf_auth.dart';
+import 'wf_consent.dart';
+import 'wf_refused.dart';
 import 'wf_integrity.dart';
 
 class WfDeviceLogs {
@@ -92,9 +94,14 @@ class WfDeviceLogs {
   }
 
   /// Pure: what to do with a request after the server's answer: 'done' | 'retry'.
-  /// 200 ok/duplicate, 404 unknown, 409 LOG_REQUEST_EXPIRED, 400 file → done (dropped).
-  static String outcome(int status) =>
-      (status >= 200 && status < 300) || status == 400 || status == 404 || status == 409 ? 'done' : 'retry';
+  /// 200 ok/duplicate, 404 unknown, 409 LOG_REQUEST_EXPIRED, 400 file, any 403 → done (dropped).
+  /// Contract (16 Oct, final): 409 CONSENT_REQUIRED holds the request ('retry'), never drops it.
+  static String outcome(int status, [String code = '']) {
+    if (status == 409 && code == 'CONSENT_REQUIRED') return 'retry';
+    return (status >= 200 && status < 300) || status == 400 || status == 403 || status == 404 || status == 409
+        ? 'done'
+        : 'retry';
+  }
 
   /// Heartbeat SEND_LOGS: keeps the request id and tries to send.
   static Future<void> onCommand(String? requestId) async {
@@ -111,9 +118,21 @@ class WfDeviceLogs {
     _busy = true;
     try {
       final prefs = await SharedPreferences.getInstance();
+      // Contract (16 Oct, final): /device/logs is not exempt from consent — held while outstanding
+      if (await WfApi.consentPending()) return;
       for (final id in List<String>.from(prefs.getStringList(kPending) ?? const [])) {
-        final status = await _send(id);
-        if (status == null || outcome(status) == 'retry') break;
+        final res = await _send(id);
+        if (res == null) break;
+        final status = res.statusCode;
+        final code = WfApi.codeOf(res.body);
+        if (status == 409 && code == 'CONSENT_REQUIRED') {
+          await WfConsent.markRequired(prefs);   // hold: the request stays queued
+          break;
+        }
+        if (outcome(status, code) == 'retry') break;
+        if (status == 403) {
+          await WfRefused.add(stream: 'Device logs', what: 'Log request', status: status, code: code, message: WfApi.messageOf(res.body));
+        }
         final now = prefs.getStringList(kPending) ?? <String>[];
         await prefs.setStringList(kPending, now.where((x) => x != id).toList());
       }
@@ -124,8 +143,8 @@ class WfDeviceLogs {
     }
   }
 
-  /// The HTTP status, or null on a network error.
-  static Future<int?> _send(String requestId) async {
+  /// The answer, or null on a network error.
+  static Future<http.Response?> _send(String requestId) async {
     try {
       final h = await WfAuth.headers();
       h.remove('Content-Type');
@@ -136,7 +155,7 @@ class WfDeviceLogs {
         ..files.add(http.MultipartFile.fromBytes('file', file, filename: 'logs.txt.gz'));
       final r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
       debugPrint('📤 [LOGS] $requestId → ${r.statusCode}');
-      return r.statusCode;
+      return r;
     } catch (e) {
       debugPrint('⚠️ [LOGS] send: $e');
       return null;

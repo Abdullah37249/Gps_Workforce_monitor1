@@ -140,11 +140,26 @@ class _CrmLeadFormScreenState extends State<CrmLeadFormScreen> {
     if (changed) setState(() {});
   }
 
+  // Contract (16 Oct, final): PUT /crm/leads/:id replaces the WHOLE lead (null clears a field).
+  // An edit therefore sends every field, and a field the user did not touch keeps the lead's own
+  // value (never null because the form could not show it, e.g. affiliates not loaded).
+  Object? _keep(String startKey, String leadKey, Object? now) {
+    final l = widget.lead;
+    if (l == null) return now;
+    final cur = _snapshot()[startKey];
+    if (cur == _start[startKey] && now == null) return l[leadKey];
+    return now;
+  }
+
   Map<String, dynamic> _body({bool allowDuplicate = false}) => {
         if (!_edit) 'clientRef': _clientRef,
-        'fullName': _name.text.trim(), 'phone': _t(_phone), 'whatsapp': _t(_wa), 'email': _t(_email), 'companyName': _t(_company), 'title': _t(_title),
-        'city': _t(_city), 'address': _t(_address), 'sourceId': _sourceId, 'rating': _rating, 'expectedValue': _t(_value), 'timeline': _t(_timeline),
-        'notes': _t(_notes), if (_affiliatesOn) 'affiliateId': _affiliateId, if (allowDuplicate) 'allowDuplicate': true,
+        'fullName': _name.text.trim(), 'phone': _keep('p', 'phone', _t(_phone)), 'whatsapp': _keep('w', 'whatsapp', _t(_wa)),
+        'email': _keep('e', 'email', _t(_email)), 'companyName': _keep('c', 'company_name', _t(_company)), 'title': _keep('t', 'title', _t(_title)),
+        'city': _keep('ci', 'city', _t(_city)), 'address': _keep('a', 'address', _t(_address)), 'sourceId': _keep('s', 'source_id', _sourceId),
+        'rating': _keep('r', 'rating', _rating), 'expectedValue': _keep('v', 'expected_value', _t(_value)), 'timeline': _keep('tl', 'timeline', _t(_timeline)),
+        'notes': _keep('no', 'notes', _t(_notes)),
+        if (_affiliatesOn) 'affiliateId': _affiliateId else if (_edit) 'affiliateId': widget.lead!['affiliate_id'],
+        if (allowDuplicate) 'allowDuplicate': true,
       };
 
   Future<void> _save({bool allowDuplicate = false}) async {
