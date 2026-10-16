@@ -9,6 +9,7 @@
 //
 // The phone's own clock and weekday are only the fallback (no heartbeat yet / offline).
 // ═══════════════════════════════════════════════════════════════════════════
+import '../Repositories/attendance_repository.dart';
 import 'dart:convert';
 
 import 'package:intl/intl.dart';
@@ -324,7 +325,7 @@ class WfToday {
         out.add((
           kind: 'Clock-in',
           at: '${r['attendance_in_date'] ?? ''} ${r['attendance_in_time'] ?? ''}'.trim(),
-          ref: WfApi.ref(WfApi.clockInSeed(id, r['attendance_in_date'], r['attendance_in_time'])),
+          ref: WfApi.ref(WfApi.clockInSeed(id, AttendanceRepository.sentDate(r['attendance_in_date']), r['attendance_in_time'])),
         ));
       }
       final outs = await db.query(DBHelper.attendanceOutTable,

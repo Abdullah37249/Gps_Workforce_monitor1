@@ -686,7 +686,12 @@ class AttendanceRepository {
   // ─────────────────────────────────────────────
   // HELPER – Date → "MM/dd/yyyy"
   // ─────────────────────────────────────────────
-  String _getDateString(dynamic value) {
+  String _getDateString(dynamic value) => sentDate(value);
+
+  /// Pure: a clock-in date as it is SENT (MM/dd/yyyy) — also the clientRef seed, so Sync details
+  /// rebuilds the same ref from the stored row (16 Oct: "16-Oct-2026" gave another ref and every
+  /// clock-in read "Not received yet").
+  static String sentDate(dynamic value) {
     final fmt = DateFormat('MM/dd/yyyy');
     if (value == null) return '';
     if (value is DateTime) return fmt.format(value);

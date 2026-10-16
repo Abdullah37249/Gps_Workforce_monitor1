@@ -196,6 +196,11 @@ class WfSync {
     }
     final serverPending = (server?['pending'] as num?)?.toInt() ?? 0;
     final n = pending > 0 ? pending : serverPending;
+    // the server still has the count from the last check-in, but this phone sent it since: say so,
+    // without calling it "synced" before the server confirms at the next check-in
+    if (pending == 0 && state == 'sending') {
+      return SyncView('sending', 'Nothing waiting on this phone$lastText');
+    }
     if (pending > 0 || state == 'sending') {
       return SyncView('sending', 'Sending $n ${_records(n)}…');
     }

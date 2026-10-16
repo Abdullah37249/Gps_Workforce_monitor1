@@ -354,7 +354,9 @@ class _SyncStatusCardState extends State<SyncStatusCard>
                         ),
                         const SizedBox(height: 2),
                         // §30.3 (16 Oct): the one honest state, decided with the server's facts
-                        _ServerSyncLine(online: online, pending: pending + otherWaiting,
+                        _ServerSyncLine(online: online,
+                            // records really waiting on the phone (an open shift is not one)
+                            pending: c.pendingBreakdown.value.values.fold(0, (a, b) => a + b),
                             style: TextStyle(fontSize: 11, color: _textSec)),
                       ],
                     ),

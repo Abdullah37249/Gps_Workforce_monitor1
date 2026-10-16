@@ -64,7 +64,9 @@ class _MyMonthScreenState extends State<MyMonthScreen> {
       ),
       onRefresh: _load,
       children: [
-        Row(children: [
+        AppCard(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          child: Row(children: [
           IconButton(onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left_rounded)),
           Expanded(
             child: Text(AppDateFmt.monthYear(WfMyViews.monthKey(_month)),
@@ -72,6 +74,7 @@ class _MyMonthScreenState extends State<MyMonthScreen> {
           ),
           IconButton(onPressed: () => _shift(1), icon: const Icon(Icons.chevron_right_rounded)),
         ]),
+        ),
         const SizedBox(height: 8),
         SegmentedButton<int>(
           segments: const [
@@ -167,7 +170,7 @@ class _MyMonthScreenState extends State<MyMonthScreen> {
           StatusChip(label: 'Warnings ${t['amber'] ?? 0}', tone: ChipTone.warning),
         ]),
       ),
-      for (final i in items) ...[
+      for (final i in items.reversed) ...[
         const SizedBox(height: 10),
         AppCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

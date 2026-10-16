@@ -36,6 +36,7 @@ void main() {
       expect(d(pending: 2, server: {'state': 'synced'}).text, 'Sending 2 records…');
       expect(d(server: {'state': 'refused_items', 'refused': [{}]}).text, '1 record not accepted — tap to see why');
       expect(d(server: {'state': 'synced'}).text, 'All sent');
+      expect(d(server: {'state': 'sending', 'pending': 1}).text, 'Nothing waiting on this phone');
     });
     test('never synced without the server', () {
       expect(d().state, 'unknown');
