@@ -81,6 +81,7 @@ class _CrmCommissionsScreenState extends State<CrmCommissionsScreen> {
                     ]),
                     Text([c['code'], c['deal_code'], if (c['won_on'] != null) 'won ${niceDate(c['won_on'])}', if (c['payout_code'] != null) 'payout ${c['payout_code']}']
                         .where((x) => x != null && '$x'.isNotEmpty).join(' · '), style: AppUi.caption),
+                    if (WfCrm.commissionDecision(c) case (final lbl, final at)) Text('$lbl ${niceDate(at)}', style: AppUi.caption),
                     const SizedBox(height: 6),
                     Wrap(spacing: 6, runSpacing: 6, children: [
                       crmCommissionChip(c['status']?.toString()),

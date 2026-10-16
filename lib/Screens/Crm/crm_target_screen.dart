@@ -18,6 +18,7 @@ class CrmTargetScreen extends StatefulWidget {
 
 class _CrmTargetScreenState extends State<CrmTargetScreen> {
   Map<String, dynamic>? _perf;
+  bool _none = false;   // audit 2: the server replied null (no target this month)
   dynamic _currency;
   Object? _error;
 
@@ -31,7 +32,7 @@ class _CrmTargetScreenState extends State<CrmTargetScreen> {
   Future<void> _load() async {
     try {
       final p = await WfCrm.performance();
-      if (mounted) setState(() { _perf = p; _error = null; });
+      if (mounted) setState(() { _perf = p; _none = p == null; _error = null; });
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -49,6 +50,8 @@ class _CrmTargetScreenState extends State<CrmTargetScreen> {
           AppEmptyState(
             icon: WfCrm.notEntitled(_error!) ? Icons.lock_outline_rounded : Icons.cloud_off_rounded,
             title: WfCrm.notEntitled(_error!) ? 'Not enabled' : 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        else if (_none)
+          const AppEmptyState(icon: Icons.flag_outlined, title: 'No target', message: 'No target is set for you this month.')
         else if (p == null)
           const AppLoadingList(count: 3)
         else ...[

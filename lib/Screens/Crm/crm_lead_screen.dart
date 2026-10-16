@@ -267,10 +267,10 @@ class _ConvertSheetState extends State<_ConvertSheet> {
               onSelected: (_) => setState(() => _stageId = '${s['id']}')),
         ]),
         const SizedBox(height: 12),
-        AppButton(label: 'Make deal', icon: Icons.handshake_rounded, onPressed: () => Navigator.pop(context, {
-          'dealTitle': _title.text.trim().isEmpty ? null : _title.text.trim(), 'value': _value.text.trim().isEmpty ? null : _value.text.trim(),
-          'pipelineId': _pipelineId, 'stageId': _stageId ?? (_stages.isEmpty ? null : _stages.first['id']),
-        })),
+        AppButton(label: 'Make deal', icon: Icons.handshake_rounded, onPressed: () => Navigator.pop(context, WfCrm.convertBody(
+          dealTitle: _title.text, value: _value.text, pipelineId: _pipelineId,
+          stageId: (_stageId ?? (_stages.isEmpty ? null : _stages.first['id']))?.toString(),
+        ))),
       ])),
     );
   }

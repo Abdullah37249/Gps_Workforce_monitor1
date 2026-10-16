@@ -20,7 +20,7 @@ import 'crm_widgets.dart';
 
 /// Shows the server's duplicate candidates; true = save anyway.
 Future<bool> crmConfirmDuplicates(BuildContext context, WfApiError e) async {
-  final cands = [for (final c in (e.data?['candidates'] as List? ?? const [])) c as Map];
+  final cands = WfCrm.duplicateCandidates(e.data);
   final go = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
     title: const Text('This may already exist'),
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [

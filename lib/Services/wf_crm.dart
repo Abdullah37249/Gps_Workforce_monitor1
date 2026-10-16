@@ -229,7 +229,8 @@ class WfCrm {
   static Future<(Uint8List, String)> quotationPdf(String id) => WfSelf.download('/crm/quotations/$id/pdf');
   static Future<Map<String, dynamic>> sendQuotation(String id) async => _json(await WfApi.post('/crm/quotations/$id/send', const {}));
   static Future<Map<String, dynamic>> commissions() async => _json(await WfApi.get('/crm/commissions'));
-  static Future<Map<String, dynamic>> performance() async => _json(await WfApi.get('/crm/performance'));
+  /// Audit 2: the server replies {month,target,actual,achievement,score} or null (no target) — null here then.
+  static Future<Map<String, dynamic>?> performance() async => performanceFrom(_json(await WfApi.get('/crm/performance')));
   static Future<Map<String, dynamic>> affiliates() => _cached('/crm/affiliates', 'wf_crm_affiliates');
 
   /// A draft quotation from the deal's items; queued when offline (clientRef keeps it single).
@@ -246,6 +247,39 @@ class WfCrm {
 
   /// Audit (crm): what the user sees when the phone cannot give a location — never the raw exception.
   static const String locationError = 'Location not available — turn on GPS and try again';
+
+  /// Audit 2: a null / empty reply (decoded as {items: null} or {}) means no target this month.
+  static Map<String, dynamic>? performanceFrom(Map<String, dynamic>? j) {
+    if (j == null) return null;
+    if (j.containsKey('month') || j.containsKey('target') || j.containsKey('actual') || j.containsKey('score')) return j;
+    return null;
+  }
+
+  /// Audit 2: 409 POSSIBLE_DUPLICATE `candidates` is at the top level of the error body; older
+  /// replies nested it under data.candidates — both are read.
+  static List<Map> duplicateCandidates(Map<String, dynamic>? body) {
+    final raw = body?['candidates'] ?? (body?['data'] is Map ? (body!['data'] as Map)['candidates'] : null);
+    return [for (final c in (raw is List ? raw : const [])) if (c is Map) c];
+  }
+
+  /// Audit 2: a commission's decision date — approved_at / cancelled_at (decided_at kept for old replies).
+  static (String, dynamic)? commissionDecision(Map c) {
+    if (c['cancelled_at'] != null) return ('Cancelled', c['cancelled_at']);
+    if (c['approved_at'] != null) return ('Approved', c['approved_at']);
+    if (c['decided_at'] != null) return ('Decided', c['decided_at']);
+    return null;
+  }
+
+  /// Audit 2: the /convert body with the server's names (dealTitle, pipelineId, stageId, value,
+  /// expectedClose, createCompany); empty values are left out.
+  static Map<String, dynamic> convertBody({String? dealTitle, String? pipelineId, String? stageId, String? value, String? expectedClose, bool? createCompany}) => {
+        if ((dealTitle ?? '').trim().isNotEmpty) 'dealTitle': dealTitle!.trim(),
+        if ((pipelineId ?? '').isNotEmpty) 'pipelineId': pipelineId,
+        if ((stageId ?? '').isNotEmpty) 'stageId': stageId,
+        if ((value ?? '').trim().isNotEmpty) 'value': value!.trim(),
+        if ((expectedClose ?? '').isNotEmpty) 'expectedClose': expectedClose,
+        if (createCompany != null) 'createCompany': createCompany,
+      };
 
   static String quoteStatusLabel(String? s) => switch (s) {
         'draft' => 'Draft', 'sent' => 'Sent', 'accepted' => 'Accepted', 'rejected' => 'Rejected', 'expired' => 'Expired', 'cancelled' => 'Cancelled', _ => s ?? '',
