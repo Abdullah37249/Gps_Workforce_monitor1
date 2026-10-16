@@ -1809,6 +1809,9 @@ class WfApi {
           }
         });
         break;
+      case 'SESSION_CLOSED':   // 16 Oct (§9.3): closed by the server at shift end — no clock-out is sent
+        await WfOvertimeRules.noteServerClosed(cmd);
+        break;
       case 'SEND_LOGS':   // Contract (15 Oct)
         await WfDeviceLogs.onCommand(cmd?['requestId']?.toString());
         break;

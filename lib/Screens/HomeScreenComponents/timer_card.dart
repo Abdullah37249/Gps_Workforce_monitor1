@@ -258,6 +258,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _listenForFcmRefresh(); // ✅ FCM: real-time reschedule on backend change
     WfOvertimeRules.refused.addListener(_onClockInRefused);
     WfOvertimeRules.pendingRefused().then((v) { if (v != null) WfOvertimeRules.refused.value = v; });
+    WfOvertimeRules.serverClosed.addListener(_onServerClosed);
+    WfOvertimeRules.pendingServerClosed().then((v) { if (v != null) WfOvertimeRules.serverClosed.value = v; });
 
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -278,6 +280,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     WfOvertimeRules.refused.removeListener(_onClockInRefused);
+    WfOvertimeRules.serverClosed.removeListener(_onServerClosed);
     _wallClockTimer?.cancel();
     _serverDayTimer?.cancel();
     _localBackupTimer?.cancel();
@@ -1200,6 +1203,26 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     } finally {
       _refusalShowing = false;
     }
+  }
+
+  // 16 Oct (SESSION_CLOSED): the server closed the open session at shift end → stop tracking and
+  // close it locally at the server's time; the local row is never sent (WfOvertimeRules).
+  Future<void> _onServerClosed() async {
+    final v = WfOvertimeRules.serverClosed.value;
+    if (v == null || !mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    final mine = prefs.getString(WfApi.kSessionId) ?? '';
+    final at = DateTime.tryParse(v['at'] ?? '')?.toLocal();
+    if (attendanceViewModel.isClockedIn.value && at != null &&
+        ((v['sessionId'] ?? '').isEmpty || mine.isEmpty || mine == v['sessionId'])) {
+      await _handleAutoClockOut(reason: WfOvertimeRules.serverClosedReason, eventTime: at);
+      if (mounted) {
+        AppToast.getSnackbar('Clocked out by the server',
+            'Your shift ended and the phone had not clocked out, so the server closed your session.',
+            snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 6));
+      }
+    }
+    await WfOvertimeRules.clearServerClosed();
   }
 
   // ── 3. App kill/restart ke baad restore ──────────────────────────────────

@@ -164,6 +164,7 @@ class WfToday {
   static String autoOutReasonWords(String reason) => switch (reason) {
         'shift_end' => 'shift end',
         'overtime_end' => 'overtime ended',
+        'shift_end_server' => 'closed by server',
         'location_off' => 'location turned off',
         'permission_revoked' => 'location permission removed',
         'auto_time_off' => 'automatic time turned off',

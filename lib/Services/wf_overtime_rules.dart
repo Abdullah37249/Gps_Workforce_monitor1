@@ -27,6 +27,9 @@ class WfOvertimeRules {
   static const String kAutoAt = 'wf_ot_auto_at';            // epoch ms from the server
   static const String kRefused = 'wf_clockin_refused';      // {attendanceId, message}
   static const String overtimeReason = 'Overtime End - Auto Clockout';
+  static const String serverClosedReason = 'Closed by server - shift end';
+  static const String kServerClosed = 'wf_server_closed';   // {sessionId, at}
+  static const String noShiftText = 'No shift is assigned to you, so you cannot clock in. Ask HR to assign your shift.';
 
   /// Pure: why a clock-in at [now] is refused by the shift rules, or null when it is allowed.
   /// [today] is the company date (yyyy-MM-dd). Old servers without the fields → never blocked.
@@ -37,7 +40,14 @@ class WfOvertimeRules {
     DateTime? endedAt;
     for (final s in shifts) {
       if (s is! Map) continue;
-      if (s['hasShiftRule'] == false) return null;
+      if (s['hasShiftRule'] == false) {
+        // 16 Oct (NO_SHIFT): no shift assigned → no clock-in; an old server (no refuse field) never blocks
+        final ci = s['clockIn'];
+        if (ci is Map && '${ci['refuse'] ?? ''}' == 'NO_SHIFT') {
+          return const WfClockInRefusal('no_shift_rule', noShiftText);
+        }
+        return null;
+      }
       final start = DateTime.tryParse('${s['start'] ?? ''}')?.toUtc();
       final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
       // a shift running now (or starting within 12 h) allows the clock-in
@@ -141,5 +151,38 @@ class WfOvertimeRules {
     refused.value = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(kRefused);
+  }
+
+  // ── SESSION_CLOSED (heartbeat command, §9.3): the server closed the open session at shift end ──
+
+  /// Home listens: {sessionId, at} — close locally at `at`, never send a clock-out for it.
+  static final ValueNotifier<Map<String, String>?> serverClosed = ValueNotifier(null);
+
+  static Future<void> noteServerClosed(Map<String, dynamic>? cmd) async {
+    final at = DateTime.tryParse('${cmd?['at'] ?? ''}');
+    if (at == null) return;
+    final v = {'sessionId': '${cmd?['sessionId'] ?? ''}', 'at': at.toUtc().toIso8601String()};
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(kServerClosed, jsonEncode(v));
+    } catch (_) {}
+    serverClosed.value = v;
+  }
+
+  static Future<Map<String, String>?> pendingServerClosed() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final s = prefs.getString(kServerClosed);
+      if (s == null) return null;
+      return Map<String, String>.from((jsonDecode(s) as Map).map((k, v) => MapEntry('$k', '$v')));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> clearServerClosed() async {
+    serverClosed.value = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(kServerClosed);
   }
 }

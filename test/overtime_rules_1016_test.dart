@@ -69,4 +69,21 @@ void main() {
     await WfOvertimeRules.noteServer({'enabled': true});
     expect(await WfOvertimeRules.autoAt(null), isNull);
   });
+
+  test('NO_SHIFT: hasShiftRule false with refuse NO_SHIFT → blocked; without it → allowed', () {
+    final ns = {'date': '2026-10-12', 'start': null, 'end': null, 'hasShiftRule': false,
+      'clockIn': {'afterShiftEnd': 'refuse', 'refuse': 'NO_SHIFT'}};
+    expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 12, 6), [ns], '2026-10-12')?.message,
+        WfOvertimeRules.noShiftText);
+    final old = {'date': '2026-10-12', 'hasShiftRule': false};
+    expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 12, 6), [old], '2026-10-12'), isNull);
+  });
+
+  test('SESSION_CLOSED is kept until home closes the session', () async {
+    SharedPreferences.setMockInitialValues({});
+    await WfOvertimeRules.noteServerClosed({'sessionId': 's1', 'at': '2026-10-12T12:15:00Z', 'reason': 'shift_end_server'});
+    expect((await WfOvertimeRules.pendingServerClosed())?['sessionId'], 's1');
+    await WfOvertimeRules.clearServerClosed();
+    expect(await WfOvertimeRules.pendingServerClosed(), isNull);
+  });
 }

@@ -87,6 +87,7 @@ class ClockSession {
       'user' => 'Clocked out by you',
       'shift_end' => 'Clocked out automatically at shift end',
       'overtime_end' => 'Clocked out automatically when overtime ended',
+      'shift_end_server' => 'Closed by server — phone did not clock out',
       'location_off' => 'Clocked out automatically: location was turned off',
       'permission_revoked' => 'Clocked out automatically: location permission removed',
       'auto_time_off' => 'Clocked out automatically: automatic time turned off',

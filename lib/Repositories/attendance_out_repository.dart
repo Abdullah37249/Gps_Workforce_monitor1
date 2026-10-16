@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import '../Services/wf_overtime_rules.dart';
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
@@ -114,6 +115,8 @@ class AttendanceOutRepository {
     // getUnposted() forever, so never let it be null.
     model.company_code ??= await DBHelper.getCompanyCodeAsync();
 
+    // 16 Oct (SESSION_CLOSED): the server closed this session itself — kept on the phone, never sent
+    if (model.reason == WfOvertimeRules.serverClosedReason) model.posted = 1;
     final map = model.toMap();
     map['clock_out_image'] = await WfVault.sealText(map['clock_out_image'] as String?);   // v10.6 (audit 3)
     debugPrint('📝 [OutRepo] add id=${model.attendance_out_id} '
