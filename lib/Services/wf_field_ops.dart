@@ -342,6 +342,14 @@ class WfFieldOps {
 
   /// "Fix shop location": waits for a manager's approval.
   /// v10.1: `at` = when it was recorded on the phone.
+  /// Pure (audit 2): the words after a location correction — the reply is {id, status:'pending',
+  /// replay} (replay: the same clientRef was already received).
+  static String locationReplyWords(FoResult r) {
+    if (r.queued) return 'Saved on this phone — it will be sent when you are online.';
+    if (r.answer?['replay'] == true) return 'Already sent. Your office will approve the new location.';
+    return 'Sent. Your office will approve the new location.';
+  }
+
   static Future<FoResult> fixLocation(String shopId, Map<String, dynamic> body) =>
       _submit('location', '/field-ops/shops/$shopId/location', {...body, 'at': body['at'] ?? WfApi.utcIso(DateTime.now())}, const []);
 

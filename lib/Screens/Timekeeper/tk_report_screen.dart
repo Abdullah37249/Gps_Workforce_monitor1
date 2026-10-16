@@ -120,11 +120,13 @@ class _TkReportScreenState extends State<TkReportScreen> {
         for (final s in sessions)
           Text('${s['inLocal'] ?? 'Missing in'} → ${s['outLocal'] ?? 'Missing out'}'
               '${s['minutes'] == null ? '' : ' · ${WfTimekeeper.minutesText(s['minutes'])}'}'
-              '${WfTimekeeper.sessionOffline(s) ? ' · made offline' : ''}',
+              '${WfTimekeeper.sessionOffline(s) ? ' · made offline' : ''}${WfTimekeeper.overtimeTag(s)}',
               style: AppUi.caption.copyWith(color: s['in'] == null || s['out'] == null ? AppColors.error : null)),
         if (sessions.isNotEmpty || (d['totalMinutes'] ?? 0) != 0)
           Text('Total ${WfTimekeeper.minutesText(d['totalMinutes'])} · ${d['sessionCount'] ?? sessions.length} '
               '${(d['sessionCount'] ?? sessions.length) == 1 ? 'session' : 'sessions'}', style: AppUi.caption),
+        if (WfTimekeeper.dayOvertimeLine(d) case final ot?)
+          Text(ot, style: AppUi.caption.copyWith(color: AppColors.warning, fontWeight: FontWeight.w700)),
         if (red)
           Text([if (d['missingIn'] == true) 'Missing in', if (d['missingOut'] == true) 'Missing out'].join(' · ').ifEmpty('Missing in / out'),
               style: AppUi.caption.copyWith(color: AppColors.error, fontWeight: FontWeight.w700)),

@@ -91,8 +91,12 @@ class TkResult {
   final String? refusedCode;
   /// Round 6: the server's geofence verdict {allowed, reason, distanceM, versionNo, locationId}.
   final Map? geo;
+  /// Audit 2 (overtime): a mark-in after the shift that the server took as an overtime session;
+  /// [overtimeEndsAt] is when it ends (null = no limit).
+  final bool overtime;
+  final String? overtimeEndsAt;
   const TkResult(this.clientRef, {this.ok = false, this.duplicate = false, this.queued = false, this.flags = const [], this.code, this.message,
-      this.notCounted = false, this.refusedCode, this.geo});
+      this.notCounted = false, this.refusedCode, this.geo, this.overtime = false, this.overtimeEndsAt});
 }
 
 class WfTimekeeper {
@@ -407,6 +411,10 @@ class WfTimekeeper {
             'state': m.kind == 'out' ? 'out' : 'in',
             if (m.kind == 'in') 'in_at': WfApi.utcIso(m.recordedAt),
             if (m.kind == 'in') 'out_at': null,
+            if (m.kind == 'in') 'session_in_at': WfApi.utcIso(m.recordedAt),
+            if (m.kind == 'in' && ok[m.clientRef]!.overtime) 'overtime': true,
+            if (m.kind == 'in' && ok[m.clientRef]!.overtime) 'overtimeEndsAt': ok[m.clientRef]!.overtimeEndsAt,
+            if (m.kind == 'out') 'overtime': false,
             if (m.kind == 'out') 'out_at': WfApi.utcIso(m.recordedAt),
             if (ok[m.clientRef]!.queued) '_waiting': true,
           }
@@ -466,7 +474,8 @@ class WfTimekeeper {
           flags: [for (final f in (r['flags'] as List? ?? const [])) '$f'],
           code: e?['code']?.toString(), message: e?['message']?.toString(),
           notCounted: r['status'] == 'not_counted', refusedCode: r['refused_code']?.toString(),
-          geo: r['geo'] is Map ? r['geo'] as Map : e?['geo'] is Map ? e!['geo'] as Map : null);
+          geo: r['geo'] is Map ? r['geo'] as Map : e?['geo'] is Map ? e!['geo'] as Map : null,
+          overtime: r['overtime'] == true, overtimeEndsAt: r['overtimeEndsAt']?.toString());
     }
     return out;
   }
@@ -485,12 +494,16 @@ class WfTimekeeper {
         'PENDING_WAGER' => message ?? 'This person is still waiting for approval',
         'OUTSIDE_SITE' => 'You are outside the site',   // round 4
         'TIMEKEEPER_NOT_CLOCKED_IN' => kTkClockInFirst,   // round 7
+        // audit 2 (overtime): after the shift / no shift today, and overtime is not allowed
+        'OVERTIME_NOT_ALLOWED' => kTkOvertimeNotAllowed,
+        'NO_SHIFT' => 'No shift today — overtime not allowed',
 
         _ => message ?? 'Not accepted',
       };
 
   /// Round 4: a mark kept but not counted (`status: 'not_counted'`, `refused_code`).
-  static String notCountedWords(String? refusedCode) => refusedCode == 'ON_LEAVE' || refusedCode == 'TIMEKEEPER_NOT_CLOCKED_IN'
+  static String notCountedWords(String? refusedCode) => refusedCode == 'ON_LEAVE' || refusedCode == 'TIMEKEEPER_NOT_CLOCKED_IN' ||
+          refusedCode == 'OVERTIME_NOT_ALLOWED' || refusedCode == 'NO_SHIFT'
       ? errorWords(refusedCode, null)   // round 5: "On leave today — not clocked in"
       : 'Saved but not counted: ${errorWords(refusedCode, refusedCode?.toLowerCase().replaceAll('_', ' '))}';
 
@@ -524,9 +537,9 @@ class WfTimekeeper {
         r = await WfFieldOps.submitQueued('tk_marks', '/timekeeper/marks', body, photos,
             label: label, afterQueued: b.any((m) => m.person.requestRef != null));
       } on WfApiError catch (e) {
-        if (e.code == 'GEOFENCE_REFUSED' || e.code == 'TIMEKEEPER_NOT_CLOCKED_IN') {   // whole request refused (409)
+        if (const {'GEOFENCE_REFUSED', 'TIMEKEEPER_NOT_CLOCKED_IN', 'OVERTIME_NOT_ALLOWED', 'NO_SHIFT'}.contains(e.code)) {   // whole request refused (409)
           final geo = e.data?['geo'] is Map ? e.data!['geo'] as Map : null;
-          out.addAll([for (final m in b) TkResult(m.clientRef, code: e.code, message: e.message, geo: geo)]);
+          out.addAll([for (final m in b) TkResult(m.clientRef, code: e.code, message: errorWords(e.code, null), geo: geo)]);
           continue;
         }
         if (!isServerError(e.code, e.status)) rethrow;
@@ -634,6 +647,13 @@ class WfTimekeeper {
       WfFieldOps.decode(await WfApi.get('/timekeeper/requests?kind=$kind${status == null ? '' : '&status=$status'}'
           '${from == null ? '' : '&from=${day(from)}'}${to == null ? '' : '&to=${day(to)}'}'), module: 'Timekeeper'));
 
+  /// Pure (audit 2): a request status as the app's word — the server answers a new leave request
+  /// with 'submitted' and a new termination with 'requested'; both are still waiting ('pending').
+  static String requestStatus(dynamic s) {
+    final v = '${s ?? 'pending'}';
+    return v == 'submitted' || v == 'requested' ? 'pending' : v;
+  }
+
   /// Pure (v10.11 (run 1 T5)): the status chips of [kind] — (status, label).
   static List<(String, String)> requestStatuses(String kind) => kind == 'termination'
       ? const [('pending', 'Pending'), ('confirmed', 'Confirmed'), ('rejected', 'Rejected')]
@@ -670,7 +690,7 @@ class WfTimekeeper {
         if (body['lastWorkingDay'] != null) 'lastWorkingDay': body['lastWorkingDay'],
         if (r.answer?['code'] != null) 'code': '${r.answer!['code']}',
         if (r.answer?['id'] != null) 'id': '${r.answer!['id']}',
-        'status': r.queued ? 'waiting' : '${r.answer?['status'] ?? 'pending'}',
+        'status': r.queued ? 'waiting' : requestStatus(r.answer?['status']),
         'at': WfApi.utcIso(now ?? DateTime.now()),
       };
 
@@ -740,7 +760,7 @@ class WfTimekeeper {
                       (i!['client_ref'] != null && '${i['client_ref']}' == '${e['clientRef']}') ||
                       (e['code'] == null && '${i['from']}'.startsWith('${e['from']}') && '${i['to']}'.startsWith('${e['to']}')),
                   orElse: () => null);
-              return hit == null ? e : {...e, 'status': '${hit['status'] ?? e['status']}', if (hit['code'] != null) 'code': '${hit['code']}',
+              return hit == null ? e : {...e, 'status': requestStatus(hit['status'] ?? e['status']), if (hit['code'] != null) 'code': '${hit['code']}',
                 if ('${hit['decision_note'] ?? ''}'.isNotEmpty) 'note': '${hit['decision_note']}'};
             }()
           else
@@ -764,7 +784,7 @@ class WfTimekeeper {
           if (i['code'] != null) 'code': '${i['code']}',
           if (i['client_ref'] != null) 'clientRef': '${i['client_ref']}',
         };
-    bool pending(Map i) => '${i['status'] ?? 'pending'}' == 'pending';
+    bool pending(Map i) => requestStatus(i['status']) == 'pending';
     return [
       for (final i in leave) if (pending(i)) row('leave', i),
       for (final i in term) if (pending(i)) row('termination', i),
@@ -789,7 +809,7 @@ class WfTimekeeper {
   /// before [today]), 'termination' (pending), or null.
   static String? openRequestFor(List<Map<String, dynamic>> sent, String personId, DateTime today) {
     final t = day(today);
-    bool open(Map e) => e['status'] == 'pending' || e['status'] == 'waiting';
+    bool open(Map e) => requestStatus(e['status']) == 'pending' || e['status'] == 'waiting';
     for (final e in sent) {
       if ('${e['personId']}' != personId || !open(e)) continue;
       if (e['kind'] == 'termination') return 'termination';
@@ -857,7 +877,7 @@ class WfTimekeeper {
   static Set<String> terminatedIds(Map<String, String> local, List<Map> items) => {
         ...local.keys,
         for (final i in items)
-          if (i['status'] == 'pending' || i['status'] == 'confirmed') '${i['person_id']}',
+          if (requestStatus(i['status']) == 'pending' || i['status'] == 'confirmed') '${i['person_id']}',
       };
 
   /// Pure (part 2): is [row] left out of Attendance / Terminate? The crew row's `termination`
@@ -866,7 +886,7 @@ class WfTimekeeper {
   /// [serverIds] are the pending / confirmed ones from the requests list ([terminatedIds]).
   static bool terminationHidden(Map row, Map<String, String> local, Set<String> queuedRefs, Set<String> serverIds) {
     final id = '${row['id']}';
-    if (row['termination'] == 'pending' || serverIds.contains(id)) return true;
+    if (requestStatus(row['termination'] ?? 'none') == 'pending' || serverIds.contains(id)) return true;
     final ref = local[id];
     if (ref == null) return false;
     return !row.containsKey('termination') || queuedRefs.contains(ref);
@@ -940,8 +960,13 @@ class WfTimekeeper {
   /// period_to, run_status, person_id, code, full_name, net, currency, paid_on, method, source, paid_by}].
   static Future<List<Map<String, dynamic>>> pay() async => _read(() async {
         final j = WfFieldOps.decode(await WfApi.get('/timekeeper/pay'), module: 'Timekeeper');
-        return _maps(j['items'] ?? j['lines']);
+        return payLines(j);
       });
+
+  /// Pure (audit 2): the pay lines — the server sends a bare array (decode wraps it as `items`);
+  /// older `{lines}` is still read. Lines without a `line_id` cannot be handed over and are dropped.
+  static List<Map<String, dynamic>> payLines(Map j) =>
+      [for (final l in _maps(j['items'] ?? j['lines'])) if ('${l['line_id'] ?? ''}'.isNotEmpty) l];
 
   /// Pure: the lines grouped by pay run, in the order the runs first appear.
   static List<(Map<String, dynamic>, List<Map<String, dynamic>>)> payByRun(List<Map<String, dynamic>> lines) {
@@ -1145,6 +1170,7 @@ class WfTimekeeper {
     return [
       'In ${a == null ? '?' : time(a)} → Out ${b == null ? '?' : time(b)}',
       if (m != null) m < 60 ? '$m min' : minutesText(m),
+      if (s['overtime'] == true) 'Overtime',
     ].join(' · ');
   }
 
@@ -1161,6 +1187,87 @@ class WfTimekeeper {
       return w.isEmpty ? 'Today on leave' : 'Today on leave · $w';
     }
     return s;
+  }
+
+  // ── Audit 2 (16 Oct): overtime — crew items carry shift {start, end}|null, overtimeAllowed,
+  // overtimeRemainingMinutes and sessions_today[].overtime. After shift.end (or on a no-shift day)
+  // Clock In is an overtime session when allowed, else it is off.
+
+  /// Pure: minutes of the day from "HH:mm[:ss]" or an ISO time (local), else null.
+  static int? _dayMinutes(dynamic v) {
+    final t = '${v ?? ''}'.trim();
+    final m = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(t);
+    if (m != null) return int.parse(m.group(1)!) * 60 + int.parse(m.group(2)!);
+    final d = DateTime.tryParse(t)?.toLocal();
+    return d == null ? null : d.hour * 60 + d.minute;
+  }
+
+  /// Pure: is [now] past the person's shift end today? A row with `shift: null` (sent by the server)
+  /// is a no-shift day (true); no `shift` key at all (older server) → false. A night shift (end
+  /// before start) is over between its end and the next start.
+  static bool afterShift(Map r, DateTime now) {
+    if (!r.containsKey('shift')) return false;
+    final sh = r['shift'];
+    if (sh is! Map) return true;
+    final s = _dayMinutes(sh['start']), e = _dayMinutes(sh['end']);
+    if (e == null) return false;
+    final n = now.hour * 60 + now.minute;
+    if (s != null && e < s) return n >= e && n < s;
+    return n >= e;
+  }
+
+  /// Pure: the overtime state of a crew row now — null (inside the shift, or an older server),
+  /// 'allowed' or 'blocked'.
+  static String? overtimeState(Map r, DateTime now) {
+    if (!r.containsKey('overtimeAllowed') || !afterShift(r, now)) return null;
+    return r['overtimeAllowed'] == true ? 'allowed' : 'blocked';
+  }
+
+  /// Pure: the words on the card — "Overtime · 45 min left" / "Overtime" (no limit) when allowed,
+  /// "Shift ended — overtime not allowed" (or the no-shift words) when not; null otherwise.
+  static String? overtimeLabel(Map r, DateTime now) {
+    final st = overtimeState(r, now);
+    if (st == null) return null;
+    if (st == 'blocked') return r['shift'] is Map ? kTkOvertimeNotAllowed : 'No shift today — overtime not allowed';
+    final left = r['overtimeRemainingMinutes'];
+    return left is num ? 'Overtime · ${minutesLeft(left.toInt())} left' : 'Overtime';
+  }
+
+  /// Pure: "45 min" / "2h 10m".
+  static String minutesLeft(int m) => m < 60 ? '${m < 0 ? 0 : m} min' : minutesText(m);
+
+  /// Pure: Clock In is off — after the shift and overtime is not allowed.
+  static bool clockInBlockedByShift(Map r, DateTime now) => overtimeState(r, now) == 'blocked';
+
+  /// Pure: is the open session an overtime one? The row's own `overtime`, or the open (no out)
+  /// session in sessions_today.
+  static bool inOvertime(Map r) {
+    if ('${r['state'] ?? ''}' != 'in') return false;
+    if (r['overtime'] == true) return true;
+    final open = _maps(r['sessions_today']).where((s) => s['out'] == null).toList();
+    return open.isNotEmpty && open.last['overtime'] == true;
+  }
+
+  /// Pure: while in an overtime session — "Overtime · ends 7:30 PM" (from `overtimeEndsAt`, else
+  /// now + overtimeRemainingMinutes) or "Overtime · no time limit"; null when not in overtime.
+  static String? overtimeEndLine(Map r, DateTime now, String Function(DateTime) time) {
+    if (!inOvertime(r)) return null;
+    var end = DateTime.tryParse('${r['overtimeEndsAt'] ?? ''}')?.toLocal();
+    final left = r['overtimeRemainingMinutes'];
+    if (end == null && left is num) end = now.add(Duration(minutes: left.toInt()));
+    return end == null ? 'Overtime · no time limit' : 'Overtime · ends ${time(end)}';
+  }
+
+  /// Pure: a session's overtime tag for list rows ("" when not overtime).
+  static String overtimeTag(Map s) => s['overtime'] == true ? ' · Overtime' : '';
+
+  /// Pure: a report day's overtime line — "Overtime 1h 30m · approved"; null when none.
+  static String? dayOvertimeLine(Map d) {
+    final m = d['overtimeMinutes'];
+    final n = m is num ? m.toInt() : int.tryParse('${m ?? ''}') ?? 0;
+    final st = '${d['overtimeStatus'] ?? ''}'.trim();
+    if (n <= 0 && st.isEmpty) return null;
+    return [if (n > 0) 'Overtime ${minutesText(n)}' else 'Overtime', if (st.isNotEmpty) st.replaceAll('_', ' ')].join(' · ');
   }
 
   // ── Timekeeper round 6 (16 Oct): geofenced people, geo verdicts, toast tone, server errors ──
@@ -1190,7 +1297,8 @@ class WfTimekeeper {
     if (r.ok && r.notCounted) {
       return geo == null ? notCountedWords(r.refusedCode) : 'Saved but not counted: $geo';
     }
-    if (r.code == 'SERVER_ERROR') return r.message ?? 'The server could not save this mark; it will be sent again';
+    // audit 2: never the server's own text here (it can be database words)
+    if (r.code == 'SERVER_ERROR') return 'The server could not save this mark; it will be sent again';
     return geo ?? errorWords(r.code, r.message);
   }
 
@@ -1260,3 +1368,4 @@ class WfTimekeeper {
 }
 
 const String kTkClockInFirst = 'Clock in yourself first to mark your crew';
+const String kTkOvertimeNotAllowed = 'Shift ended — overtime not allowed';

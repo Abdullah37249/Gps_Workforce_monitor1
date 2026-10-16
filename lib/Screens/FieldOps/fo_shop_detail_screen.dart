@@ -56,7 +56,7 @@ Future<void> foFixLocation(BuildContext context, Map shop) async {
       'clientRef': WfApi.newRef(), 'lat': fix.lat, 'lng': fix.lng, 'accuracy': fix.accuracy, 'note': noteText.isEmpty ? null : noteText,
     });
     if (context.mounted) {
-      showDone(context, r.queued ? 'Saved on this phone — it will be sent when you are online.' : 'Sent. Your office will approve the new location.');
+      showDone(context, WfFieldOps.locationReplyWords(r));
     }
   } on WfApiError catch (e) {
     if (context.mounted) showError(context, e.code == 'LOCATION_REQUEST_OPEN' ? const WfApiError(409, 'LOCATION_REQUEST_OPEN', 'A location correction for this shop is already waiting for approval.') : e);

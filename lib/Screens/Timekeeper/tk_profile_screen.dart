@@ -112,6 +112,11 @@ class _TkProfileScreenState extends State<TkProfileScreen> {
           // round 5: while in, the last OUT belongs to an earlier session (listed below) — not shown;
           // worked = the sum of today's finished sessions, never first in → last out (gaps included)
           if (r['out_at'] != null && '${r['state'] ?? ''}' != 'in') _fact(Icons.logout_rounded, 'Out', foWhen(r['out_at'])),
+          // audit 2 (overtime): the end time while in overtime, else the after-shift state
+          if (WfTimekeeper.overtimeEndLine(r, DateTime.now(), AppDateFmt.time) case final ot? when widget.isToday)
+            _fact(Icons.more_time_rounded, 'Overtime', ot)
+          else if (WfTimekeeper.overtimeLabel(r, DateTime.now()) case final ot? when widget.isToday && state != 'in')
+            _fact(Icons.more_time_rounded, 'Overtime', ot),
           if (WfTimekeeper.workedToday(r).isNotEmpty)
             _fact(Icons.timer_outlined, 'Worked', WfTimekeeper.workedToday(r)),
           if (r['leave'] is Map) _fact(Icons.beach_access_rounded, 'Leave', WfTimekeeper.leaveWords(r['leave'])),

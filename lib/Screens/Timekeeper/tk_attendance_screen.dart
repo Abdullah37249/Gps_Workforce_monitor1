@@ -198,7 +198,9 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
 
   Future<void> _markAll() async {
     if (_busy) return;
-    final rows = WfTimekeeper.notMarked(_shown);   // the people on screen only
+    // the people on screen only; audit 2: not those whose shift ended without overtime allowed
+    final now = DateTime.now();
+    final rows = WfTimekeeper.notMarked(_shown).where((r) => !WfTimekeeper.clockInBlockedByShift(r, now)).toList();
     if (rows.isEmpty) return;
     final rules = _rules;
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
@@ -395,6 +397,11 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
     final timer = state == 'in' && r['_waiting'] != true ? WfTimekeeper.timerText(WfTimekeeper.sessionStart(r), DateTime.now()) : '';
     final line = WfTimekeeper.attendanceLine(r, AppDateFmt.time);
     final sessions = WfTimekeeper.sessionsToday(r);
+    // audit 2 (overtime): after the shift — "Overtime · N min left" or Clock In off
+    final now = DateTime.now();
+    final otLabel = state == 'in' ? null : WfTimekeeper.overtimeLabel(r, now);
+    final otBlocked = WfTimekeeper.clockInBlockedByShift(r, now);
+    final otEnd = WfTimekeeper.overtimeEndLine(r, now, AppDateFmt.time);
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
@@ -409,6 +416,11 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
                   maxLines: 1, overflow: TextOverflow.ellipsis),
             Text(line, style: AppUi.caption.copyWith(color: state == 'on_leave' ? AppColors.info : null,
                 fontWeight: state == 'on_leave' ? FontWeight.w700 : null), maxLines: 2, overflow: TextOverflow.ellipsis),
+            if (otEnd != null) Text(otEnd, style: AppUi.caption.copyWith(color: AppColors.warning, fontWeight: FontWeight.w700),
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            if (otLabel != null && action == 'in')
+              Text(otLabel, style: AppUi.caption.copyWith(color: otBlocked ? AppColors.error : AppColors.warning, fontWeight: FontWeight.w700),
+                  maxLines: 2, overflow: TextOverflow.ellipsis),
           ])),
           const SizedBox(width: 8),
           if (r['_waiting'] == true)
@@ -423,7 +435,8 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
         // round 3: three equal buttons — the same mark logic as before ([attendanceAction]);
         // on leave, Clock In stays off (attendanceAction is null)
         TkActionButtons(
-          onIn: _busy || _blocked || action != 'in' ? null : () => _markOne(r, 'in'),
+          onIn: _busy || _blocked || action != 'in' || otBlocked ? null : () => _markOne(r, 'in'),
+          inLabel: action == 'in' && otLabel != null && !otBlocked ? 'Overtime' : 'Clock In',
           onOut: _busy || _blocked || action != 'out' ? null : () => _markOne(r, 'out'),
           onLeave: _busy ? null : () => _leave(r),
         ),
@@ -449,13 +462,15 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
 /// ~340 px of screen width the icons are dropped so the labels fit.
 class TkActionButtons extends StatelessWidget {
   final VoidCallback? onIn, onOut, onLeave;
-  const TkActionButtons({super.key, this.onIn, this.onOut, this.onLeave});
+  /// Audit 2: "Overtime" after the shift when overtime is allowed.
+  final String inLabel;
+  const TkActionButtons({super.key, this.onIn, this.onOut, this.onLeave, this.inLabel = 'Clock In'});
 
   @override
   Widget build(BuildContext context) {
     final icons = MediaQuery.sizeOf(context).width >= 340;
     return Row(children: [
-      Expanded(child: _ActionButton(label: 'Clock In', icon: icons ? Icons.login_rounded : null, color: AppColors.tealLight, onPressed: onIn)),
+      Expanded(child: _ActionButton(label: inLabel, icon: icons ? Icons.login_rounded : null, color: AppColors.tealLight, onPressed: onIn)),
       const SizedBox(width: 8),
       Expanded(child: _ActionButton(label: 'Clock Out', icon: icons ? Icons.logout_rounded : null, color: AppColors.error, onPressed: onOut)),
       const SizedBox(width: 8),
