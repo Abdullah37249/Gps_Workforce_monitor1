@@ -34,10 +34,12 @@ import 'wf_modules.dart';
 /// The `timekeeper_rules` policy in force (§27.1). Defaults: photo at clock-in required.
 class TkRules {
   final bool photoAtIn, photoAtOut, groupPhoto, markAllPresent;
+  /// Round 7: I must be clocked in myself before marking my crew.
+  final bool requireOwnClockIn;
   final String siteCheck;
   final int maxBackdateHours;
   const TkRules({this.photoAtIn = true, this.photoAtOut = false, this.groupPhoto = false, this.siteCheck = 'flag',
-      this.maxBackdateHours = 12, this.markAllPresent = true});
+      this.maxBackdateHours = 12, this.markAllPresent = true, this.requireOwnClockIn = false});
 
   factory TkRules.fromJson(dynamic j) {
     if (j is! Map) return const TkRules();
@@ -49,6 +51,7 @@ class TkRules {
       markAllPresent: b('markAllPresent', true),
       siteCheck: '${j['siteCheck'] ?? 'flag'}',
       maxBackdateHours: (j['maxBackdateHours'] as num?)?.toInt() ?? 12,
+      requireOwnClockIn: b('requireOwnClockIn', false),
     );
   }
 
@@ -480,12 +483,13 @@ class WfTimekeeper {
         'PERSON_INACTIVE' || 'EMPLOYEE_INACTIVE' => message ?? 'This person is not active',
         'PENDING_WAGER' => message ?? 'This person is still waiting for approval',
         'OUTSIDE_SITE' => 'You are outside the site',   // round 4
+        'TIMEKEEPER_NOT_CLOCKED_IN' => kTkClockInFirst,   // round 7
 
         _ => message ?? 'Not accepted',
       };
 
   /// Round 4: a mark kept but not counted (`status: 'not_counted'`, `refused_code`).
-  static String notCountedWords(String? refusedCode) => refusedCode == 'ON_LEAVE'
+  static String notCountedWords(String? refusedCode) => refusedCode == 'ON_LEAVE' || refusedCode == 'TIMEKEEPER_NOT_CLOCKED_IN'
       ? errorWords(refusedCode, null)   // round 5: "On leave today — not clocked in"
       : 'Saved but not counted: ${errorWords(refusedCode, refusedCode == null ? null : refusedCode.toLowerCase().replaceAll('_', ' '))}';
 
@@ -519,7 +523,7 @@ class WfTimekeeper {
         r = await WfFieldOps.submitQueued('tk_marks', '/timekeeper/marks', body, photos,
             label: label, afterQueued: b.any((m) => m.person.requestRef != null));
       } on WfApiError catch (e) {
-        if (e.code == 'GEOFENCE_REFUSED') {   // round 6: the whole request refused (409)
+        if (e.code == 'GEOFENCE_REFUSED' || e.code == 'TIMEKEEPER_NOT_CLOCKED_IN') {   // whole request refused (409)
           final geo = e.data?['geo'] is Map ? e.data!['geo'] as Map : null;
           out.addAll([for (final m in b) TkResult(m.clientRef, code: e.code, message: e.message, geo: geo)]);
           continue;
@@ -1163,6 +1167,9 @@ class WfTimekeeper {
 
   /// Pure: the server's geo verdict in plain words (null when there is no reason).
   static String? geoWords(Map? geo) {
+    // round 7: the server's own words first (e.g. "Fake GPS detected"); ours are the fallback
+    final msg = '${geo?['message'] ?? ''}'.trim();
+    if (msg.isNotEmpty) return msg;
     final d = WfGeoFence.number(geo?['distanceM']);
     return switch ('${geo?['reason'] ?? ''}') {
       'OUTSIDE' => d == null ? 'Outside the allowed location' : 'Outside the allowed location (${d.round()} m away)',
@@ -1236,4 +1243,17 @@ class WfTimekeeper {
     final waiting = res.where((r) => r.queued || r.code == 'SERVER_ERROR').length;
     return '$marked of $total marked${waiting == 0 ? '' : ' · $waiting waiting to send'}';
   }
+
+  // ── Timekeeper round 7 (16 Oct): rules.requireOwnClockIn ──
+
+  /// Pure: marks (Clock In / Clock Out / Mark all) are held back — the rule asks for my own
+  /// clock-in and I am not clocked in. Leave stays open.
+  static bool markingBlocked(TkRules rules, bool selfClockedIn) => rules.requireOwnClockIn && !selfClockedIn;
+
+  /// Am I (the timekeeper) clocked in? The app's own state ('isClockedIn', as the home timer card).
+  static Future<bool> selfClockedIn() async {
+    try { return (await SharedPreferences.getInstance()).getBool('isClockedIn') ?? false; } catch (_) { return false; }
+  }
 }
+
+const String kTkClockInFirst = 'Clock in yourself first to mark your crew';

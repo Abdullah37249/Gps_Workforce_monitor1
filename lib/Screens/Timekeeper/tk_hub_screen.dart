@@ -125,6 +125,7 @@ class _TkHubScreenState extends State<TkHubScreen> {
             _rule(rules.photoAtIn ? 'A photo of the person is required when marking in' : 'No photo needed when marking in'),
             _rule(rules.photoAtOut ? 'A photo is required when marking out' : 'No photo needed when marking out'),
             if (rules.groupPhoto) _rule('One group photo is allowed for "Mark all present"'),
+            if (rules.requireOwnClockIn) _rule('You must be clocked in to mark'),   // round 7
             _rule(rules.siteCheck == 'off' ? 'Your position is not checked against the site' : 'Marks away from the site are flagged'),
           ]),
         ],

@@ -434,4 +434,28 @@ void main() {
     expect(WfTimekeeper.markSummary(res, 6), '2 of 6 marked · 2 waiting to send');
     expect(WfTimekeeper.markSummary(const [TkResult('a', ok: true)], 1), '1 of 1 marked');
   });
+
+  group('round 7', () {
+    test('requireOwnClockIn from the rules, default false', () {
+      expect(TkRules.fromJson({'requireOwnClockIn': true}).requireOwnClockIn, isTrue);
+      expect(TkRules.fromJson({}).requireOwnClockIn, isFalse);
+      expect(const TkRules().requireOwnClockIn, isFalse);
+    });
+    test('marking held back only when the rule is on and I am not clocked in', () {
+      const on = TkRules(requireOwnClockIn: true), off = TkRules();
+      expect(WfTimekeeper.markingBlocked(on, false), isTrue);
+      expect(WfTimekeeper.markingBlocked(on, true), isFalse);
+      expect(WfTimekeeper.markingBlocked(off, false), isFalse);
+    });
+    test('TIMEKEEPER_NOT_CLOCKED_IN words, online and not counted', () {
+      expect(WfTimekeeper.errorWords('TIMEKEEPER_NOT_CLOCKED_IN', 'x'), 'Clock in yourself first to mark your crew');
+      expect(WfTimekeeper.notCountedWords('TIMEKEEPER_NOT_CLOCKED_IN'), 'Clock in yourself first to mark your crew');
+      expect(WfTimekeeper.resultWords(const TkResult('a', ok: true, notCounted: true, refusedCode: 'TIMEKEEPER_NOT_CLOCKED_IN')),
+          'Clock in yourself first to mark your crew');
+    });
+    test("the server's geo message wins, ours is the fallback", () {
+      expect(WfTimekeeper.geoWords({'reason': 'MOCK_LOCATION', 'message': 'Fake GPS detected'}), 'Fake GPS detected');
+      expect(WfTimekeeper.geoWords({'reason': 'WEAK_GPS', 'message': ' '}), 'GPS too weak — move to open sky and try again');
+    });
+  });
 }

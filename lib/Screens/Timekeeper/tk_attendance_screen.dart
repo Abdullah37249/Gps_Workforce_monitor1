@@ -32,7 +32,7 @@ class TkAttendanceScreen extends StatefulWidget {
   State<TkAttendanceScreen> createState() => _TkAttendanceScreenState();
 }
 
-class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
+class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBindingObserver {
   Map<String, dynamic>? _crew, _home;
   Object? _error;
   bool _busy = false;
@@ -44,6 +44,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
   late bool _wagers = widget.wagers;  // round 5: tabs Employees / Wagers
   final _search = TextEditingController();
   Timer? _tick;                       // round 3: one timer for every live badge
+  bool _selfIn = true;                // round 7: am I clocked in myself (rules.requireOwnClockIn)
 
   TkRules get _rules => WfTimekeeper.rulesOf(_home);
   List<Map> get _sites => _home?['timekeeper'] is Map ? [for (final s in ((_home!['timekeeper'] as Map)['sites'] as List? ?? const [])) if (s is Map) s] : const [];
@@ -53,20 +54,37 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
     super.initState();
     WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
     WfTimekeeper.cachedHome().then((h) { if (mounted && h != null) setState(() => _home = h); });
+    WidgetsBinding.instance.addObserver(this);
+    _checkSelf();
     _load();
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && _shown.any((r) => r['state'] == 'in')) setState(() {});
     });
   }
 
+  // round 7: re-read my own clock-in when the app comes back (e.g. after clocking in on Home)
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkSelf();
+  }
+
+  Future<void> _checkSelf() async {
+    final v = await WfTimekeeper.selfClockedIn();
+    if (mounted && v != _selfIn) setState(() => _selfIn = v);
+  }
+
+  bool get _blocked => WfTimekeeper.markingBlocked(_rules, _selfIn);
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tick?.cancel();
     _search.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
+    _checkSelf();
     WfTimekeeper.terminations().then((t) { if (mounted) setState(() => _hidden = t.$2); });
     try {
       final c = await WfTimekeeper.crew();
@@ -335,9 +353,13 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
       onRefresh: () async { await WfFieldOps.syncQueue(); await _load(); },
       bottomBar: _rules.markAllPresent && notMarked > 0 && _crew != null
           ? AppBottomBar(child: AppButton(label: 'Mark all present ($notMarked)', icon: Icons.how_to_reg_rounded,
-              loading: _bulk, onPressed: _busy ? null : _markAll))
+              loading: _bulk, onPressed: _busy || _blocked ? null : _markAll))
           : null,
       children: [
+        if (_blocked)
+          // round 7: rules.requireOwnClockIn — marks wait until I clock in myself
+          AppInfoBanner(icon: Icons.lock_clock_rounded, tone: InfoTone.warning, message: kTkClockInFirst,
+              actionLabel: 'Go to Home', onAction: () => Navigator.of(context).popUntil((r) => r.isFirst)),
         AppTabs(labels: const ['Employees', 'Wagers'], index: _wagers ? 1 : 0, onChanged: (i) => setState(() => _wagers = i == 1)),
         TextField(
           controller: _search,
@@ -401,8 +423,8 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
         // round 3: three equal buttons — the same mark logic as before ([attendanceAction]);
         // on leave, Clock In stays off (attendanceAction is null)
         TkActionButtons(
-          onIn: _busy || action != 'in' ? null : () => _markOne(r, 'in'),
-          onOut: _busy || action != 'out' ? null : () => _markOne(r, 'out'),
+          onIn: _busy || _blocked || action != 'in' ? null : () => _markOne(r, 'in'),
+          onOut: _busy || _blocked || action != 'out' ? null : () => _markOne(r, 'out'),
           onLeave: _busy ? null : () => _leave(r),
         ),
         // round 5: today's finished sessions (sessions_today; hidden when the server sends none)
