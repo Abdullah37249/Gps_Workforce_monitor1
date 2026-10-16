@@ -83,7 +83,7 @@ String sentenceStart(String s) {
 
 /// The scrolling body of a request form.
 ///
-/// BannerScaffold lifts its list [AppUi.overlap] px over the curved banner; scrolled form fields
+/// BannerScaffold used to lift its list [AppUi.overlap] px over the curved banner; scrolled form fields
 /// then showed in the banner's rounded corners (R12). Here the list is clipped to a rounded
 /// window the width of the cards, so content slides under it cleanly.
 ///

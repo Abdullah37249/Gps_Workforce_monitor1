@@ -281,7 +281,6 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       ),
       onRefresh: _load,
       children: [
-        const SizedBox(height: AppUi.overlap),
         AppFilterChips(
           labels: const ['All', 'Unread'],
           index: _unreadOnly ? 1 : 0,

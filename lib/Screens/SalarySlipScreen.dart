@@ -61,7 +61,6 @@ class _SalarySlipScreenState extends State<SalarySlipScreen> {
       banner: selfBanner(context, eyebrow: 'Payroll', title: 'My payslips', subtitle: 'Salary of each month after payroll is final'),
       onRefresh: _load,
       children: [
-        const SizedBox(height: AppUi.overlap),
         if (_loading)
           const AppLoadingList()
         else if (_error != null)

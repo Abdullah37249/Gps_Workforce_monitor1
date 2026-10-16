@@ -129,7 +129,7 @@ class AppBanner extends StatelessWidget {
               child: Container(height: 1, color: Colors.white.withValues(alpha: 0.10)),
             ),
             Padding(
-              padding: EdgeInsets.fromLTRB(18, top + 10, 18, 44),
+              padding: EdgeInsets.fromLTRB(18, top + 10, 18, 22),   // no longer room for an overlapping list (16 Oct)
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -329,11 +329,12 @@ class BannerScaffold extends StatelessWidget {
       body: Column(
         children: [
           banner,
+          // Owner 16 Oct: the list starts BELOW the banner and is clipped there — lifted over the
+          // curved banner, scrolled cards slid over the header on every screen (Timekeeper first)
           Expanded(
-            child: Transform.translate(
-              offset: const Offset(0, -AppUi.overlap),
+            child: ClipRect(
               child: Padding(
-                padding: const EdgeInsets.only(bottom: 0),
+                padding: const EdgeInsets.only(top: 12),
                 child: showOfflineBanner
                     ? Column(children: [
                         Padding(
