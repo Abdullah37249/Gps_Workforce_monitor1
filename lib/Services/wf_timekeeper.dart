@@ -1067,6 +1067,18 @@ class WfTimekeeper {
   /// Pure: when the open session started — `session_in_at`, else `in_at` (older server).
   static dynamic sessionStart(Map r) => r['session_in_at'] ?? r['in_at'];
 
+  /// Pure: "In … · Out …" of the LAST finished session today (sessions_today), else the row's
+  /// in_at / out_at (older server).
+  static String lastSessionLine(Map r, {String Function(dynamic)? fmt}) {
+    final f = fmt ?? (dynamic v) => '$v';
+    final s = r['sessions_today'];
+    if (s is List && s.isNotEmpty && s.last is Map) {
+      final l = s.last as Map;
+      return [if (l['in'] != null) 'In ${f(l['in'])}', if (l['out'] != null) 'Out ${f(l['out'])}'].join(' · ');
+    }
+    return [if (r['in_at'] != null) 'In ${f(r['in_at'])}', if (r['out_at'] != null) 'Out ${f(r['out_at'])}'].join(' · ');
+  }
+
   /// Pure: today's completed sessions (`sessions_today[{in, out, minutes}]` with an out), oldest
   /// first; [] when absent.
   static List<Map<String, dynamic>> sessionsToday(Map r) =>

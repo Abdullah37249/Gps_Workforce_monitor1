@@ -183,8 +183,11 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
               if ('${r['wage_basis'] ?? ''}'.isNotEmpty) r['wage_basis'] == 'monthly' ? 'Monthly salary' : r['wage_basis'] == 'daily' ? 'Daily wage' : '${r['wage_basis']}',
               if (r['leave'] is Map) WfTimekeeper.leaveWords(r['leave']),
             ].join(' · '), style: AppUi.caption),
-          if (r['in_at'] != null || r['out_at'] != null)
-            Text([if (r['in_at'] != null) 'In ${foWhen(r['in_at'])}', if (r['out_at'] != null) 'Out ${foWhen(r['out_at'])}'].join(' · '), style: AppUi.caption),
+          // round 5: per session — in: "In since <this session>"; out: the last session's in → out
+          if ('${r['state'] ?? ''}' == 'in' && WfTimekeeper.sessionStart(r) != null)
+            Text('In since ${foWhen(WfTimekeeper.sessionStart(r))}', style: AppUi.caption)
+          else if (r['in_at'] != null || r['out_at'] != null)
+            Text(WfTimekeeper.lastSessionLine(r, fmt: foWhen), style: AppUi.caption),
           if (flags.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: FoFlagChips(flags)),
         ])),
         const SizedBox(width: 8),

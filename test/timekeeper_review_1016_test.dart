@@ -358,4 +358,10 @@ void main() {
       });
     }
   });
+
+  test('crew line: the last session, not first in / last out', () {
+    expect(WfTimekeeper.lastSessionLine({'in_at': 'a', 'out_at': 'd', 'sessions_today': [
+      {'in': 'a', 'out': 'b'}, {'in': 'c', 'out': 'd'}]}), 'In c · Out d');
+    expect(WfTimekeeper.lastSessionLine({'in_at': 'a', 'out_at': 'b'}), 'In a · Out b');
+  });
 }
