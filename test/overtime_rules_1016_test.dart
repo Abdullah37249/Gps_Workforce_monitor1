@@ -95,4 +95,17 @@ void main() {
     await WfOvertimeRules.clearServerClosed();
     expect(await WfOvertimeRules.pendingServerClosed(), isNull);
   });
+
+  test('overtime used comes off the day: 10 allowed, 5 used → 5 left', () async {
+    final start = DateTime.now().subtract(const Duration(minutes: 5, seconds: 10));
+    SharedPreferences.setMockInitialValues({
+      WfShiftClock.kOtStart: start.toIso8601String(),
+      WfShiftClock.kAt: start.add(const Duration(minutes: 10)).millisecondsSinceEpoch,
+      WfOvertimeRules.kRemaining: 10,
+    });
+    await WfShiftClock.disarm();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt(WfOvertimeRules.kRemaining), 5);
+    expect(prefs.getString(WfShiftClock.kOtStart), isNull);
+  });
 }

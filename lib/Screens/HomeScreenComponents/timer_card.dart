@@ -1161,7 +1161,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     debugPrint('══════════════════════════════════════════════════════');
     debugPrint('');
 
-    final DateTime eventTime = DateTime.now();
+    // the overtime end itself, never the moment this timer ran (Pixel 16 Oct: 14:36:59 for 14:36:56)
+    final dl = await WfShiftClock.stored();
+    final DateTime eventTime =
+        (dl != null && dl.reason == WfOvertimeRules.overtimeReason && !dl.at.isAfter(DateTime.now())) ? dl.at : DateTime.now();
     final double currentDist = await _getCurrentDistance();
     final double lat = locationViewModel.globalLatitude1.value;
     final double lng = locationViewModel.globalLongitude1.value;

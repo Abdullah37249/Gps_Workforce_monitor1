@@ -121,12 +121,30 @@ class WfShiftClock {
     } else {
       await prefs.setInt(kAt, d.at.millisecondsSinceEpoch);
       await prefs.setString(kReason, d.reason);
+      // an overtime session: its start, so the minutes it used come off the day's allowance
+      if (d.reason == WfOvertimeRules.overtimeReason) await prefs.setString(kOtStart, ci.toIso8601String());
     }
     return d;
   }
 
+  static const String kOtStart = 'wf_ot_session_start';
+
   static Future<void> disarm() async {
     final prefs = await SharedPreferences.getInstance();
+    // owner 16 Oct: 10 min allowed, 5 used → the next overtime clock-in gets 5 (also offline;
+    // online the server's remainingTodayMinutes replaces it at the next heartbeat / clock-in)
+    final start = DateTime.tryParse(prefs.getString(kOtStart) ?? '');
+    if (start != null) {
+      final endMs = prefs.getInt(kAt);
+      var end = DateTime.now();
+      if (endMs != null && endMs < end.millisecondsSinceEpoch) end = DateTime.fromMillisecondsSinceEpoch(endMs);
+      final out = DateTime.tryParse(prefs.getString('fastClockOutTime') ?? '');
+      if (out != null && out.isAfter(start) && out.isBefore(end)) end = out;
+      final used = end.difference(start).inMinutes;
+      final left = prefs.getInt(WfOvertimeRules.kRemaining);
+      if (left != null) await prefs.setInt(WfOvertimeRules.kRemaining, (left - used).clamp(0, left));
+      await prefs.remove(kOtStart);
+    }
     await prefs.remove(kAt);
     await prefs.remove(kReason);
   }
