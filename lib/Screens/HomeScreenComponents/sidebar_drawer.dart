@@ -26,6 +26,7 @@ import '../../Services/wf_saved_login.dart';
 import '../../Services/wf_wipe.dart';
 import '../Tasks/task_notification_settings_screen.dart';
 import '../Tasks/task_performance_screen.dart';
+import '../Performance/my_reviews_screen.dart';
 import '../SelfService/change_password_screen.dart';
 import '../FieldOps/field_ops_hub_screen.dart';
 import '../Crm/crm_hub_screen.dart';
@@ -235,6 +236,13 @@ class _AppDrawerState extends State<AppDrawer>
           label: 'My Performance',
           onTap: () => NavGuard.to(() => const TaskPerformanceScreen()),
         ),
+      // Self-review (16 Oct): always listed; a company without the feature sees "Not available"
+      // on the screen (403 FEATURE_NOT_ENTITLED) rather than a missing entry
+      _NavItem(
+        icon:  Icons.rate_review_rounded,
+        label: 'My reviews',
+        onTap: () => NavGuard.to(() => const MyReviewsScreen()),
+      ),
       if (_fTasks)
         _NavItem(
           icon:  Icons.notifications_active_rounded,
@@ -269,7 +277,7 @@ class _AppDrawerState extends State<AppDrawer>
   static const _groupOf = <String, String>{
     'Home': 'ME', 'Profile': 'ME', 'Attendance': 'ME', 'Salary Slip': 'ME',
     'Field Operations': 'WORK', 'Fleet': 'WORK', 'CRM': 'WORK', 'My Team': 'WORK', 'My Timesheet': 'WORK',
-    'My Performance': 'WORK', 'Task Notifications': 'WORK',
+    'My Performance': 'WORK', 'My reviews': 'WORK', 'Task Notifications': 'WORK',
     'News & Policies': 'COMPANY',
     'Change Password': 'ACCOUNT', 'Settings': 'ACCOUNT',
   };
@@ -490,6 +498,7 @@ class _AppDrawerState extends State<AppDrawer>
     'My Team': Icons.groups_outlined,
     'My Timesheet': Icons.schedule_outlined,
     'My Performance': Icons.insights_outlined,
+    'My reviews': Icons.rate_review_outlined,
     'Task Notifications': Icons.notifications_none_rounded,
     'News & Policies': Icons.campaign_outlined,
     'Change Password': Icons.lock_reset_outlined,
