@@ -3,6 +3,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_timekeeper.dart';
 import 'package:GPS_Workforce_Monitor/Screens/Timekeeper/tk_wager_screen.dart' show tkJobsOfDept, tkShifts;
+import 'package:GPS_Workforce_Monitor/Screens/Timekeeper/tk_report_screen.dart' show dayStatusWords;
 
 void main() {
   group('approved / isWager', () {
@@ -159,5 +160,11 @@ void main() {
       expect(WfTimekeeper.payErrorWords('ALREADY_PAID', null), contains('already'));
       expect(WfTimekeeper.payErrorWords('OTHER', 'Server says'), 'Server says');
     });
+  });
+
+  test('report day status in plain words', () {
+    expect(dayStatusWords('weekly_off'), 'Weekly off');
+    expect(dayStatusWords('incomplete'), 'Missing in / out');
+    expect(dayStatusWords('some_new_code'), 'Some new code');
   });
 }

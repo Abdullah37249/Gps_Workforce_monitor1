@@ -65,7 +65,11 @@ class _TkReportScreenState extends State<TkReportScreen> {
       banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Attendance report', subtitle: '${foDay(_from)} – ${foDay(_to)}'),
       onRefresh: _load,
       children: [
-        OutlinedButton.icon(onPressed: _pickRange, icon: const Icon(Icons.date_range_rounded), label: Text('${foDay(_from)} – ${foDay(_to)}')),
+        // in a card: on the banner's edge the button read as part of the header (as on My month)
+        AppCard(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: OutlinedButton.icon(onPressed: _pickRange, icon: const Icon(Icons.date_range_rounded), label: Text('${foDay(_from)} – ${foDay(_to)}')),
+        ),
         if (_rangeError != null) AppInfoBanner(icon: Icons.error_outline_rounded, message: _rangeError!, tone: InfoTone.danger),
         if (_data == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
         if (_data == null && _error != null)
@@ -90,7 +94,7 @@ class _TkReportScreenState extends State<TkReportScreen> {
         Text([p['code'], p['is_wager'] == true ? 'Wager' : 'Employee', p['department']]
             .where((e) => e != null && '$e'.isNotEmpty).join(' · '), style: AppUi.caption),
         Text('${t['present'] ?? 0} of ${t['days'] ?? days.length} days present · ${t['leave'] ?? 0} leave · '
-            '${WfTimekeeper.minutesText(t['minutes'])} · ${t['sessions'] ?? 0} sessions', style: AppUi.caption),
+            '${WfTimekeeper.minutesText(t['minutes'])} · ${t['sessions'] ?? 0} session${(t['sessions'] ?? 0) == 1 ? '' : 's'}', style: AppUi.caption),
         if (missing > 0) Text('$missing missing in / out', style: AppUi.caption.copyWith(color: AppColors.error, fontWeight: FontWeight.w700)),
       ]),
       children: [for (final d in days) _day(d)],
@@ -111,7 +115,7 @@ class _TkReportScreenState extends State<TkReportScreen> {
           if (d['holiday'] != null && d['holiday'] != false) const StatusChip(label: 'Holiday', tone: ChipTone.info)
           else if (d['leave'] != null && d['leave'] != false)
             StatusChip(label: d['leave'] is Map ? WfTimekeeper.leaveWords(d['leave']) : 'Leave', tone: ChipTone.info)
-          else if ('${d['status'] ?? ''}'.isNotEmpty) StatusChip(label: '${d['status']}'),
+          else if ('${d['status'] ?? ''}'.isNotEmpty) StatusChip(label: dayStatusWords('${d['status']}')),
         ]),
         for (final s in sessions)
           Text('${s['inLocal'] ?? 'Missing in'} → ${s['outLocal'] ?? 'Missing out'}'
@@ -132,3 +136,21 @@ class _TkReportScreenState extends State<TkReportScreen> {
 extension on String {
   String ifEmpty(String other) => isEmpty ? other : this;
 }
+
+/// Pure: a report day status in plain words (unknown codes: underscores become spaces).
+String dayStatusWords(String s) => switch (s) {
+      'present' => 'Present',
+      'late' => 'Late',
+      'absent' => 'Absent',
+      'incomplete' => 'Missing in / out',
+      'missing_punch' => 'Missing in / out',
+      'half_day' => 'Half day',
+      'weekly_off' => 'Weekly off',
+      'weekly_off_worked' => 'Worked on weekly off',
+      'holiday' => 'Holiday',
+      'holiday_worked' => 'Worked on holiday',
+      'leave' => 'Leave',
+      'in_progress' => 'In progress',
+      'no_shift' => 'No shift',
+      _ => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1).replaceAll('_', ' ')}',
+    };
