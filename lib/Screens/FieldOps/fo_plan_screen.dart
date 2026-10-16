@@ -6,6 +6,8 @@
 // form for that shop). The date goes back in time only (no future dates). "Show on map":
 // numbered pins in route order joined by a line (OpenStreetMap only, v10.4). On a weekly off, holiday or leave the plan is empty with the reason.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+
 import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -182,11 +184,62 @@ class FoPlanMapScreen extends StatefulWidget {
 class _FoPlanMapScreenState extends State<FoPlanMapScreen> {
   final MapController _map = MapController();
   WfMapSession? _session;
+  // Field Ops (16 Oct): road route from our server (OSM routing), cached per stop list.
+  static final Map<String, WfRoute> _routeCache = {};
+  WfRoute? _route;
+  bool _routeFailed = false;
+  String? _routeKey;
+  Timer? _debounce;
 
   @override
   void initState() {
     super.initState();
     _openMap();
+    _scheduleRoute();
+  }
+
+  @override
+  void didUpdateWidget(covariant FoPlanMapScreen old) {
+    super.didUpdateWidget(old);
+    _scheduleRoute();   // Field Ops (16 Oct): stops or their order changed → new route (same key = no call)
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  // Field Ops (16 Oct): debounced so a burst of changes makes one call; the key stops repeats.
+  void _scheduleRoute() {
+    final pts = FoPlanRoute.capPoints(_pts);
+    final key = FoPlanRoute.key(pts);
+    if (key == _routeKey) return;
+    _routeKey = key;
+    _debounce?.cancel();
+    final cached = _routeCache[key];
+    if (cached != null || pts.length < 2) {
+      _route = cached;   // called from initState/didUpdateWidget: a build follows anyway
+      _routeFailed = false;
+      return;
+    }
+    _route = null;
+    _routeFailed = false;
+    _debounce = Timer(const Duration(milliseconds: 600), () => _fetchRoute(pts, key));
+  }
+
+  Future<void> _fetchRoute(List<List<double>> pts, String key) async {
+    WfRoute? r;
+    try {
+      // Field Ops (16 Oct): our server's /geo/directions only, never Google or public OSRM.
+      r = await WfGeo.directions(pts, mode: 'driving');
+    } catch (e) {
+      debugPrint('⚠️ [FoPlanMap] directions: $e');
+    }
+    if (!mounted || key != _routeKey) return;   // a newer stop list took over
+    final failed = FoPlanRoute.useStraightLine(r);
+    if (!failed) _routeCache[key] = r!;
+    setState(() { _route = failed ? null : r; _routeFailed = failed; });
   }
 
   void _openMap() {
@@ -197,6 +250,11 @@ class _FoPlanMapScreenState extends State<FoPlanMapScreen> {
   // Audit (15 Oct): shops without coordinates are left off the map
   List<Map> get _located => [for (final p in widget.shops) if (p['latitude'] is num && p['longitude'] is num) p];
   List<List<double>> get _pts => [for (final p in _located) [(p['latitude'] as num).toDouble(), (p['longitude'] as num).toDouble()]];
+
+  // Field Ops (16 Oct): estimate only when the reply has it; the fallback says so plainly.
+  String? get _routeLabel => _route != null
+      ? FoPlanRoute.estimateLabel(_route!.distanceM, _route!.durationS)
+      : _routeFailed ? FoPlanRoute.unavailableLabel : null;
 
   void _fit() {
     final pts = _pts;
@@ -229,7 +287,12 @@ class _FoPlanMapScreenState extends State<FoPlanMapScreen> {
               TileLayer(urlTemplate: _session!.tileUrl, tileProvider: NetworkTileProvider(headers: _session!.headers, silenceExceptions: true),
                   userAgentPackageName: 'com.metaxperts.gps_workforce', maxZoom: 19),
               PolylineLayer(polylines: [
-                Polyline(points: [for (final q in pts) LatLng(q[0], q[1])], color: AppColors.tealLight.withValues(alpha: 0.8), strokeWidth: 4),
+                // Field Ops (16 Oct): road geometry when we have it, else a dashed straight line through the stops.
+                if (_route != null)
+                  Polyline(points: [for (final q in _route!.path) LatLng(q[0], q[1])], color: AppColors.tealLight.withValues(alpha: 0.85), strokeWidth: 4)
+                else
+                  Polyline(points: [for (final q in pts) LatLng(q[0], q[1])], color: AppColors.tealLight.withValues(alpha: 0.8), strokeWidth: 3,
+                      pattern: StrokePattern.dashed(segments: const [10, 8])),
               ]),
               MarkerLayer(markers: [
                 for (final p in _located)
@@ -254,6 +317,12 @@ class _FoPlanMapScreenState extends State<FoPlanMapScreen> {
                     ]),
                   ),
               ]),
+              if (_routeLabel != null)
+                Align(alignment: Alignment.topCenter, child: Container(
+                  margin: const EdgeInsets.all(8), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.94), borderRadius: BorderRadius.circular(8)),
+                  child: Text(_routeLabel!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.black87)),
+                )),
               if (_session?.note != null)
                 Align(alignment: Alignment.bottomLeft, child: Container(
                   margin: const EdgeInsets.all(8), padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

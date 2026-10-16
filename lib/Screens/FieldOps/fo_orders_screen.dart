@@ -11,6 +11,7 @@ import 'package:get/get.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_fo_stock.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
@@ -338,7 +339,7 @@ class _FoOrderScreenState extends State<FoOrderScreen> {
     final o = _o;
     final status = '${o?['status'] ?? ''}';
     final lines = [for (final l in (o?['lines'] as List? ?? const [])) if (l is Map) l];
-    final fulfil = [for (final f in (o?['fulfilments'] as List? ?? const [])) if (f is Map && f['cancelled_at'] == null) f];
+    final fulfil = [for (final f in (o?['fulfilments'] as List? ?? const [])) if (f is Map) f];   // Field Ops (16 Oct): cancelled ones stay, struck through
     final canCancel = (o?['can'] as Map?)?['cancel'] == true;
     return PopScope(
       canPop: false,
@@ -382,9 +383,15 @@ class _FoOrderScreenState extends State<FoOrderScreen> {
             if (fulfil.isNotEmpty)
               SectionCard(title: 'Deliveries', children: [
                 for (final f in fulfil)
-                  Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(
-                      [f['delivery_code'] ?? 'Office', niceDate(f['delivered_on']), '${f['product_name'] ?? ''} ${foQty(f['qty_base'], '${f['base_unit'] ?? ''}', const [])}']
-                          .where((e) => '$e'.trim().isNotEmpty).join(' · '), style: AppUi.body)),
+                  Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [
+                    Expanded(child: Text(
+                        [f['delivery_code'] ?? 'Office', niceDate(f['delivered_on']), '${f['product_name'] ?? ''} ${foQty(f['qty_base'], '${f['base_unit'] ?? ''}', _units[WfFoStock.productId(f)] ?? const [])}']
+                            .where((e) => '$e'.trim().isNotEmpty).join(' · '),
+                        style: FoOrderMath.isCancelled(f)
+                            ? AppUi.body.copyWith(decoration: TextDecoration.lineThrough, color: AppColors.textSecondary)
+                            : AppUi.body)),
+                    if (FoOrderMath.isCancelled(f)) const StatusChip(label: 'Cancelled', tone: ChipTone.neutral),
+                  ])),
               ]),
           ],
           const SizedBox(height: 48),
@@ -399,6 +406,7 @@ class _FoOrderScreenState extends State<FoOrderScreen> {
     final units = _units[pid] ?? const <FoUnit>[];
     final ordered = l['qty_base'];
     final delivered = l['delivered_base'];
+    final remaining = FoOrderMath.remaining(l);   // Field Ops (16 Oct): qty_base − delivered_base, base units
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -407,6 +415,7 @@ class _FoOrderScreenState extends State<FoOrderScreen> {
           'Ordered ${FoQty.text(FoQty.parse(l['qty']) ?? 0)} ${l['unit_name'] ?? unit}',
           if (l['total'] != null) money(l['total'], _o?['currency']),
           if (delivered != null) 'delivered ${foQty(delivered, unit, units)}',
+          if (remaining != null && remaining > 0) 'remaining ${foQty(remaining, unit, units)}',
         ].join(' · '), style: AppUi.caption.copyWith(
             color: delivered != null && (FoQty.parse(delivered) ?? 0) >= (FoQty.parse(ordered) ?? 0) ? AppColors.success : null)),
       ]),

@@ -802,3 +802,58 @@ class WfFieldOps {
     return 2 * r * math.asin(math.sqrt(a.clamp(0, 1)));
   }
 }
+
+/// Field Ops (16 Oct): pure helpers for the plan map's road route (kept here so they are testable).
+class FoPlanRoute {
+  FoPlanRoute._();
+
+  /// POST /geo/directions takes 2–27 points.
+  static const int maxPoints = 27;
+
+  /// Field Ops (16 Oct): the stops in route order, cut to the first 27 the server accepts.
+  static List<List<double>> capPoints(List<List<double>> pts) =>
+      pts.length <= maxPoints ? List.of(pts) : pts.sublist(0, maxPoints);
+
+  /// Field Ops (16 Oct): one key per stop list (order matters), for the cache and to skip repeat calls.
+  static String key(List<List<double>> pts) =>
+      pts.map((p) => '${p[0].toStringAsFixed(6)},${p[1].toStringAsFixed(6)}').join(';');
+
+  /// Field Ops (16 Oct): no road geometry (failed call or < 2 points) → dashed straight line.
+  static bool useStraightLine(WfRoute? r) => r == null || r.path.length < 2;
+
+  static const String unavailableLabel = 'Route unavailable – straight line';
+
+  /// Field Ops (16 Oct): "≈ 12.4 km · about 35 min (estimate)", only the parts the reply has
+  /// (WfGeo.directions turns a missing distanceM/durationS into 0); null = nothing to show.
+  static String? estimateLabel(double distanceM, double durationS) {
+    final parts = <String>[
+      if (distanceM > 0) '≈ ${(distanceM / 1000).toStringAsFixed(1)} km',
+      if (durationS > 0) 'about ${_dur(durationS)}',
+    ];
+    return parts.isEmpty ? null : '${parts.join(' · ')} (estimate)';
+  }
+
+  static String _dur(double s) {
+    final m = (s / 60).round().clamp(1, 1 << 30);
+    if (m < 60) return '$m min';
+    final h = m ~/ 60, r = m % 60;
+    return r == 0 ? '$h h' : '$h h $r min';
+  }
+}
+
+/// Field Ops (16 Oct): order line maths for the order detail screen.
+class FoOrderMath {
+  FoOrderMath._();
+
+  /// remaining = qty_base − delivered_base (missing → 0; never below 0); null when qty_base is missing.
+  static double? remaining(Map l) {
+    final q = FoQty.parse(l['qty_base']);
+    if (q == null) return null;
+    final d = FoQty.parse(l['delivered_base']) ?? 0;
+    final r = q - d;
+    return r < 0 ? 0 : r;
+  }
+
+  /// A fulfilment with cancelled_at set was cancelled (shown struck through).
+  static bool isCancelled(Map f) => f['cancelled_at'] != null && '${f['cancelled_at']}'.isNotEmpty;
+}
