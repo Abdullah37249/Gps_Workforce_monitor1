@@ -3673,7 +3673,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         photoBytes: clockOutPhotoBytes,
         clockInTimeStr: clockInTimeStr,
       );
-      unawaited(_openPostShiftSelfie(clockOutTime));   // §30.5: after every clock-out
+      // §30.5: a clock-out that carries its own selfie needs no post-shift one (no alert either)
+      if (clockOutPhotoBytes == null || clockOutPhotoBytes.isEmpty) {
+        unawaited(_openPostShiftSelfie(clockOutTime));
+      }
       rowSaved = true;
     } catch (e) {
       debugPrint('❌ [CLOCK-OUT] fastSaveAttendanceOut failed: $e');

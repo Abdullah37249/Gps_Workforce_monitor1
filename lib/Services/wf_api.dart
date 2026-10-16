@@ -2168,7 +2168,7 @@ class WfConfig {
         final sp = cfg['selfie'] is Map ? cfg['selfie'] as Map : const {};
         return [
           {
-            'shift_grace_time': '${sp['windowMinutes'] ?? sp['clockOutWindowMinutes'] ?? 0}',
+            'shift_grace_time': '${sp['clockOutWindowMinutes'] ?? 0}',
             // v10.5 (audit 16): selfie.postShift, not clockOut (§30.5: now asked after every clock-out)
             'shift_notif_count': sp['postShift'] == true ? '1' : '0',
           }
