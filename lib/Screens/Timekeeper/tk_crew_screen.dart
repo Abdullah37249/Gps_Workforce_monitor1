@@ -1,17 +1,13 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // tk_crew_screen.dart — My crew (v10.10, D-117, MOBILE_API §27.2–27.3, 27.5)
-//   The people assigned to me (pending wagers too), their state for the day (≤ 7 days back),
-//   search, and per person: Mark in / Mark out (camera photo when the rules ask, my phone's GPS),
-//   Leave, Termination. "Mark all present" marks every not-marked person in (each with a photo,
-//   or one group photo when rules.groupPhoto). One result per mark; offline marks wait on the phone.
+//   The approved people assigned to me, as Employees and Wagers, their state for the day (≤ 7 days
+//   back), search, and a tap for the person's details. View only (Timekeeper review, 16 Oct):
+//   marks and leave are on Attendance (tk_attendance_screen.dart), termination on Terminate.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-// UI (15 Oct): dialog TextButtons → AppButton (same actions).
-import 'package:get/get.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
@@ -21,7 +17,6 @@ import '../../Services/wf_timekeeper.dart';
 import '../../ui/app_ui.dart';
 import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
-import 'tk_person_screen.dart';
 
 class TkCrewScreen extends StatefulWidget {
   const TkCrewScreen({super.key});
@@ -34,16 +29,11 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
   final _search = TextEditingController();
   Map<String, dynamic>? _crew, _home;
   Object? _error;
-  bool _busy = false;
-  String? _siteId;
-  bool _bulk = false;                 // "Mark all present" running (only then its button spins)
   DateTime? _first;                   // v10.10 (run 1, T1): the first day I am a timekeeper
   List<Map<String, dynamic>> _sent = const [];   // T8: leave / termination sent for my crew
   Timer? _debounce;
 
   bool get _isToday => WfTimekeeper.day(_day) == WfTimekeeper.day(DateTime.now());
-  TkRules get _rules => WfTimekeeper.rulesOf(_home);
-  List<Map> get _sites => _home?['timekeeper'] is Map ? [for (final s in ((_home!['timekeeper'] as Map)['sites'] as List? ?? const [])) if (s is Map) s] : const [];
 
   Map<String, String>? _headers;
 
@@ -89,218 +79,22 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
     setState(() {});   // the clear (X) button
   }
 
-  // ── marking ──────────────────────────────────────────────────────────────
-
-  Future<String?> _pickSite() async {
-    if (_sites.length <= 1) return _sites.isEmpty ? null : '${_sites.first['id']}';
-    if (_siteId != null) return _siteId;
-    final id = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(child: ListView(shrinkWrap: true, children: [
-        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text('Which site are you at?', style: AppUi.title)),
-        for (final s in _sites)
-          ListTile(leading: const Icon(Icons.location_on_rounded), title: Text('${s['name'] ?? ''}'), onTap: () => Navigator.pop(ctx, '${s['id']}')),
-      ])),
-    );
-    if (id != null) setState(() => _siteId = id);
-    return id;
-  }
-
-  /// My position for the mark; never blocks (the server flags, §27.3) — without a fix the
-  /// timekeeper confirms sending without a location.
-  Future<(FoFix?, bool)> _fix() async {
-    try {
-      return (await FoFix.take(), true);
-    } catch (e) {
-      if (!mounted) return (null, false);
-      final go = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-        title: const Text('No location'),
-        content: Text('${e is FoFixError ? e.message : 'Your position could not be read.'}\n\nSend the mark without your location? It will be flagged.'),
-        actions: [
-          AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
-          AppButton(label: 'Send without location', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),
-        ],
-      ));
-      return (null, go == true);
-    }
-  }
-
-  Future<FoPhoto?> _photo(FoFix? f) async {
-    final x = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 60, maxWidth: 1280, maxHeight: 1280);
-    if (x == null) return null;
-    return FoPhoto(await x.readAsBytes(), DateTime.now(), lat: f?.lat, lng: f?.lng);
-  }
-
-  Future<void> _markOne(Map<String, dynamic> row, String kind) async {
-    if (_busy) return;
-    if (kind == 'out') {
-      // v10.10 (run 1, T2): marking out is not undone by a tap — ask first
-      final go = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-        title: const Text('Mark out?'),
-        content: Text('${row['full_name'] ?? ''} is marked out now${row['in_at'] == null ? '' : ' (in since ${foWhen(row['in_at'])})'}.'),
-        actions: [
-          AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
-          AppButton(label: 'Mark out', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),
-        ],
-      ));
-      if (go != true || !mounted) return;
-    }
-    setState(() => _busy = true);
-    try {
-      final site = await _pickSite();
-      if (_sites.length > 1 && site == null) return;
-      final (fix, go) = await _fix();
-      if (!go) return;
-      final person = TkPerson.of(row);
-      FoPhoto? photo;
-      if (_rules.photoFor(kind)) {
-        photo = await _photo(fix);
-        if (photo == null) return;   // the rule needs a photo: nothing is sent without one
-      }
-      final m = TkMark(person, kind, WfApi.newRef(), DateTime.now(), photo: photo);
-      final res = await WfTimekeeper.mark([m], lat: fix?.lat, lng: fix?.lng, accuracyM: fix?.accuracy, mock: fix?.mock ?? false, siteId: site);
-      final r = res.first;
-      if (!mounted) return;
-      _showMarked([m], res);
-      if (r.queued) {
-        showDone(context, 'Saved on the phone, sends when online');
-      } else if (r.ok) {
-        showDone(context, '${person.name} marked ${kind == 'in' ? 'in' : 'out'}${r.flags.isEmpty ? '' : ' · ${r.flags.map(WfTimekeeper.flagWords).join(', ')}'}');
-      } else {
-        showError(context, WfApiError(400, r.code ?? '', '${person.name}: ${WfTimekeeper.errorWords(r.code, r.message)}'));
-      }
-      await _load();
-    } catch (e) {
-      if (mounted) showError(context, e);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _markAll() async {
-    if (_busy) return;
-    final rows = WfTimekeeper.notMarked(WfTimekeeper.items(_crew ?? const {}));
-    if (rows.isEmpty) return;
-    final rules = _rules;
-    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('Mark all present'),
-      content: Text('Mark ${rows.length} ${rows.length == 1 ? 'person' : 'people'} in now?'
-          '${rules.photoAtIn ? rules.groupPhoto ? '\n\nTake one group photo of everyone.' : '\n\nYou take a photo of each person.' : ''}'),
-      actions: [
-        AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
-        AppButton(label: 'Mark all', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),
-      ],
-    ));
-    if (ok != true || !mounted) return;
-    setState(() { _busy = true; _bulk = true; });
-    try {
-      final site = await _pickSite();
-      if (_sites.length > 1 && site == null) return;
-      final (fix, go) = await _fix();
-      if (!go) return;
-      FoPhoto? group;
-      final marks = <TkMark>[];
-      if (rules.photoAtIn && rules.groupPhoto) {
-        group = await _photo(fix);
-        if (group == null) return;
-        for (final r in rows) {
-          marks.add(TkMark(TkPerson.of(r), 'in', WfApi.newRef(), group.at));
-        }
-      } else {
-        for (var i = 0; i < rows.length; i++) {
-          final p = TkPerson.of(rows[i]);
-          FoPhoto? ph;
-          if (rules.photoAtIn) {
-            if (!mounted) return;
-            final next = await showDialog<String>(context: context, barrierDismissible: false, builder: (ctx) => AlertDialog(
-              title: Text('Photo ${i + 1} of ${rows.length}'),
-              content: Text('${p.name}${p.code.isEmpty ? '' : ' · ${p.code}'}'),
-              actions: [
-                AppButton(label: 'Stop here', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, 'stop')),
-                AppButton(label: 'Skip', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, 'skip')),
-                AppButton(label: 'Take photo', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, 'take')),
-              ],
-            ));
-            if (next == 'stop') break;
-            if (next != 'take') continue;
-            ph = await _photo(fix);
-            if (ph == null) continue;
-          }
-          marks.add(TkMark(p, 'in', WfApi.newRef(), ph?.at ?? DateTime.now(), photo: ph));
-        }
-      }
-      if (marks.isEmpty) return;
-      final res = await WfTimekeeper.mark(marks, groupPhoto: group, lat: fix?.lat, lng: fix?.lng,
-          accuracyM: fix?.accuracy, mock: fix?.mock ?? false, siteId: site);
-      if (mounted) _showMarked(marks, res);
-      if (mounted) await _showResults(marks, res);
-      await _load();
-    } catch (e) {
-      if (mounted) showError(context, e);
-    } finally {
-      if (mounted) setState(() { _busy = false; _bulk = false; });
-    }
-  }
-
-  /// T6: the rows show the new state at once; the list is read again right after.
-  void _showMarked(List<TkMark> marks, List<TkResult> res) {
-    final c = _crew;
-    if (c == null) return;
-    setState(() => _crew = {...c, 'items': WfTimekeeper.applyMarks(WfTimekeeper.items(c), marks, res)});
-  }
-
-  Future<void> _showResults(List<TkMark> marks, List<TkResult> res) async {
-    final byRef = {for (final r in res) r.clientRef: r};
-    final done = res.where((r) => r.ok).length;
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.75),
-        child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
-          Text('$done of ${marks.length} marked', style: AppUi.title),
-          const SizedBox(height: 8),
-          for (final m in marks)
-            _resultRow(m, byRef[m.clientRef]),
-        ]),
-      )),
-    );
-  }
-
-  Widget _resultRow(TkMark m, TkResult? r) {
-    final ok = r?.ok == true;
-    final text = r == null ? 'No answer' : r.queued ? 'Waiting to send' : ok
-        ? (r.flags.isEmpty ? 'Marked ${m.kind}' : 'Marked ${m.kind} · ${r.flags.map(WfTimekeeper.flagWords).join(', ')}')
-        : WfTimekeeper.errorWords(r.code, r.message);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(children: [
-        Icon(ok ? (r!.queued ? Icons.schedule_send_rounded : Icons.check_circle_rounded) : Icons.error_rounded,
-            color: ok ? (r!.queued ? AppColors.info : AppColors.success) : AppColors.error, size: 20),
-        const SizedBox(width: 10),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(m.person.name, style: AppUi.body.copyWith(fontWeight: FontWeight.w700)),
-          Text(text, style: AppUi.caption),
-        ])),
-      ]),
-    );
-  }
-
   // ── the screen ───────────────────────────────────────────────────────────
 
-  Future<void> _actions(Map<String, dynamic> row) async {
+  // Timekeeper review (16 Oct): My crew is view only — clock in / out and leave are on Attendance,
+  // termination on Terminate. A tap shows the person's details.
+  Future<void> _details(Map<String, dynamic> row) async {
     FocusScope.of(context).unfocus();
-    final state = '${row['state']}';
-    final pending = row['pending'] == true;
-    final waiting = row['_waiting'] == true;
     final shown = WfTimekeeper.shownState(row, isToday: _isToday);
     final hours = WfTimekeeper.hoursText(row['in_at'], row['out_at']);
     final flags = [for (final f in (row['flags'] as List? ?? const [])) WfTimekeeper.flagWords('$f')];
     final open = WfTimekeeper.openRequestFor(_sent, '${row['id']}', DateTime.now());
-    // v10.10 (run 1, T3): the person's day — in / out, hours, site, flags, leave — above the actions
+    final shift = row['shift'] is Map ? row['shift'] as Map : null;
+    // v10.10 (run 1, T3): the person's day — in / out, hours, site, flags, leave
     final facts = <(IconData, String)>[
+      (WfTimekeeper.isWager(row) ? Icons.engineering_rounded : Icons.badge_rounded, WfTimekeeper.isWager(row) ? 'Wager' : 'Employee'),
+      if ('${row['wage_basis'] ?? ''}'.isNotEmpty) (Icons.payments_outlined, row['wage_basis'] == 'monthly' ? 'Monthly salary' : row['wage_basis'] == 'daily' ? 'Daily wage' : '${row['wage_basis']}'),
+      if (shift != null) (Icons.schedule_rounded, 'Shift ${shift['start'] ?? ''}–${shift['end'] ?? ''}'),
       if (row['in_at'] != null) (Icons.login_rounded, 'In ${foWhen(row['in_at'])}'),
       if (row['out_at'] != null) (Icons.logout_rounded, 'Out ${foWhen(row['out_at'])}'),
       if (shown == 'out_missing') (Icons.warning_amber_rounded, 'No mark-out was recorded for this day'),
@@ -309,9 +103,10 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
       if (row['leave'] is Map) (Icons.beach_access_rounded, WfTimekeeper.leaveWords(row['leave'])),
       if (open == 'leave') (Icons.hourglass_top_rounded, 'Leave request waiting for HR'),
       if (open == 'termination') (Icons.hourglass_top_rounded, 'Termination request waiting for HR'),
+      if (row['_waiting'] == true) (Icons.schedule_send_rounded, 'A mark is waiting to send'),
       if (flags.isNotEmpty) (Icons.flag_rounded, flags.join(', ')),
     ];
-    final choice = await showModalBottomSheet<String>(
+    await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -328,33 +123,9 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
               Expanded(child: Text(text, style: AppUi.caption)),
             ]),
           ),
-        if (facts.isNotEmpty) const Divider(height: 20),
-        if (_isToday && !waiting && WfTimekeeper.canMarkIn(state))
-          ListTile(leading: const Icon(Icons.login_rounded), title: Text(state == 'out' ? 'Mark in again' : 'Mark in'),
-              subtitle: state == 'out' ? const Text('Starts a new in and out for today') : null, onTap: () => Navigator.pop(ctx, 'in')),
-        if (_isToday && !waiting && WfTimekeeper.canMarkOut(state))
-          ListTile(leading: const Icon(Icons.logout_rounded), title: const Text('Mark out'), onTap: () => Navigator.pop(ctx, 'out')),
-        if (waiting)
-          const ListTile(leading: Icon(Icons.schedule_send_rounded), title: Text('A mark is waiting to send'), subtitle: Text('Next mark once it is sent')),
-        if (!pending) ...[
-          ListTile(leading: const Icon(Icons.beach_access_rounded), title: const Text('Leave'), onTap: () => Navigator.pop(ctx, 'leave')),
-          ListTile(leading: Icon(Icons.person_off_rounded, color: AppColors.error), title: const Text('Request termination'), onTap: () => Navigator.pop(ctx, 'term')),
-        ] else
-          const ListTile(leading: Icon(Icons.hourglass_top_rounded), title: Text('Waiting for HR approval'), subtitle: Text('Marks count once HR approves')),
+        const SizedBox(height: 16),
       ]))),
     );
-    if (!mounted || choice == null) return;
-    switch (choice) {
-      case 'in':
-      case 'out':
-        await _markOne(row, choice);
-      case 'leave':
-        await Get.to(() => TkLeaveScreen(person: TkPerson.of(row)), preventDuplicates: true);
-        _load();
-      case 'term':
-        await Get.to(() => TkTerminationScreen(person: TkPerson.of(row)), preventDuplicates: true);
-        _load();
-    }
   }
 
   /// v10.11 (run 1 T1): crewDays can skip days, so the label is from the date, not the position.
@@ -367,8 +138,10 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final rows = WfTimekeeper.items(_crew ?? const {});
-    final notMarked = WfTimekeeper.notMarked(rows).length;
+    // Timekeeper review (16 Oct): approved people only, in two sections
+    final rows = WfTimekeeper.approved(WfTimekeeper.items(_crew ?? const {}));
+    final wagers = rows.where(WfTimekeeper.isWager).toList();
+    final employees = rows.where((r) => !WfTimekeeper.isWager(r)).toList();
     final today = DateTime.now();
     // v10.11 (run 1 T1): only the days I was a timekeeper (home.timekeeper.crewDays) when sent
     final chips = WfTimekeeper.crewDayChips(today, _first, WfTimekeeper.crewDays(_home));
@@ -377,10 +150,6 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'My crew', subtitle: foDay(_day)),
       onRefresh: () async { await WfFieldOps.syncQueue(); await _load(); },
-      bottomBar: _isToday && _rules.markAllPresent && notMarked > 0 && _crew != null
-          ? AppBottomBar(child: AppButton(label: 'Mark all present ($notMarked)', icon: Icons.how_to_reg_rounded,
-              loading: _bulk, onPressed: _busy ? null : _markAll))
-          : null,
       children: [
         SizedBox(
           height: 40,
@@ -423,11 +192,19 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
               actionLabel: 'Clear search', onAction: () { _search.clear(); setState(() {}); _load(); }),
         if (_crew != null && rows.isEmpty && !searching)
           const AppEmptyState(icon: Icons.groups_rounded, title: 'Nobody here', message: 'No one is assigned to you for this day.'),
-        for (final r in rows) _row(r),
+        if (employees.isNotEmpty) _section('Employees', employees.length),
+        for (final r in employees) _row(r),
+        if (wagers.isNotEmpty) _section('Wagers', wagers.length),
+        for (final r in wagers) _row(r),
         const SizedBox(height: 80),
       ],
     );
   }
+
+  Widget _section(String title, int n) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+        child: Text('$title ($n)', style: AppUi.title.copyWith(fontSize: 15)),
+      );
 
   Widget _row(Map<String, dynamic> r) {
     final state = WfTimekeeper.shownState(r, isToday: _isToday);
@@ -435,7 +212,7 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
     final shift = r['shift'] is Map ? r['shift'] as Map : null;
     final flags = [for (final f in (r['flags'] as List? ?? const [])) WfTimekeeper.flagWords('$f')];
     return AppCard(
-      onTap: _busy ? null : () => _actions(r),
+      onTap: () => _details(r),
       child: Row(children: [
         TkAvatar(row: r, headers: _headers),
         const SizedBox(width: 12),
@@ -459,9 +236,6 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
         const SizedBox(width: 8),
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
           StatusChip(label: tkStateLabel(state), tone: tkStateTone(state)),
-          if (r['_unsentWager'] == true)
-            const Padding(padding: EdgeInsets.only(top: 4), child: StatusChip(label: 'Request not sent yet', tone: ChipTone.info, icon: Icons.schedule_send_rounded))
-          else if (r['pending'] == true) const Padding(padding: EdgeInsets.only(top: 4), child: StatusChip(label: 'Pending HR', tone: ChipTone.info)),
           if (r['_waiting'] == true) const Padding(padding: EdgeInsets.only(top: 4), child: StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded)),
           if (open == 'leave') const Padding(padding: EdgeInsets.only(top: 4), child: StatusChip(label: 'Leave pending', tone: ChipTone.info, icon: Icons.beach_access_rounded)),
           if (open == 'termination') const Padding(padding: EdgeInsets.only(top: 4), child: StatusChip(label: 'Termination pending', tone: ChipTone.warning, icon: Icons.person_off_rounded)),

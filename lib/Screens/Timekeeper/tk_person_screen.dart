@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// tk_person_screen.dart — leave and termination for a person in my crew (v10.10, D-117, §27.5)
+// tk_person_screen.dart — leave for a person in my crew, and the Terminate page (v10.10, D-117, §27.5)
 //   Both are requests: HR decides in the portal, the decision comes to my inbox.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
@@ -13,6 +13,7 @@ import '../../ui/app_ui.dart';
 import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
 import 'tk_crew_screen.dart' show TkAvatar;
+import 'tk_wager_screen.dart' show tkRequestCard, tkSentCard;
 
 class TkLeaveScreen extends StatefulWidget {
   final TkPerson person;
@@ -173,20 +174,32 @@ class _TkLeaveScreenState extends State<TkLeaveScreen> {
   }
 }
 
-class TkTerminationScreen extends StatefulWidget {
-  final TkPerson person;
-  const TkTerminationScreen({super.key, required this.person});
+// Timekeeper review (16 Oct): one Terminate page — choose the person from the crew (employees and
+// wagers), reason required; the same POST /timekeeper/terminations, HR still confirms. The person
+// leaves Attendance at once; below, the terminations I raised with their status and reasons.
+class TkTerminateScreen extends StatefulWidget {
+  const TkTerminateScreen({super.key});
   @override
-  State<TkTerminationScreen> createState() => _TkTerminationScreenState();
+  State<TkTerminateScreen> createState() => _TkTerminateScreenState();
 }
 
-class _TkTerminationScreenState extends State<TkTerminationScreen> {
+class _TkTerminateScreenState extends State<TkTerminateScreen> {
+  List<Map<String, dynamic>>? _crew;
+  List<Map<String, dynamic>> _items = const [], _waiting = const [];
+  Set<String> _hidden = const {};
+  Object? _error;
+  String? _personId;
   DateTime _last = DateTime.now();
   final _reason = TextEditingController();
-  final _ref = WfApi.newRef();
+  String _ref = WfApi.newRef();
   bool _sending = false;
-  bool _sent = false;
   String? _err;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
 
   @override
   void dispose() {
@@ -194,16 +207,33 @@ class _TkTerminationScreenState extends State<TkTerminationScreen> {
     super.dispose();
   }
 
+  Future<void> _load() async {
+    final (items, hidden) = await WfTimekeeper.terminations();
+    final sent = await WfTimekeeper.sentRequests();
+    if (mounted) setState(() { _items = items; _hidden = hidden; _waiting = WfTimekeeper.unlistedSent(sent, items, 'termination'); });
+    try {
+      final c = await WfTimekeeper.crew();
+      if (mounted) setState(() { _crew = WfTimekeeper.approved(WfTimekeeper.items(c)); _error = null; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  List<Map<String, dynamic>> get _people => [for (final r in _crew ?? const <Map<String, dynamic>>[]) if (!_hidden.contains('${r['id']}')) r];
+  Map<String, dynamic>? get _person => _people.where((r) => '${r['id']}' == _personId).firstOrNull;
+
   Future<void> _send() async {
     if (_sending) return;
     FocusManager.instance.primaryFocus?.unfocus();   // T7: the keyboard does not come back after the dialog
-    if (_reason.text.trim().isEmpty) {
-      setState(() => _err = 'Write the reason.');
+    final row = _person;
+    if (row == null || _reason.text.trim().isEmpty) {
+      setState(() => _err = 'Choose the person and write the reason.');
       return;
     }
+    final person = TkPerson.of(row);
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('Request termination?'),
-      content: Text('${widget.person.name}, last working day ${foDay(_last)}. HR confirms or rejects it.'),
+      content: Text('${person.name}, last working day ${foDay(_last)}. HR confirms or rejects it.'),
       actions: [
         AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
         AppButton(label: 'Send request', kind: AppButtonKind.danger, height: 44, onPressed: () => Navigator.pop(ctx, true)),
@@ -216,14 +246,14 @@ class _TkTerminationScreenState extends State<TkTerminationScreen> {
       final r = await WfTimekeeper.terminate({
         'clientRef': _ref,
         'recordedAt': WfApi.utcIso(DateTime.now()),
-        'personId': widget.person.id,
+        'personId': person.id,
         'lastWorkingDay': WfTimekeeper.day(_last),
         'reason': _reason.text.trim(),
-      }, widget.person.name);
+      }, person.name);
       if (!mounted) return;
-      _sent = true;
-      Navigator.of(context).pop(true);
       AppToast.show(r.queued ? 'Saved on the phone, sends when online' : 'Termination request ${r.answer?['code'] ?? ''} sent to HR', tone: ToastTone.success);
+      setState(() { _personId = null; _reason.clear(); _ref = WfApi.newRef(); _last = DateTime.now(); });
+      await _load();
     } catch (e) {
       if (mounted) setState(() => _err = errorText(e));
     } finally {
@@ -233,28 +263,52 @@ class _TkTerminationScreenState extends State<TkTerminationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return tkDiscardGuard(context, filled: () => !_sent && _reason.text.trim().isNotEmpty, child: BannerScaffold(
-      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Termination request', subtitle: widget.person.name),
+    final people = _people;
+    return tkDiscardGuard(context, filled: () => _reason.text.trim().isNotEmpty, child: BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Terminate', subtitle: 'HR confirms or rejects'),
+      onRefresh: _load,
       bottomBar: AppBottomBar(child: AppButton(label: 'Send request', icon: Icons.person_off_rounded, kind: AppButtonKind.danger,
-          loading: _sending, onPressed: _sending ? null : _send)),
+          loading: _sending, onPressed: _sending || _crew == null ? null : _send)),
       children: [
-        tkPersonHeader(widget.person),
-        const AppInfoBanner(icon: Icons.info_outline_rounded, message: 'Nothing changes until HR confirms. Their decision comes to your inbox.'),
-        SectionCard(title: 'Request', children: [
-          OutlinedButton.icon(
-            icon: const Icon(Icons.event_rounded),
-            label: Text('Last working day: ${foDay(_last)}'),
-            onPressed: () async {
-              FocusManager.instance.primaryFocus?.unfocus();
-              final now = DateTime.now();
-              final d = await showDatePicker(context: context, initialDate: _last, firstDate: now.subtract(const Duration(days: 60)), lastDate: now.add(const Duration(days: 60)));
-              FocusManager.instance.primaryFocus?.unfocus();
-              if (d != null) setState(() => _last = d);
-            },
-          ),
-          TextField(controller: _reason, maxLines: 3, maxLength: 500, decoration: fieldDecoration('Reason *')),
-          if (_err != null) Text(_err!, style: TextStyle(color: AppColors.error)),
-        ]),
+        const AppInfoBanner(icon: Icons.info_outline_rounded, message: 'Nothing changes until HR confirms. The person leaves Attendance at once; if HR rejects, they come back.'),
+        if (_crew == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+        if (_crew == null && _error != null)
+          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load),
+        if (_crew != null)
+          SectionCard(number: 1, title: 'Request', children: [
+            DropdownButtonFormField<String>(
+              value: _person == null ? null : _personId,
+              isExpanded: true,
+              decoration: fieldDecoration('Person *'),
+              items: [
+                for (final r in people)
+                  DropdownMenuItem(value: '${r['id']}', child: Text(
+                      [r['full_name'], r['code'], WfTimekeeper.isWager(r) ? 'Wager' : 'Employee'].where((e) => e != null && '$e'.isNotEmpty).join(' · '),
+                      overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (v) => setState(() { _personId = v; _err = null; }),
+            ),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.event_rounded),
+              label: Text('Last working day: ${foDay(_last)}'),
+              onPressed: () async {
+                FocusManager.instance.primaryFocus?.unfocus();
+                final now = DateTime.now();
+                final d = await showDatePicker(context: context, initialDate: _last, firstDate: now.subtract(const Duration(days: 60)), lastDate: now.add(const Duration(days: 60)));
+                FocusManager.instance.primaryFocus?.unfocus();
+                if (d != null) setState(() => _last = d);
+              },
+            ),
+            TextField(controller: _reason, maxLines: 3, maxLength: 500, decoration: fieldDecoration('Reason *'),
+                onChanged: (_) { if (_err != null) setState(() => _err = null); }),
+            if (_err != null) Text(_err!, style: TextStyle(color: AppColors.error)),
+          ]),
+        Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 0), child: Text('Terminations', style: AppUi.title.copyWith(fontSize: 15))),
+        for (final w in _waiting) tkSentCard(w),
+        if (_items.isEmpty && _waiting.isEmpty)
+          const AppEmptyState(icon: Icons.assignment_rounded, title: 'No requests', message: 'Terminations you send for your crew show here.'),
+        for (final r in _items) tkRequestCard(r, 'termination'),
+        const SizedBox(height: 48),
       ],
     ));
   }

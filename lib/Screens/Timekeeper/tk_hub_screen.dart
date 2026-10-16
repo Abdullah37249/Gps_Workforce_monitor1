@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // tk_hub_screen.dart — Timekeeper home (v10.10, D-117, MOBILE_API §27.1)
 //   Today's counts for my crew, my sites, the rules in force, and the way into My crew,
-//   Add wager and My requests. Offline: the saved copy with a banner.
+//   Attendance, Terminate, Add wager and My requests. Offline: the saved copy with a banner.
 // ═══════════════════════════════════════════════════════════════════════════
 import '../../ui/nav_guard.dart';
 import 'package:flutter/material.dart';
@@ -12,7 +12,9 @@ import '../../Services/wf_timekeeper.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import '../FieldOps/fo_widgets.dart';
+import 'tk_attendance_screen.dart';
 import 'tk_crew_screen.dart';
+import 'tk_person_screen.dart' show TkTerminateScreen;
 import 'tk_wager_screen.dart';
 
 class TkHubScreen extends StatefulWidget {
@@ -80,7 +82,11 @@ class _TkHubScreenState extends State<TkHubScreen> {
             _count('On leave', c['onLeave'], AppColors.info),
             _count('Wager requests', c['pendingRequests'], AppColors.textSecondary),   // run 1 T5: only wager requests
           ])),
-          _tile(Icons.groups_rounded, 'My crew', 'Mark in and out, leave, termination', () => _open(const TkCrewScreen())),
+          // Timekeeper review (16 Oct): My crew is view only; marks and leave on Attendance,
+          // termination on Terminate
+          _tile(Icons.groups_rounded, 'My crew', 'Employees and wagers', () => _open(const TkCrewScreen())),
+          _tile(Icons.how_to_reg_rounded, 'Attendance', 'Clock in, clock out, leave', () => _open(const TkAttendanceScreen())),
+          _tile(Icons.person_off_rounded, 'Terminate', 'Ask HR to end someone\'s work', () => _open(const TkTerminateScreen())),
           _tile(Icons.person_add_alt_1_rounded, 'Add wager', 'Waits for HR approval', () => _open(const TkWagerFormScreen())),
           _tile(Icons.assignment_rounded, 'My requests', 'New wagers, leave and termination you asked for', () => _open(const TkRequestsScreen())),
           if (sites.isNotEmpty)

@@ -134,6 +134,12 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
     return tk is Map ? [for (final e in (tk['sites'] as List? ?? const [])) if (e is Map) e] : const [];
   }
 
+  // Timekeeper review (16 Oct): the designations offered for the chosen department; all of them
+  // while the server sends no department link on lists.jobs
+  List<Map>? get _linkedJobs => tkJobsOfDept(_l('jobs'), _deptId);
+  List<Map> get _jobs => _linkedJobs ?? _l('jobs');
+  bool get _noJobs => _deptId != null && _linkedJobs != null && _linkedJobs!.isEmpty;
+
   Widget _drop(String label, List<Map> items, String? value, String Function(Map) text, void Function(String?) on) =>
       DropdownButtonFormField<String>(
         value: items.any((e) => '${e['id']}' == value) ? value : null,
@@ -160,6 +166,7 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
     final rateErr = tkRateError(_rate.text, _payBasis);   // v10.10 (run 1, T10)
     if (rateErr != null) _errors['rate'] = rateErr;
     if (_photo.isEmpty) _topError = 'Take a photo of the person.';
+    if (_noJobs) _topError = kTkNoDesignations;   // Timekeeper review (16 Oct): blocks the request
     if (_errors.isNotEmpty || _topError != null) {
       setState(() {});
       return;
@@ -180,7 +187,7 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
         if (_dob != null) 'dateOfBirth': WfTimekeeper.day(_dob!),
         'joiningDate': WfTimekeeper.day(_joining),
         if (_deptId != null) 'departmentId': _deptId,
-        if (_jobId != null) 'jobId': _jobId,
+        if (_jobId != null && _jobs.any((j) => '${j['id']}' == _jobId)) 'jobId': _jobId,
         if (_siteId != null) 'siteId': _siteId,
         'payBasis': _payBasis ?? 'daily',
         'rate': _rate.text.trim(),
@@ -276,8 +283,16 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
                 final d = await showDatePicker(context: context, initialDate: _joining, firstDate: now.subtract(const Duration(days: 60)), lastDate: now.add(const Duration(days: 60)));
                 if (d != null) setState(() => _joining = d);
               }),
-          if (_l('departments').isNotEmpty) _drop('Department', _l('departments'), _deptId, (e) => '${e['name']}', (v) => setState(() => _deptId = v)),
-          if (_l('jobs').isNotEmpty) _drop('Job', _l('jobs'), _jobId, (e) => '${e['title'] ?? e['name']}', (v) => setState(() => _jobId = v)),
+          if (_l('departments').isNotEmpty) _drop('Department', _l('departments'), _deptId, (e) => '${e['name']}', (v) => setState(() {
+            _deptId = v;
+            if (!_jobs.any((j) => '${j['id']}' == _jobId)) _jobId = null;   // a designation of the old department
+            if (_topError == kTkNoDesignations) _topError = null;
+          })),
+          // Timekeeper review (16 Oct): only the designations of the chosen department
+          if (_noJobs)
+            const AppInfoBanner(icon: Icons.info_outline_rounded, message: kTkNoDesignations, tone: InfoTone.warning)
+          else if (_jobs.isNotEmpty)
+            _drop('Designation', _jobs, _jobId, (e) => '${e['title'] ?? e['name']}', (v) => setState(() => _jobId = v)),
           if (_sites.isNotEmpty) _drop('Site', _sites, _siteId, (e) => '${e['name']}', (v) => setState(() => _siteId = v)),
           Wrap(spacing: 8, children: [
             for (final p in pay)
@@ -429,9 +444,6 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
     }
   }
 
-  String _personLine(Map r) => [r['person_name'] ?? r['personName'], r['person_code']]
-      .where((e) => e != null && '$e'.trim().isNotEmpty).join(' · ');
-
   /// T5: the leave and termination requests I raised for my crew — the server's list with counts
   /// and decisions; ones still on this phone are shown on top as "Waiting to send". Without the
   /// server's list (offline, older server) the copy kept on the phone is shown as before.
@@ -458,77 +470,93 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
                 child: ChoiceChip(label: Text('${s.$2} ${c[s.$1] ?? 0}'), selected: _reqStatus == s.$1, onSelected: (_) => setState(() => _reqStatus = s.$1))),
         ])),
       if (_reqStatus == null || _reqStatus == 'pending')
-        for (final w in waiting) _sentCard(w),
+        for (final w in waiting) tkSentCard(w),
       if (data == null && err == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
       if (data == null && err != null) ...[
         AppInfoBanner(icon: Icons.cloud_off_rounded, message: 'Could not load the list: ${errorText(err)}', tone: InfoTone.warning),
         for (final r in (_sent ?? const <Map<String, dynamic>>[]))
-          if (r['kind'] == kind && r['status'] != 'waiting') _sentCard(r),
+          if (r['kind'] == kind && r['status'] != 'waiting') tkSentCard(r),
       ],
       if (data != null && shown.isEmpty && waiting.isEmpty)
         AppEmptyState(icon: Icons.assignment_rounded, title: 'No requests',
             message: kind == 'leave' ? 'Leave you ask for your crew shows here.' : 'Terminations you send for your crew show here.'),
-      for (final r in shown) _serverCard(r, kind),
+      for (final r in shown) tkRequestCard(r, kind),
     ];
   }
+}
 
-  Widget _serverCard(Map r, String kind) {
-    final status = '${r['status'] ?? ''}';
-    final part = '${r['day_part'] ?? ''}';
-    final days = r['days'];
-    return AppCard(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(kind == 'termination' ? Icons.person_off_rounded : Icons.beach_access_rounded, color: AppColors.tealLight),
+// Timekeeper review (16 Oct): the request cards are shared with the Terminate page.
+
+String tkPersonLine(Map r) => [r['person_name'] ?? r['personName'], r['person_code']]
+    .where((e) => e != null && '$e'.trim().isNotEmpty).join(' · ');
+
+Widget tkRequestCard(Map r, String kind) {
+  final status = '${r['status'] ?? ''}';
+  final part = '${r['day_part'] ?? ''}';
+  final days = r['days'];
+  return AppCard(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Icon(kind == 'termination' ? Icons.person_off_rounded : Icons.beach_access_rounded, color: AppColors.tealLight),
+    const SizedBox(width: 12),
+    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(tkPersonLine(r), style: AppUi.title.copyWith(fontSize: 15)),
+      Text([
+        r['code'],
+        if (kind == 'leave' && r['type'] != null) r['type'],
+        if (kind == 'leave' && r['from'] != null)
+          r['to'] == null || '${r['to']}'.startsWith('${r['from']}') ? niceDate(r['from']) : '${niceDate(r['from'])} – ${niceDate(r['to'])}',
+        if (kind == 'leave' && (part == 'first' || part == 'second')) '$part half',
+        if (kind == 'leave' && days != null) '$days ${days == 1 ? 'day' : 'days'}',
+        if (kind == 'termination' && r['last_working_day'] != null) 'last day ${niceDate(r['last_working_day'])}',
+      ].where((e) => e != null && '$e'.trim().isNotEmpty).join(' · '), style: AppUi.caption),
+      if ('${r['reason'] ?? ''}'.isNotEmpty) Text('Reason: ${r['reason']}', style: AppUi.caption),
+      Text('Sent ${niceDate(r['recorded_at'] ?? r['created_at'], withTime: true)}', style: AppUi.caption),
+      if (r['decided_at'] != null)
+        Text('Decided ${niceDate(r['decided_at'], withTime: true)}${r['decided_by_label'] == null ? '' : ' by ${r['decided_by_label']}'}',
+            style: AppUi.caption),
+      if ('${r['decision_note'] ?? ''}'.isNotEmpty)
+        Text('Note from the office: ${r['decision_note']}',
+            style: AppUi.caption.copyWith(color: status == 'rejected' ? AppColors.error : null)),
+      if (status == 'cancelled')
+        Text('Cancelled${r['cancelled_at'] == null ? '' : ' ${niceDate(r['cancelled_at'], withTime: true)}'}'
+            '${'${r['cancel_reason'] ?? ''}'.isEmpty ? '' : ': ${r['cancel_reason']}'}', style: AppUi.caption),
+    ])),
+    // a confirmed termination looks like an approval ("Confirmed", not the raw word)
+    status == 'confirmed'
+        ? StatusChip(label: 'Confirmed', tone: toneOfState('approved'), icon: iconOfState('approved'))
+        : stateChip(status),
+  ]));
+}
+
+/// A request kept on this phone (still waiting to send, or the offline copy).
+Widget tkSentCard(Map r) => AppCard(child: Row(children: [
+      Icon(r['kind'] == 'termination' ? Icons.person_off_rounded : Icons.beach_access_rounded, color: AppColors.tealLight),
       const SizedBox(width: 12),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(_personLine(r), style: AppUi.title.copyWith(fontSize: 15)),
+        Text('${r['personName'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
         Text([
-          r['code'],
-          if (kind == 'leave' && r['type'] != null) r['type'],
-          if (kind == 'leave' && r['from'] != null)
-            r['to'] == null || '${r['to']}'.startsWith('${r['from']}') ? niceDate(r['from']) : '${niceDate(r['from'])} – ${niceDate(r['to'])}',
-          if (kind == 'leave' && (part == 'first' || part == 'second')) '$part half',
-          if (kind == 'leave' && days != null) '$days ${days == 1 ? 'day' : 'days'}',
-          if (kind == 'termination' && r['last_working_day'] != null) 'last day ${niceDate(r['last_working_day'])}',
-        ].where((e) => e != null && '$e'.trim().isNotEmpty).join(' · '), style: AppUi.caption),
-        if ('${r['reason'] ?? ''}'.isNotEmpty) Text('Reason: ${r['reason']}', style: AppUi.caption),
-        Text('Sent ${niceDate(r['recorded_at'] ?? r['created_at'], withTime: true)}', style: AppUi.caption),
-        if (r['decided_at'] != null)
-          Text('Decided ${niceDate(r['decided_at'], withTime: true)}${r['decided_by_label'] == null ? '' : ' by ${r['decided_by_label']}'}',
-              style: AppUi.caption),
-        if ('${r['decision_note'] ?? ''}'.isNotEmpty)
-          Text('Note from the office: ${r['decision_note']}',
-              style: AppUi.caption.copyWith(color: status == 'rejected' ? AppColors.error : null)),
-        if (status == 'cancelled')
-          Text('Cancelled${r['cancelled_at'] == null ? '' : ' ${niceDate(r['cancelled_at'], withTime: true)}'}'
-              '${'${r['cancel_reason'] ?? ''}'.isEmpty ? '' : ': ${r['cancel_reason']}'}', style: AppUi.caption),
+          r['kind'] == 'termination' ? 'Termination' : 'Leave',
+          if (r['code'] != null) r['code'],
+          if (r['kind'] == 'termination' && r['lastWorkingDay'] != null) 'last day ${niceDate(r['lastWorkingDay'])}',
+          if (r['kind'] == 'leave' && r['from'] != null)
+            r['to'] == null || r['to'] == r['from'] ? niceDate(r['from']) : '${niceDate(r['from'])} – ${niceDate(r['to'])}',
+        ].join(' · '), style: AppUi.caption),
+        Text('Sent ${niceDate(r['at'], withTime: true)}', style: AppUi.caption),
+        if ('${r['note'] ?? ''}'.isNotEmpty) Text('Note from the office: ${r['note']}', style: AppUi.caption),
       ])),
-      // a confirmed termination looks like an approval ("Confirmed", not the raw word)
-      status == 'confirmed'
-          ? StatusChip(label: 'Confirmed', tone: toneOfState('approved'), icon: iconOfState('approved'))
-          : stateChip(status),
+      r['status'] == 'waiting'
+          ? const StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded)
+          : stateChip('${r['status']}'),
     ]));
-  }
 
-  /// A request kept on this phone (still waiting to send, or the offline copy).
-  Widget _sentCard(Map r) => AppCard(child: Row(children: [
-        Icon(r['kind'] == 'termination' ? Icons.person_off_rounded : Icons.beach_access_rounded, color: AppColors.tealLight),
-        const SizedBox(width: 12),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${r['personName'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
-          Text([
-            r['kind'] == 'termination' ? 'Termination' : 'Leave',
-            if (r['code'] != null) r['code'],
-            if (r['kind'] == 'termination' && r['lastWorkingDay'] != null) 'last day ${niceDate(r['lastWorkingDay'])}',
-            if (r['kind'] == 'leave' && r['from'] != null)
-              r['to'] == null || r['to'] == r['from'] ? niceDate(r['from']) : '${niceDate(r['from'])} – ${niceDate(r['to'])}',
-          ].join(' · '), style: AppUi.caption),
-          Text('Sent ${niceDate(r['at'], withTime: true)}', style: AppUi.caption),
-          if ('${r['note'] ?? ''}'.isNotEmpty) Text('Note from the office: ${r['note']}', style: AppUi.caption),
-        ])),
-        r['status'] == 'waiting'
-            ? const StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded)
-            : stateChip('${r['status']}'),
-      ]));
+const String kTkNoDesignations = 'No designations in this department yet — ask HR';
+
+/// Pure (Timekeeper review, 16 Oct): the designations (lists.jobs) of department [deptId]; none
+/// before a department is chosen. null when no job carries `departmentId` (the server does not send
+/// the link yet): then every job is offered, as before.
+List<Map>? tkJobsOfDept(List<Map> jobs, String? deptId) {
+  if (!jobs.any((j) => j['departmentId'] != null)) return null;
+  if (deptId == null) return const [];
+  return jobs.where((j) => '${j['departmentId']}' == deptId).toList();
 }
 
 /// Pure (v10.10 run 1, T10): why the rate cannot be sent (null = fine). Empty → "Enter the …";

@@ -567,6 +567,7 @@ class WfTimekeeper {
   static Future<FoResult> terminate(Map<String, dynamic> body, String personName) async {
     final r = await WfFieldOps.submitQueued('tk_term', '/timekeeper/terminations', body, const [], label: 'Termination of $personName');
     await _rememberRequest(sentRequest('termination', body, personName, r));
+    await _addTermPending('${body['personId']}', '${body['clientRef']}');   // Timekeeper review (16 Oct)
     return r;
   }
 
@@ -741,5 +742,78 @@ class WfTimekeeper {
       if (e['kind'] == 'leave' && '${e['to'] ?? e['from'] ?? t}'.compareTo(t) >= 0) return 'leave';
     }
     return null;
+  }
+
+  // ── Timekeeper review (16 Oct): crew sections, attendance actions, terminations pending ──
+
+  /// Pure: approved people only — no wager request still waiting for HR, none added on this phone
+  /// and not sent yet.
+  static List<Map<String, dynamic>> approved(List<Map<String, dynamic>> rows) =>
+      rows.where((r) => r['pending'] != true && r['_unsentWager'] != true).toList();
+
+  /// Pure: a wager, not an employee. The crew rows carry no type yet; `person_type: 'wager'` is
+  /// asked of the server. Without it everyone is listed under Employees.
+  static bool isWager(Map r) => '${r['person_type'] ?? ''}' == 'wager';
+
+  /// Pure: the action Attendance offers a row now — 'in' (not in yet, or out again), 'out' (in), or
+  /// null (on leave, a mark still waiting to send). Same rules as [canMarkIn] / [canMarkOut].
+  static String? attendanceAction(Map r) {
+    if (r['_waiting'] == true) return null;
+    final s = '${r['state'] ?? ''}';
+    if (canMarkOut(s)) return 'out';
+    if (canMarkIn(s)) return 'in';
+    return null;
+  }
+
+  static const String _kTermPending = 'wf_tk_term_pending';   // personId → clientRef
+
+  static Future<Map<String, String>> _termPending() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(_kTermPending);
+      return raw == null ? {} : {for (final e in (jsonDecode(raw) as Map).entries) '${e.key}': '${e.value}'};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> _saveTermPending(Map<String, String> m) async {
+    try { await (await SharedPreferences.getInstance()).setString(_kTermPending, jsonEncode(m)); } catch (_) {}
+  }
+
+  static Future<void> _addTermPending(String personId, String clientRef) async {
+    if (personId.isEmpty || personId == 'null') return;
+    await _saveTermPending({...await _termPending(), personId: clientRef});
+  }
+
+  /// Pure: [local] without the people whose termination HR rejected. The server item is matched by
+  /// client_ref, else the newest item for the same person (items come newest first).
+  static Map<String, String> pruneTermPending(Map<String, String> local, List<Map> items) => {
+        for (final e in local.entries)
+          if ((items.where((i) => '${i['client_ref']}' == e.value).firstOrNull ??
+                      items.where((i) => '${i['person_id']}' == e.key).firstOrNull)?['status'] != 'rejected')
+            e.key: e.value,
+      };
+
+  /// Pure: the people Attendance leaves out — a termination asked on this phone, or pending /
+  /// confirmed on the server.
+  static Set<String> terminatedIds(Map<String, String> local, List<Map> items) => {
+        ...local.keys,
+        for (final i in items)
+          if (i['status'] == 'pending' || i['status'] == 'confirmed') '${i['person_id']}',
+      };
+
+  /// The termination requests I raised (server list, [] when it cannot be read) and the ids to leave
+  /// out of Attendance. A rejection clears the phone's "termination pending" mark.
+  static Future<(List<Map<String, dynamic>>, Set<String>)> terminations() async {
+    var local = await _termPending();
+    List<Map<String, dynamic>> items = const [];
+    try {
+      final r = await crewRequests('termination');
+      items = [for (final i in (r['items'] as List? ?? const [])) if (i is Map) Map<String, dynamic>.from(i)];
+      final kept = pruneTermPending(local, items);
+      if (kept.length != local.length) await _saveTermPending(kept);
+      local = kept;
+    } catch (_) {}
+    return (items, terminatedIds(local, items));
   }
 }

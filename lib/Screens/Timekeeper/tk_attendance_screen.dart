@@ -1,0 +1,338 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// tk_attendance_screen.dart — Attendance (Timekeeper review, 16 Oct; MOBILE_API §27.3, 27.5)
+//   Every approved employee and wager of my crew today with the action for their state now:
+//   Clock in (not in yet) / Clock out (in since …) / Leave. The marks are the ones My crew made
+//   before (moved here): camera photo when the rules ask, my phone's GPS, one clientRef per mark,
+//   kept on the phone when offline. "Mark all present" as before. People with a termination
+//   pending or confirmed are not listed.
+// ═══════════════════════════════════════════════════════════════════════════
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
+import '../../Services/wf_auth.dart';
+import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_timekeeper.dart';
+import '../../ui/app_date_fmt.dart';
+import '../../ui/app_ui.dart';
+import '../FieldOps/fo_widgets.dart';
+import '../SelfService/self_service_ui.dart';
+import 'tk_crew_screen.dart' show TkAvatar, tkStateLabel, tkStateTone;
+import 'tk_person_screen.dart';
+
+class TkAttendanceScreen extends StatefulWidget {
+  const TkAttendanceScreen({super.key});
+  @override
+  State<TkAttendanceScreen> createState() => _TkAttendanceScreenState();
+}
+
+class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
+  Map<String, dynamic>? _crew, _home;
+  Object? _error;
+  bool _busy = false;
+  String? _siteId;
+  bool _bulk = false;                 // "Mark all present" running (only then its button spins)
+  Set<String> _hidden = const {};     // termination pending / confirmed: not listed
+  Map<String, String>? _headers;
+
+  TkRules get _rules => WfTimekeeper.rulesOf(_home);
+  List<Map> get _sites => _home?['timekeeper'] is Map ? [for (final s in ((_home!['timekeeper'] as Map)['sites'] as List? ?? const [])) if (s is Map) s] : const [];
+
+  @override
+  void initState() {
+    super.initState();
+    WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
+    WfTimekeeper.cachedHome().then((h) { if (mounted && h != null) setState(() => _home = h); });
+    _load();
+  }
+
+  Future<void> _load() async {
+    WfTimekeeper.terminations().then((t) { if (mounted) setState(() => _hidden = t.$2); });
+    try {
+      final c = await WfTimekeeper.crew();
+      if (mounted) setState(() { _crew = c; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  /// Approved people of today's crew, without the ones being terminated.
+  List<Map<String, dynamic>> get _rows =>
+      [for (final r in WfTimekeeper.approved(WfTimekeeper.items(_crew ?? const {}))) if (!_hidden.contains('${r['id']}')) r];
+
+  // ── marking ──────────────────────────────────────────────────────────────
+
+  Future<String?> _pickSite() async {
+    if (_sites.length <= 1) return _sites.isEmpty ? null : '${_sites.first['id']}';
+    if (_siteId != null) return _siteId;
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(child: ListView(shrinkWrap: true, children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text('Which site are you at?', style: AppUi.title)),
+        for (final s in _sites)
+          ListTile(leading: const Icon(Icons.location_on_rounded), title: Text('${s['name'] ?? ''}'), onTap: () => Navigator.pop(ctx, '${s['id']}')),
+      ])),
+    );
+    if (id != null) setState(() => _siteId = id);
+    return id;
+  }
+
+  /// My position for the mark; never blocks (the server flags, §27.3) — without a fix the
+  /// timekeeper confirms sending without a location.
+  Future<(FoFix?, bool)> _fix() async {
+    try {
+      return (await FoFix.take(), true);
+    } catch (e) {
+      if (!mounted) return (null, false);
+      final go = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('No location'),
+        content: Text('${e is FoFixError ? e.message : 'Your position could not be read.'}\n\nSend the mark without your location? It will be flagged.'),
+        actions: [
+          AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
+          AppButton(label: 'Send without location', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),
+        ],
+      ));
+      return (null, go == true);
+    }
+  }
+
+  Future<FoPhoto?> _photo(FoFix? f) async {
+    final x = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 60, maxWidth: 1280, maxHeight: 1280);
+    if (x == null) return null;
+    return FoPhoto(await x.readAsBytes(), DateTime.now(), lat: f?.lat, lng: f?.lng);
+  }
+
+  Future<void> _markOne(Map<String, dynamic> row, String kind) async {
+    if (_busy) return;
+    if (kind == 'out') {
+      // v10.10 (run 1, T2): marking out is not undone by a tap — ask first
+      final go = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Clock out?'),
+        content: Text('${row['full_name'] ?? ''} is clocked out now${row['in_at'] == null ? '' : ' (in since ${foWhen(row['in_at'])})'}.'),
+        actions: [
+          AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
+          AppButton(label: 'Clock out', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),
+        ],
+      ));
+      if (go != true || !mounted) return;
+    }
+    setState(() => _busy = true);
+    try {
+      final site = await _pickSite();
+      if (_sites.length > 1 && site == null) return;
+      final (fix, go) = await _fix();
+      if (!go) return;
+      final person = TkPerson.of(row);
+      FoPhoto? photo;
+      if (_rules.photoFor(kind)) {
+        photo = await _photo(fix);
+        if (photo == null) return;   // the rule needs a photo: nothing is sent without one
+      }
+      final m = TkMark(person, kind, WfApi.newRef(), DateTime.now(), photo: photo);
+      final res = await WfTimekeeper.mark([m], lat: fix?.lat, lng: fix?.lng, accuracyM: fix?.accuracy, mock: fix?.mock ?? false, siteId: site);
+      final r = res.first;
+      if (!mounted) return;
+      _showMarked([m], res);
+      if (r.queued) {
+        showDone(context, 'Saved on the phone, sends when online');
+      } else if (r.ok) {
+        showDone(context, '${person.name} clocked ${kind == 'in' ? 'in' : 'out'}${r.flags.isEmpty ? '' : ' · ${r.flags.map(WfTimekeeper.flagWords).join(', ')}'}');
+      } else {
+        showError(context, WfApiError(400, r.code ?? '', '${person.name}: ${WfTimekeeper.errorWords(r.code, r.message)}'));
+      }
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _markAll() async {
+    if (_busy) return;
+    final rows = WfTimekeeper.notMarked(WfTimekeeper.items(_crew ?? const {}));
+    if (rows.isEmpty) return;
+    final rules = _rules;
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Mark all present'),
+      content: Text('Mark ${rows.length} ${rows.length == 1 ? 'person' : 'people'} in now?'
+          '${rules.photoAtIn ? rules.groupPhoto ? '\n\nTake one group photo of everyone.' : '\n\nYou take a photo of each person.' : ''}'),
+      actions: [
+        AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
+        AppButton(label: 'Mark all', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),
+      ],
+    ));
+    if (ok != true || !mounted) return;
+    setState(() { _busy = true; _bulk = true; });
+    try {
+      final site = await _pickSite();
+      if (_sites.length > 1 && site == null) return;
+      final (fix, go) = await _fix();
+      if (!go) return;
+      FoPhoto? group;
+      final marks = <TkMark>[];
+      if (rules.photoAtIn && rules.groupPhoto) {
+        group = await _photo(fix);
+        if (group == null) return;
+        for (final r in rows) {
+          marks.add(TkMark(TkPerson.of(r), 'in', WfApi.newRef(), group.at));
+        }
+      } else {
+        for (var i = 0; i < rows.length; i++) {
+          final p = TkPerson.of(rows[i]);
+          FoPhoto? ph;
+          if (rules.photoAtIn) {
+            if (!mounted) return;
+            final next = await showDialog<String>(context: context, barrierDismissible: false, builder: (ctx) => AlertDialog(
+              title: Text('Photo ${i + 1} of ${rows.length}'),
+              content: Text('${p.name}${p.code.isEmpty ? '' : ' · ${p.code}'}'),
+              actions: [
+                AppButton(label: 'Stop here', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, 'stop')),
+                AppButton(label: 'Skip', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, 'skip')),
+                AppButton(label: 'Take photo', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, 'take')),
+              ],
+            ));
+            if (next == 'stop') break;
+            if (next != 'take') continue;
+            ph = await _photo(fix);
+            if (ph == null) continue;
+          }
+          marks.add(TkMark(p, 'in', WfApi.newRef(), ph?.at ?? DateTime.now(), photo: ph));
+        }
+      }
+      if (marks.isEmpty) return;
+      final res = await WfTimekeeper.mark(marks, groupPhoto: group, lat: fix?.lat, lng: fix?.lng,
+          accuracyM: fix?.accuracy, mock: fix?.mock ?? false, siteId: site);
+      if (mounted) _showMarked(marks, res);
+      if (mounted) await _showResults(marks, res);
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() { _busy = false; _bulk = false; });
+    }
+  }
+
+  /// T6: the rows show the new state at once; the list is read again right after.
+  void _showMarked(List<TkMark> marks, List<TkResult> res) {
+    final c = _crew;
+    if (c == null) return;
+    setState(() => _crew = {...c, 'items': WfTimekeeper.applyMarks(WfTimekeeper.items(c), marks, res)});
+  }
+
+  Future<void> _showResults(List<TkMark> marks, List<TkResult> res) async {
+    final byRef = {for (final r in res) r.clientRef: r};
+    final done = res.where((r) => r.ok).length;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.75),
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+          Text('$done of ${marks.length} marked', style: AppUi.title),
+          const SizedBox(height: 8),
+          for (final m in marks)
+            _resultRow(m, byRef[m.clientRef]),
+        ]),
+      )),
+    );
+  }
+
+  Widget _resultRow(TkMark m, TkResult? r) {
+    final ok = r?.ok == true;
+    final text = r == null ? 'No answer' : r.queued ? 'Waiting to send' : ok
+        ? (r.flags.isEmpty ? 'Marked ${m.kind}' : 'Marked ${m.kind} · ${r.flags.map(WfTimekeeper.flagWords).join(', ')}')
+        : WfTimekeeper.errorWords(r.code, r.message);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(children: [
+        Icon(ok ? (r!.queued ? Icons.schedule_send_rounded : Icons.check_circle_rounded) : Icons.error_rounded,
+            color: ok ? (r!.queued ? AppColors.info : AppColors.success) : AppColors.error, size: 20),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(m.person.name, style: AppUi.body.copyWith(fontWeight: FontWeight.w700)),
+          Text(text, style: AppUi.caption),
+        ])),
+      ]),
+    );
+  }
+
+  // ── the screen ───────────────────────────────────────────────────────────
+
+  Future<void> _leave(Map<String, dynamic> row) async {
+    await Get.to(() => TkLeaveScreen(person: TkPerson.of(row)), preventDuplicates: true);
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows;
+    final notMarked = WfTimekeeper.notMarked(rows).length;
+    return BannerScaffold(
+      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Attendance', subtitle: foDay(DateTime.now())),
+      onRefresh: () async { await WfFieldOps.syncQueue(); await _load(); },
+      bottomBar: _rules.markAllPresent && notMarked > 0 && _crew != null
+          ? AppBottomBar(child: AppButton(label: 'Mark all present ($notMarked)', icon: Icons.how_to_reg_rounded,
+              loading: _bulk, onPressed: _busy ? null : _markAll))
+          : null,
+      children: [
+        if (_crew?['_cached'] == true)
+          const AppInfoBanner(icon: Icons.cloud_off_rounded, message: 'Saved copy — you are offline. Marks are kept on this phone and sent when you are online.', tone: InfoTone.warning),
+        if (_crew == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+        if (_crew == null && _error != null && WfTimekeeper.isRoleEnded(_error!))
+          const AppEmptyState(icon: Icons.group_off_rounded, title: 'No longer a timekeeper', message: 'Your company ended your timekeeper role. Marks already on this phone are still sent.'),
+        if (_crew == null && _error != null && !WfTimekeeper.isRoleEnded(_error!))
+          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load),
+        if (_crew != null && rows.isEmpty)
+          const AppEmptyState(icon: Icons.groups_rounded, title: 'Nobody here', message: 'No approved person is assigned to you today.'),
+        for (final r in rows) _row(r),
+        const SizedBox(height: 80),
+      ],
+    );
+  }
+
+  Widget _row(Map<String, dynamic> r) {
+    final state = '${r['state'] ?? ''}';
+    final action = WfTimekeeper.attendanceAction(r);
+    final inAt = DateTime.tryParse('${r['in_at'] ?? ''}');
+    final line = state == 'in' && inAt != null ? 'In since ${AppDateFmt.time(inAt)}'
+        : state == 'not_marked' ? 'Not in yet'
+        : state == 'on_leave' ? WfTimekeeper.leaveWords(r['leave']).isEmpty ? 'On leave' : WfTimekeeper.leaveWords(r['leave'])
+        : tkStateLabel(state);
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          TkAvatar(row: r, headers: _headers),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${r['full_name'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text([
+              if ('${r['code'] ?? ''}'.isNotEmpty) r['code'],
+              WfTimekeeper.isWager(r) ? 'Wager' : 'Employee',
+            ].join(' · '), style: AppUi.caption),
+            Text(line, style: AppUi.caption),
+          ])),
+          const SizedBox(width: 8),
+          r['_waiting'] == true
+              ? const StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded)
+              : StatusChip(label: tkStateLabel(state), tone: tkStateTone(state)),
+        ]),
+        const SizedBox(height: 10),
+        Row(children: [
+          if (action != null) ...[
+            Expanded(child: AppButton(label: action == 'in' ? 'Clock in' : 'Clock out', height: 44,
+                icon: action == 'in' ? Icons.login_rounded : Icons.logout_rounded,
+                onPressed: _busy ? null : () => _markOne(r, action))),
+            const SizedBox(width: 10),
+          ],
+          Expanded(child: AppButton(label: 'Leave', height: 44, kind: AppButtonKind.secondary, icon: Icons.beach_access_rounded,
+              onPressed: _busy ? null : () => _leave(r))),
+        ]),
+      ]),
+    );
+  }
+}
