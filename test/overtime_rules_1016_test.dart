@@ -1,0 +1,72 @@
+// Owner rules (server 16 Oct 21:00): clock-in after shift end, overtime auto clock-out, refused replies.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_overtime_rules.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_shift_clock.dart';
+
+Map<String, dynamic> day(String date, String? start, String? end, String rule, {bool hasRule = true}) => {
+      'date': date,
+      'start': start,
+      'end': end,
+      'hasShiftRule': hasRule,
+      'overtimeAllowed': rule == 'overtime',
+      'clockIn': {'afterShiftEnd': rule},
+    };
+
+void main() {
+  group('clockInRefusal', () {
+    final mon = day('2026-10-12', '2026-10-12T04:00:00Z', '2026-10-12T12:00:00Z', 'refuse');
+    test('inside the shift → allowed', () {
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 12, 8), [mon], '2026-10-12'), isNull);
+    });
+    test('after the end with refuse → blocked', () {
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 12, 13), [mon], '2026-10-12')?.why, 'after_shift_end');
+    });
+    test('after the end with overtime → allowed', () {
+      final m = day('2026-10-12', '2026-10-12T04:00:00Z', '2026-10-12T12:00:00Z', 'overtime');
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 12, 13), [m], '2026-10-12'), isNull);
+    });
+    test('off day with refuse → blocked all day', () {
+      final off = day('2026-10-12', null, null, 'refuse');
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 12, 6), [off], '2026-10-12')?.why, 'no_shift_day');
+    });
+    test('hasShiftRule false → never blocked', () {
+      final off = day('2026-10-12', null, null, 'refuse', hasRule: false);
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 12, 6), [off], '2026-10-12'), isNull);
+    });
+    test('night shift: allowed before its end on the next date, blocked after', () {
+      final n = day('2026-10-12', '2026-10-12T17:00:00Z', '2026-10-13T01:00:00Z', 'refuse');
+      final tue = day('2026-10-13', '2026-10-13T17:00:00Z', '2026-10-14T01:00:00Z', 'refuse');
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 13, 0, 30), [n, tue], '2026-10-13'), isNull);
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 13, 2), [n, tue], '2026-10-13')?.why, 'after_shift_end');
+    });
+    test('old server (no rule field) → never blocked', () {
+      final old = {'date': '2026-10-12', 'start': '2026-10-12T04:00:00Z', 'end': '2026-10-12T12:00:00Z', 'hasShiftRule': true};
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 12, 13), [old], '2026-10-12'), isNull);
+    });
+  });
+
+  test('refusedMessage reads a 200 refused reply', () {
+    expect(WfOvertimeRules.refusedMessage('{"refused":true,"accepted":false,"code":"OVERTIME_NOT_ALLOWED","message":"No overtime"}'),
+        'No overtime');
+    expect(WfOvertimeRules.refusedMessage('{"id":"x","sessionId":"y"}'), isNull);
+  });
+
+  test('overtime autoClockOutAt becomes the deadline (overtime_end)', () {
+    final d = WfShiftClock.deadline(
+        clockIn: DateTime.utc(2026, 10, 12, 13),
+        shifts: const [],
+        autoClockOut: {'atShiftEnd': true, 'maxOpenHours': 16},
+        overtimeAt: DateTime.utc(2026, 10, 12, 15));
+    expect(d!.at.toUtc(), DateTime.utc(2026, 10, 12, 15));
+    expect(d.reason, WfOvertimeRules.overtimeReason);
+  });
+
+  test('noteServer keeps and clears the server time', () async {
+    SharedPreferences.setMockInitialValues({});
+    await WfOvertimeRules.noteServer({'autoClockOutAt': '2026-10-12T15:00:00Z'});
+    expect((await WfOvertimeRules.autoAt(null))!.toUtc(), DateTime.utc(2026, 10, 12, 15));
+    await WfOvertimeRules.noteServer({'enabled': true});
+    expect(await WfOvertimeRules.autoAt(null), isNull);
+  });
+}

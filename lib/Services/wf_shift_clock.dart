@@ -20,6 +20,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_overtime_rules.dart';
 
 class WfAutoClockOut {
   final DateTime at;
@@ -46,6 +47,7 @@ class WfShiftClock {
     required List<dynamic> shifts,
     Map<dynamic, dynamic>? autoClockOut,
     bool haveConfig = true,
+    DateTime? overtimeAt,
   }) {
     final atShiftEnd = autoClockOut == null ? haveConfig : autoClockOut['atShiftEnd'] != false;
     final num? maxH = autoClockOut != null
@@ -79,6 +81,12 @@ class WfShiftClock {
         reason = maxOpenReason;
       }
     }
+    // 16 Oct rules: the server's overtime auto clock-out time (overtime_end)
+    final ot = overtimeAt?.toUtc();
+    if (ot != null && ot.isAfter(ci) && (at == null || ot.isBefore(at))) {
+      at = ot;
+      reason = WfOvertimeRules.overtimeReason;
+    }
     return at == null ? null : WfAutoClockOut(at.toLocal(), reason);
   }
 
@@ -90,6 +98,7 @@ class WfShiftClock {
       shifts: (cfg?['shifts'] as List?) ?? const [],
       autoClockOut: cfg?['autoClockOut'] is Map ? cfg!['autoClockOut'] as Map : null,
       haveConfig: cfg != null,
+      overtimeAt: await WfOvertimeRules.autoAt(cfg),
     );
   }
 
@@ -115,6 +124,7 @@ class WfShiftClock {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(kAt);
     await prefs.remove(kReason);
+    await prefs.remove(WfOvertimeRules.kAutoAt);
   }
 
   /// The stored deadline (null = none).

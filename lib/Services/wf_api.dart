@@ -45,6 +45,7 @@ import 'wf_evidence.dart';
 import 'wf_late_selfie.dart';
 import 'wf_ui_stuck.dart';
 import 'wf_consent.dart';
+import 'wf_overtime_rules.dart';
 import 'wf_refused.dart';
 import 'wf_auth_state.dart';
 import 'wf_shift_clock.dart';
@@ -1254,6 +1255,13 @@ class WfApi {
     if (r.statusCode == 200) {
       try {
         final j = jsonDecode(r.body);
+        // 16 Oct rules: a clock-in sent later can be stored but refused (overtime not allowed)
+        final refusedMsg = WfOvertimeRules.refusedMessage(r.body);
+        if (refusedMsg != null) await WfOvertimeRules.noteRefused(id, refusedMsg);
+        if (j is Map && j['overtime'] is Map) {
+          await WfOvertimeRules.noteServer(j['overtime']);
+          unawaited(WfShiftClock.arm());
+        }
         if (j is Map && j['sessionId'] != null) {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString(kSessionId, j['sessionId'].toString());
@@ -1596,6 +1604,10 @@ class WfApi {
 
     // Contract (15 Oct): stateMismatch → log + home notice only; attendance is never changed here.
     unawaited(WfRecovery.applyStateMismatch(beat['stateMismatch'], phoneClockedIn: clockedIn));
+    if (beat['overtime'] is Map) {
+      await WfOvertimeRules.noteServer(beat['overtime']);
+      if (clockedIn) unawaited(WfShiftClock.arm());
+    }
     for (final c in (beat['commands'] as List? ?? const [])) {
       await handleCommand((c is Map ? c['type'] : c)?.toString() ?? '', c is Map ? Map<String, dynamic>.from(c) : null);
     }

@@ -29,6 +29,7 @@ import '../../Services/fcm_service.dart';
 import '../../Services/location_accuracy_indicator_service.dart';
 import '../../Services/selfie_notification_policy_service.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_overtime_rules.dart';
 import '../../Services/wf_shift_clock.dart';
 import '../../Services/wf_loc_off_grace.dart';
 import '../../Services/wf_worked_today.dart';
@@ -255,6 +256,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
  // ✅ Live employee data refresh every 5 s
     _startAutoLogoutPolling();
     _listenForFcmRefresh(); // ✅ FCM: real-time reschedule on backend change
+    WfOvertimeRules.refused.addListener(_onClockInRefused);
+    WfOvertimeRules.pendingRefused().then((v) { if (v != null) WfOvertimeRules.refused.value = v; });
 
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -274,6 +277,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    WfOvertimeRules.refused.removeListener(_onClockInRefused);
     _wallClockTimer?.cancel();
     _serverDayTimer?.cancel();
     _localBackupTimer?.cancel();
@@ -1162,6 +1166,40 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       reason: 'Overtime End - Auto Clockout',
       eventTime: eventTime,
     );
+  }
+
+  // 16 Oct rules: a clock-in sent later was stored but refused (overtime not allowed) → close the
+  // local session if it is still open and show the server's message.
+  bool _refusalShowing = false;
+  Future<void> _onClockInRefused() async {
+    final v = WfOvertimeRules.refused.value;
+    if (v == null || _refusalShowing || !mounted) return;
+    _refusalShowing = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final openId = prefs.getString('attendanceId') ?? '';
+      if (attendanceViewModel.isClockedIn.value && (openId.isEmpty || openId == v['attendanceId'])) {
+        await _handleAutoClockOut(reason: 'Clock-in refused by server');
+      }
+      if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AppDialog(
+            icon: Icons.block_rounded,
+            tone: ChipTone.danger,
+            title: 'Clock-in not accepted',
+            message: v['message'] ?? '',
+            actions: [
+              AppButton(label: 'OK', kind: AppButtonKind.secondary, height: 48,
+                  onPressed: () => Navigator.of(ctx).pop()),
+            ],
+          ),
+        );
+      }
+      await WfOvertimeRules.clearRefused();
+    } finally {
+      _refusalShowing = false;
+    }
   }
 
   // ── 3. App kill/restart ke baad restore ──────────────────────────────────
@@ -2357,6 +2395,28 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final bool overtimeAllowed =
           overtime == 'yes' || overtime == 'y' || overtime == 'true' ||
               overtime == '1';
+
+      // 16 Oct rules (works offline): /config.shifts[].clockIn.afterShiftEnd decides when sent
+      final cfg0 = await WfConfig.cached();
+      final shifts0 = (cfg0?['shifts'] as List?) ?? const [];
+      if (shifts0.any((s) => s is Map && s.containsKey('hasShiftRule'))) {
+        final refusal = WfOvertimeRules.clockInRefusal(
+            await WfToday.companyNow(), shifts0, WfToday.dayKey(await WfToday.companyToday()));
+        if (refusal == null) return false;
+        debugPrint('🚫 [SHIFT BLOCK] ${refusal.why}');
+        if (mounted) {
+          AppToast.getSnackbar(
+            'Clock-in not allowed',
+            refusal.message,
+            snackPosition: SnackPosition.TOP,
+            backgroundColor: Colors.red.shade700,
+            colorText: Colors.white,
+            duration: const Duration(seconds: 5),
+            icon: const Icon(Icons.access_time_filled_rounded, color: Colors.white),
+          );
+        }
+        return true;
+      }
 
       if (overtimeAllowed) {
         debugPrint('✅ [SHIFT BLOCK] Overtime allowed — clocking permitted');
