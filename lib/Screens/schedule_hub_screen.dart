@@ -151,7 +151,8 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
           .timeout(const Duration(seconds: 15));
       if (r.statusCode != 200) return;
       final decoded = jsonDecode(r.body);
-      final items = decoded is Map && decoded['items'] is List ? decoded['items'] as List : const [];
+      // Audit 2: a bare array or {items}
+      final items = decoded is List ? decoded : decoded is Map && decoded['items'] is List ? decoded['items'] as List : const [];
       _statusCache.clear();
       for (final item in items.whereType<Map>()) {
         final id = '${item['id'] ?? ''}';

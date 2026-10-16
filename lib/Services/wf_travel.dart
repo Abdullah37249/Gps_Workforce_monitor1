@@ -80,8 +80,13 @@ class WfTravel {
     final prefs = await SharedPreferences.getInstance();
     if ((prefs.getStringList(kQueue) ?? const []).isNotEmpty) return;   // ours are not sent yet: they win
     if (cur is Map && cur['id'] != null) {
-      await _save({'id': cur['id'], 'clientRef': current.value?['clientRef'], 'startedAt': cur['started_at'], 'reason': cur['reason'],
-        'destination': cur['destination'] ?? cur['destination_location'], 'pending': false});
+      // Audit 2 (16 Oct): camelCase (clientRef, startedAt, destinationLocationId) or the old snake_case
+      await _save({'id': cur['id'], 'clientRef': cur['clientRef'] ?? cur['client_ref'] ?? current.value?['clientRef'],
+        'startedAt': cur['startedAt'] ?? cur['started_at'], 'reason': cur['reason'],
+        'destination': cur['destination'] ?? cur['destination_location'],
+        if ((cur['destinationLocationId'] ?? cur['destination_location_id']) != null)
+          'destinationLocationId': cur['destinationLocationId'] ?? cur['destination_location_id'],
+        'pending': false});
     } else if (current.value != null && current.value!['pending'] != true) {
       await _save(null);
     }

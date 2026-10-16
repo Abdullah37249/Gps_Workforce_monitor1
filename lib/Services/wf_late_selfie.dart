@@ -70,9 +70,10 @@ class WfLateSelfie {
         final at = DateTime.tryParse('${e['at']}') ?? DateTime.now();
         try {
           final fileId = await WfApi.uploadFile(await WfVault.readFile(f), kind: '${e['kind']}', seed: '${e['seed']}', at: at);
-          if (fileId == null) { keep.add(raw); stop = true; continue; }   // storage full: later
+          if (fileId == null) { keep.add(raw); stop = true; continue; }   // no fileId in the reply: later
           final r = await WfApi.post('/attendance/selfie', {
             'clientRef': e['clientRef'], 'selfieFileId': fileId, 'at': WfApi.utcIso(at),
+            'kind': e['kind'],   // Audit 2 (16 Oct): selfie_in | selfie_out (server reads kind)
           });
           final code = WfApi.codeOf(r.body);
           if (r.statusCode == 200) {

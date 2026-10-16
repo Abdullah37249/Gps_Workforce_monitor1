@@ -16,7 +16,6 @@ import '../constants.dart';
 import '../AppColors.dart';
 import '../ui/auth_flow.dart';
 import '../Database/db_helper.dart';
-import '../Services/remote_config_service.dart';
 import '../Services/wf_company_check.dart';
 
 import '../ui/app_toast.dart';
@@ -147,9 +146,7 @@ class _CodeScreenState extends State<CodeScreen>
         throw const CompanyCodeError('Please enter a valid company code');
       }
 
-      // ✅ UPDATED: Using Remote Config for company validation URL
-      final companyApiUrl = RemoteConfigService.getCompanyValidationUrl(companyCode);
-      debugPrint('🔍 Validating company: $companyCode | URL: $companyApiUrl');
+      debugPrint('🔍 Validating company: $companyCode');
 
       // POST /company { "companyCode": ... } (Mobile API v1 §4.1)
       if (!mounted) return;
@@ -169,9 +166,6 @@ class _CodeScreenState extends State<CodeScreen>
       await prefs.setString(prefCompanyName, companyName);
       await WfCompanyLogo.noteCompany(company, companyCode);   // 16 Oct: logo on the sign-in screen
       await prefs.setString(prefWorkspaceName, workspaceName);
-      await prefs.setString('company_api_url', companyApiUrl);
-      // ✅ UPDATED: Using Remote Config for login API URL
-      await prefs.setString('login_api_url', RemoteConfigService.getLoginApiUrl(companyCode));
 
       DBHelper.setCompanyCode(companyCode);
 

@@ -882,8 +882,10 @@ class WfApi {
         ];
 
       case 'APP_UPDATE':
+      case 'APP_UPDATED':
+        // Audit 2 (16 Oct): the server's catalog name is APP_UPDATED (APP_UPDATE was never acted on)
         return [
-          ev('APP_UPDATE', {
+          ev('APP_UPDATED', {
             'action': (b['update_action'] ?? '').toString().toUpperCase() == 'YES' ? 'update_now' : 'later'
           }, when: at(['action_date']))
         ];
@@ -1050,8 +1052,8 @@ class WfApi {
   // FILES  (POST /files, §7.4)
   // ═══════════════════════════════════════════════════════════════════════════
 
-  /// Uploads a JPEG. Returns the fileId, or null when the company storage is
-  /// full (409 STORAGE_FULL → continue without the selfie).
+  /// Uploads a JPEG. Returns the fileId (null only when a 2xx reply carries none).
+  /// Audit 2 (16 Oct): the server has no STORAGE_FULL code; every refusal is a WfApiError.
   /// Throws SocketException when offline so callers keep their queue.
   static Future<String?> uploadFile(Uint8List bytes,
       {required String kind, required String seed, DateTime? at, double? lat, double? lng}) async {
@@ -1092,7 +1094,6 @@ class WfApi {
       final j = jsonDecode(r.body);
       return (j is Map ? j['fileId'] : null)?.toString();
     }
-    if (r.statusCode == 409 && errorCode(r) == 'STORAGE_FULL') return null;
     // v10.5 (audit 13): the server's status and code, so callers can tell "later" from "never"
     String msg = 'Upload refused (${r.statusCode})';
     try { msg = '${(jsonDecode(r.body) as Map)['message'] ?? msg}'; } catch (_) {}
@@ -1399,15 +1400,24 @@ class WfApi {
       );
 
   /// Old clock-out reason → new reason (guide B.5.3).
+  /// Audit 2 (16 Oct): the server's `reason` is a REQUIRED enum — the answer is always one of
+  /// [clockOutReasons]; anything unknown (or empty) is 'user'.
+  static const clockOutReasons = {
+    'user', 'shift_end', 'overtime_end', 'location_off', 'midnight', 'stale_session',
+    'admin_signout', 'app_data_cleared', 'permission_revoked', 'auto_time_off',
+  };
+
   static String mapReason(String? old) {
-    final r = (old ?? '').toLowerCase();
+    final raw = (old ?? '').trim().toLowerCase();
+    if (clockOutReasons.contains(raw)) return raw;
+    final r = raw.replaceAll(RegExp(r'[_\-]+'), ' ');
     if (r.contains('admin')) return 'admin_signout';
     if (r.contains('overtime')) return 'overtime_end';
-    if (r.contains('shift end') || r.contains('shift_end')) return 'shift_end';
+    if (r.contains('shift end')) return 'shift_end';
     if (r.contains('location')) return 'location_off';
     if (r.contains('midnight') || r.contains('11:58')) return 'midnight';
     if (r.contains('stale')) return 'stale_session';
-    if (r.contains('data cleared') || r.contains('app_data')) return 'app_data_cleared';
+    if (r.contains('data cleared') || r.contains('app data')) return 'app_data_cleared';
     if (r.contains('permission')) return 'permission_revoked';
     if (r.contains('auto time')) return 'auto_time_off';
     return 'user';
@@ -1478,17 +1488,34 @@ class WfApi {
       // §30.1: stored but refused (e.g. the clock-out of a refused clock-in) → "Not accepted"
       final rc = WfSync.clockReceipt(r.body);
       final rm = WfOvertimeRules.refusedMessage(r.body);
-      if (rc.status == 'refused' || rm != null) {
+      // Audit 2 (16 Oct): ALREADY_CLOCKED_OUT is a 200 refused reply — the session is already
+      // closed on the server, so this clock-out is done (not a "Not accepted" record)
+      if (rc.code == 'ALREADY_CLOCKED_OUT' || alreadyClockedOut(r.body)) {
+        debugPrint('ℹ️ [WfApi] clock-out: session already closed on the server');
+      } else if (rc.status == 'refused' || rm != null) {
         await WfRefused.add(stream: 'Attendance', what: 'Clock-out', status: 200, code: rc.code,
             message: rm ?? 'The server did not accept this clock-out (${rc.code}).', at: when);
       }
     }
-    if (r.statusCode == 200 || errorCode(r) == 'NOT_CLOCKED_IN') {
+    if (r.statusCode == 200 || const {'NOT_CLOCKED_IN', 'ALREADY_CLOCKED_OUT'}.contains(errorCode(r))) {
       if (sessionId != null) await prefs.setString(kLastSessionId, sessionId);   // v10.5: for POST_SHIFT_SELFIE
       await prefs.remove('wf_session_in_$id');   // v10.5: no longer needed (was never removed)
       if (prefs.getString(kSessionId) == sessionId) await prefs.remove(kSessionId);
     }
     return r;
+  }
+
+  /// Audit 2 (16 Oct): true for the 200 `{refused:true, code:'ALREADY_CLOCKED_OUT'}` reply (also
+  /// read from a nested `error.code` / `receipt.code`).
+  static bool alreadyClockedOut(String body) {
+    try {
+      final j = jsonDecode(body);
+      if (j is! Map) return false;
+      String? c(dynamic m) => m is Map ? m['code']?.toString() : null;
+      return c(j) == 'ALREADY_CLOCKED_OUT' || c(j['error']) == 'ALREADY_CLOCKED_OUT' || c(j['receipt']) == 'ALREADY_CLOCKED_OUT';
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Guide B.8.2 "Close" in the recovery dialog.
@@ -1717,7 +1744,14 @@ class WfApi {
       final prefs = await SharedPreferences.getInstance();
       if (version.isEmpty || prefs.getString('wf_consent_shown_version') == version) return;
       final r = await post('/consent/shown', {'version': version, 'at': utcIso(DateTime.now())});
-      if (r.statusCode == 200 || r.statusCode == 204) await prefs.setString('wf_consent_shown_version', version);
+      if (r.statusCode == 200 || r.statusCode == 204) {
+        await prefs.setString('wf_consent_shown_version', version);
+      } else if (r.statusCode == 409 && errorCode(r) == 'CONSENT_VERSION_CHANGED') {
+        // Audit 2 (16 Oct): the notice changed on the server since it was fetched — this version
+        // is stale, never retried; the new notice is fetched (and reported) the next time it shows
+        await prefs.setString('wf_consent_shown_version', version);
+        debugPrint('ℹ️ [WfApi] consent/shown: notice version $version is out of date');
+      }
     } catch (_) {}
   }
 
@@ -1914,7 +1948,7 @@ class WfApi {
         final sid = (b['attendance_id'] ?? '').toString();
         if ((b['resolution'] ?? '').toString().toUpperCase() == 'CLOSE' && sid.isNotEmpty) {
           final r = await closeForeignSession(sid);
-          final gone = r.statusCode == 409 && errorCode(r) == 'NOT_CLOCKED_IN';   // already closed elsewhere
+          final gone = r.statusCode == 409 && const {'NOT_CLOCKED_IN', 'ALREADY_CLOCKED_OUT'}.contains(errorCode(r));   // already closed elsewhere
           return r.statusCode == 200 || gone ? _ok({'status': 'SUCCESS'}) : r;
         }
         return _ok({'status': 'SUCCESS'});
@@ -2540,6 +2574,9 @@ class WfSelf {
   static Future<Map<String, dynamic>> _get(String path) async => _json(await WfApi.get(path));
   static Future<Map<String, dynamic>> _post(String path, [Object? body]) async => _json(await WfApi.post(path, body ?? {}));
 
+  /// Audit 2: a path id is URL-encoded (a stray "/", "?" or "#" can never change the route).
+  static String _p(String id) => Uri.encodeComponent(id);
+
   static String _q(Map<String, String?> q) {
     final parts = q.entries.where((e) => e.value != null && e.value!.isNotEmpty)
         .map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value!)}').toList();
@@ -2565,8 +2602,8 @@ class WfSelf {
 
   /// {summary:{total, pending, approved, rejected, approvedDays, pendingDays}, items:[…]}
   static Future<Map<String, dynamic>> leaveList({String? state, String? year}) => _get('/leave${_q({'state': state, 'year': year})}');
-  static Future<Map<String, dynamic>> leaveGet(String id) => _get('/leave/$id');
-  static Future<Map<String, dynamic>> leaveWithdraw(String id, {String? reason}) => _post('/leave/$id/withdraw', {'reason': reason});
+  static Future<Map<String, dynamic>> leaveGet(String id) => _get('/leave/${_p(id)}');
+  static Future<Map<String, dynamic>> leaveWithdraw(String id, {String? reason}) => _post('/leave/${_p(id)}/withdraw', {'reason': reason});
 
   // ── loans and salary advances ────────────────────────────────────────────
   /// {currency, decimals, requestsOpen, basicSalary, advance:{maxAmount, percentOfBasic, installments},
@@ -2581,8 +2618,8 @@ class WfSelf {
 
   /// {summary:{total, pending, pendingAmount, approvedAmount, rejectedAmount, outstanding, currency}, items:[…]}
   static Future<Map<String, dynamic>> loanList({String? state}) => _get('/loans${_q({'state': state})}');
-  static Future<Map<String, dynamic>> loanGet(String id) => _get('/loans/$id');
-  static Future<Map<String, dynamic>> loanWithdraw(String id, {String? reason}) => _post('/loans/$id/withdraw', {'reason': reason});
+  static Future<Map<String, dynamic>> loanGet(String id) => _get('/loans/${_p(id)}');
+  static Future<Map<String, dynamic>> loanWithdraw(String id, {String? reason}) => _post('/loans/${_p(id)}/withdraw', {'reason': reason});
 
   // ── expense claims ───────────────────────────────────────────────────────
   /// {currency, categories:[{id, code, name, nameAr, limitPerLine, receipt:{required: never|always|above_amount, aboveAmount}}]}
@@ -2602,8 +2639,8 @@ class WfSelf {
 
   /// {summary:{total, pending, pendingAmount, approvedAmount, paidAmount, rejectedAmount, currency}, items:[…]}
   static Future<Map<String, dynamic>> expenseList({String? state}) => _get('/expenses${_q({'state': state})}');
-  static Future<Map<String, dynamic>> expenseGet(String id) => _get('/expenses/$id');
-  static Future<Map<String, dynamic>> expenseWithdraw(String id, {String? reason}) => _post('/expenses/$id/withdraw', {'reason': reason});
+  static Future<Map<String, dynamic>> expenseGet(String id) => _get('/expenses/${_p(id)}');
+  static Future<Map<String, dynamic>> expenseWithdraw(String id, {String? reason}) => _post('/expenses/${_p(id)}/withdraw', {'reason': reason});
 
   // ── files: receipts and leave documents (PDF / JPEG / PNG ≤ 5 MB) ────────
   /// kind: expense_receipt | leave_document | complaint_file | visit_photo. Returns the fileId.
@@ -2639,8 +2676,8 @@ class WfSelf {
     return (r.bodyBytes, r.headers['content-type'] ?? 'application/octet-stream');
   }
 
-  static Future<(Uint8List, String)> leaveDocument(String id) => download('/leave/$id/document');
-  static Future<(Uint8List, String)> expenseReceipt(String id, int lineNo) => download('/expenses/$id/receipts/$lineNo');
+  static Future<(Uint8List, String)> leaveDocument(String id) => download('/leave/${_p(id)}/document');
+  static Future<(Uint8List, String)> expenseReceipt(String id, int lineNo) => download('/expenses/${_p(id)}/receipts/$lineNo');
 
   // ── inbox ────────────────────────────────────────────────────────────────
   /// {unread, items:[{id, kind, event, title, body, refType, refId, at, readAt}]}
@@ -2686,8 +2723,8 @@ class WfSelf {
   /// {items:[{runId, month, runType, status, currency, gross, deductions, net, lockedAt, paidAt}]}
   static Future<Map<String, dynamic>> payslips() => _get('/payslips');
   /// {month, currency, gross, deductions, net, days:{…}, snapshot:{…}, lines:[{kind, label, amount, quantity}]}
-  static Future<Map<String, dynamic>> payslip(String runId) => _get('/payslips/$runId');
-  static Future<(Uint8List, String)> payslipPdf(String runId) => download('/payslips/$runId/pdf');
+  static Future<Map<String, dynamic>> payslip(String runId) => _get('/payslips/${_p(runId)}');
+  static Future<(Uint8List, String)> payslipPdf(String runId) => download('/payslips/${_p(runId)}/pdf');
 
   // ── complaints (HR cases; replaces gpscomplaint/post) ────────────────────
   /// type: grievance | harassment (always confidential) | payroll_query | attendance_query | service_request
@@ -2699,7 +2736,7 @@ class WfSelf {
       });
   /// {summary:{total, open, resolved, cancelled}, items:[{id, code, type, subject, status, confidential, resolution, submittedAt, history:[…]}]}
   static Future<Map<String, dynamic>> complaints() => _get('/complaints');
-  static Future<Map<String, dynamic>> complaint(String id) => _get('/complaints/$id');
+  static Future<Map<String, dynamic>> complaint(String id) => _get('/complaints/${_p(id)}');
 
   // ── suggestions (replaces gpssuggestion/post) ────────────────────────────
   /// category: workplace | process | safety | wellbeing | customer | other
@@ -2726,9 +2763,9 @@ class WfSelf {
     }
   }
   /// Opening one marks it read. {…, body, bodyAr, fileName, fileType}
-  static Future<Map<String, dynamic>> announcement(String id) => _get('/announcements/$id');
-  static Future<Map<String, dynamic>> announcementAck(String id) => _post('/announcements/$id/acknowledge');
-  static Future<(Uint8List, String)> announcementFile(String id) => download('/announcements/$id/file');
+  static Future<Map<String, dynamic>> announcement(String id) => _get('/announcements/${_p(id)}');
+  static Future<Map<String, dynamic>> announcementAck(String id) => _post('/announcements/${_p(id)}/acknowledge');
+  static Future<(Uint8List, String)> announcementFile(String id) => download('/announcements/${_p(id)}/file');
 
   // ── my team (leaders; replaces attendanceanalytics / gpsattendancereport) ─
   /// {date, summary:{total, present, late, absent, onLeave, notIn, off, onDuty}, items:[{id, code, name, designation, state, clockIn, clockOut, lateMinutes, onDuty, lastContactAt, battery}]}

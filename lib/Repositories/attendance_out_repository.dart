@@ -17,6 +17,7 @@ import '../Database/db_helper.dart';
 import 'attendance_repository.dart';
 import '../Models/attendanceOut_model.dart';
 import '../Services/remote_config_service.dart';
+import '../Services/wf_server.dart';
 
 /// Outcome of one POST so the caller can decide retry vs. give-up.
 enum _PostOutcome { success, retryable, permanent, rejected }
@@ -24,7 +25,7 @@ enum _PostOutcome { success, retryable, permanent, rejected }
 class AttendanceOutRepository {
   final DBHelper _dbHelper = DBHelper();
 
-  static String get _postApiUrl => RemoteConfigService.getAttendanceOutUrl();
+  static String get _postApiUrl => '${WfServer.mobile}/attendance/clock-out';
 
   // ── Server column limits (ATTENDANCE_OUT, BYTE semantics) ────────────────
   static const int _maxAddressBytes      = 480;   // ADDRESS       VARCHAR2(500 BYTE)
@@ -291,6 +292,10 @@ class AttendanceOutRepository {
         code == 409) {
       return _PostOutcome.success;
     }
+
+    // Audit 2 (16 Oct): ALREADY_CLOCKED_OUT is a 200 refused reply — the session is closed on the
+    // server already, so this row is done (never re-sent)
+    if (code == 200 && WfApi.alreadyClockedOut(body)) return _PostOutcome.success;
 
     if (code == 200 || code == 201) {
       if (up.contains('SUCCESS')) return _PostOutcome.success;

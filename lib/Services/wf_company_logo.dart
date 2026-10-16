@@ -18,15 +18,18 @@ class WfCompanyLogo {
   /// From the POST /company reply (called on the company-code screen).
   static Future<void> noteCompany(Map<String, dynamic> company, String code) async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = company['logoUrl'];
+    final raw = company['logoUrl'] ?? company['logo'];   // Audit 2: `logoUrl` is the server's name
     final url = raw == null ? '' : '$raw'.trim();
-    final full = url.isEmpty ? '' : (url.startsWith('http') ? url : '${WfNetwork.base}/company/${Uri.encodeComponent(code)}/logo');
+    final full = url.isEmpty ? '' : (logoIsAbsolute(url) ? url : '${WfNetwork.base}/company/${Uri.encodeComponent(code)}/logo');
     if (prefs.getString(kUrl) != full) {
       await prefs.remove(kBytes);
       await prefs.remove(kAt);
     }
     await prefs.setString(kUrl, full);
   }
+
+  /// Audit 2: only an https address is fetched as given; anything else uses the public route.
+  static bool logoIsAbsolute(String url) => Uri.tryParse(url)?.scheme == 'https';
 
   /// The logo bytes (cached; downloaded when missing or older than an hour). Null = no logo.
   static Future<List<int>?> bytes() async {

@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
-import 'remote_config_service.dart';
+import 'wf_server.dart';
 import 'session_beacon_service.dart';
 import 'wf_saved_login.dart';
 
@@ -46,7 +46,7 @@ class WfCompanyCheck {
     try {
       r = await http
           .post(
-            Uri.parse(RemoteConfigService.getCompanyValidationUrl(code)),
+            Uri.parse('${WfServer.mobile}/company'),
             headers: await headers(),
             body: jsonEncode({'companyCode': code}),
           )

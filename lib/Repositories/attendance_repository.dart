@@ -17,6 +17,7 @@ import 'package:uuid/uuid.dart';
 import '../Database/db_helper.dart';
 import '../Models/attendance_Model.dart';
 import '../Services/remote_config_service.dart';
+import '../Services/wf_server.dart';
 
 /// Outcome of one POST — mirrors attendance_out_repository.
 enum _InPostOutcome { success, retryable, permanent, collision, rejected }
@@ -143,7 +144,7 @@ class AttendanceRepository {
   }
 
   // ✅ UPDATED: Using Remote Config for API URL
-  static String get _postApiUrl => RemoteConfigService.getAttendanceInUrl();
+  static String get _postApiUrl => '${WfServer.mobile}/attendance/clock-in';
 
   // ─────────────────────────────────────────────────────────────────────────
   // FETCH MAX SERIAL NUMBER FROM SERVER

@@ -306,7 +306,7 @@ class LoginRepository extends GetxService {
 
   Future<void> fetchAndCacheLocations(String empId, String companyCode) async {
     try {
-      final locationUrl = RemoteConfigService.getGeofenceUrl(empId, companyCode);
+      final locationUrl = '${WfServer.mobile}/config';
 
       final response = await WfApi.legacyGet('geofence', Uri.parse(locationUrl),
         headers: {'Content-Type': 'application/json'},
@@ -341,12 +341,8 @@ class LoginRepository extends GetxService {
   Future<void> _fetchAndCacheShiftSchedule(
       String empId, String companyCode) async {
     try {
-      final uri = Uri.parse(
-        '${WfServer.mobile}/config',
-      ).replace(queryParameters: {
-        'emp_id': empId,
-        'company_code': companyCode,
-      });
+      // Audit 2: no emp_id / company_code — the token identifies the employee
+      final uri = Uri.parse('${WfServer.mobile}/config');
 
       debugPrint('📡 [SHIFT SCHEDULE] Fetching: $uri');
 
@@ -425,7 +421,7 @@ class LoginRepository extends GetxService {
   /// Existing `await` callers keep working unchanged; FcmService uses the value.
   Future<LoginModels?> refreshEmployeeDataIfOnline(String userId, String companyCode) async {
     try {
-      final apiUrl = RemoteConfigService.getLoginApiUrl(companyCode);
+      final apiUrl = '${WfServer.mobile}/me';
       debugPrint('📡 [EMP REFRESH] Fetching: $apiUrl');
 
       final response = await WfApi
@@ -506,7 +502,7 @@ class LoginRepository extends GetxService {
 
   Future<String?> refreshOvertimeIfOnline(String userId, String companyCode) async {
     try {
-      final apiUrl = RemoteConfigService.getLoginApiUrl(companyCode);
+      final apiUrl = '${WfServer.mobile}/me';
       debugPrint('📡 [OVERTIME REFRESH] Fetching: $apiUrl');
 
       final response = await WfApi
@@ -572,7 +568,7 @@ class LoginRepository extends GetxService {
     }
     try {
       final uri = Uri.parse(
-        RemoteConfigService.getLogoutCheckUrl(empId, companyCode),
+        '${WfServer.mobile}/heartbeat',
       );
 
       final response = await WfApi
@@ -666,7 +662,7 @@ class LoginRepository extends GetxService {
       }
 
       final uri = Uri.parse(
-        RemoteConfigService.getLogoutUpdateUrl(),
+        '${WfServer.mobile}/heartbeat',
       );
 
       final body = jsonEncode({
