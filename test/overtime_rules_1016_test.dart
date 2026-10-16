@@ -86,4 +86,14 @@ void main() {
     await WfOvertimeRules.clearServerClosed();
     expect(await WfOvertimeRules.pendingServerClosed(), isNull);
   });
+
+  test('overtime allowed: the deadline is the overtime end, not the earlier shift end', () {
+    final d = WfShiftClock.deadline(
+        clockIn: DateTime.utc(2026, 10, 16, 7, 45),
+        shifts: [{'start': '2026-10-16T04:00:00Z', 'end': '2026-10-16T08:35:00Z'}],
+        autoClockOut: {'atShiftEnd': true, 'maxOpenHours': 16},
+        overtimeAt: DateTime.utc(2026, 10, 16, 8, 45));
+    expect(d!.at.toUtc(), DateTime.utc(2026, 10, 16, 8, 45));
+    expect(d.reason, WfOvertimeRules.overtimeReason);
+  });
 }

@@ -82,10 +82,13 @@ class WfShiftClock {
       }
     }
     // 16 Oct rules: the server's overtime auto clock-out time (overtime_end)
+    // with overtime allowed the session runs PAST the shift end until the server's overtime end
+    // (Pixel test 16 Oct: the earlier of the two closed it at shift end)
     final ot = overtimeAt?.toUtc();
-    if (ot != null && ot.isAfter(ci) && (at == null || ot.isBefore(at))) {
-      at = ot;
-      reason = WfOvertimeRules.overtimeReason;
+    if (ot != null && ot.isAfter(ci)) {
+      final maxOpen = (maxH != null && maxH > 0) ? ci.add(Duration(minutes: (maxH * 60).round())) : null;
+      at = (maxOpen != null && maxOpen.isBefore(ot)) ? maxOpen : ot;
+      reason = at == ot ? WfOvertimeRules.overtimeReason : maxOpenReason;
     }
     return at == null ? null : WfAutoClockOut(at.toLocal(), reason);
   }
