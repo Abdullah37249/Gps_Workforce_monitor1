@@ -81,6 +81,13 @@ String niceMonth(dynamic ym) {
 /// A readable message for any failure (offline, refused, …).
 String errorText(Object e) {
   if (e is WfApiError) {
+    // 16 Oct: a route the server does not have yet answers "Cannot GET /api/…" — never shown as is
+    if (e.status == 404 && RegExp(r'^Cannot (GET|POST|PUT|PATCH|DELETE) ').hasMatch(e.message.trim())) {
+      return 'Not available yet — try again later.';
+    }
+    if (e.status >= 500 && e.status < 600 && (e.message.trim().isEmpty || e.message.contains('<html'))) {
+      return 'The server had a problem. Please try again shortly.';
+    }
     // Contract (15 Oct): every refusal shows the server's message; a feature outside the plan says so
     if (e.code == 'FEATURE_NOT_ENTITLED') {
       return e.message.trim().isEmpty ? 'This is not in your company’s plan.' : '${e.message} (not in your plan)';
