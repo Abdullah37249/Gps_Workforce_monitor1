@@ -111,17 +111,20 @@ class _TkPayScreenState extends State<TkPayScreen> {
     final unpaid = WfTimekeeper.payUnpaid(l);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${l['full_name'] ?? ''}', style: AppUi.body.copyWith(fontWeight: FontWeight.w700)),
+      // round 5: the button sits under the details (it was clipped beside them on narrow phones)
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${l['full_name'] ?? ''}', style: AppUi.body.copyWith(fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
           Text([l['code'], '${l['currency'] ?? ''} ${l['net'] ?? ''}'.trim()].where((e) => e != null && '$e'.isNotEmpty).join(' · '), style: AppUi.caption),
           if (!unpaid)
             Text(['Paid ${niceDate(l['paid_on'])}', l['method'], if (l['paid_by'] != null) 'by ${l['paid_by']}']
                 .where((e) => e != null && '$e'.isNotEmpty).join(' · '), style: AppUi.caption.copyWith(color: AppColors.success)),
-        ])),
-        if (unpaid)
-          SizedBox(width: 150, child: AppButton(label: 'Cash handed over', height: 40, loading: _busyLine == '${l['line_id']}',
-              onPressed: _busyLine != null ? null : () => _handOver(l))),
+        ]),
+        if (unpaid) ...[
+          const SizedBox(height: 8),
+          AppButton(label: 'Cash handed over', icon: Icons.payments_outlined, height: 40, loading: _busyLine == '${l['line_id']}',
+              onPressed: _busyLine != null ? null : () => _handOver(l)),
+        ],
       ]),
     );
   }

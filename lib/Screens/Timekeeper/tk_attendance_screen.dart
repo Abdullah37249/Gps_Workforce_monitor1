@@ -27,8 +27,8 @@ import 'tk_crew_screen.dart' show TkAvatar, tkStateLabel, tkStateTone;
 import 'tk_person_screen.dart';
 
 class TkAttendanceScreen extends StatefulWidget {
-  final bool wagers;   // round 3: the tab it opens on (hub: Wagers attendance / Employee attendance)
-  const TkAttendanceScreen({super.key, this.wagers = true});
+  final bool wagers;   // the tab it opens on; round 5: Employees first
+  const TkAttendanceScreen({super.key, this.wagers = false});
   @override
   State<TkAttendanceScreen> createState() => _TkAttendanceScreenState();
 }
@@ -42,7 +42,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
   bool Function(Map) _hidden = _none;  // termination pending / confirmed: not listed
   static bool _none(Map _) => false;
   Map<String, String>? _headers;
-  late bool _wagers = widget.wagers;  // round 3: tab Wagers / Employees
+  late bool _wagers = widget.wagers;  // round 5: tabs Employees / Wagers
   final _search = TextEditingController();
   Timer? _tick;                       // round 3: one timer for every live badge
 
@@ -133,7 +133,8 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
       // v10.10 (run 1, T2): marking out is not undone by a tap — ask first
       final go = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
         title: const Text('Clock out?'),
-        content: Text('${row['full_name'] ?? ''} is clocked out now${row['in_at'] == null ? '' : ' (in since ${foWhen(row['in_at'])})'}.'),
+        // round 5: the open session's start, not the day's first in
+        content: Text('${row['full_name'] ?? ''} is clocked out now${WfTimekeeper.sessionStart(row) == null ? '' : ' (in since ${foWhen(WfTimekeeper.sessionStart(row))})'}.'),
         actions: [
           AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
           AppButton(label: 'Clock out', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),
@@ -340,7 +341,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
               loading: _bulk, onPressed: _busy ? null : _markAll))
           : null,
       children: [
-        AppTabs(labels: const ['Wagers', 'Employees'], index: _wagers ? 0 : 1, onChanged: (i) => setState(() => _wagers = i == 0)),
+        AppTabs(labels: const ['Employees', 'Wagers'], index: _wagers ? 1 : 0, onChanged: (i) => setState(() => _wagers = i == 1)),
         TextField(
           controller: _search,
           textInputAction: TextInputAction.search,
@@ -371,12 +372,10 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
   Widget _row(Map<String, dynamic> r) {
     final state = '${r['state'] ?? ''}';
     final action = WfTimekeeper.attendanceAction(r);
-    final inAt = DateTime.tryParse('${r['in_at'] ?? ''}');
-    final timer = state == 'in' && r['_waiting'] != true ? WfTimekeeper.timerText(r['in_at'], DateTime.now()) : '';
-    final line = state == 'in' && inAt != null ? 'In since ${AppDateFmt.time(inAt)}'
-        : state == 'not_marked' ? 'Not in yet'
-        : state == 'on_leave' ? WfTimekeeper.leaveWords(r['leave']).isEmpty ? 'On leave' : WfTimekeeper.leaveWords(r['leave'])
-        : tkStateLabel(state);
+    // round 5: the timer and "In since" count from the open session (session_in_at ?? in_at)
+    final timer = state == 'in' && r['_waiting'] != true ? WfTimekeeper.timerText(WfTimekeeper.sessionStart(r), DateTime.now()) : '';
+    final line = WfTimekeeper.attendanceLine(r, AppDateFmt.time);
+    final sessions = WfTimekeeper.sessionsToday(r);
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
@@ -384,11 +383,13 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${r['full_name'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
-            if ('${r['code'] ?? ''}'.isNotEmpty) Text('ID: ${r['code']}', style: AppUi.caption),
-            if ('${r['father_name'] ?? ''}'.trim().isNotEmpty) Text('Father: ${r['father_name']}', style: AppUi.caption),
+            if ('${r['code'] ?? ''}'.isNotEmpty) Text('ID: ${r['code']}', style: AppUi.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
+            if ('${r['father_name'] ?? ''}'.trim().isNotEmpty) Text('Father: ${r['father_name']}', style: AppUi.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
             if ('${r['designation'] ?? ''}'.trim().isNotEmpty || '${r['shift_name'] ?? ''}'.trim().isNotEmpty)
-              Text([r['designation'], r['shift_name']].where((e) => e != null && '$e'.trim().isNotEmpty).join(' · '), style: AppUi.caption),
-            Text(line, style: AppUi.caption),
+              Text([r['designation'], r['shift_name']].where((e) => e != null && '$e'.trim().isNotEmpty).join(' · '), style: AppUi.caption,
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(line, style: AppUi.caption.copyWith(color: state == 'on_leave' ? AppColors.info : null,
+                fontWeight: state == 'on_leave' ? FontWeight.w700 : null), maxLines: 2, overflow: TextOverflow.ellipsis),
           ])),
           const SizedBox(width: 8),
           if (r['_waiting'] == true)
@@ -400,43 +401,73 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
             StatusChip(label: tkStateLabel(state), tone: tkStateTone(state)),
         ]),
         const SizedBox(height: 10),
-        // round 3: three equal buttons — the same mark logic as before ([attendanceAction])
-        Row(children: [
-          Expanded(child: _ActionButton(label: 'Clock In', icon: Icons.login_rounded, color: AppColors.tealLight,
-              onPressed: _busy || action != 'in' ? null : () => _markOne(r, 'in'))),
-          const SizedBox(width: 8),
-          Expanded(child: _ActionButton(label: 'Clock Out', icon: Icons.logout_rounded, color: AppColors.error,
-              onPressed: _busy || action != 'out' ? null : () => _markOne(r, 'out'))),
-          const SizedBox(width: 8),
-          Expanded(child: _ActionButton(label: 'Leave', icon: Icons.beach_access_rounded, color: AppColors.warning,
-              onPressed: _busy ? null : () => _leave(r))),
-        ]),
+        // round 3: three equal buttons — the same mark logic as before ([attendanceAction]);
+        // on leave, Clock In stays off (attendanceAction is null)
+        TkActionButtons(
+          onIn: _busy || action != 'in' ? null : () => _markOne(r, 'in'),
+          onOut: _busy || action != 'out' ? null : () => _markOne(r, 'out'),
+          onLeave: _busy ? null : () => _leave(r),
+        ),
+        // round 5: today's finished sessions (sessions_today; hidden when the server sends none)
+        if (sessions.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          for (final x in sessions)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Row(children: [
+                Icon(Icons.history_rounded, size: 14, color: AppColors.textMuted),
+                const SizedBox(width: 6),
+                Expanded(child: Text(WfTimekeeper.sessionText(x, AppDateFmt.time), style: AppUi.caption, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              ]),
+            ),
+        ],
       ]),
     );
   }
 }
 
-/// A filled button in one colour (teal / red / amber), the same height for all three.
+/// Round 3: Clock In (teal) · Clock Out (red) · Leave (amber), equal widths. Round 5: below
+/// ~340 px of screen width the icons are dropped so the labels fit.
+class TkActionButtons extends StatelessWidget {
+  final VoidCallback? onIn, onOut, onLeave;
+  const TkActionButtons({super.key, this.onIn, this.onOut, this.onLeave});
+
+  @override
+  Widget build(BuildContext context) {
+    final icons = MediaQuery.sizeOf(context).width >= 340;
+    return Row(children: [
+      Expanded(child: _ActionButton(label: 'Clock In', icon: icons ? Icons.login_rounded : null, color: AppColors.tealLight, onPressed: onIn)),
+      const SizedBox(width: 8),
+      Expanded(child: _ActionButton(label: 'Clock Out', icon: icons ? Icons.logout_rounded : null, color: AppColors.error, onPressed: onOut)),
+      const SizedBox(width: 8),
+      Expanded(child: _ActionButton(label: 'Leave', icon: icons ? Icons.beach_access_rounded : null, color: AppColors.warning, onPressed: onLeave)),
+    ]);
+  }
+}
+
+/// A filled button in one colour, the same height for all three.
 class _ActionButton extends StatelessWidget {
   final String label;
-  final IconData icon;
+  final IconData? icon;
   final Color color;
   final VoidCallback? onPressed;
   const _ActionButton({required this.label, required this.icon, required this.color, this.onPressed});
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-        height: 44,
-        child: FilledButton.icon(
-          onPressed: onPressed,
-          icon: Icon(icon, size: 18),
-          label: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
-          style: FilledButton.styleFrom(
-            backgroundColor: color,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-        ),
-      );
+  Widget build(BuildContext context) {
+    final style = FilledButton.styleFrom(
+      backgroundColor: color,
+      foregroundColor: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      minimumSize: const Size(0, 44),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    );
+    final text = FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1));
+    return SizedBox(
+      height: 44,
+      child: icon == null
+          ? FilledButton(onPressed: onPressed, style: style, child: text)
+          : FilledButton.icon(onPressed: onPressed, icon: Icon(icon, size: 18), label: text, style: style),
+    );
+  }
 }

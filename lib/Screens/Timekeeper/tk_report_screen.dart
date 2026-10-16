@@ -89,7 +89,7 @@ class _TkReportScreenState extends State<TkReportScreen> {
     return AppCard(child: ExpansionTile(
       tilePadding: EdgeInsets.zero,
       childrenPadding: EdgeInsets.zero,
-      title: Text('${p['full_name'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
+      title: Text('${p['full_name'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text([p['code'], p['is_wager'] == true ? 'Wager' : 'Employee', p['department']]
             .where((e) => e != null && '$e'.isNotEmpty).join(' · '), style: AppUi.caption),

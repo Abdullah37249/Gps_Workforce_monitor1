@@ -1,6 +1,9 @@
 // Timekeeper review (16 Oct): My crew sections, Attendance actions, terminations pending,
 // department → designation filtering on the wager form.
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:GPS_Workforce_Monitor/Screens/Timekeeper/tk_attendance_screen.dart' show TkActionButtons;
+import 'package:GPS_Workforce_Monitor/Screens/Timekeeper/tk_hub_screen.dart' show kTkQuickActions;
 import 'package:GPS_Workforce_Monitor/Services/wf_timekeeper.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_geo_fence.dart';
 import 'package:GPS_Workforce_Monitor/Screens/Timekeeper/tk_wager_screen.dart' show tkJobsOfDept, tkShifts;
@@ -302,5 +305,57 @@ void main() {
       expect(WfGeoFence.outsideSiteFence(row({'type': 'polygon', 'coordinates': [{'lat': 1, 'lng': 1}]}), 31.0, 74.0), isNull);
       expect(WfGeoFence.outsideSiteFence({'site_check': true, 'site_fence': null}, 31.0, 74.0), isNull);
     });
+  });
+
+  group('round 5', () {
+    String t(DateTime d) => '${d.hour}:${d.minute.toString().padLeft(2, '0')}';
+    test('timer and In since use the open session, else in_at', () {
+      final row = {'state': 'in', 'in_at': '2026-10-16T15:28:00', 'session_in_at': '2026-10-16T15:30:00'};
+      expect(WfTimekeeper.sessionStart(row), '2026-10-16T15:30:00');
+      expect(WfTimekeeper.sessionStart({'in_at': 'x'}), 'x');
+      expect(WfTimekeeper.timerText(WfTimekeeper.sessionStart(row), DateTime(2026, 10, 16, 15, 30, 5)), '00:00:05');
+      expect(WfTimekeeper.attendanceLine(row, t), 'In since 15:30');
+      expect(WfTimekeeper.attendanceLine({'state': 'in', 'in_at': '2026-10-16T15:28:00'}, t), 'In since 15:28');
+    });
+    test('finished sessions as rows', () {
+      final row = {'sessions_today': [
+        {'in': '2026-10-16T17:02:00', 'out': '2026-10-16T17:04:00', 'minutes': 2},
+        {'in': '2026-10-16T18:00:00', 'out': null},
+        {'in': '2026-10-16T08:00:00', 'out': '2026-10-16T09:30:00'},
+      ]};
+      final l = WfTimekeeper.sessionsToday(row);
+      expect(l.length, 2);
+      expect(WfTimekeeper.sessionText(l[0], t), 'In 17:02 → Out 17:04 · 2 min');
+      expect(WfTimekeeper.sessionText(l[1], t), 'In 8:00 → Out 9:30 · 1h 30m');
+      expect(WfTimekeeper.sessionsToday({}), isEmpty);
+    });
+    test('on leave: line, no clock-in, left out of Mark all, plain words', () {
+      final row = {'state': 'on_leave', 'leave': {'type': 'Sick'}};
+      expect(WfTimekeeper.attendanceLine(row, t), 'Today on leave · Sick');
+      expect(WfTimekeeper.attendanceLine({'state': 'on_leave'}, t), 'Today on leave');
+      expect(WfTimekeeper.attendanceAction(row), isNull);
+      expect(WfTimekeeper.notMarked([Map<String, dynamic>.from(row)]), isEmpty);
+      expect(WfTimekeeper.errorWords('ON_LEAVE', null), 'On leave today — not clocked in');
+      expect(WfTimekeeper.notCountedWords('ON_LEAVE'), 'On leave today — not clocked in');
+    });
+    test('hub quick actions: 4 tiles, one Attendance', () {
+      expect(kTkQuickActions.map((a) => a.$2), ['Register wager', 'Attendance', 'Wager leave', 'Terminate']);
+    });
+    for (final w in [320.0, 411.0]) {
+      testWidgets('three action buttons fit at $w px', (tester) async {
+        tester.view.physicalSize = Size(w, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: Padding(
+          padding: const EdgeInsets.all(30),   // the list and card padding
+          child: TkActionButtons(onIn: () {}, onOut: null, onLeave: () {}),
+        ))));
+        expect(tester.takeException(), isNull);
+        expect(find.text('Clock In'), findsOneWidget);
+        expect(find.text('Clock Out'), findsOneWidget);
+        expect(find.text('Leave'), findsOneWidget);
+        expect(find.byIcon(Icons.login_rounded), w < 340 ? findsNothing : findsOneWidget);
+      });
+    }
   });
 }

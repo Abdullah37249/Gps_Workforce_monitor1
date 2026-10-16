@@ -470,7 +470,7 @@ class WfTimekeeper {
         'NOT_FOUND' => 'Person not found',
         'ALREADY_IN' => 'Already marked in',
         'NOT_IN' => 'Not marked in yet',
-        'ON_LEAVE' => 'On leave today',
+        'ON_LEAVE' => 'On leave today — not clocked in',   // round 5
         // Contract (15 Oct): about the crew member, never about you — the app keeps running
         'PERSON_INACTIVE' || 'EMPLOYEE_INACTIVE' => message ?? 'This person is not active',
         'PENDING_WAGER' => message ?? 'This person is still waiting for approval',
@@ -480,7 +480,9 @@ class WfTimekeeper {
       };
 
   /// Round 4: a mark kept but not counted (`status: 'not_counted'`, `refused_code`).
-  static String notCountedWords(String? refusedCode) => 'Saved but not counted: ${errorWords(refusedCode, refusedCode == null ? null : refusedCode.toLowerCase().replaceAll('_', ' '))}';
+  static String notCountedWords(String? refusedCode) => refusedCode == 'ON_LEAVE'
+      ? errorWords(refusedCode, null)   // round 5: "On leave today — not clocked in"
+      : 'Saved but not counted: ${errorWords(refusedCode, refusedCode == null ? null : refusedCode.toLowerCase().replaceAll('_', ' '))}';
 
   /// Plain words for the stored flags.
   static String flagWords(String f) => switch (f) {
@@ -1018,6 +1020,8 @@ class WfTimekeeper {
       if (st.isNotEmpty) out['state'] = st == 'leave' ? 'on_leave' : st;
       out['in_at'] = t['in_at'];
       out['out_at'] = t['out_at'];
+      if (t.containsKey('session_in_at')) out['session_in_at'] = t['session_in_at'];   // round 5
+      if (t['sessions'] is List) out['sessions_today'] = t['sessions'];
     }
     return out;
   }
@@ -1055,5 +1059,41 @@ class WfTimekeeper {
       final w = i.containsKey('is_wager') || i.containsKey('person_type') ? isWager(i) : wagerIds.contains('${i['person_id']}');
       return w == (tab == 'wager');
     }).toList();
+  }
+
+  // ── Timekeeper round 5 (16 Oct): sessions of the day ──
+  // Each clock-in → clock-out is its own session; a new clock-in's timer starts at 00:00.
+
+  /// Pure: when the open session started — `session_in_at`, else `in_at` (older server).
+  static dynamic sessionStart(Map r) => r['session_in_at'] ?? r['in_at'];
+
+  /// Pure: today's completed sessions (`sessions_today[{in, out, minutes}]` with an out), oldest
+  /// first; [] when absent.
+  static List<Map<String, dynamic>> sessionsToday(Map r) =>
+      [for (final s in _maps(r['sessions_today'])) if (s['in'] != null && s['out'] != null) s];
+
+  /// Pure: one session row — "In 5:02 PM → Out 5:04 PM · 2 min" ([time] formats a local time).
+  static String sessionText(Map s, String Function(DateTime) time) {
+    final a = DateTime.tryParse('${s['in'] ?? ''}'), b = DateTime.tryParse('${s['out'] ?? ''}');
+    final m = (s['minutes'] as num?)?.toInt() ?? (a != null && b != null ? b.difference(a).inMinutes : null);
+    return [
+      'In ${a == null ? '?' : time(a)} → Out ${b == null ? '?' : time(b)}',
+      if (m != null) m < 60 ? '$m min' : minutesText(m),
+    ].join(' · ');
+  }
+
+  /// Pure: the line under a person's name on Attendance — "In since …" (the open session),
+  /// "Not in yet", "Today on leave · <type>", or the state.
+  static String attendanceLine(Map r, String Function(DateTime) time) {
+    final s = '${r['state'] ?? ''}';
+    final start = DateTime.tryParse('${sessionStart(r) ?? ''}');
+    if (s == 'in' && start != null) return 'In since ${time(start)}';
+    if (s == 'not_marked') return 'Not in yet';
+    if (s == 'out') return 'Out';
+    if (s == 'on_leave') {
+      final w = r['leave'] is Map ? leaveWords(r['leave']) : '';
+      return w.isEmpty ? 'Today on leave' : 'Today on leave · $w';
+    }
+    return s;
   }
 }

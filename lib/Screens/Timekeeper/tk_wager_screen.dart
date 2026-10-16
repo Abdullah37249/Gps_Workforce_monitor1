@@ -423,7 +423,7 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
           for (final w in waiting)
             AppCard(child: Row(children: [
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${w['fullName'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
+                Text('${w['fullName'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
                 Text('${w['cnic'] ?? ''}', style: AppUi.caption),
               ])),
               const StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded),
@@ -438,7 +438,7 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
             TkAvatar(row: r, headers: _headers, request: true),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${r['full_name'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
+              Text('${r['full_name'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
               Text([
                 r['code'],
                 if (r['employee_code'] != null) 'Employee ${r['employee_code']}',
@@ -529,7 +529,7 @@ Widget tkRequestCard(Map r, String kind) {
     Icon(kind == 'termination' ? Icons.person_off_rounded : Icons.beach_access_rounded, color: AppColors.tealLight),
     const SizedBox(width: 12),
     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(tkPersonLine(r), style: AppUi.title.copyWith(fontSize: 15)),
+      Text(tkPersonLine(r), style: AppUi.title.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
       Text([
         r['code'],
         if (kind == 'leave' && r['type'] != null) r['type'],
@@ -564,7 +564,7 @@ Widget tkSentCard(Map r) => AppCard(child: Row(children: [
       Icon(r['kind'] == 'termination' ? Icons.person_off_rounded : Icons.beach_access_rounded, color: AppColors.tealLight),
       const SizedBox(width: 12),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('${r['personName'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15)),
+        Text('${r['personName'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
         Text([
           r['kind'] == 'termination' ? 'Termination' : 'Leave',
           if (r['code'] != null) r['code'],

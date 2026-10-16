@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_timekeeper.dart';
+import '../../ui/app_date_fmt.dart';
 import '../../ui/app_ui.dart';
 import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
@@ -88,7 +89,7 @@ class _TkProfileScreenState extends State<TkProfileScreen> {
           TkAvatar(row: r, headers: null, radius: 36),
           const SizedBox(width: 14),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(_s(r['full_name']), style: AppUi.title),
+            Text(_s(r['full_name']), style: AppUi.title, maxLines: 2, overflow: TextOverflow.ellipsis),
             if (_s(r['code']).isNotEmpty) Text('ID: ${_s(r['code'])}', style: AppUi.caption),
             const SizedBox(height: 6),
             StatusChip(label: tkStateLabel(state), tone: tkStateTone(state)),
@@ -104,13 +105,17 @@ class _TkProfileScreenState extends State<TkProfileScreen> {
         ]),
         SectionCard(title: widget.isToday ? 'Today' : 'That day', children: [
           _fact(Icons.circle_outlined, 'State', tkStateLabel(state)),
-          if (r['in_at'] != null) _fact(Icons.login_rounded, 'In', foWhen(r['in_at'])),
+          // round 5: the open session's start; the day's finished sessions below
+          if (state == 'in' && WfTimekeeper.sessionStart(r) != null)
+            _fact(Icons.timer_outlined, 'In since', foWhen(WfTimekeeper.sessionStart(r)))
+          else if (r['in_at'] != null) _fact(Icons.login_rounded, 'In', foWhen(r['in_at'])),
           if (r['out_at'] != null) _fact(Icons.logout_rounded, 'Out', foWhen(r['out_at'])),
           if (WfTimekeeper.hoursText(r['in_at'], r['out_at']).isNotEmpty)
             _fact(Icons.timer_outlined, 'Worked', WfTimekeeper.hoursText(r['in_at'], r['out_at'])),
           if (r['leave'] is Map) _fact(Icons.beach_access_rounded, 'Leave', WfTimekeeper.leaveWords(r['leave'])),
           if (open == 'leave') _fact(Icons.hourglass_top_rounded, 'Request', 'Leave waiting for HR'),
           if (open == 'termination') _fact(Icons.hourglass_top_rounded, 'Request', 'Termination waiting for HR'),
+          for (final x in WfTimekeeper.sessionsToday(r)) _fact(Icons.history_rounded, 'Session', WfTimekeeper.sessionText(x, AppDateFmt.time)),
         ]),
         SectionCard(title: 'Last 14 days', children: [
           if (_days == null && _error == null) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),

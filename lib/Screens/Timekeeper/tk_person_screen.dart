@@ -310,7 +310,7 @@ class _TkTerminateScreenState extends State<TkTerminateScreen> {
                 TkAvatar(row: p, headers: null),
                 const SizedBox(width: 12),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(s(p['full_name']), style: AppUi.title.copyWith(fontSize: 15)),
+                  Text(s(p['full_name']), style: AppUi.title.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
                   if (s(p['code']).isNotEmpty) Text('ID: ${s(p['code'])}', style: AppUi.caption),
                   if (s(p['phone']).isNotEmpty) Text('Contact: ${s(p['phone'])}', style: AppUi.caption),
                   if (s(p['father_name']).isNotEmpty) Text('Father: ${s(p['father_name'])}', style: AppUi.caption),

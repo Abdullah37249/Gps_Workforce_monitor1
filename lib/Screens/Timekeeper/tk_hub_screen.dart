@@ -87,19 +87,22 @@ class _TkHubScreenState extends State<TkHubScreen> {
           // Timekeeper UI round 3 (16 Oct): quick actions in a 2-column grid, reports one per row.
           // No "Register employee": HR creates employees (owner ruling).
           _heading('QUICK ACTIONS'),
-          GridView.count(
-            crossAxisCount: 2,
+          // round 5: one Attendance tile (Employees first), 2 × 2; padding zero — a GridView in a
+          // list otherwise adds the status-bar inset on top (the ~70 px gap seen on the Pixel)
+          GridView(
             shrinkWrap: true,
+            padding: EdgeInsets.zero,
             physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.5,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: 92),
             children: [
-              _action(Icons.person_add_alt_1_rounded, 'Register wager', () => _open(const TkWagerFormScreen())),
-              _action(Icons.how_to_reg_rounded, 'Wagers attendance', () => _open(const TkAttendanceScreen(wagers: true))),
-              _action(Icons.badge_rounded, 'Employee attendance', () => _open(const TkAttendanceScreen(wagers: false))),
-              _action(Icons.beach_access_rounded, 'Wager leave', _wagerLeave),
-              _action(Icons.person_off_rounded, 'Terminate', () => _open(const TkTerminateScreen())),
+              for (final a in kTkQuickActions)
+                _action(a.$1, a.$2, switch (a.$2) {
+                  'Register wager' => () => _open(const TkWagerFormScreen()),
+                  'Attendance' => () => _open(const TkAttendanceScreen()),
+                  'Wager leave' => _wagerLeave,
+                  _ => () => _open(const TkTerminateScreen()),
+                }),
             ],
           ),
           _heading('REPORTS'),
@@ -145,16 +148,17 @@ class _TkHubScreenState extends State<TkHubScreen> {
   }
 
   Widget _heading(String t) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+        padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
         child: Text(t, style: AppUi.caption.copyWith(fontWeight: FontWeight.w800, letterSpacing: 1.2)),
       );
 
+  // round 5: compact — icon over a one-line label, centred in the 92 px cell
   Widget _action(IconData icon, String label, VoidCallback onTap) => AppCard(
         onTap: onTap,
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          IconTile(icon: icon, size: 36),
-          const SizedBox(height: 8),
-          Text(label, style: AppUi.title.copyWith(fontSize: 14), maxLines: 2, overflow: TextOverflow.ellipsis),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          IconTile(icon: icon, size: 32),
+          const SizedBox(height: 6),
+          Text(label, style: AppUi.title.copyWith(fontSize: 14), maxLines: 1, overflow: TextOverflow.ellipsis),
         ]),
       );
 
@@ -188,3 +192,11 @@ class _TkHubScreenState extends State<TkHubScreen> {
         ]),
       );
 }
+
+/// Round 5: the hub's quick actions, 2 × 2 (no "Register employee": HR creates employees).
+const List<(IconData, String)> kTkQuickActions = [
+  (Icons.person_add_alt_1_rounded, 'Register wager'),
+  (Icons.how_to_reg_rounded, 'Attendance'),
+  (Icons.beach_access_rounded, 'Wager leave'),
+  (Icons.person_off_rounded, 'Terminate'),
+];
