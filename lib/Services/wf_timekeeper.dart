@@ -999,17 +999,50 @@ class WfTimekeeper {
     return v is bool ? v : rules.photoFor(kind);
   }
 
-  /// Pure: is ([lat], [lng]) outside [row]'s `site_fence` {lat, lng, radiusM | radius_m | radius}?
-  /// null when the row has no site_check, no fence the phone can read, or no position. A warning
-  /// only — the server decides.
+  /// Pure: is ([lat], [lng]) outside [row]'s `site_fence`? The fence is {locationId, versionNo,
+  /// shape} with shape {type: circle, center{lat,lng}, radiusM} | {type: polygon, coordinates[{lat,
+  /// lng}]} | {type: rectangle, ne{lat,lng}, sw{lat,lng}} (the /config location shapes); the flat
+  /// {lat, lng, radiusM} is kept as a fallback. null when the row has no site_check, no position,
+  /// or a fence / shape the phone cannot read. A hint only — the server decides.
   static bool? outsideFence(Map row, double? lat, double? lng) {
     if (row['site_check'] != true || lat == null || lng == null) return null;
     final f = row['site_fence'];
     if (f is! Map) return null;
-    final flat = (f['lat'] as num?)?.toDouble(), flng = (f['lng'] as num?)?.toDouble();
-    final r = (f['radiusM'] ?? f['radius_m'] ?? f['radius']) as num?;
-    if (flat == null || flng == null || r == null) return null;
-    return metres(lat, lng, flat, flng) > r.toDouble();
+    final inside = insideShape(f['shape'] is Map ? f['shape'] as Map : {'type': 'circle', 'center': f, 'radiusM': f['radiusM'] ?? f['radius_m'] ?? f['radius']}, lat, lng);
+    return inside == null ? null : !inside;
+  }
+
+  /// Pure: is ([lat], [lng]) inside [shape]? null for an unknown or broken shape. (The app's other
+  /// geofence checks are private to their screens and read other formats, so this is its own.)
+  static bool? insideShape(Map shape, double lat, double lng) {
+    (double, double)? pt(dynamic p) {
+      if (p is! Map) return null;
+      final a = (p['lat'] as num?)?.toDouble(), b = (p['lng'] as num?)?.toDouble();
+      return a == null || b == null ? null : (a, b);
+    }
+    switch (shape['type']) {
+      case 'circle':
+        final c = pt(shape['center']);
+        final r = (shape['radiusM'] as num?)?.toDouble();
+        if (c == null || r == null) return null;
+        return metres(lat, lng, c.$1, c.$2) <= r;
+      case 'rectangle':
+        final ne = pt(shape['ne']), sw = pt(shape['sw']);
+        if (ne == null || sw == null) return null;
+        return lat <= ne.$1 && lat >= sw.$1 && lng <= ne.$2 && lng >= sw.$2;
+      case 'polygon':
+        final pts = [for (final p in (shape['coordinates'] as List? ?? const [])) pt(p)];
+        if (pts.length < 3 || pts.any((p) => p == null)) return null;
+        var inside = false;   // ray casting
+        for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          final (yi, xi) = pts[i]!;
+          final (yj, xj) = pts[j]!;
+          if ((yi > lat) != (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
+        }
+        return inside;
+      default:
+        return null;
+    }
   }
 
   /// Pure: distance in metres (haversine).

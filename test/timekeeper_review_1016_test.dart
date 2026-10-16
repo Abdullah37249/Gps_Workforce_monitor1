@@ -276,4 +276,30 @@ void main() {
       expect(WfTimekeeper.search(rows, 'mason').length, 1);
     });
   });
+
+  group('site fence shapes', () {
+    Map row(Map shape) => {'site_check': true, 'site_fence': {'locationId': 'L1', 'versionNo': 2, 'shape': shape}};
+    test('circle', () {
+      final r = row({'type': 'circle', 'center': {'lat': 31.5, 'lng': 74.3}, 'radiusM': 200});
+      expect(WfTimekeeper.outsideFence(r, 31.5005, 74.3), isFalse);
+      expect(WfTimekeeper.outsideFence(r, 31.52, 74.3), isTrue);
+    });
+    test('polygon', () {
+      final r = row({'type': 'polygon', 'coordinates': [
+        {'lat': 31.0, 'lng': 74.0}, {'lat': 31.0, 'lng': 74.1}, {'lat': 31.1, 'lng': 74.1}, {'lat': 31.1, 'lng': 74.0},
+      ]});
+      expect(WfTimekeeper.outsideFence(r, 31.05, 74.05), isFalse);
+      expect(WfTimekeeper.outsideFence(r, 31.2, 74.05), isTrue);
+    });
+    test('rectangle', () {
+      final r = row({'type': 'rectangle', 'ne': {'lat': 31.1, 'lng': 74.1}, 'sw': {'lat': 31.0, 'lng': 74.0}});
+      expect(WfTimekeeper.outsideFence(r, 31.05, 74.05), isFalse);
+      expect(WfTimekeeper.outsideFence(r, 31.05, 74.2), isTrue);
+    });
+    test('unknown or broken shape, or no fence: no hint', () {
+      expect(WfTimekeeper.outsideFence(row({'type': 'hexagon'}), 31.0, 74.0), isNull);
+      expect(WfTimekeeper.outsideFence(row({'type': 'polygon', 'coordinates': [{'lat': 1, 'lng': 1}]}), 31.0, 74.0), isNull);
+      expect(WfTimekeeper.outsideFence({'site_check': true, 'site_fence': null}, 31.0, 74.0), isNull);
+    });
+  });
 }
