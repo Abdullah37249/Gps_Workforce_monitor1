@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:typed_data';
+import '../../Services/wf_my_photo.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
@@ -53,6 +55,15 @@ class Navbar extends StatefulWidget implements PreferredSizeWidget {
 }
 
 class _NavbarState extends State<Navbar> {
+  static Widget _initialsDisc(String initials) => Container(
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0A5F4D)),
+        child: Text(
+          initials,
+          style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: 0.5),
+        ),
+      );
+
   // ── Brand colours ────────────────────────────────────────────────────────
 
   // ── Sync loading state ───────────────────────────────────────────────────
@@ -65,6 +76,7 @@ class _NavbarState extends State<Navbar> {
   @override
   void initState() {
     super.initState();
+    unawaited(WfMyPhoto.load());
     _netSub = Connectivity().onConnectivityChanged.listen((r) {
       final on = r.any((x) => x != ConnectivityResult.none);
       if (mounted && on != _online) setState(() => _online = on);
@@ -296,13 +308,14 @@ class _NavbarState extends State<Navbar> {
                                     shape: BoxShape.circle,
                                     gradient: LinearGradient(colors: [Color(0xFF8FE3C6), Color(0xFF3DAF93)]),
                                   ),
-                                  child: Container(
-                                    alignment: Alignment.center,
-                                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0A5F4D)),
-                                    child: Text(
-                                      initials,
-                                      style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: 0.5),
-                                    ),
+                                  // owner 16 Oct: the employee's photo from the server, initials without one
+                                  child: ValueListenableBuilder<Uint8List?>(
+                                    valueListenable: WfMyPhoto.photo,
+                                    builder: (_, img, __) => img != null
+                                        ? ClipOval(child: Image.memory(img, width: 46, height: 46, fit: BoxFit.cover,
+                                            gaplessPlayback: true,
+                                            errorBuilder: (_, __, ___) => _initialsDisc(initials)))
+                                        : _initialsDisc(initials),
                                   ),
                                 ),
                                 const SizedBox(width: 12),

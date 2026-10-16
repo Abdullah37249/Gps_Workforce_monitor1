@@ -9,6 +9,9 @@
 // automatically when online. Also kept: the install id, the company code / name and — after
 // an offline Logout with nothing pending — the pending server sign-out (token + time only).
 // ═════════════════════════════════════════════════════════════════════════════
+import '../Screens/login_screen.dart';
+import 'wf_company_logo.dart';
+import 'wf_my_photo.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -52,6 +55,7 @@ class WfWipe {
   /// Kept across a wipe (not the employee's data).
   static const keepKeys = {'install_id', prefCompanyCode, 'company_code', prefCompanyName, prefWorkspaceName,
     WfSavedLogin.kLastCode, WfSavedLogin.kLastCodeCompany, WfSignInPolicy.kPolicy,
+    'login_api_url', 'company_api_url', WfCompanyLogo.kUrl, WfCompanyLogo.kBytes, WfCompanyLogo.kAt,   // owner 16 Oct: sign-out → sign-in screen of the same company
     DBHelper.pointSeqLastPref,
     WfEventChain.kHead, WfEventChain.kLinks};   // v10.12 (§9.7): the event chain is per install   // v10.2: point seq numbers continue on this install (never reused)   // v9.6: the last employee code + the company's sign-in choices
 
@@ -169,6 +173,7 @@ class WfWipe {
       WfApi.resetMemory();
       resetEmployeeGlobals();   // v10.5
       BatteryLifecycleWatcher.stopCurrent();   // v10.5
+      WfMyPhoto.photo.value = null;   // owner 16 Oct: never the previous employee's photo
       WfInbox.unread.value = 0;
       WfTasks.unreadChats.value = 0;
       WfTasks.enabled.value = false;
@@ -180,7 +185,14 @@ class WfWipe {
 
     // 10. the company-code screen, with the server's message for a forced sign-out;
     //     the background sender starts uploading the kept records whenever there is internet
-    Get.offAll(() => const CodeScreen());
+    // owner 16 Oct: the sign-in screen of the same company (employee code + password); the
+    // company-code screen only when no company is kept ("Switch company" on the sign-in screen)
+    final cp = await SharedPreferences.getInstance();
+    if ((cp.getString(prefCompanyCode) ?? '').isNotEmpty) {
+      Get.offAll(() => const LoginScreen());
+    } else {
+      Get.offAll(() => const CodeScreen());
+    }
     WfOutbox.startSender();
     if (message != null) {
       final more = kept > 0 ? '\n\n$keptRecords record${keptRecords == 1 ? '' : 's'} will be sent automatically when you\'re online.' : '';
