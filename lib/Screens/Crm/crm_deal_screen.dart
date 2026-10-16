@@ -28,6 +28,7 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
   Map<String, dynamic>? _d, _home, _items, _quotes;
   CrmParts _parts = const CrmParts();
   Object? _error;
+  Object? _partsError;
   bool _busy = false;
   bool _homeTried = false;
   String _quoteRef = WfApi.newRef();   // one per "Create quotation" until it is accepted or queued
@@ -50,13 +51,19 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
     // CRM 2 parts: shown only when in the company's package (a 403 hides them too)
     _parts = await WfCrm.parts();
     Map<String, dynamic>? items, quotes;
+    Object? partsError;
     if (_parts.products) {
-      try { items = await WfCrm.dealItems(widget.id); } catch (e) { if (WfCrm.notEntitled(e)) _parts = CrmParts(quotations: _parts.quotations); }
+      try { items = await WfCrm.dealItems(widget.id); } catch (e) {
+        if (WfCrm.notEntitled(e)) { _parts = CrmParts(quotations: _parts.quotations, commissions: _parts.commissions, targets: _parts.targets, affiliates: _parts.affiliates); } else { partsError = e; }
+      }
     }
     if (_parts.quotations) {
-      try { quotes = await WfCrm.quotations(widget.id); } catch (e) { if (WfCrm.notEntitled(e)) _parts = CrmParts(products: _parts.products); }
+      try { quotes = await WfCrm.quotations(widget.id); } catch (e) {
+        if (WfCrm.notEntitled(e)) { _parts = CrmParts(products: _parts.products, commissions: _parts.commissions, targets: _parts.targets, affiliates: _parts.affiliates); } else { partsError ??= e; }
+      }
     }
-    if (mounted) setState(() { _items = items; _quotes = quotes; });
+    // Audit (crm): a failed products/quotations read says so instead of the section silently vanishing
+    if (mounted) setState(() { _items = items; _quotes = quotes; _partsError = partsError; });
   }
 
   Future<void> _createQuote() async {
@@ -87,6 +94,8 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
     final lines = _items == null ? const <Map<String, dynamic>>[] : WfCrm.items(_items!);
     final quotes = _quotes == null ? const <Map<String, dynamic>>[] : WfCrm.items(_quotes!);
     return [
+      if (_partsError != null)
+        Text('Products / quotations could not be loaded: ${errorText(_partsError!)}', style: AppUi.caption.copyWith(color: AppColors.warning)),
       if (_parts.products && _items != null)
         SectionCard(title: 'Products', children: [
           if (lines.isEmpty) Text('No products on this deal yet (they are added in the portal).', style: AppUi.caption),

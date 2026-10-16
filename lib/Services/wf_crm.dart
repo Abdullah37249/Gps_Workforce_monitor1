@@ -36,6 +36,7 @@
 // refused and dropped). Reminders: a local notification at the planned time minus the
 // reminder minutes for my planned activities (the server also sends due / overdue notices to the inbox).
 // ═════════════════════════════════════════════════════════════════════════════
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -87,7 +88,8 @@ class WfCrm {
       await prefs.setString('wf_crm_home', jsonEncode(j));
       await WfIdentity.apply(j['identity']);
       return j;
-    } on SocketException {
+    } catch (e) {
+      if (!isOffline(e)) rethrow;
       final raw = prefs.getString('wf_crm_home');
       if (raw != null) return Map<String, dynamic>.from(jsonDecode(raw) as Map)..['offline'] = true;
       rethrow;
@@ -114,7 +116,8 @@ class WfCrm {
       final j = _json(await WfApi.get(path));
       if (key != null) await prefs.setString(key, jsonEncode(j));
       return j;
-    } on SocketException {
+    } catch (e) {
+      if (!isOffline(e)) rethrow;
       final raw = key == null ? null : prefs.getString(key);
       if (raw != null) return Map<String, dynamic>.from(jsonDecode(raw) as Map)..['offline'] = true;
       rethrow;
@@ -237,6 +240,12 @@ class WfCrm {
 
   /// 403 FEATURE_NOT_ENTITLED / MODULE_DISABLED: that part is not in the company's package — hide it.
   static bool notEntitled(Object e) => e is WfApiError && e.status == 403;
+
+  /// Audit (crm): the kept copy is used for any network failure — no connection, a timeout or a dropped socket.
+  static bool isOffline(Object e) => e is SocketException || e is TimeoutException || e is http.ClientException;
+
+  /// Audit (crm): what the user sees when the phone cannot give a location — never the raw exception.
+  static const String locationError = 'Location not available — turn on GPS and try again';
 
   static String quoteStatusLabel(String? s) => switch (s) {
         'draft' => 'Draft', 'sent' => 'Sent', 'accepted' => 'Accepted', 'rejected' => 'Rejected', 'expired' => 'Expired', 'cancelled' => 'Cancelled', _ => s ?? '',

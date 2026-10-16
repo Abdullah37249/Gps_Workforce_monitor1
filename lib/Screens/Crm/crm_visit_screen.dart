@@ -77,7 +77,7 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
       final f = await FoFix.take();
       if (mounted) setState(() => _fix = f);
     } catch (e) {
-      if (mounted) setState(() => _fixError = '$e');
+      if (mounted) setState(() => _fixError = WfCrm.locationError);
     } finally {
       if (mounted) setState(() => _locating = false);
     }
@@ -156,7 +156,7 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
     await _locate();
     if (!mounted) return;
     if (_fix == null) {
-      showError(context, WfApiError(400, 'VALIDATION', 'Could not get your current location${_fixError == null ? '' : ' ($_fixError)'}. Tap Check out to try again.'));
+      showError(context, WfApiError(400, 'VALIDATION', '${WfCrm.locationError}. Tap Check out to try again.'));
       return;
     }
     final o = _open!;

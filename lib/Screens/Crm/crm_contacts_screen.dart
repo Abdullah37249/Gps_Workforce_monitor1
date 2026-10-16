@@ -307,7 +307,7 @@ class _CrmContactFormScreenState extends State<CrmContactFormScreen> {
               onChanged: (v) async {
                 setState(() => _here = v);
                 if (v) {
-                  try { final f = await FoFix.take(); if (mounted) setState(() => _fix = f); } catch (e) { if (mounted) setState(() => _errors['map'] = '$e'); }
+                  try { final f = await FoFix.take(); if (mounted) setState(() => _fix = f); } catch (e) { if (mounted) setState(() => _errors['map'] = WfCrm.locationError); }
                 }
               }),
           if (_here) Text(_fix != null ? 'Location captured (accuracy ${_fix!.accuracy.round()} m)' : _errors['map'] ?? 'Getting your location…',
