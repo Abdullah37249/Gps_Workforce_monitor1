@@ -173,8 +173,10 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
           Text([
             if ('${r['code'] ?? ''}'.isNotEmpty) r['code'],
             if ('${r['department'] ?? ''}'.isNotEmpty) r['department'],
+            if ('${r['designation'] ?? ''}'.isNotEmpty) r['designation'],   // round 4
             if ('${r['site_name'] ?? ''}'.isNotEmpty) r['site_name'],
             if (shift != null) '${shift['start'] ?? ''}–${shift['end'] ?? ''}',
+            if (shift == null && '${r['shift_name'] ?? ''}'.isNotEmpty) r['shift_name'],
           ].join(' · '), style: AppUi.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
           if ('${r['wage_basis'] ?? ''}'.isNotEmpty || r['leave'] is Map)
             Text([

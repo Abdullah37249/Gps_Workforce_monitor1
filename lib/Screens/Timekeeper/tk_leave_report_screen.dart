@@ -39,7 +39,8 @@ class _TkLeaveReportScreenState extends State<TkLeaveReportScreen> {
       if (mounted) setState(() => _wagerIds = {for (final r in WfTimekeeper.items(c)) if (WfTimekeeper.isWager(r)) '${r['id']}'});
     }).catchError((_) {});
     try {
-      final j = await WfTimekeeper.crewRequests('leave');
+      // round 4: the server narrows by the range; the phone's filter stays for older servers
+      final j = await WfTimekeeper.crewRequests('leave', from: _from, to: _to);
       if (mounted) setState(() { _items = [for (final i in (j['items'] as List? ?? const [])) if (i is Map) Map<String, dynamic>.from(i)]; _error = null; });
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -50,7 +51,9 @@ class _TkLeaveReportScreenState extends State<TkLeaveReportScreen> {
     final now = DateTime.now();
     final r = await showDateRangePicker(context: context, firstDate: DateTime(now.year - 2), lastDate: DateTime(now.year + 1, 12, 31),
         initialDateRange: DateTimeRange(start: _from, end: _to));
-    if (r != null && mounted) setState(() { _from = r.start; _to = r.end; });
+    if (r == null || !mounted) return;
+    setState(() { _from = r.start; _to = r.end; _items = null; _error = null; });
+    _load();
   }
 
   @override

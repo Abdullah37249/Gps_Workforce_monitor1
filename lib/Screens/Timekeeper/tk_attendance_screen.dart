@@ -18,6 +18,7 @@ import '../../Services/wf_auth.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_timekeeper.dart';
 import '../../ui/app_date_fmt.dart';
+import '../../ui/app_toast.dart';
 import '../../ui/app_ui.dart';
 import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
@@ -145,9 +146,10 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
       if (_sites.length > 1 && site == null) return;
       final (fix, go) = await _fix();
       if (!go) return;
+      if (!await _fenceOk([row], fix)) return;
       final person = TkPerson.of(row);
       FoPhoto? photo;
-      if (_rules.photoFor(kind)) {
+      if (WfTimekeeper.photoNeeded(_rules, row, kind)) {   // round 4: the person's own rule first
         photo = await _photo(fix);
         if (photo == null) return;   // the rule needs a photo: nothing is sent without one
       }
@@ -158,6 +160,9 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
       _showMarked([m], res);
       if (r.queued) {
         showDone(context, 'Saved on the phone, sends when online');
+      } else if (r.ok && r.notCounted) {
+        // round 4: kept by the server but not counted — a warning, not a success
+        AppToast.show('${person.name}: ${WfTimekeeper.notCountedWords(r.refusedCode)}', tone: ToastTone.warning);
       } else if (r.ok) {
         showDone(context, '${person.name} clocked ${kind == 'in' ? 'in' : 'out'}${r.flags.isEmpty ? '' : ' · ${r.flags.map(WfTimekeeper.flagWords).join(', ')}'}');
       } else {
@@ -192,9 +197,12 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
       if (_sites.length > 1 && site == null) return;
       final (fix, go) = await _fix();
       if (!go) return;
+      if (!await _fenceOk(rows, fix)) return;
       FoPhoto? group;
       final marks = <TkMark>[];
-      if (rules.photoAtIn && rules.groupPhoto) {
+      // round 4: photo_required_in on a person overrides the rules for that person
+      final needs = [for (final r in rows) WfTimekeeper.photoNeeded(rules, r, 'in')];
+      if (rules.groupPhoto && needs.any((n) => n)) {
         group = await _photo(fix);
         if (group == null) return;
         for (final r in rows) {
@@ -204,7 +212,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
         for (var i = 0; i < rows.length; i++) {
           final p = TkPerson.of(rows[i]);
           FoPhoto? ph;
-          if (rules.photoAtIn) {
+          if (needs[i]) {
             if (!mounted) return;
             final next = await showDialog<String>(context: context, barrierDismissible: false, builder: (ctx) => AlertDialog(
               title: Text('Photo ${i + 1} of ${rows.length}'),
@@ -236,6 +244,23 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
     }
   }
 
+  /// Round 4: a person with site_check whose fence the phone knows, and I am outside it — ask
+  /// first (the server still decides). true = go on.
+  Future<bool> _fenceOk(List<Map<String, dynamic>> rows, FoFix? fix) async {
+    final out = [for (final r in rows) if (WfTimekeeper.outsideFence(r, fix?.lat, fix?.lng) == true) r];
+    if (out.isEmpty || !mounted) return true;
+    final go = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Outside the site?'),
+      content: Text('You seem to be outside the site of ${out.length == 1 ? '${out.first['full_name'] ?? ''}' : '${out.length} people'}. '
+          'The mark may not be counted. Send anyway?'),
+      actions: [
+        AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
+        AppButton(label: 'Send anyway', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),
+      ],
+    ));
+    return go == true;
+  }
+
   /// T6: the rows show the new state at once; the list is read again right after.
   void _showMarked(List<TkMark> marks, List<TkResult> res) {
     final c = _crew;
@@ -245,7 +270,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
 
   Future<void> _showResults(List<TkMark> marks, List<TkResult> res) async {
     final byRef = {for (final r in res) r.clientRef: r};
-    final done = res.where((r) => r.ok).length;
+    final done = res.where((r) => r.ok && !r.notCounted).length;
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -263,6 +288,19 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
   }
 
   Widget _resultRow(TkMark m, TkResult? r) {
+    if (r != null && r.ok && r.notCounted) {   // round 4: saved, not counted — a warning
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(children: [
+          Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 20),
+          const SizedBox(width: 10),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(m.person.name, style: AppUi.body.copyWith(fontWeight: FontWeight.w700)),
+            Text(WfTimekeeper.notCountedWords(r.refusedCode), style: AppUi.caption.copyWith(color: AppColors.warning)),
+          ])),
+        ]),
+      );
+    }
     final ok = r?.ok == true;
     final text = r == null ? 'No answer' : r.queued ? 'Waiting to send' : ok
         ? (r.flags.isEmpty ? 'Marked ${m.kind}' : 'Marked ${m.kind} · ${r.flags.map(WfTimekeeper.flagWords).join(', ')}')
@@ -347,6 +385,8 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
             Text('${r['full_name'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
             if ('${r['code'] ?? ''}'.isNotEmpty) Text('ID: ${r['code']}', style: AppUi.caption),
             if ('${r['father_name'] ?? ''}'.trim().isNotEmpty) Text('Father: ${r['father_name']}', style: AppUi.caption),
+            if ('${r['designation'] ?? ''}'.trim().isNotEmpty || '${r['shift_name'] ?? ''}'.trim().isNotEmpty)
+              Text([r['designation'], r['shift_name']].where((e) => e != null && '$e'.trim().isNotEmpty).join(' · '), style: AppUi.caption),
             Text(line, style: AppUi.caption),
           ])),
           const SizedBox(width: 8),

@@ -538,6 +538,7 @@ Widget tkRequestCard(Map r, String kind) {
         if (kind == 'leave' && (part == 'first' || part == 'second')) '$part half',
         if (kind == 'leave' && days != null) '$days ${days == 1 ? 'day' : 'days'}',
         if (kind == 'termination' && r['last_working_day'] != null) 'last day ${niceDate(r['last_working_day'])}',
+        if (kind == 'termination') WfTimekeeper.reasonLabel(r['reason_code']),   // round 4
       ].where((e) => e != null && '$e'.trim().isNotEmpty).join(' · '), style: AppUi.caption),
       if ('${r['reason'] ?? ''}'.isNotEmpty) Text('Reason: ${r['reason']}', style: AppUi.caption),
       Text('Sent ${niceDate(r['recorded_at'] ?? r['created_at'], withTime: true)}', style: AppUi.caption),

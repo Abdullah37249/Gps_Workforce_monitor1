@@ -190,12 +190,11 @@ void main() {
       expect(WfTimekeeper.timerText('2026-10-16T13:00:00Z', now), '00:00:00');
       expect(WfTimekeeper.timerText(null, now), '');
     });
-    test('reason code and text', () {
+    test('reason code', () {
       expect(WfTimekeeper.reasonCode('Poor Performance'), 'POOR_PERFORMANCE');
       expect(WfTimekeeper.reasonCode('Absconding'), 'ABSCONDING');
       expect(WfTimekeeper.reasonCode('??'), 'OTHER');
       expect(WfTimekeeper.termReasons.length, 8);
-      expect(WfTimekeeper.reasonText('Misconduct', ' fought on site '), 'Misconduct: fought on site');
     });
     test('leave report: range overlap and tabs', () {
       final items = <Map<String, dynamic>>[
@@ -208,6 +207,73 @@ void main() {
       expect(WfTimekeeper.leaveReport(items, f, t).length, 3);
       expect(WfTimekeeper.leaveReport(items, f, t, tab: 'wager', wagerIds: {'1'}).map((i) => i['person_id']), [1, 3]);
       expect(WfTimekeeper.leaveReport(items, f, t, tab: 'employee', wagerIds: {'1'}).map((i) => i['person_id']), [2]);
+    });
+  });
+
+  group('round 4', () {
+    test('Health Issues → HEALTH; labels back from reason_code', () {
+      expect(WfTimekeeper.reasonCode('Health Issues'), 'HEALTH');
+      expect(WfTimekeeper.reasonLabel('HEALTH'), 'Health Issues');
+      expect(WfTimekeeper.reasonLabel(null), isNull);
+      expect(WfTimekeeper.reasonLabel('NOPE'), isNull);
+    });
+    test('reason = remarks only, the label when empty', () {
+      expect(WfTimekeeper.reasonText('Misconduct', ' fought on site '), 'fought on site');
+      expect(WfTimekeeper.reasonText('Misconduct', '  '), 'Misconduct');
+    });
+    test('remarks required only for OTHER (min 3)', () {
+      expect(WfTimekeeper.remarksError('OTHER', 'ab'), isNotNull);
+      expect(WfTimekeeper.remarksError('OTHER', 'abc'), isNull);
+      expect(WfTimekeeper.remarksError('MISCONDUCT', ''), isNull);
+    });
+    test('not_counted results are kept as warnings', () {
+      final m = WfTimekeeper.mapResults({'results': [
+        {'clientRef': 'a', 'ok': true, 'status': 'not_counted', 'refused_code': 'OUTSIDE_SITE'},
+        {'clientRef': 'b', 'ok': true},
+      ]});
+      expect(m['a']!.ok && m['a']!.notCounted, isTrue);
+      expect(m['a']!.refusedCode, 'OUTSIDE_SITE');
+      expect(m['b']!.notCounted, isFalse);
+      expect(WfTimekeeper.notCountedWords('OUTSIDE_SITE'), 'Saved but not counted: You are outside the site');
+      expect(WfTimekeeper.notCountedWords('PHOTO_REQUIRED'), 'Saved but not counted: A photo is required');
+      expect(WfTimekeeper.errorWords('OUTSIDE_SITE', 'x'), 'You are outside the site');
+    });
+    test('per-person photo rule overrides TkRules', () {
+      const rules = TkRules(photoAtIn: true, photoAtOut: false);
+      expect(WfTimekeeper.photoNeeded(rules, {}, 'in'), isTrue);
+      expect(WfTimekeeper.photoNeeded(rules, {'photo_required_in': false}, 'in'), isFalse);
+      expect(WfTimekeeper.photoNeeded(rules, {'photo_required_out': true}, 'out'), isTrue);
+    });
+    test('site fence: warn only when known and outside', () {
+      final row = {'site_check': true, 'site_fence': {'lat': 31.5, 'lng': 74.3, 'radiusM': 200}};
+      expect(WfTimekeeper.outsideFence(row, 31.5, 74.3), isFalse);
+      expect(WfTimekeeper.outsideFence(row, 31.52, 74.3), isTrue);   // about 2.2 km
+      expect(WfTimekeeper.outsideFence({...row, 'site_check': false}, 31.52, 74.3), isNull);
+      expect(WfTimekeeper.outsideFence({'site_check': true}, 31.52, 74.3), isNull);
+      expect(WfTimekeeper.outsideFence(row, null, null), isNull);
+    });
+    test('profile on top of the crew row', () {
+      final r = WfTimekeeper.profileRow({'id': '1', 'full_name': 'A', 'state': 'not_marked', 'code': 'W1'}, {
+        'father_name': 'B', 'phone': '0300', 'designation': 'Mason', 'code': '',
+        'shift': {'name': 'Day', 'summary': '08:00–17:00'},
+        'today': {'state': 'leave', 'in_at': null, 'out_at': null},
+      });
+      expect(r['father_name'], 'B');
+      expect(r['code'], 'W1');   // blank in the profile: the crew row's kept
+      expect(r['shift_name'], 'Day');
+      expect(r['shift_summary'], '08:00–17:00');
+      expect(r['state'], 'on_leave');
+      expect(WfTimekeeper.profileRow({'id': '1'}, null), {'id': '1'});
+    });
+    test('recent days newest first', () {
+      final d = WfTimekeeper.recentDays({'recent': [{'date': '2026-10-01', 'minutes': 60}, {'date': '2026-10-03', 'status': 'absent'}]});
+      expect(d.map((e) => e['date']), ['2026-10-03', '2026-10-01']);
+      expect(d.last['totalMinutes'], 60);
+    });
+    test('search also by phone and designation', () {
+      final rows = <Map<String, dynamic>>[{'full_name': 'A', 'phone': '0300-111', 'designation': 'Mason'}];
+      expect(WfTimekeeper.search(rows, '0300').length, 1);
+      expect(WfTimekeeper.search(rows, 'mason').length, 1);
     });
   });
 }

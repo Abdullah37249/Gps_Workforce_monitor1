@@ -2,8 +2,8 @@
 // tk_profile_screen.dart — a crew member's profile (Timekeeper UI round 3, 16 Oct)
 //   Photo or initials, name, ID, type, father name, contact (tap to call), department,
 //   designation, shift, the day's state with in / out, and the last 14 days of attendance
-//   (GET /timekeeper/attendance, filtered to this person). Fields the server does not send yet
-//   (father_name, phone, designation, shift) are left out, never shown blank.
+//   (round 4: GET /timekeeper/people/:id first; else GET /timekeeper/attendance, filtered).
+//   Fields the server does not send are left out, never shown blank.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -28,6 +28,7 @@ class TkProfileScreen extends StatefulWidget {
 class _TkProfileScreenState extends State<TkProfileScreen> {
   List<Map<String, dynamic>>? _days;
   Object? _error;
+  Map<String, dynamic>? _person;   // round 4: GET /timekeeper/people/:id (null: older server)
 
   @override
   void initState() {
@@ -37,6 +38,14 @@ class _TkProfileScreenState extends State<TkProfileScreen> {
 
   Future<void> _load() async {
     final now = DateTime.now();
+    // round 4: the person's own profile first; the crew row and the report are the fallback
+    try {
+      final p = await WfTimekeeper.person('${widget.row['id']}');
+      if (p != null) {
+        if (mounted) setState(() { _person = p; _days = WfTimekeeper.recentDays(p); _error = null; });
+        if (p['recent'] is List) return;
+      }
+    } catch (_) {}
     try {
       final j = await WfTimekeeper.attendance(DateTime(now.year, now.month, now.day - 13), now);
       final me = WfTimekeeper.reportPeople(j).where((p) => '${p['id']}' == '${widget.row['id']}').firstOrNull;
@@ -52,10 +61,13 @@ class _TkProfileScreenState extends State<TkProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final r = widget.row;
+    final r = WfTimekeeper.profileRow(widget.row, _person, today: widget.isToday);
     final shift = r['shift'] is Map ? r['shift'] as Map : null;
-    final shiftText = shift == null ? _s(r['shift'])
-        : [_s(shift['name']), if (_s(shift['start']).isNotEmpty) '${_s(shift['start'])}–${_s(shift['end'])}'].where((e) => e.isNotEmpty).join(' · ');
+    final shiftText = [
+      _s(r['shift_name']).isNotEmpty ? _s(r['shift_name']) : shift == null ? _s(r['shift']) : _s(shift['name']),
+      if (shift != null && _s(shift['start']).isNotEmpty) '${_s(shift['start'])}–${_s(shift['end'])}',
+      _s(r['shift_summary']),
+    ].where((e) => e.isNotEmpty).join(' · ');
     final phone = _s(r['phone']);
     final state = WfTimekeeper.shownState(r, isToday: widget.isToday);
     final open = WfTimekeeper.openRequestFor(widget.sent, '${r['id']}', DateTime.now());

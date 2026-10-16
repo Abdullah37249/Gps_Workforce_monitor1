@@ -19,6 +19,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:intl/intl.dart';
@@ -83,7 +84,11 @@ class TkResult {
   final bool ok, duplicate, queued;
   final List<String> flags;
   final String? code, message;
-  const TkResult(this.clientRef, {this.ok = false, this.duplicate = false, this.queued = false, this.flags = const [], this.code, this.message});
+  /// Round 4: saved (ok) but `status: 'not_counted'`, with why in `refused_code` — a warning.
+  final bool notCounted;
+  final String? refusedCode;
+  const TkResult(this.clientRef, {this.ok = false, this.duplicate = false, this.queued = false, this.flags = const [], this.code, this.message,
+      this.notCounted = false, this.refusedCode});
 }
 
 class WfTimekeeper {
@@ -452,7 +457,8 @@ class WfTimekeeper {
       out['${r['clientRef']}'] = TkResult('${r['clientRef']}',
           ok: r['ok'] == true, duplicate: r['duplicate'] == true,
           flags: [for (final f in (r['flags'] as List? ?? const [])) '$f'],
-          code: e?['code']?.toString(), message: e?['message']?.toString());
+          code: e?['code']?.toString(), message: e?['message']?.toString(),
+          notCounted: r['status'] == 'not_counted', refusedCode: r['refused_code']?.toString());
     }
     return out;
   }
@@ -469,8 +475,13 @@ class WfTimekeeper {
         // Contract (15 Oct): about the crew member, never about you — the app keeps running
         'PERSON_INACTIVE' || 'EMPLOYEE_INACTIVE' => message ?? 'This person is not active',
         'PENDING_WAGER' => message ?? 'This person is still waiting for approval',
+        'OUTSIDE_SITE' => 'You are outside the site',   // round 4
+
         _ => message ?? 'Not accepted',
       };
+
+  /// Round 4: a mark kept but not counted (`status: 'not_counted'`, `refused_code`).
+  static String notCountedWords(String? refusedCode) => 'Saved but not counted: ${errorWords(refusedCode, refusedCode == null ? null : refusedCode.toLowerCase().replaceAll('_', ' '))}';
 
   /// Plain words for the stored flags.
   static String flagWords(String f) => switch (f) {
@@ -578,8 +589,10 @@ class WfTimekeeper {
   /// pending|approved|rejected|cancelled, decided_at, decided_by_label, decision_note, cancelled_at,
   /// cancel_reason, created_at. Termination items: the person fields, last_working_day, reason,
   /// status pending|confirmed|rejected, the decision fields, recorded_at, created_at.
-  static Future<Map<String, dynamic>> crewRequests(String kind, {String? status}) async => _read(() async =>
-      WfFieldOps.decode(await WfApi.get('/timekeeper/requests?kind=$kind${status == null ? '' : '&status=$status'}'), module: 'Timekeeper'));
+  /// Round 4: [from] / [to] narrow the list on the server (older servers ignore them).
+  static Future<Map<String, dynamic>> crewRequests(String kind, {String? status, DateTime? from, DateTime? to}) async => _read(() async =>
+      WfFieldOps.decode(await WfApi.get('/timekeeper/requests?kind=$kind${status == null ? '' : '&status=$status'}'
+          '${from == null ? '' : '&from=${day(from)}'}${to == null ? '' : '&to=${day(to)}'}'), module: 'Timekeeper'));
 
   /// Pure (v10.11 (run 1 T5)): the status chips of [kind] — (status, label).
   static List<(String, String)> requestStatuses(String kind) => kind == 'termination'
@@ -933,7 +946,8 @@ class WfTimekeeper {
   static List<Map<String, dynamic>> search(List<Map<String, dynamic>> rows, String q) {
     final s = q.trim().toLowerCase();
     if (s.isEmpty) return rows;
-    return rows.where((r) => '${r['full_name'] ?? ''} ${r['code'] ?? ''} ${r['father_name'] ?? ''}'.toLowerCase().contains(s)).toList();
+    return rows.where((r) => '${r['full_name'] ?? ''} ${r['code'] ?? ''} ${r['father_name'] ?? ''} ${r['phone'] ?? ''} ${r['designation'] ?? ''}'
+        .toLowerCase().contains(s)).toList();
   }
 
   /// Pure: the live badge since [inAt] — "HH:MM:SS" ('' when not parseable; never negative).
@@ -946,14 +960,14 @@ class WfTimekeeper {
     return '${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
   }
 
-  /// The termination reasons (label, reasonCode).
+  /// The termination reasons (label, reasonCode) — round 4: the server's codes (HEALTH).
   static const List<(String, String)> termReasons = [
     ('Misconduct', 'MISCONDUCT'),
     ('Poor Performance', 'POOR_PERFORMANCE'),
     ('Contract Ended', 'CONTRACT_ENDED'),
     ('Redundancy', 'REDUNDANCY'),
     ('Resignation', 'RESIGNATION'),
-    ('Health Issues', 'HEALTH_ISSUES'),
+    ('Health Issues', 'HEALTH'),
     ('Absconding', 'ABSCONDING'),
     ('Other', 'OTHER'),
   ];
@@ -962,8 +976,95 @@ class WfTimekeeper {
   static String reasonCode(String label) =>
       termReasons.firstWhere((r) => r.$1 == label, orElse: () => ('Other', 'OTHER')).$2;
 
-  /// Pure: the reason text sent as before — "<Reason>: <remarks>".
-  static String reasonText(String label, String remarks) => '$label: ${remarks.trim()}';
+  /// Pure: the label of a server `reason_code` (null when none / unknown).
+  static String? reasonLabel(dynamic code) {
+    final c = '${code ?? ''}';
+    return termReasons.where((r) => r.$2 == c).firstOrNull?.$1;
+  }
+
+  /// Pure (round 4): the `reason` text sent — the remarks only; the label when they are empty
+  /// (older servers still get text).
+  static String reasonText(String label, String remarks) => remarks.trim().isEmpty ? label : remarks.trim();
+
+  /// Pure (round 4): remarks are required only for Other (at least 3 characters).
+  static String? remarksError(String code, String remarks) =>
+      code == 'OTHER' && remarks.trim().length < 3 ? 'Write the remarks (at least 3 characters).' : null;
+
+  // ── round 4: per-person photo rules, site fence, the person's profile ──
+
+  /// Pure: does [row]'s mark of [kind] need a photo? `photo_required_in` / `photo_required_out` on
+  /// the crew row override [rules] for that person.
+  static bool photoNeeded(TkRules rules, Map row, String kind) {
+    final v = row[kind == 'in' ? 'photo_required_in' : 'photo_required_out'];
+    return v is bool ? v : rules.photoFor(kind);
+  }
+
+  /// Pure: is ([lat], [lng]) outside [row]'s `site_fence` {lat, lng, radiusM | radius_m | radius}?
+  /// null when the row has no site_check, no fence the phone can read, or no position. A warning
+  /// only — the server decides.
+  static bool? outsideFence(Map row, double? lat, double? lng) {
+    if (row['site_check'] != true || lat == null || lng == null) return null;
+    final f = row['site_fence'];
+    if (f is! Map) return null;
+    final flat = (f['lat'] as num?)?.toDouble(), flng = (f['lng'] as num?)?.toDouble();
+    final r = (f['radiusM'] ?? f['radius_m'] ?? f['radius']) as num?;
+    if (flat == null || flng == null || r == null) return null;
+    return metres(lat, lng, flat, flng) > r.toDouble();
+  }
+
+  /// Pure: distance in metres (haversine).
+  static double metres(double lat1, double lng1, double lat2, double lng2) {
+    const earth = 6371000.0;
+    double rad(double d) => d * math.pi / 180;
+    final dLat = rad(lat2 - lat1), dLng = rad(lng2 - lng1);
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(rad(lat1)) * math.cos(rad(lat2)) * math.sin(dLng / 2) * math.sin(dLng / 2);
+    return 2 * earth * math.asin(math.sqrt(a));
+  }
+
+  /// Pure: [row] (the crew row) with the profile [p] from GET /timekeeper/people/:id on top —
+  /// identity fields, shift {name, summary} as `shift_name` / `shift_summary`, and (when [today])
+  /// today's state / in / out ('leave' is the crew list's 'on_leave'). Absent fields are kept.
+  static Map<String, dynamic> profileRow(Map<String, dynamic> row, Map<String, dynamic>? p, {bool today = true}) {
+    if (p == null) return row;
+    final out = {...row};
+    for (final k in ['code', 'full_name', 'father_name', 'phone', 'person_type', 'department', 'designation', 'photo_url']) {
+      if (p[k] != null && '${p[k]}'.trim().isNotEmpty) out[k] = p[k];
+    }
+    final sh = p['shift'];
+    if (sh is Map) {
+      if (sh['name'] != null) out['shift_name'] = sh['name'];
+      if (sh['summary'] != null) out['shift_summary'] = sh['summary'];
+    }
+    final t = p['today'];
+    if (today && t is Map) {
+      final st = '${t['state'] ?? ''}';
+      if (st.isNotEmpty) out['state'] = st == 'leave' ? 'on_leave' : st;
+      out['in_at'] = t['in_at'];
+      out['out_at'] = t['out_at'];
+    }
+    return out;
+  }
+
+  /// Pure: the profile's `recent` [{date, status, minutes}] as report days, newest first.
+  static List<Map<String, dynamic>> recentDays(Map<String, dynamic>? p) {
+    final l = [for (final e in _maps(p?['recent'])) {'date': e['date'], 'status': e['status'], 'totalMinutes': e['minutes'] ?? 0}];
+    l.sort((a, b) => '${b['date']}'.compareTo('${a['date']}'));
+    return l;
+  }
+
+  /// GET /timekeeper/people/:id → {id, code, full_name, father_name, phone, person_type, department,
+  /// designation, shift{name, summary}|null, photo_url, today{state, in_at, out_at}, recent[{date,
+  /// status, minutes}]}. null on 404 / an older server (the caller falls back to the crew row).
+  static Future<Map<String, dynamic>?> person(String id) async {
+    try {
+      return await _read(() async =>
+          WfFieldOps.decode(await WfApi.get('/timekeeper/people/${Uri.encodeComponent(id)}'), module: 'Timekeeper'));
+    } on WfApiError catch (e) {
+      if (e.status == 404 || e.status == 405 || e.status == 501) return null;
+      rethrow;
+    }
+  }
 
   /// Pure: leave requests that overlap [from]–[to] (by `from` / `to`, dates only), on a tab
   /// ('all' | 'wager' | 'employee'; [wagerIds] are the crew's wagers by person id).

@@ -178,7 +178,8 @@ class _TkLeaveScreenState extends State<TkLeaveScreen> {
 // wagers), reason required; the same POST /timekeeper/terminations, HR still confirms. The person
 // leaves Attendance at once; below, the terminations I raised with their status and reasons.
 // Round 3: tabs Wagers / Employees, a searchable picker, the person's card, a reason list (sent as
-// "<Reason>: <remarks>" plus reasonCode), remarks required.
+// "<Reason>: <remarks>" plus reasonCode), remarks required. Round 4: reasonCode plus the remarks
+// alone as reason (the label when empty); remarks required only for Other.
 class TkTerminateScreen extends StatefulWidget {
   const TkTerminateScreen({super.key});
   @override
@@ -239,8 +240,14 @@ class _TkTerminateScreenState extends State<TkTerminateScreen> {
     if (_sending) return;
     FocusManager.instance.primaryFocus?.unfocus();   // T7: the keyboard does not come back after the dialog
     final row = _person;
-    if (row == null || _reason == null || _remarks.text.trim().isEmpty) {
-      setState(() => _err = 'Choose the person and the reason, and write the remarks.');
+    if (row == null || _reason == null) {
+      setState(() => _err = 'Choose the person and the reason.');
+      return;
+    }
+    // round 4: remarks are required only for Other
+    final remarksErr = WfTimekeeper.remarksError(WfTimekeeper.reasonCode(_reason!), _remarks.text);
+    if (remarksErr != null) {
+      setState(() => _err = remarksErr);
       return;
     }
     final person = TkPerson.of(row);
@@ -262,7 +269,7 @@ class _TkTerminateScreenState extends State<TkTerminateScreen> {
         'personId': person.id,
         'lastWorkingDay': WfTimekeeper.day(_last),
         'reason': WfTimekeeper.reasonText(_reason!, _remarks.text),
-        'reasonCode': WfTimekeeper.reasonCode(_reason!),   // round 3: the server may ignore it for now
+        'reasonCode': WfTimekeeper.reasonCode(_reason!),
       }, person.name);
       if (!mounted) return;
       AppToast.show(r.queued ? 'Saved on the phone, sends when online' : 'Termination request ${r.answer?['code'] ?? ''} sent to HR', tone: ToastTone.success);
@@ -307,6 +314,7 @@ class _TkTerminateScreenState extends State<TkTerminateScreen> {
                   if (s(p['code']).isNotEmpty) Text('ID: ${s(p['code'])}', style: AppUi.caption),
                   if (s(p['phone']).isNotEmpty) Text('Contact: ${s(p['phone'])}', style: AppUi.caption),
                   if (s(p['father_name']).isNotEmpty) Text('Father: ${s(p['father_name'])}', style: AppUi.caption),
+                  if (s(p['designation']).isNotEmpty) Text(s(p['designation']), style: AppUi.caption),
                 ])),
               ])),
             DropdownButtonFormField<String>(
@@ -316,7 +324,7 @@ class _TkTerminateScreenState extends State<TkTerminateScreen> {
               items: [for (final (label, _) in WfTimekeeper.termReasons) DropdownMenuItem(value: label, child: Text(label))],
               onChanged: (v) => setState(() { _reason = v; _err = null; }),
             ),
-            TextField(controller: _remarks, maxLines: 4, minLines: 3, maxLength: 480, decoration: fieldDecoration('Remarks *'),
+            TextField(controller: _remarks, maxLines: 4, minLines: 3, maxLength: 500, decoration: fieldDecoration(_reason == 'Other' ? 'Remarks *' : 'Remarks (optional)'),
                 onChanged: (_) { if (_err != null) setState(() => _err = null); }),
             OutlinedButton.icon(
               icon: const Icon(Icons.event_rounded),
