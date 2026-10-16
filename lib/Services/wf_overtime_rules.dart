@@ -111,6 +111,31 @@ class WfOvertimeRules {
     return n is num && n > 0 ? n.toInt() : null;
   }
 
+  /// Pure: the Home card's "Overtime" tile for today, from the server's truth: /config shifts[]
+  /// today's entry ([today], yyyy-MM-dd) `overtimeAllowed` and `clockIn.afterShiftEnd`, with
+  /// `overtime.enabled` as the company switch and `overtimeNow.remainingTodayMinutes` (else
+  /// [keptRemaining], the server's latest value kept in prefs) for the minutes left.
+  /// "Allowed · N min left" | "Allowed" | "Not allowed" | null when unknown (the tile shows "—").
+  static String? overtimeTileText(Map<String, dynamic>? cfg, String today, {int? keptRemaining}) {
+    if (cfg == null) return null;
+    final ot = cfg['overtime'];
+    if (ot is Map && ot['enabled'] == false) return 'Not allowed';
+    Map? entry;
+    for (final s in (cfg['shifts'] as List? ?? const [])) {
+      if (s is Map && '${s['date'] ?? ''}' == today) { entry = s; break; }
+    }
+    if (entry == null) return null;
+    final ci = entry['clockIn'];
+    final rule = ci is Map ? '${ci['afterShiftEnd'] ?? ''}' : '';
+    final allowed = entry['overtimeAllowed'];
+    if (allowed == false || rule == 'refuse') return 'Not allowed';
+    if (allowed != true && rule != 'overtime') return null;
+    final now = cfg['overtimeNow'];
+    final n = (now is Map ? now['remainingTodayMinutes'] : null) ?? keptRemaining;
+    if (n is! num) return 'Allowed';
+    return 'Allowed · ${n.toInt().clamp(0, 1 << 30)} min left';
+  }
+
   /// Pure: the refusal in a 200 reply to a clock-in sent later (null = accepted).
   static String? refusedMessage(String body) {
     try {

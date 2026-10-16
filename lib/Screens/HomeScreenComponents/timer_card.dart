@@ -3703,7 +3703,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // values the shift-end logic uses); refreshed at most once a minute.
   String _cardShiftStart = '';
   String _cardShiftEnd = '';
-  String _cardOvertime = 'no';
+  String _cardOvertime = '';   // WfOvertimeRules.overtimeTileText, '' = unknown
   DateTime? _cardOtEnd;
   DateTime? _cardShiftLoadedAt;
 
@@ -3722,10 +3722,16 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     final last = _cardShiftLoadedAt;
     if (!force && last != null && DateTime.now().difference(last).inSeconds < 30) return;
     _cardShiftLoadedAt = DateTime.now();
-    SharedPreferences.getInstance().then((p) {
+    SharedPreferences.getInstance().then((p) async {
       final s = (p.getString('cached_entry_time') ?? '').trim();
       final e = (p.getString('cached_end_time') ?? '').trim();
-      final ot = (p.getString('cached_overtime') ?? 'no').toLowerCase().trim();
+      // 16 Oct: the Overtime tile from the server's truth for today (/config shifts[] today's
+      // overtimeAllowed / clockIn.afterShiftEnd, overtimeNow.remainingTodayMinutes), not the
+      // legacy cached_overtime flag; '' = unknown (the tile shows "—")
+      Map<String, dynamic>? cfg;
+      try { cfg = await WfConfig.cached(); } catch (_) {}
+      final ot = WfOvertimeRules.overtimeTileText(cfg, DateFormat('yyyy-MM-dd').format(DateTime.now()),
+              keptRemaining: p.getInt(WfOvertimeRules.kRemaining)) ?? '';
       // the overtime session's end = the stored deadline when its reason is the overtime end
       final otMs = p.getInt(WfShiftClock.kAt);
       final otEnd = (otMs != null && otMs > 0 && p.getString(WfShiftClock.kReason) == WfOvertimeRules.overtimeReason)
@@ -3799,7 +3805,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final bool showLastIn = !isClockedIn && todaySummary != null && _cardLastIn != null;
       // Third tile: overtime left (active overtime session), else time left in the
       // shift, else overtime worked past the shift end.
-      final bool otAllowed = ['yes', 'y', 'true', '1'].contains(_cardOvertime);
+      final bool otAllowed = _cardOvertime.startsWith('Allowed');
       String thirdLabel = 'Shift left';
       String thirdValue = '—';
       IconData thirdIcon = Icons.more_time_rounded;
@@ -3814,9 +3820,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         thirdValue = _cardDuration(shift.end!.difference(now));
       } else if (shift.end != null) {
         thirdLabel = 'Overtime';
-        thirdValue = !otAllowed
-            ? 'Not allowed'
-            : isClockedIn ? _cardDuration(now.difference(shift.end!)) : '—';
+        thirdValue = (isClockedIn && otAllowed)
+            ? _cardDuration(now.difference(shift.end!))
+            : _cardOvertime.isEmpty ? '—' : _cardOvertime;
       }
 
       return Container(
