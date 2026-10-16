@@ -436,7 +436,8 @@ class WfTimekeeper {
         'kind': m.kind,
         if (lat != null && lng != null) 'lat': lat,
         if (lat != null && lng != null) 'lng': lng,
-        if (accuracyM != null) 'accuracyM': accuracyM,
+        // 16 Oct (TECNO): the server stores whole metres — "16.65999984741211" was refused
+        if (accuracyM != null) 'accuracyM': accuracyM.round(),
         'mock': mock,
         if (siteId != null) 'siteId': siteId,
         if (evidence != null) 'evidence': evidence,   // v10.10 (week 2): trusted time of the tap
