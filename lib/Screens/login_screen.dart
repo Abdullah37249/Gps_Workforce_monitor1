@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'dart:typed_data';
+import '../Services/wf_company_logo.dart';
 import '../ui/app_ui.dart';
 import '../ui/online_gate.dart';
 import 'package:get/get.dart';
@@ -49,6 +51,7 @@ class _LoginScreenState extends State<LoginScreen>
   // ─────────────────────────────────────────────────────────────────────────
 
   String companyCode = '';
+  final Future<List<int>?> _logo = WfCompanyLogo.bytes();
 
   late AnimationController _animationController;
   late Animation<double>   _fadeAnimation;
@@ -419,6 +422,19 @@ class _LoginScreenState extends State<LoginScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 16 Oct: the company's own logo (GET /company/:code/logo), when it has one
+          FutureBuilder<List<int>?>(
+            future: _logo,
+            builder: (_, snap) => snap.data == null
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.only(bottom: 18),
+                    child: Center(
+                      child: Image.memory(Uint8List.fromList(snap.data!),
+                          height: 64, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                    ),
+                  ),
+          ),
 
           // Employee ID
           _buildLabel('EMPLOYEE CODE'),

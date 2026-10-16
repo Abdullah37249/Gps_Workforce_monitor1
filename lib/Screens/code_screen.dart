@@ -1,4 +1,5 @@
 import '../Services/wf_saved_login.dart';
+import '../Services/wf_company_logo.dart';
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -164,6 +165,7 @@ class _CodeScreenState extends State<CodeScreen>
       await WfSavedLogin.companyChosen(companyCode);   // v10.10: no sign-in carried over from another company
       await prefs.setString(prefCompanyCode, companyCode);
       await prefs.setString(prefCompanyName, companyName);
+      await WfCompanyLogo.noteCompany(company, companyCode);   // 16 Oct: logo on the sign-in screen
       await prefs.setString(prefWorkspaceName, workspaceName);
       await prefs.setString('company_api_url', companyApiUrl);
       // ✅ UPDATED: Using Remote Config for login API URL

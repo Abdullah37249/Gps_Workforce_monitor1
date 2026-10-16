@@ -2,6 +2,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 
 import '../Timekeeper/tk_hub_screen.dart';
+import '../my_month_screen.dart';
 import 'package:flutter/material.dart';
 import '../../ui/app_ui.dart';
 import 'package:get/get.dart';
@@ -163,6 +164,12 @@ class _AppDrawerState extends State<AppDrawer>
         icon:  Icons.access_time_rounded,
         label: 'Attendance',
         onTap: () => NavGuard.to(() => const AttendanceReportScreen()),
+      ),
+      // §18.12 / §18.15 (16 Oct): the server's month and the month's warnings
+      _NavItem(
+        icon:  Icons.calendar_month_rounded,
+        label: 'My month',
+        onTap: () => NavGuard.to(() => const MyMonthScreen()),
       ),
       // Audit (15 Oct): the employee's own day, next to Attendance
       _NavItem(

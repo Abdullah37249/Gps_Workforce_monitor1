@@ -1,0 +1,193 @@
+// MOBILE_API §18.12 GET /me/month + §18.15 GET /me/record: the server's own month for the
+// employee — every day with its status, times and worked minutes, the month totals, and the
+// month's warnings (late, missing punch, tracking gaps …). Read-only.
+import 'package:flutter/material.dart';
+
+import '../AppColors.dart';
+import '../Services/wf_my_views.dart';
+import '../ui/app_date_fmt.dart';
+import '../ui/app_ui.dart';
+
+class MyMonthScreen extends StatefulWidget {
+  const MyMonthScreen({super.key});
+
+  @override
+  State<MyMonthScreen> createState() => _MyMonthScreenState();
+}
+
+class _MyMonthScreenState extends State<MyMonthScreen> {
+  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  int _tab = 0;   // 0 days, 1 warnings
+  MonthView? _days, _record;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final k = WfMyViews.monthKey(_month);
+    final d = await WfMyViews.month(k);
+    final r = await WfMyViews.record(k);
+    if (!mounted) return;
+    setState(() { _days = d; _record = r; _loading = false; });
+  }
+
+  void _shift(int by) {
+    final next = DateTime(_month.year, _month.month + by);
+    final now = DateTime.now();
+    if (next.isAfter(DateTime(now.year, now.month + 1))) return;   // the server refuses later months
+    setState(() { _month = next; _days = null; _record = null; });
+    _load();
+  }
+
+  ChipTone _tone(String t) => switch (t) {
+        'success' => ChipTone.success,
+        'warning' => ChipTone.warning,
+        'danger' => ChipTone.danger,
+        'info' => ChipTone.info,
+        _ => ChipTone.neutral,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final view = _tab == 0 ? _days : _record;
+    return BannerScaffold(
+      banner: const AppBanner(
+        eyebrow: 'Attendance',
+        title: 'My month',
+        subtitle: 'As the server counts it',
+        leading: BannerBackButton(),
+      ),
+      onRefresh: _load,
+      children: [
+        Row(children: [
+          IconButton(onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left_rounded)),
+          Expanded(
+            child: Text(AppDateFmt.monthYear(WfMyViews.monthKey(_month)),
+                textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          ),
+          IconButton(onPressed: () => _shift(1), icon: const Icon(Icons.chevron_right_rounded)),
+        ]),
+        const SizedBox(height: 8),
+        SegmentedButton<int>(
+          segments: const [
+            ButtonSegment(value: 0, label: Text('Days')),
+            ButtonSegment(value: 1, label: Text('Warnings')),
+          ],
+          selected: {_tab},
+          onSelectionChanged: (s) => setState(() => _tab = s.first),
+        ),
+        const SizedBox(height: 12),
+        if (view?.fromCache == true && view?.data != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+                'Offline — saved copy from ${view!.fetchedAt == null ? 'earlier' : AppDateFmt.dateTime(view.fetchedAt!)}',
+                style: TextStyle(fontSize: 12, color: AppColors.warning)),
+          ),
+        if (_loading && view?.data == null)
+          const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+        else if (view?.data == null)
+          const AppCard(child: Text('Could not load this month. Check the internet connection and pull to refresh.'))
+        else if (_tab == 0)
+          ..._daysView(view!.data!)
+        else
+          ..._recordView(view!.data!),
+      ],
+    );
+  }
+
+  List<Widget> _daysView(Map<String, dynamic> d) {
+    final t = d['totals'] is Map ? d['totals'] as Map : const {};
+    final days = [for (final x in (d['days'] as List? ?? const [])) if (x is Map) x];
+    return [
+      AppCard(
+        child: Wrap(spacing: 8, runSpacing: 8, children: [
+          StatusChip(label: 'Present ${t['present'] ?? 0}', tone: ChipTone.success),
+          StatusChip(label: 'Late ${t['late'] ?? 0}', tone: ChipTone.warning),
+          StatusChip(label: 'Absent ${t['absent'] ?? 0}', tone: ChipTone.danger),
+          StatusChip(label: 'Leave ${t['leave'] ?? 0}', tone: ChipTone.info),
+          StatusChip(label: 'Half days ${t['halfDays'] ?? 0}', tone: ChipTone.warning),
+          StatusChip(label: 'Missing punch ${t['missingPunch'] ?? 0}', tone: ChipTone.danger),
+          StatusChip(label: 'Worked ${WfMyViews.hm(t['workedMinutes'])}', tone: ChipTone.neutral),
+          StatusChip(label: 'Overtime approved ${WfMyViews.hm(t['overtimeApprovedMinutes'])}', tone: ChipTone.neutral),
+        ]),
+      ),
+      for (final day in days.reversed) ...[const SizedBox(height: 10), _dayCard(day)],
+    ];
+  }
+
+  Widget _dayCard(Map day) {
+    final date = DateTime.tryParse('${day['date']}');
+    final status = '${day['status'] ?? ''}';
+    final lines = <String>[
+      if (day['firstIn'] != null || day['lastOut'] != null) 'In ${day['firstIn'] ?? '—'} · Out ${day['lastOut'] ?? '—'}',
+      if ((day['workedMinutes'] as num? ?? 0) > 0) 'Worked ${WfMyViews.hm(day['workedMinutes'])}',
+      if ((day['lateMinutes'] as num? ?? 0) > 0) 'Late ${WfMyViews.hm(day['lateMinutes'])}',
+      if ((day['earlyMinutes'] as num? ?? 0) > 0) 'Left early ${WfMyViews.hm(day['earlyMinutes'])}',
+      if ((day['overtimeMinutes'] as num? ?? 0) > 0)
+        'Overtime ${WfMyViews.hm(day['overtimeMinutes'])}${day['overtimeStatus'] != null ? ' (${day['overtimeStatus']})' : ''}',
+      if (day['leaveName'] != null) 'Leave: ${day['leaveName']}',
+      if (day['holidayName'] != null) 'Holiday: ${day['holidayName']}',
+      if ((day['sessionCount'] as num? ?? 0) > 1) '${day['sessionCount']} clock-ins',
+      if ((day['autoClockOuts'] as num? ?? 0) > 0) '${day['autoClockOuts']} automatic clock-out(s)',
+      if (day['corrected'] == true) 'Corrected by HR',
+    ];
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Text(date == null ? '${day['date']}' : AppDateFmt.shortDay(date),
+                style: const TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          StatusChip(label: '${day['label'] ?? status}', tone: _tone(WfMyViews.tone(status))),
+        ]),
+        for (final l in lines) ...[
+          const SizedBox(height: 4),
+          Text(l, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+        ],
+      ]),
+    );
+  }
+
+  List<Widget> _recordView(Map<String, dynamic> d) {
+    final t = d['totals'] is Map ? d['totals'] as Map : const {};
+    final items = [for (final x in (d['items'] as List? ?? const [])) if (x is Map) x];
+    if (items.isEmpty) {
+      return [const AppCard(child: Text('No warnings this month.'))];
+    }
+    return [
+      AppCard(
+        child: Wrap(spacing: 8, children: [
+          StatusChip(label: 'Serious ${t['red'] ?? 0}', tone: ChipTone.danger),
+          StatusChip(label: 'Warnings ${t['amber'] ?? 0}', tone: ChipTone.warning),
+        ]),
+      ),
+      for (final i in items) ...[
+        const SizedBox(height: 10),
+        AppCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text('${i['label'] ?? i['kind']}', style: const TextStyle(fontWeight: FontWeight.w800))),
+              StatusChip(
+                  label: i['reviewed'] == true ? 'Corrected' : ('${i['severity']}' == 'red' ? 'Serious' : 'Warning'),
+                  tone: i['reviewed'] == true
+                      ? ChipTone.success
+                      : ('${i['severity']}' == 'red' ? ChipTone.danger : ChipTone.warning)),
+            ]),
+            const SizedBox(height: 4),
+            Text([
+              if (DateTime.tryParse('${i['day']}') != null) AppDateFmt.shortDay(DateTime.parse('${i['day']}')),
+              if ((i['count'] as num? ?? 1) > 1) '${i['count']} times',
+              if ('${i['detail'] ?? ''}'.isNotEmpty) '${i['detail']}',
+            ].join(' · '), style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+          ]),
+        ),
+      ],
+    ];
+  }
+}
