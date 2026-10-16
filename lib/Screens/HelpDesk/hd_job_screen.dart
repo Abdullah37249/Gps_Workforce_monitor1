@@ -145,14 +145,14 @@ class _HdJobScreenState extends State<HdJobScreen> {
     try {
       fix = await FoFix.take();
     } catch (e) {
-      why = '$e';
+      why = WfHelpDesk.noFixReason(e);
     }
     if (!mounted) return;
     setState(() => _busy = false);
     if (fix == null) {
       // never blocked (§26.8): without a position the server flags no_location
       final go = await _confirm(title: 'No GPS position',
-          message: '$why\n\nCheck in without your location? The office will see "No location".', confirmLabel: 'Check in anyway');
+          message: '${why ?? WfHelpDesk.noFixReason(null)}\n\nCheck in without your location? The office will see "No location".', confirmLabel: 'Check in anyway');
       if (go != true) return;
     }
     await _step(() => WfHelpDesk.checkIn(widget.id, lat: fix?.lat, lng: fix?.lng, accuracyM: fix?.accuracy, mock: fix?.mock),

@@ -275,8 +275,6 @@ class WfTasks {
   /// {tasks[], projects[], comments[], files[], people[]} — at least 2 characters.
   static Future<Map<String, dynamic>> search(String q) => _get('/tasks/search/all${_q({'q': q})}');
 
-  /// [{event, enabled}]
-  static Future<List<Map<String, dynamic>>> notificationSettings() async => rows(await _get('/tasks/notifications/settings'));
   // Audit (15 Oct): the whole answer (keeps '_cached' / '_savedAt' for the offline note).
   static Future<Map<String, dynamic>> notificationSettingsPage() => _get('/tasks/notifications/settings');
   static Future<List<Map<String, dynamic>>> saveNotificationSettings(List<Map<String, dynamic>> prefs) async =>

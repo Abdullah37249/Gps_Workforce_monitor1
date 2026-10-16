@@ -287,11 +287,20 @@ class WfHelpDesk {
       final j = _json(await WfApi.get('$_base/assets${_q({'contactId': contactId, 'companyId': companyId, 'q': q})}'));
       if ((q ?? '').isEmpty) await prefs.setString(key, jsonEncode(j));
       return items(j);
-    } on SocketException {
+    } catch (e) {
+      // Audit (16 Oct): offline also means a timeout or a dropped connection, not only SocketException
+      if (e is! SocketException && e is! TimeoutException && e is! http.ClientException) rethrow;
       final raw = prefs.getString(key);
       if (raw == null) rethrow;
       return items(Map<String, dynamic>.from(jsonDecode(raw) as Map));
     }
+  }
+
+  /// Audit (16 Oct): plain words for a failed GPS fix — never the raw exception text.
+  static String noFixReason(Object? e) {
+    final t = '${e ?? ''}'.toLowerCase();
+    if (t.contains('permission') || t.contains('denied')) return 'Location permission is off — allow location for this app and try again.';
+    return 'Location not available — turn on GPS and try again.';
   }
 
   /// warranty_state → words and tone (good | warn | bad | none).
