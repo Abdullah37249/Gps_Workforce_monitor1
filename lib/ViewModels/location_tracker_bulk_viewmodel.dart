@@ -25,6 +25,7 @@ import '../Services/wf_server.dart';
 import '../Services/wf_consent.dart';
 import '../Services/wf_point_rules.dart';
 import '../Services/wf_refused.dart';
+import '../Services/wf_sync.dart';
 
 /// Standalone bulk location tracker — v10.2 (D-100, MOBILE_API.md §21).
 ///
@@ -502,9 +503,22 @@ class LocationBulkTracker {
         if (setAside > 0) continue;   // fetch the batch again without them
         final http.Response response = await WfApi.postLocations(rows).timeout(const Duration(seconds: 45));
         if (response.statusCode == 200) {
-          unawaited(WfDeviceEvents.notePoints(rows));   // v10.12 (P1 device events): GPS gap ledger (seq + time; last position for NO_SIGNAL)
-          await _dbHelper.deletePoints([for (final r in rows) r['id'] as int]);
-          totalSynced += rows.length;
+          // §30.1: only points the receipt calls stored / duplicate leave the queue; refused ones
+          // are listed as not accepted; points missing from the receipt are sent again
+          final rc = WfSync.pointsReceipt(rows, response.body);
+          unawaited(WfDeviceEvents.notePoints(rc.done));   // v10.12 (P1 device events): GPS gap ledger (seq + time; last position for NO_SIGNAL)
+          await _dbHelper.deletePoints([for (final r in rc.done) r['id'] as int]);
+          for (final x in rc.refused) {
+            await _dbHelper.quarantinePoint(x.row['id'] as int, x.code);
+            await WfRefused.add(stream: 'Location', what: 'point ${x.row['seq'] ?? x.row['id']}', status: 200,
+                code: x.code, message: 'not accepted by the server', at: WfPointRules.pointTime(x.row));
+          }
+          totalSynced += rc.done.length;
+          if (rc.keep.isNotEmpty) {
+            debugPrint('⚠️ [BULK] ${rc.keep.length} points not in the receipt — kept');
+            failed = true;
+            break;
+          }
           _failures = 0;
           try { WfNetwork.applyNext((jsonDecode(response.body) as Map)['next']); } catch (_) {}
           if (rows.length < WfNetwork.historyBatchMax) break;

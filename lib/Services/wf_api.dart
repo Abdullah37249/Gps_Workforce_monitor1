@@ -47,6 +47,7 @@ import 'wf_ui_stuck.dart';
 import 'wf_consent.dart';
 import 'wf_overtime_rules.dart';
 import 'wf_refused.dart';
+import 'wf_sync.dart';
 import 'wf_auth_state.dart';
 import 'wf_shift_clock.dart';
 import 'wf_visit_actions.dart';
@@ -200,6 +201,7 @@ class WfApi {
           await prefs.setString(kDeviceSignedOut, jsonEncode({'code': code, 'message': msg}));
         }
         if (code == 'SIGNED_IN_ELSEWHERE' || code == 'DEVICE_REVOKED') {
+          unawaited(WfSync.notePhone('signed_out_elsewhere'));   // §30.3
           String msg = code == 'SIGNED_IN_ELSEWHERE'
               ? 'You signed in on another phone, so this phone was signed out.'
               : 'This phone is no longer authorized for your account. Please contact your administrator.';
@@ -208,7 +210,10 @@ class WfApi {
         }
       }
       if (r.statusCode == 423) await prefs.setBool(kFrozen, true);
-      if (r.statusCode == 426) await prefs.setBool(kUpdateRequired, true);
+      if (r.statusCode == 426) {
+        await prefs.setBool(kUpdateRequired, true);
+        unawaited(WfSync.notePhone('update_required'));   // §30.3
+      }
       // D-86: no accepted consent on the server (e.g. a new notice version):
       // the notice is shown again at the next sign-in; queued data waits.
       if (r.statusCode == 409 && errorCode(r) == 'CONSENT_REQUIRED') {
@@ -555,11 +560,27 @@ class WfApi {
     if (list.isEmpty) return _ok({'results': []});
     // v10.12 (§9.7): every event is linked to the one before it on this install. Run 2 (F50): the
     // links are kept only when the server took the batch — a failed send gives its seq back.
-    if (WfPolicy.reliabilityV1) {
-      return WfEventChain.linkAndSend<http.Response>(
-          list, () => post('/events', {'events': list}), (r) => r.statusCode >= 200 && r.statusCode < 300);
-    }
-    return post('/events', {'events': list});
+    final r = WfPolicy.reliabilityV1
+        ? await WfEventChain.linkAndSend<http.Response>(
+            list, () => post('/events', {'events': list}), (r) => r.statusCode >= 200 && r.statusCode < 300)
+        : await post('/events', {'events': list});
+    if (r.statusCode == 200) await _noteEventReceipts(list, r.body);
+    return r;
+  }
+
+  /// §30.1: an event the server answered `refused` is listed as not accepted (it leaves the queue
+  /// with the batch; `stored` / `duplicate` need nothing more).
+  static Future<void> _noteEventReceipts(List<Map<String, dynamic>> sent, String body) async {
+    try {
+      final results = (jsonDecode(body) as Map)['results'];
+      if (results is! List) return;
+      for (var i = 0; i < results.length && i < sent.length; i++) {
+        if (WfSync.eventStatus(results[i]) != 'refused') continue;
+        final x = results[i] as Map;
+        await WfRefused.add(stream: 'Phone events', what: '${sent[i]['type']}', status: 200,
+            code: '${x['code'] ?? ''}', message: '${x['message'] ?? 'not accepted by the server'}');
+      }
+    } catch (_) {}
   }
 
   /// Drop-in for `http.post(url, headers:, body:)` at the old event call
@@ -1256,7 +1277,11 @@ class WfApi {
       try {
         final j = jsonDecode(r.body);
         // 16 Oct rules: a clock-in sent later can be stored but refused (overtime not allowed)
-        final refusedMsg = WfOvertimeRules.refusedMessage(r.body);
+        var refusedMsg = WfOvertimeRules.refusedMessage(r.body);
+        final rc = WfSync.clockReceipt(r.body);   // §30.1
+        if (refusedMsg == null && rc.status == 'refused') {
+          refusedMsg = rc.code == 'NO_SHIFT' ? WfOvertimeRules.noShiftText : 'The server did not accept this clock-in (${rc.code}).';
+        }
         if (refusedMsg != null) await WfOvertimeRules.noteRefused(id, refusedMsg);
         if (j is Map && j['overtime'] is Map) {
           await WfOvertimeRules.noteServer(j['overtime']);
@@ -1449,6 +1474,15 @@ class WfApi {
           bytes: base64Decode(b64), at: when);
     }
     r = await _confirmIfDuplicate(r, body['clientRef']?.toString());   // v9.5
+    if (r.statusCode == 200) {
+      // §30.1: stored but refused (e.g. the clock-out of a refused clock-in) → "Not accepted"
+      final rc = WfSync.clockReceipt(r.body);
+      final rm = WfOvertimeRules.refusedMessage(r.body);
+      if (rc.status == 'refused' || rm != null) {
+        await WfRefused.add(stream: 'Attendance', what: 'Clock-out', status: 200, code: rc.code,
+            message: rm ?? 'The server did not accept this clock-out (${rc.code}).', at: when);
+      }
+    }
     if (r.statusCode == 200 || errorCode(r) == 'NOT_CLOCKED_IN') {
       if (sessionId != null) await prefs.setString(kLastSessionId, sessionId);   // v10.5: for POST_SHIFT_SELFIE
       await prefs.remove('wf_session_in_$id');   // v10.5: no longer needed (was never removed)
@@ -1588,7 +1622,9 @@ class WfApi {
       // saved ETag is the same version (Work-Force: plain string equality, without the quotes)
       'configVersion': cfgVersion,
       // v9.4 (D-94): real counts of records on this phone not yet accepted by the server
-      'pending': await WfOutbox.pendingCounts(),
+      // §30.2: the five agreed kinds (0 when empty) + refused records the employee has seen
+      'pending': WfSync.pendingBody(await WfOutbox.pendingCounts()),
+      'refusedAck': await WfSync.refusedAck(),
     });
     if (r.statusCode != 200) return null;
     final j = jsonDecode(r.body);
@@ -1603,6 +1639,8 @@ class WfApi {
     if (beat['serverTime'] != null) await prefs.setString(kLastServerTime, beat['serverTime'].toString());
 
     // Contract (15 Oct): stateMismatch → log + home notice only; attendance is never changed here.
+    await WfSync.noteServer(beat['sync']);   // §30.2: the server's side of the sync state
+    unawaited(WfSync.notePhone(''));
     unawaited(WfRecovery.applyStateMismatch(beat['stateMismatch'], phoneClockedIn: clockedIn));
     if (beat['overtime'] is Map) {
       await WfOvertimeRules.noteServer(beat['overtime']);
@@ -2130,8 +2168,9 @@ class WfConfig {
         final sp = cfg['selfie'] is Map ? cfg['selfie'] as Map : const {};
         return [
           {
-            'shift_grace_time': '${sp['clockOutWindowMinutes'] ?? 0}',
-            'shift_notif_count': sp['postShift'] == true ? '1' : '0',   // v10.5 (audit 16): selfie.postShift, not clockOut
+            'shift_grace_time': '${sp['windowMinutes'] ?? sp['clockOutWindowMinutes'] ?? 0}',
+            // v10.5 (audit 16): selfie.postShift, not clockOut (§30.5: now asked after every clock-out)
+            'shift_notif_count': sp['postShift'] == true ? '1' : '0',
           }
         ];
 

@@ -1,4 +1,8 @@
 // // import 'dart:async';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../Services/wf_setup.dart';
+import '../Services/wf_sync.dart';
+import 'setup_screen.dart';
 // // import 'package:connectivity_plus/connectivity_plus.dart';
 // // import 'package:flutter/material.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
@@ -344,17 +348,14 @@ class _SyncStatusCardState extends State<SyncStatusCard>
                           total == 0
                               ? 'No attendance records on this device'
                               : allGood
-                              ? 'All attendance data is synced'
+                              ? 'Nothing waiting on this phone'
                               : '$synced of $total confirmed by the server',
                           style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _textPri),
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          c.lastVerifiedAt.value.isEmpty
-                              ? 'Server verified: not yet'   // run 1 (S8): was the button's text
-                              : 'Server verified: ${c.lastVerifiedAt.value}',
-                          style: TextStyle(fontSize: 11, color: _textSec),
-                        ),
+                        // §30.3 (16 Oct): the one honest state, decided with the server's facts
+                        _ServerSyncLine(online: online, pending: pending + otherWaiting,
+                            style: TextStyle(fontSize: 11, color: _textSec)),
                       ],
                     ),
                   ),
@@ -584,4 +585,51 @@ String otherLine(Map<String, int> other) {
   final sum = other.values.fold<int>(0, (a, b) => a + b);
   final names = other.entries.where((e) => e.value > 0).map((e) => '${e.key} ${e.value}').join(', ');
   return '$sum other item${sum == 1 ? '' : 's'} waiting${names.isEmpty ? '' : ': $names'}';
+}
+
+
+/// §30.3: the employee's sync line — "synced" and "last full sync" only from the server.
+class _ServerSyncLine extends StatelessWidget {
+  final bool online;
+  final int pending;
+  final TextStyle style;
+  const _ServerSyncLine({required this.online, required this.pending, required this.style});
+
+  Future<SyncView> _view() async {
+    final prefs = await SharedPreferences.getInstance();
+    return WfSync.decide(
+      phone: prefs.getString(WfSync.kPhone) ?? '',
+      setupFailed: await WfSetup.firstFailedText(),
+      online: online,
+      pending: pending,
+      server: await WfSync.server(),
+      unseenRefused: (await WfSync.unseenRefused()).length,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+        valueListenable: WfSync.changed,
+        builder: (_, __, ___) => FutureBuilder<SyncView>(
+          future: _view(),
+          builder: (ctx, snap) {
+            final v = snap.data;
+            if (v == null) return Text(' ', style: style);
+            final tap = v.state == 'refused_items'
+                ? () => Navigator.of(ctx).push(MaterialPageRoute(builder: (_) => const SyncDetailsScreen()))
+                : v.state == 'setup_incomplete'
+                    ? () => SetupScreen.open(ctx)
+                    : null;
+            return GestureDetector(
+              onTap: tap,
+              child: Text(v.text, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: style.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: v.state == 'synced' ? AppColors.success
+                          : (v.state == 'refused_items' || v.state == 'signed_out_elsewhere' || v.state == 'update_required')
+                              ? AppColors.error : style.color)),
+            );
+          },
+        ),
+      );
 }

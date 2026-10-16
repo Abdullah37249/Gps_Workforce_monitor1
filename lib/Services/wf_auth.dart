@@ -14,6 +14,7 @@ import 'device_info_service.dart';
 import 'session_beacon_service.dart';
 import 'wf_company_check.dart';
 import 'wf_api.dart' show WfIds;
+import 'wf_setup.dart';
 import 'wf_server.dart';
 
 /// Result of POST /auth/sign-in (Mobile API v1 §4.2).
@@ -183,6 +184,7 @@ class WfAuth {
           await prefs.remove('wf_previous_phone');
         }
       } catch (_) {}
+      await WfSetup.markRequired();   // §30.4: set-up screen before the first clock-in
       return WfSignInResult(200, 'OK', '',
           employee: data['employee'] is Map
               ? Map<String, dynamic>.from(data['employee'] as Map)

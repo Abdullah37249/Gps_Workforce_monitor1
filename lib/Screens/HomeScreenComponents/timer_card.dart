@@ -30,6 +30,8 @@ import '../../Services/location_accuracy_indicator_service.dart';
 import '../../Services/selfie_notification_policy_service.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_overtime_rules.dart';
+import '../../Services/wf_setup.dart';
+import '../setup_screen.dart';
 import '../../Services/wf_shift_clock.dart';
 import '../../Services/wf_loc_off_grace.dart';
 import '../../Services/wf_worked_today.dart';
@@ -674,6 +676,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         isAuto: true,
         reason: reason,
       );
+      unawaited(_openPostShiftSelfie(eventTime));   // §30.5: after every clock-out
 
       debugPrint(
           '✅ [SYNC] Critical event data saved. empId=$empId, timestamp=$eventTime');
@@ -997,15 +1000,23 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             : 'Your session reached the most hours allowed and was closed at ${DateFormat('hh:mm a').format(eventTime)}',
         payload: d.reason,
       );
-      if (atShiftEnd) {
-        // v10.5 (audit 16): the post-shift selfie window starts at this clock-out
-        final sp = await SharedPreferences.getInstance();
-        await sp.setString(SelfieNotificationPolicyService.kPostShiftFrom, eventTime.toIso8601String());
-        _initializeSelfieServiceAfterShiftEnd();
-      }
       await _handleAutoClockOut(reason: d.reason, eventTime: eventTime);
     });
     debugPrint('⏰ [AUTO CLOCK-OUT] deadline poll started (every 15 s)');
+  }
+
+  /// §30.5 (owner 16 Oct): the clockout_selfie policy applies after EVERY clock-out — the
+  /// employee's own, shift end, overtime end or SESSION_CLOSED. The window starts at [at]; the
+  /// service shows nothing when the policy is off.
+  Future<void> _openPostShiftSelfie(DateTime at) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      if (sp.getString(SelfieNotificationPolicyService.kPostShiftFrom) == at.toIso8601String()) return;
+      await sp.setString(SelfieNotificationPolicyService.kPostShiftFrom, at.toIso8601String());
+      _initializeSelfieServiceAfterShiftEnd();
+    } catch (e) {
+      debugPrint('⚠️ [POST-SHIFT SELFIE] $e');
+    }
   }
 
   // ── Selfie service: shift end ke baad grace window aur notifications activate karo ──────────
@@ -1356,6 +1367,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         isAuto: true,
         reason: reason,
       );
+      unawaited(_openPostShiftSelfie(clockOutTime));   // §30.5: after every clock-out
 
       await attendanceViewModel.clearClockInState();
       // ✅ BUG FIX: _saveCriticalEventData() sets hasCriticalEvent=true before
@@ -2961,6 +2973,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // ══════════════════════════════════════════════════════════════════════
     // ── 0. SHIFT END BLOCK CHECK ──────────────────────────────────────────
     // ══════════════════════════════════════════════════════════════════════
+    // §30.4: after a sign-in, no clock-in until the server confirms the set-up
+    if (await WfSetup.required()) {
+      if (!mounted || !await SetupScreen.open(context)) return;
+    }
     if (await _isShiftEndBlocked()) return;
 
     // ── 0b. BEFORE SHIFT BLOCK CHECK ──────────────────────────────────────
@@ -3657,6 +3673,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         photoBytes: clockOutPhotoBytes,
         clockInTimeStr: clockInTimeStr,
       );
+      unawaited(_openPostShiftSelfie(clockOutTime));   // §30.5: after every clock-out
       rowSaved = true;
     } catch (e) {
       debugPrint('❌ [CLOCK-OUT] fastSaveAttendanceOut failed: $e');
