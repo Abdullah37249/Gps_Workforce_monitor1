@@ -3,4 +3,5 @@
     <!-- Splash: the brand teal the Flutter launch screen starts on, so system splash
          and app splash read as ONE screen -->
     <color name="splash_background">#084A3D</color>
+	<color name="ic_launcher_background">#FFFFFF</color>
 </resources>

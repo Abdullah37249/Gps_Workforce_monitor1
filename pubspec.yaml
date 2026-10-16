@@ -168,5 +168,10 @@ flutter:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "assets/icons/GPS Workforce Logo2.png"
+  # 16 Oct (owner): the logo filled too little of the round icon — cropped to the artwork and
+  # given an adaptive icon (white background, logo in the safe zone) like other apps
+  image_path: "assets/icons/launcher_legacy.png"
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/icons/launcher_foreground.png"
+  adaptive_icon_foreground_inset: 0
   remove_alpha_ios: true  # Add this line
