@@ -181,6 +181,8 @@ class WfFoStock {
       await prefs.setString(_kStock, jsonEncode(j));
       return j;
     } catch (e) {
+      // audit: the saved copy only when offline — a refusal (401/403/5xx) is shown, never hidden
+      if (!WfFieldOps.isOffline(e)) rethrow;
       final raw = prefs.getString(_kStock);
       if (raw == null) rethrow;
       return {...Map<String, dynamic>.from(jsonDecode(raw) as Map), '_cached': true};
@@ -312,6 +314,7 @@ class WfFoStock {
       }
       return j;
     } catch (e) {
+      if (!WfFieldOps.isOffline(e)) rethrow;   // audit: as stock()
       final raw = prefs.getString(_kCatalog);
       if (raw == null) rethrow;
       final j = Map<String, dynamic>.from(jsonDecode(raw) as Map);

@@ -96,9 +96,12 @@ String errorText(Object e) {
     if (e.code == 'FEATURE_NOT_ENTITLED') {
       return e.message.trim().isEmpty ? 'This is not in your company’s plan.' : '${e.message} (not in your plan)';
     }
-    // Contract (15 Oct): 409 OVER_BALANCE carries the balance left — show it
-    final bal = e.data?['balance'];
-    if (e.code == 'OVER_BALANCE' && bal != null && !e.message.contains('$bal')) return '${e.message} (balance: $bal)';
+    // Contract (15 Oct): the balance refusal carries the balance left — show it (audit: the server's
+    // code is LEAVE_BALANCE; OVER_BALANCE kept for older servers)
+    final bal = e.data?['balance'] ?? e.data?['available'];
+    if ((e.code == 'LEAVE_BALANCE' || e.code == 'OVER_BALANCE') && bal != null && !e.message.contains('$bal')) {
+      return '${e.message} (balance: $bal)';
+    }
     return e.message;
   }
   if (e is SocketException) return 'Can\'t reach the server. Check your internet and try again.';   // run 2 (F23): also when only the server is down
