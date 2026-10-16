@@ -27,6 +27,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'wf_api.dart';
 import 'wf_evidence.dart';
 import 'wf_field_ops.dart';
+import 'wf_geo_fence.dart';
 import 'wf_identity.dart';
 import 'wf_modules.dart';
 
@@ -86,8 +87,10 @@ class TkResult {
   /// Round 4: saved (ok) but `status: 'not_counted'`, with why in `refused_code` — a warning.
   final bool notCounted;
   final String? refusedCode;
+  /// Round 6: the server's geofence verdict {allowed, reason, distanceM, versionNo, locationId}.
+  final Map? geo;
   const TkResult(this.clientRef, {this.ok = false, this.duplicate = false, this.queued = false, this.flags = const [], this.code, this.message,
-      this.notCounted = false, this.refusedCode});
+      this.notCounted = false, this.refusedCode, this.geo});
 }
 
 class WfTimekeeper {
@@ -458,7 +461,8 @@ class WfTimekeeper {
           ok: r['ok'] == true, duplicate: r['duplicate'] == true,
           flags: [for (final f in (r['flags'] as List? ?? const [])) '$f'],
           code: e?['code']?.toString(), message: e?['message']?.toString(),
-          notCounted: r['status'] == 'not_counted', refusedCode: r['refused_code']?.toString());
+          notCounted: r['status'] == 'not_counted', refusedCode: r['refused_code']?.toString(),
+          geo: r['geo'] is Map ? r['geo'] as Map : e?['geo'] is Map ? e!['geo'] as Map : null);
     }
     return out;
   }
@@ -488,6 +492,7 @@ class WfTimekeeper {
   /// Plain words for the stored flags.
   static String flagWords(String f) => switch (f) {
         'outside_site' => 'Outside the site',
+        'out_outside_fence' => 'Clocked out outside the allowed location',   // round 6
         'mock' => 'Fake GPS',
         'offline' => 'Made offline',
         'photo_reused' => 'Photo used before',
@@ -508,14 +513,41 @@ class WfTimekeeper {
       final (body, photos) = batchBody(b, groupPhoto: groupPhoto, lat: lat, lng: lng, accuracyM: accuracyM, mock: mock, siteId: siteId,
           evidence: evidence);
       // a mark of a wager still on the phone waits behind its request (§27.3 requestRef)
-      final r = await WfFieldOps.submitQueued('tk_marks', '/timekeeper/marks', body, photos,
-          label: b.length == 1 ? 'Mark ${b.first.kind} for ${b.first.person.name}' : '${b.length} marks',
-          afterQueued: b.any((m) => m.person.requestRef != null));
+      final label = b.length == 1 ? 'Mark ${b.first.kind} for ${b.first.person.name}' : '${b.length} marks';
+      final FoResult r;
+      try {
+        r = await WfFieldOps.submitQueued('tk_marks', '/timekeeper/marks', body, photos,
+            label: label, afterQueued: b.any((m) => m.person.requestRef != null));
+      } on WfApiError catch (e) {
+        if (e.code == 'GEOFENCE_REFUSED') {   // round 6: the whole request refused (409)
+          final geo = e.data?['geo'] is Map ? e.data!['geo'] as Map : null;
+          out.addAll([for (final m in b) TkResult(m.clientRef, code: e.code, message: e.message, geo: geo)]);
+          continue;
+        }
+        if (!isServerError(e.code, e.status)) rethrow;
+        // round 6: the server could not save — kept on the phone and sent again (not dropped)
+        await WfFieldOps.submitQueued('tk_marks', '/timekeeper/marks', body, photos, label: label, afterQueued: true);
+        out.addAll([for (final m in b) TkResult(m.clientRef, ok: true, queued: true, code: 'SERVER_ERROR', message: e.message)]);
+        continue;
+      }
       if (r.queued) {
         out.addAll([for (final m in b) TkResult(m.clientRef, ok: true, queued: true)]);
       } else {
         final res = mapResults(r.answer);
-        out.addAll([for (final m in b) res[m.clientRef] ?? TkResult(m.clientRef, message: 'No answer for this mark')]);
+        // round 6: marks the server could not save (SERVER_ERROR) go back in the queue, same clientRefs
+        final retry = [for (final m in b) if (isServerError(res[m.clientRef]?.code, 0)) m];
+        if (retry.isNotEmpty) {
+          final (rb, rp) = batchBody(retry, groupPhoto: groupPhoto, lat: lat, lng: lng, accuracyM: accuracyM, mock: mock, siteId: siteId,
+              evidence: evidence);
+          await WfFieldOps.submitQueued('tk_marks', '/timekeeper/marks', rb, rp, label: label, afterQueued: true);
+        }
+        out.addAll([
+          for (final m in b)
+            if (retry.contains(m))
+              TkResult(m.clientRef, ok: true, queued: true, code: 'SERVER_ERROR', message: res[m.clientRef]?.message)
+            else
+              res[m.clientRef] ?? TkResult(m.clientRef, message: 'No answer for this mark'),
+        ]);
       }
     }
     return out;
@@ -1122,5 +1154,77 @@ class WfTimekeeper {
       return w.isEmpty ? 'Today on leave' : 'Today on leave · $w';
     }
     return s;
+  }
+
+  // ── Timekeeper round 6 (16 Oct): geofenced people, geo verdicts, toast tone, server errors ──
+
+  /// Pure: a reply the server could not save (SERVER_ERROR or a 5xx) — kept and sent again.
+  static bool isServerError(String? code, int status) => code == 'SERVER_ERROR' || status >= 500;
+
+  /// Pure: the server's geo verdict in plain words (null when there is no reason).
+  static String? geoWords(Map? geo) {
+    final d = WfGeoFence.number(geo?['distanceM']);
+    return switch ('${geo?['reason'] ?? ''}') {
+      'OUTSIDE' => d == null ? 'Outside the allowed location' : 'Outside the allowed location (${d.round()} m away)',
+      'NOT_ALLOCATED_HERE' => 'Not allocated to this location',
+      'NO_ALLOCATION' => 'No location allocated — ask HR',
+      'WEAK_GPS' => 'GPS too weak — move to open sky and try again',
+      'MOCK_LOCATION' => 'Fake location detected',
+      _ => null,
+    };
+  }
+
+  /// Pure: the words for a mark that was not accepted or not counted.
+  static String resultWords(TkResult r) {
+    final geo = (r.code == 'GEOFENCE_REFUSED' || r.refusedCode == 'GEOFENCE_REFUSED') ? geoWords(r.geo) : null;
+    if (r.ok && r.notCounted) {
+      return geo == null ? notCountedWords(r.refusedCode) : 'Saved but not counted: $geo';
+    }
+    if (r.code == 'SERVER_ERROR') return r.message ?? 'The server could not save this mark; it will be sent again';
+    return geo ?? errorWords(r.code, r.message);
+  }
+
+  /// Pure: the toast tone for a mark — 'success' (accepted, nothing flagged), 'warning' (flags,
+  /// not counted, or kept for a retry after a server error), 'info' (waiting on the phone),
+  /// 'error' (refused).
+  static String markTone(TkResult r) {
+    if (r.code == 'SERVER_ERROR') return 'warning';
+    if (r.queued) return 'info';
+    if (!r.ok) return 'error';
+    return r.notCounted || r.flags.isNotEmpty ? 'warning' : 'success';
+  }
+
+  /// Pure: the pre-mark hint for a geofenced person (`geofencing: true`, `fences[{locationId, name,
+  /// versionNo, shape}]`): inside ANY fence is inside. Returns (outside, the nearest fence's name);
+  /// outside null when no fence can be read. Others: the site hint ([WfGeoFence.outsideSiteFence]).
+  static (bool?, String?) fenceHint(Map row, double? lat, double? lng) {
+    if (row['geofencing'] != true) return (WfGeoFence.outsideSiteFence(row, lat, lng), null);
+    if (lat == null || lng == null) return (null, null);
+    String? nearest;
+    double? best;
+    var known = false;
+    for (final f in (row['fences'] as List? ?? const [])) {
+      if (f is! Map || f['shape'] is! Map) continue;
+      final shape = f['shape'] as Map;
+      final inside = WfGeoFence.inside(shape, lat, lng, orderCorners: false);
+      if (inside == null) continue;
+      if (inside) return (false, null);
+      known = true;
+      final c = _centre(WfGeoFence.normalise(shape));
+      final d = c == null ? null : WfGeoFence.metres(lat, lng, c.$1, c.$2);
+      if (d != null && (best == null || d < best)) { best = d; nearest = f['name']?.toString(); }
+      nearest ??= f['name']?.toString();
+    }
+    return known ? (true, nearest) : (null, null);
+  }
+
+  /// A shape's centre (circle centre, else the average of its corners / points).
+  static (double, double)? _centre(Map<String, dynamic>? s) {
+    if (s == null) return null;
+    if (s['type'] == 'circle') { final c = WfGeoFence.point(s['center']); return c == null ? null : (c.lat, c.lng); }
+    final pts = s['type'] == 'polygon' ? WfGeoFence.points(s['coordinates'])
+        : [WfGeoFence.point(s['ne']), WfGeoFence.point(s['sw'])].whereType<GeoPt>().toList();
+    if (pts == null || pts.isEmpty) return null;
+    return (pts.map((p) => p.lat).reduce((a, b) => a + b) / pts.length, pts.map((p) => p.lng).reduce((a, b) => a + b) / pts.length);
   }
 }

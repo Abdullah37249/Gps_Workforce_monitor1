@@ -14,7 +14,6 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
-import '../../Services/wf_geo_fence.dart';
 import '../../Services/wf_auth.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_timekeeper.dart';
@@ -160,15 +159,16 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
       final r = res.first;
       if (!mounted) return;
       _showMarked([m], res);
-      if (r.queued) {
-        showDone(context, 'Saved on the phone, sends when online');
-      } else if (r.ok && r.notCounted) {
-        // round 4: kept by the server but not counted — a warning, not a success
-        AppToast.show('${person.name}: ${WfTimekeeper.notCountedWords(r.refusedCode)}', tone: ToastTone.warning);
-      } else if (r.ok) {
-        showDone(context, '${person.name} clocked ${kind == 'in' ? 'in' : 'out'}${r.flags.isEmpty ? '' : ' · ${r.flags.map(WfTimekeeper.flagWords).join(', ')}'}');
+      // round 6: one tone rule (markTone) — flags or not counted are amber, never the green tick
+      final tone = WfTimekeeper.markTone(r);
+      if (tone == 'error') {
+        showError(context, WfApiError(400, r.code ?? '', '${person.name}: ${WfTimekeeper.resultWords(r)}'));
       } else {
-        showError(context, WfApiError(400, r.code ?? '', '${person.name}: ${WfTimekeeper.errorWords(r.code, r.message)}'));
+        final text = r.code == 'SERVER_ERROR' ? '${person.name}: ${WfTimekeeper.resultWords(r)}'
+            : r.queued ? 'Saved on the phone, sends when online'
+            : r.notCounted ? '${person.name}: ${WfTimekeeper.resultWords(r)}'
+            : '${person.name} clocked ${kind == 'in' ? 'in' : 'out'}${r.flags.isEmpty ? '' : ' · ${r.flags.map(WfTimekeeper.flagWords).join(', ')}'}';
+        AppToast.show(text, tone: switch (tone) { 'warning' => ToastTone.warning, 'info' => ToastTone.info, _ => ToastTone.success });
       }
       await _load();
     } catch (e) {
@@ -246,14 +246,18 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
     }
   }
 
-  /// Round 4: a person with site_check whose fence the phone knows, and I am outside it — ask
+  /// Round 4: a person with site_check (round 6: or geofencing) whose fence the phone knows, and
+  /// I am outside it — ask
   /// first (the server still decides). true = go on.
   Future<bool> _fenceOk(List<Map<String, dynamic>> rows, FoFix? fix) async {
-    final out = [for (final r in rows) if (WfGeoFence.outsideSiteFence(r, fix?.lat, fix?.lng) == true) r];
+    // round 6: a geofenced person is checked against their fences (inside any = inside)
+    final hints = [for (final r in rows) (r, WfTimekeeper.fenceHint(r, fix?.lat, fix?.lng))];
+    final out = [for (final h in hints) if (h.$2.$1 == true) h];
     if (out.isEmpty || !mounted) return true;
+    final name = out.length == 1 ? out.first.$2.$2 : null;
     final go = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('Outside the site?'),
-      content: Text('You seem to be outside the site of ${out.length == 1 ? '${out.first['full_name'] ?? ''}' : '${out.length} people'}. '
+      title: Text(name == null ? 'Outside the site?' : 'Outside $name?'),
+      content: Text('You seem to be outside the allowed location of ${out.length == 1 ? '${out.first.$1['full_name'] ?? ''}' : '${out.length} people'}. '
           'The mark may not be counted. Send anyway?'),
       actions: [
         AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
@@ -290,32 +294,26 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
   }
 
   Widget _resultRow(TkMark m, TkResult? r) {
-    if (r != null && r.ok && r.notCounted) {   // round 4: saved, not counted — a warning
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(children: [
-          Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 20),
-          const SizedBox(width: 10),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(m.person.name, style: AppUi.body.copyWith(fontWeight: FontWeight.w700)),
-            Text(WfTimekeeper.notCountedWords(r.refusedCode), style: AppUi.caption.copyWith(color: AppColors.warning)),
-          ])),
-        ]),
-      );
-    }
-    final ok = r?.ok == true;
-    final text = r == null ? 'No answer' : r.queued ? 'Waiting to send' : ok
-        ? (r.flags.isEmpty ? 'Marked ${m.kind}' : 'Marked ${m.kind} · ${r.flags.map(WfTimekeeper.flagWords).join(', ')}')
-        : WfTimekeeper.errorWords(r.code, r.message);
+    // round 6: the same tone rule as the single mark (markTone)
+    final tone = r == null ? 'error' : WfTimekeeper.markTone(r);
+    final text = r == null ? 'No answer'
+        : r.code == 'SERVER_ERROR' || r.notCounted || !r.ok ? WfTimekeeper.resultWords(r)
+        : r.queued ? 'Waiting to send'
+        : r.flags.isEmpty ? 'Marked ${m.kind}' : 'Marked ${m.kind} · ${r.flags.map(WfTimekeeper.flagWords).join(', ')}';
+    final (icon, color) = switch (tone) {
+      'success' => (Icons.check_circle_rounded, AppColors.success),
+      'warning' => (Icons.warning_amber_rounded, AppColors.warning),
+      'info' => (Icons.schedule_send_rounded, AppColors.info),
+      _ => (Icons.error_rounded, AppColors.error),
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(children: [
-        Icon(ok ? (r!.queued ? Icons.schedule_send_rounded : Icons.check_circle_rounded) : Icons.error_rounded,
-            color: ok ? (r!.queued ? AppColors.info : AppColors.success) : AppColors.error, size: 20),
+        Icon(icon, color: color, size: 20),
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(m.person.name, style: AppUi.body.copyWith(fontWeight: FontWeight.w700)),
-          Text(text, style: AppUi.caption),
+          Text(m.person.name, style: AppUi.body.copyWith(fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(text, style: AppUi.caption.copyWith(color: tone == 'warning' ? AppColors.warning : null)),
         ])),
       ]),
     );

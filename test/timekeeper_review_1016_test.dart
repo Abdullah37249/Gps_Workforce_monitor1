@@ -369,4 +369,56 @@ void main() {
     expect(WfTimekeeper.workedToday({'sessions_today': [{'minutes': 1}, {'minutes': 98}, {'minutes': null}]}),
         WfTimekeeper.minutesText(99));
   });
+
+  group('round 6', () {
+    test('geo reason words', () {
+      expect(WfTimekeeper.geoWords({'reason': 'OUTSIDE', 'distanceM': 312.4}), 'Outside the allowed location (312 m away)');
+      expect(WfTimekeeper.geoWords({'reason': 'NOT_ALLOCATED_HERE'}), 'Not allocated to this location');
+      expect(WfTimekeeper.geoWords({'reason': 'NO_ALLOCATION'}), 'No location allocated — ask HR');
+      expect(WfTimekeeper.geoWords({'reason': 'WEAK_GPS'}), 'GPS too weak — move to open sky and try again');
+      expect(WfTimekeeper.geoWords({'reason': 'MOCK_LOCATION'}), 'Fake location detected');
+      expect(WfTimekeeper.geoWords(null), isNull);
+    });
+    test('refused online / not counted offline with GEOFENCE_REFUSED', () {
+      const geo = {'reason': 'OUTSIDE', 'distanceM': 80};
+      expect(WfTimekeeper.resultWords(const TkResult('a', code: 'GEOFENCE_REFUSED', geo: geo)), 'Outside the allowed location (80 m away)');
+      expect(WfTimekeeper.resultWords(const TkResult('a', ok: true, notCounted: true, refusedCode: 'GEOFENCE_REFUSED', geo: geo)),
+          'Saved but not counted: Outside the allowed location (80 m away)');
+      final m = WfTimekeeper.mapResults({'results': [{'clientRef': 'x', 'ok': false, 'error': {'code': 'GEOFENCE_REFUSED'}, 'geo': geo}]});
+      expect(m['x']!.geo?['reason'], 'OUTSIDE');
+      expect(WfTimekeeper.flagWords('out_outside_fence'), 'Clocked out outside the allowed location');
+    });
+    test('toast tone', () {
+      expect(WfTimekeeper.markTone(const TkResult('a', ok: true)), 'success');
+      expect(WfTimekeeper.markTone(const TkResult('a', ok: true, flags: ['outside_site'])), 'warning');
+      expect(WfTimekeeper.markTone(const TkResult('a', ok: true, flags: ['out_outside_fence'])), 'warning');
+      expect(WfTimekeeper.markTone(const TkResult('a', ok: true, notCounted: true)), 'warning');
+      expect(WfTimekeeper.markTone(const TkResult('a', ok: true, queued: true)), 'info');
+      expect(WfTimekeeper.markTone(const TkResult('a', ok: true, queued: true, code: 'SERVER_ERROR', message: 'm')), 'warning');
+      expect(WfTimekeeper.markTone(const TkResult('a', code: 'NOT_IN')), 'error');
+    });
+    test('server error: retryable, its own message', () {
+      expect(WfTimekeeper.isServerError('SERVER_ERROR', 200), isTrue);
+      expect(WfTimekeeper.isServerError(null, 503), isTrue);
+      expect(WfTimekeeper.isServerError('NOT_IN', 409), isFalse);
+      expect(WfTimekeeper.resultWords(const TkResult('a', ok: true, queued: true, code: 'SERVER_ERROR', message: 'The server could not save this mark; it will be sent again')),
+          'The server could not save this mark; it will be sent again');
+    });
+    test('fence hint for a geofenced person', () {
+      final row = {'geofencing': true, 'fences': [
+        {'locationId': 'A', 'name': 'Yard', 'shape': {'type': 'circle', 'center': {'lat': 31.5, 'lng': 74.3}, 'radiusM': 100}},
+        {'locationId': 'B', 'name': 'Depot', 'shape': {'type': 'rectangle', 'ne': {'lat': 31.61, 'lng': 74.41}, 'sw': {'lat': 31.6, 'lng': 74.4}}},
+      ]};
+      expect(WfTimekeeper.fenceHint(row, 31.5, 74.3), (false, null));         // inside the first
+      expect(WfTimekeeper.fenceHint(row, 31.605, 74.405), (false, null));     // inside the second
+      expect(WfTimekeeper.fenceHint(row, 31.51, 74.3), (true, 'Yard'));       // outside both, nearest Yard
+      expect(WfTimekeeper.fenceHint(row, 31.62, 74.42), (true, 'Depot'));
+      expect(WfTimekeeper.fenceHint({'geofencing': true, 'fences': [{'shape': {'type': 'hexagon'}}]}, 31.0, 74.0), (null, null));
+    });
+    test('not geofenced: the site hint as before', () {
+      final row = {'site_check': true, 'site_fence': {'shape': {'type': 'circle', 'center': {'lat': 31.5, 'lng': 74.3}, 'radiusM': 200}}};
+      expect(WfTimekeeper.fenceHint(row, 31.52, 74.3).$1, isTrue);
+      expect(WfTimekeeper.fenceHint(row, 31.5, 74.3).$1, isFalse);
+    });
+  });
 }
