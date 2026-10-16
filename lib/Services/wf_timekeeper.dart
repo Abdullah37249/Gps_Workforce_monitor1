@@ -1227,4 +1227,13 @@ class WfTimekeeper {
     if (pts == null || pts.isEmpty) return null;
     return (pts.map((p) => p.lat).reduce((a, b) => a + b) / pts.length, pts.map((p) => p.lng).reduce((a, b) => a + b) / pts.length);
   }
+
+  /// Pure: the Mark all summary — "N of M marked" counts only marks the server accepted and
+  /// counted; marks on the phone (offline, or back in the queue after a server error) are
+  /// "waiting to send".
+  static String markSummary(List<TkResult> res, int total) {
+    final marked = res.where((r) => r.ok && !r.queued && !r.notCounted && r.code != 'SERVER_ERROR').length;
+    final waiting = res.where((r) => r.queued || r.code == 'SERVER_ERROR').length;
+    return '$marked of $total marked${waiting == 0 ? '' : ' · $waiting waiting to send'}';
+  }
 }

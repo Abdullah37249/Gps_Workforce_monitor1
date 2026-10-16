@@ -421,4 +421,17 @@ void main() {
       expect(WfTimekeeper.fenceHint(row, 31.5, 74.3).$1, isFalse);
     });
   });
+
+  test('Mark all summary: queued and server-error marks are waiting, not marked', () {
+    final res = [
+      const TkResult('a', ok: true),
+      const TkResult('b', ok: true, flags: ['outside_site']),
+      const TkResult('c', ok: true, queued: true),
+      const TkResult('d', ok: true, queued: true, code: 'SERVER_ERROR', message: 'm'),
+      const TkResult('e', ok: true, notCounted: true),
+      const TkResult('f', code: 'NOT_IN'),
+    ];
+    expect(WfTimekeeper.markSummary(res, 6), '2 of 6 marked · 2 waiting to send');
+    expect(WfTimekeeper.markSummary(const [TkResult('a', ok: true)], 1), '1 of 1 marked');
+  });
 }

@@ -276,7 +276,6 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
 
   Future<void> _showResults(List<TkMark> marks, List<TkResult> res) async {
     final byRef = {for (final r in res) r.clientRef: r};
-    final done = res.where((r) => r.ok && !r.notCounted).length;
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -284,7 +283,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
       builder: (ctx) => SafeArea(child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.75),
         child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
-          Text('$done of ${marks.length} marked', style: AppUi.title),
+          Text(WfTimekeeper.markSummary(res, marks.length), style: AppUi.title),   // honest: queued marks are not "marked"
           const SizedBox(height: 8),
           for (final m in marks)
             _resultRow(m, byRef[m.clientRef]),
