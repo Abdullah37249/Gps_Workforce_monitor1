@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 
 import '../AppColors.dart';
 import '../ui/app_ui.dart';
+import 'dart:async';
+
 import '../Services/wf_refused.dart';
+import '../Services/wf_sync.dart';
 import '../Services/wf_today.dart';
 import '../ui/sync_streams.dart';
 
@@ -31,7 +34,15 @@ class _SyncDetailsScreenState extends State<SyncDetailsScreen> {
   Future<void> _load() async {
     await SyncStreams.cleanupRefusedOnce();   // run 1: entries of the fixed empty-event bug
     final s = await SyncStreams.load();
-    final r = await WfRefused.all();
+    // §30.2: refused clock records from the server are listed here; once shown they are sent
+    // back in refusedAck so the server stops listing them
+    final srv = await WfSync.unseenRefused();
+    final r = [
+      ...await WfRefused.all(),
+      for (final x in srv)
+        {'stream': 'Attendance', 'what': 'Clock record', 'when': x['at'], 'code': x['code'], 'message': x['message']},
+    ];
+    if (srv.isNotEmpty) unawaited(WfSync.acknowledge([for (final x in srv) '${x['clientRef']}']));
     if (mounted) setState(() { _streams = s; _refused = r.reversed.toList(); });
     final p = await WfToday.recentPunches();
     final v = await WfToday.status([for (final e in p) e.ref]);
