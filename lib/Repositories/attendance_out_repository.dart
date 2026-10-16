@@ -1,3 +1,4 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_evidence.dart';
 import '../Services/wf_outbox.dart';
@@ -390,6 +391,14 @@ class AttendanceOutRepository {
     try {
       final unposted = await getUnposted();
       if (unposted.isEmpty) return (posted: 0, failed: 0, pending: 0);
+      // 16 Oct (A32 test): no network at all → no attempts (it retried every 10 s offline, three
+      // posts each time); the next sync after the connection returns sends it
+      try {
+        final c = await Connectivity().checkConnectivity();
+        if (c.every((x) => x == ConnectivityResult.none)) {
+          return (posted: 0, failed: 0, pending: unposted.length);
+        }
+      } catch (_) {}
 
       // Dedup by id (REPLACE inserts can't duplicate, but be safe).
       final unique = <String, AttendanceOutModel>{};

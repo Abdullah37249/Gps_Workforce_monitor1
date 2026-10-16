@@ -7,6 +7,7 @@ import '../Services/session_beacon_service.dart';
 import '../constants.dart';
 import 'wf_api.dart';
 import 'wf_breaks.dart';
+import 'wf_today.dart';
 
 import '../AppColors.dart';
 import '../ui/app_toast.dart';
@@ -36,6 +37,19 @@ class SessionRecoveryDialog {
     if (_showing) return;
     final s = await SessionBeaconService.instance.fetchRecoverableSession(force: force);
     if (s == null || !context.mounted) return;
+    // Owner 16 Oct (Hashim): a session from an earlier day, or whose shift has ended, can neither
+    // be continued nor closed from here (closing it "now" invented a clock-out a day later). The
+    // server's message (/config unclosedSession) is shown instead; it is never clocked out.
+    final cfg = await WfConfig.cached();
+    final unclosed = cfg?['unclosedSession'] is Map ? Map<String, dynamic>.from(cfg!['unclosedSession'] as Map) : null;
+    final past = unclosed != null ||
+        isPastSession(s.clockInTime, DateTime.now(), (cfg?['shifts'] as List?) ?? const [],
+            WfToday.lastCompanyToday ?? await WfToday.companyToday());
+    if (past) {
+      if (!context.mounted) return;
+      await _showUnclosed(context, s, unclosed);
+      return;
+    }
     _showing = true;
     try {
       final String? choice = await showDialog<String>(
@@ -142,6 +156,50 @@ class SessionRecoveryDialog {
   /// Continue the same server session on this phone: the clocked-in state is written with the
   /// server's session id (clock-out later sends it), then Home is rebuilt so the normal
   /// "restore after restart" path starts the timer and tracking.
+  /// Pure: [clockIn] belongs to an earlier company day than [today], or the shift it belongs to
+  /// has ended by [now]. Unknown clock-in → false (the old dialog).
+  static bool isPastSession(DateTime? clockIn, DateTime now, List<dynamic> shifts, DateTime today) {
+    if (clockIn == null) return false;
+    final l = clockIn.toLocal();
+    if (DateTime(l.year, l.month, l.day).isBefore(DateTime(today.year, today.month, today.day))) return true;
+    final ci = clockIn.toUtc(), n = now.toUtc();
+    for (final sh in shifts) {
+      if (sh is! Map) continue;
+      final start = DateTime.tryParse('${sh['start'] ?? ''}')?.toUtc();
+      final end = DateTime.tryParse('${sh['end'] ?? ''}')?.toUtc();
+      if (start == null || end == null) continue;
+      if (!ci.isBefore(start.subtract(const Duration(hours: 12))) && ci.isBefore(end)) return !n.isBefore(end);
+    }
+    return false;
+  }
+
+  static const String _kUnclosedShown = 'wf_unclosed_shown';
+
+  static Future<void> _showUnclosed(BuildContext context, ServerSession s, Map<String, dynamic>? u) async {
+    final key = '${u?['sessionId'] ?? s.attendanceId}';
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getString(_kUnclosedShown) == key || !context.mounted) return;
+    _showing = true;
+    try {
+      final msg = '${u?['message'] ?? ''}'.trim().isNotEmpty
+          ? '${u!['message']}'
+          : 'Your shift from ${_t(s.clockInTime)} has no clock-out. It cannot be continued or closed '
+              'from this phone, and no clock-out time will be made up for it. HR can correct the day.';
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: Icon(Icons.history_toggle_off_rounded, color: AppColors.error, size: 32),
+          title: const Text('Shift without a clock-out'),
+          content: Text(msg),
+          actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
+        ),
+      );
+      await prefs.setString(_kUnclosedShown, key);
+    } finally {
+      _showing = false;
+    }
+  }
+
   static Future<void> _resume(ServerSession s) async {
     final prefs = await SharedPreferences.getInstance();
     final id = 'srv-${s.attendanceId}';

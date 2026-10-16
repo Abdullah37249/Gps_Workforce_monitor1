@@ -291,13 +291,24 @@ final Stopwatch bootClock = Stopwatch();
 String bootLine(String what, int sinceLaunchMs, [int? tookMs]) =>
     '[BOOT] +$sinceLaunchMs ms $what${tookMs == null ? '' : ' ($tookMs ms)'}';
 
-void _bootMark(String what) => debugPrint('⏱️ ${bootLine(what, bootClock.elapsedMilliseconds)}');
+void _bootMark(String what) {
+  debugPrint('⏱️ ${bootLine(what, bootClock.elapsedMilliseconds)}');
+  _bootDone.value++;
+}
+
+/// Owner 16 Oct: the start screen shows how far start-up is (steps done of about [_bootSteps]).
+final ValueNotifier<int> _bootDone = ValueNotifier(0);
+const int _bootSteps = 15;
 
 /// Run 1 (#12): runs one awaited start-up step with a deadline. Past it, start-up goes on (the
 /// step keeps running in the background); an error is logged, never thrown.
 /// Run 1 (G12): every step is logged with its time since launch and how long it took.
 Future<void> _bootStep(String what, Future<void> Function() step, {Duration max = const Duration(seconds: 4)}) async {
   final sw = Stopwatch()..start();
+  try { return await _bootStepInner(what, step, max, sw); } finally { _bootDone.value++; }
+}
+
+Future<void> _bootStepInner(String what, Future<void> Function() step, Duration max, Stopwatch sw) async {
   try {
     await Future.sync(step).timeout(max);
   } on TimeoutException {
@@ -364,9 +375,24 @@ class _BootScreenState extends State<_BootScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (_slow)
-                const SizedBox(
-                  width: 28, height: 28,
-                  child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFFBFF2E3)),
+                ValueListenableBuilder<int>(
+                  valueListenable: _bootDone,
+                  builder: (_, done, __) {
+                    final v = (done / _bootSteps).clamp(0.0, 0.95);
+                    return SizedBox(
+                      width: 200,
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                              value: v, minHeight: 6, color: const Color(0xFFBFF2E3), backgroundColor: const Color(0x33FFFFFF)),
+                        ),
+                        const SizedBox(height: 8),
+                        Text('${(v * 100).round()}%',
+                            style: const TextStyle(fontSize: 13, color: Color(0xFFE6FFF7), decoration: TextDecoration.none)),
+                      ]),
+                    );
+                  },
                 ),
               if (_verySlow) ...[
                 const SizedBox(height: 16),

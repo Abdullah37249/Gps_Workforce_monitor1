@@ -1,3 +1,4 @@
+import '../Services/wf_unsent_warning.dart';
 import '../Services/power_off_service.dart';
 import '../main.dart' show bootClock, bootLine;
 import '../Services/wf_native_clockout.dart';
@@ -461,6 +462,7 @@ class _HomeScreenState extends State<HomeScreen>
       WfApi.resetTz();   // v10.5 (audit 6): the employee may have changed the phone's time zone
       unawaited(WfNativeClockOut.flushInBackground());     // v10.10: a pending automatic clock-out
       unawaited(WfNativeClockOut.sendLocationOnIfBack());  // v10.10: close an open LOCATION_OFF
+      unawaited(WfUnsentWarning.update());
       debugPrint('🔄 [HOME] App resumed — re-checking developer options...');
       _checkDeveloperOptions();
       // Contract (15 Oct): commands + inbox badge on every resume, clocked in or not (≤ once per 30 s)
@@ -1071,6 +1073,7 @@ class MyTaskHandler extends TaskHandler {
     // clock-out is sent, the service stops itself — it kept "tracking" after the shift end.
     unawaited(_flushAndStopIfClockedOut());
     unawaited(WfNativeClockOut.sendLocationOnIfBack());
+    unawaited(WfUnsentWarning.update());   // owner 16 Oct: records waiting → "do not uninstall"
     // v10.10 (server test): native events (POWER_ON, LOCATION_OFF, AIRPLANE …) and the power-off
     // record were sent only when the app was opened — the service now sends them about once a minute
     if (timestamp.difference(_lastDrain).inSeconds >= 60) {

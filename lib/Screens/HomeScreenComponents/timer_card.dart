@@ -986,6 +986,13 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // the clock-out carries the deadline itself (a late tick never adds time)
       final DateTime eventTime = d.at;
       final double currentDist = await _getCurrentDistance();
+      // 16 Oct (EMP-0009): the native service may have reached the same deadline while this tick
+      // was running — then ITS event is the clock-out, never a second one from here
+      await p.reload();
+      if ((p.getBool(KEY_IS_TIMER_FROZEN) ?? false) || (p.getBool(KEY_HAS_CRITICAL_EVENT) ?? false)) {
+        if (mounted) _checkAndProcessCriticalEvent();
+        return;
+      }
       await _saveCriticalEventData(
         eventTime: eventTime,
         reason: d.reason,
