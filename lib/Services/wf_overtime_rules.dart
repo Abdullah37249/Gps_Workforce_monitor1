@@ -15,6 +15,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'wf_shift_clock.dart';
+
 class WfClockInRefusal {
   final String why;       // after_shift_end | no_shift_day
   final String message;
@@ -84,9 +86,14 @@ class WfOvertimeRules {
 
   /// Keeps the server's overtime auto clock-out time from an `overtime` object (null = no change;
   /// an object without autoClockOutAt clears it).
-  static Future<void> noteServer(Object? overtime) async {
+  static Future<void> noteServer(Object? overtime, {bool remaining = true}) async {
     if (overtime is! Map) return;
     final prefs = await SharedPreferences.getInstance();
+    final rem = overtime['remainingTodayMinutes'];
+    // the minutes left as the overtime session STARTS; later beats during it would shorten it
+    if (rem is num && remaining) {
+      await prefs.setInt(kRemaining, rem.toInt());
+    }
     final at = DateTime.tryParse('${overtime['autoClockOutAt'] ?? ''}');
     if (at == null) {
       await prefs.remove(kAutoAt);
@@ -104,6 +111,23 @@ class WfOvertimeRules {
     final now = cfg?['overtimeNow'];
     return DateTime.tryParse('${(now is Map ? now['autoClockOutAt'] : null) ?? (ot is Map ? ot['autoClockOutAt'] : null) ?? ''}')
         ?.toLocal();
+  }
+
+  static const String kRemaining = 'wf_ot_remaining_min';   // from the server's latest `overtime`
+
+  /// The overtime minutes a session clocked in at [clockIn] may last (owner rule 16 Oct: counted
+  /// from the overtime clock-in). Null = not an overtime session / overtime not allowed.
+  static Future<int?> minutesFor(DateTime clockIn, Map<String, dynamic>? cfg) async {
+    final shifts = (cfg?['shifts'] as List?) ?? const [];
+    if (!WfShiftClock.afterShiftEnd(clockIn, shifts)) return null;
+    final ot = cfg?['overtime'];
+    if (ot is Map && ot['enabled'] == false) return null;
+    final prefs = await SharedPreferences.getInstance();
+    final kept = prefs.getInt(kRemaining);
+    if (kept != null) return kept > 0 ? kept : null;
+    final now = cfg?['overtimeNow'];
+    final n = (now is Map ? now['remainingTodayMinutes'] : null) ?? (ot is Map ? ot['dailyCapMinutes'] : null);
+    return n is num && n > 0 ? n.toInt() : null;
   }
 
   static Future<void> clearAutoAt() async {

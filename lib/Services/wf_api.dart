@@ -1643,7 +1643,7 @@ class WfApi {
     unawaited(WfSync.notePhone(''));
     unawaited(WfRecovery.applyStateMismatch(beat['stateMismatch'], phoneClockedIn: clockedIn));
     if (beat['overtime'] is Map) {
-      await WfOvertimeRules.noteServer(beat['overtime']);
+      await WfOvertimeRules.noteServer(beat['overtime'], remaining: !clockedIn);
       if (clockedIn) unawaited(WfShiftClock.arm());
     }
     for (final c in (beat['commands'] as List? ?? const [])) {

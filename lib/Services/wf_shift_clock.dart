@@ -47,7 +47,7 @@ class WfShiftClock {
     required List<dynamic> shifts,
     Map<dynamic, dynamic>? autoClockOut,
     bool haveConfig = true,
-    DateTime? overtimeAt,
+    int? overtimeMinutes,
   }) {
     final atShiftEnd = autoClockOut == null ? haveConfig : autoClockOut['atShiftEnd'] != false;
     final num? maxH = autoClockOut != null
@@ -82,13 +82,15 @@ class WfShiftClock {
       }
     }
     // 16 Oct rules: the server's overtime auto clock-out time (overtime_end)
-    // with overtime allowed the session runs PAST the shift end until the server's overtime end
-    // (Pixel test 16 Oct: the earlier of the two closed it at shift end)
-    final ot = overtimeAt?.toUtc();
-    if (ot != null && ot.isAfter(ci)) {
-      final maxOpen = (maxH != null && maxH > 0) ? ci.add(Duration(minutes: (maxH * 60).round())) : null;
-      at = (maxOpen != null && maxOpen.isBefore(ot)) ? maxOpen : ot;
-      reason = at == ot ? WfOvertimeRules.overtimeReason : maxOpenReason;
+    // Owner rule (16 Oct): EVERY session is clocked out at its shift end. Overtime is a NEW
+    // clock-in after the shift end; its timer starts at that clock-in and it is clocked out when
+    // the allowed overtime minutes are used up.
+    if (shiftEnd == null && overtimeMinutes != null && overtimeMinutes > 0) {
+      final o = ci.add(Duration(minutes: overtimeMinutes));
+      if (at == null || o.isBefore(at)) {
+        at = o;
+        reason = WfOvertimeRules.overtimeReason;
+      }
     }
     return at == null ? null : WfAutoClockOut(at.toLocal(), reason);
   }
@@ -101,7 +103,7 @@ class WfShiftClock {
       shifts: (cfg?['shifts'] as List?) ?? const [],
       autoClockOut: cfg?['autoClockOut'] is Map ? cfg!['autoClockOut'] as Map : null,
       haveConfig: cfg != null,
-      overtimeAt: await WfOvertimeRules.autoAt(cfg),
+      overtimeMinutes: await WfOvertimeRules.minutesFor(clockIn, cfg),
     );
   }
 
