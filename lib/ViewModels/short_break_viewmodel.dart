@@ -2,7 +2,6 @@ import '../ui/app_strings.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
@@ -15,6 +14,7 @@ import '../Models/short_break_model.dart';
 import '../Repositories/short_break_repository.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
+import '../Services/wf_geo_fence.dart';
 
 import '../ui/app_toast.dart';
 import '../Services/wf_policy.dart';
@@ -435,7 +435,7 @@ class ShortBreakViewModel extends GetxController {
       statusMessage.value = 'Verifying your location…';
       final checkPos = await _getCurrentPosition();
       if (checkPos != null) {
-        final dist = _haversineDistance(
+        final dist = WfGeoFence.metres(
           checkPos.latitude, checkPos.longitude,
           _startLat!, _startLng!,
         );
@@ -846,7 +846,7 @@ class ShortBreakViewModel extends GetxController {
       final pos = await _getCurrentPosition();
       if (pos == null) return;
 
-      final dist = _haversineDistance(
+      final dist = WfGeoFence.metres(
         pos.latitude, pos.longitude,
         _fenceLat, _fenceLng,
       );
@@ -914,26 +914,17 @@ class ShortBreakViewModel extends GetxController {
       // ── 4. Shape-aware inside check ────────────────────────────────────────
       bool isInside;
 
-      if (shapeType == 'polygon' &&
-          shapeCoords != null &&
-          shapeCoords.isNotEmpty) {
-        // ── Polygon check (ray-casting) ─────────────────────────────────────
-        final polygon = _parsePolygonCoordsForBreak(shapeCoords);
-        if (polygon != null && polygon.isNotEmpty) {
-          isInside = _isPointInPolygonForBreak(pos.latitude, pos.longitude, polygon);
-          debugPrint('🔷 [SB-VM] Polygon check: inside=$isInside');
-        } else {
-          // Malformed polygon coords → fall back to radius
-          final dist = Geolocator.distanceBetween(
-              pos.latitude, pos.longitude, assignedLat, assignedLng);
-          isInside = dist <= (assignedRadius ?? 100);
-          debugPrint('📏 [SB-VM] Radius fallback (bad polygon): '
-              'dist=${dist.toStringAsFixed(1)} m  radius=${assignedRadius ?? 100} m  inside=$isInside');
-        }
+      // v10.10: the shared check (wf_geo_fence.dart). As before: a readable polygon is used as is;
+      // anything else (a circle, a rectangle, broken coords) is the radius round the point, 100 m
+      // when none is saved.
+      final polygon = (shapeType == 'polygon' && shapeCoords != null && shapeCoords.isNotEmpty)
+          ? WfGeoFence.points(WfGeoFence.decodeCoords(shapeCoords)?['coordinates'])
+          : null;
+      if (polygon != null && polygon.isNotEmpty) {
+        isInside = WfGeoFence.rayCast(pos.latitude, pos.longitude, polygon);
+        debugPrint('🔷 [SB-VM] Polygon check: inside=$isInside');
       } else {
-        // ── Circle-radius check ─────────────────────────────────────────────
-        final dist = Geolocator.distanceBetween(
-            pos.latitude, pos.longitude, assignedLat, assignedLng);
+        final dist = WfGeoFence.metres(pos.latitude, pos.longitude, assignedLat, assignedLng);
         isInside = dist <= (assignedRadius ?? 100);
         debugPrint('📏 [SB-VM] Radius check: '
             'dist=${dist.toStringAsFixed(1)} m  radius=${assignedRadius ?? 100} m  inside=$isInside');
@@ -948,44 +939,6 @@ class ShortBreakViewModel extends GetxController {
       debugPrint('❌ [SB-VM] Stack: $stack');
       return true; // fail-open on unexpected errors
     }
-  }
-
-  /// Parses a shape_coords JSON string into a list of lat/lng maps.
-  /// Format: {"coordinates":[{"lat":…,"lng":…},…]}
-  List<Map<String, double>>? _parsePolygonCoordsForBreak(String raw) {
-    try {
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      final coords  = (decoded['coordinates'] as List<dynamic>)
-          .map((c) => {
-        'lat': double.parse(c['lat'].toString()),
-        'lng': double.parse(c['lng'].toString()),
-      })
-          .toList();
-      return coords;
-    } catch (e) {
-      debugPrint('⚠️ [SB-VM] _parsePolygonCoordsForBreak error: $e');
-      return null;
-    }
-  }
-
-  /// Ray-casting point-in-polygon check (convex & concave polygons).
-  bool _isPointInPolygonForBreak(
-      double lat, double lng, List<Map<String, double>> polygon) {
-    final int n      = polygon.length;
-    bool      inside = false;
-    int       j      = n - 1;
-    for (int i = 0; i < n; i++) {
-      final double xi = polygon[i]['lat']!;
-      final double yi = polygon[i]['lng']!;
-      final double xj = polygon[j]['lat']!;
-      final double yj = polygon[j]['lng']!;
-      if (((yi > lng) != (yj > lng)) &&
-          (lat < (xj - xi) * (lng - yi) / (yj - yi) + xi)) {
-        inside = !inside;
-      }
-      j = i;
-    }
-    return inside;
   }
 
   Future<Position?> _getCurrentPosition() async {
@@ -1091,22 +1044,6 @@ class ShortBreakViewModel extends GetxController {
     }
   }
 
-  /// Haversine formula — returns distance in metres
-  double _haversineDistance(
-      double lat1, double lon1, double lat2, double lon2) {
-    const R = 6371000.0;
-    final dLat = _deg2rad(lat2 - lat1);
-    final dLon = _deg2rad(lon2 - lon1);
-    final a = sin(dLat / 2) * sin(dLat / 2) +
-        cos(_deg2rad(lat1)) *
-            cos(_deg2rad(lat2)) *
-            sin(dLon / 2) *
-            sin(dLon / 2);
-    final c = 2 * atan2(sqrt(a), sqrt(1 - a));
-    return R * c;
-  }
-
-  double _deg2rad(double deg) => deg * pi / 180;
 
   String _today() {
     final now = DateTime.now();

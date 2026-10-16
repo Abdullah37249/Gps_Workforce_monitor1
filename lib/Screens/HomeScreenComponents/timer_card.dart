@@ -30,6 +30,7 @@ import '../../Services/location_accuracy_indicator_service.dart';
 import '../../Services/selfie_notification_policy_service.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_overtime_rules.dart';
+import '../../Services/wf_geo_fence.dart';
 import '../../Services/wf_setup.dart';
 import '../setup_screen.dart';
 import '../../Services/wf_shift_clock.dart';
@@ -2081,40 +2082,26 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       }
       final Position currentPosition = fresh;
 
-      final double distanceInMeters = Geolocator.distanceBetween(
-        currentPosition.latitude,
-        currentPosition.longitude,
-        allowedLat,
-        allowedLng,
-      );
+      final double lat = currentPosition.latitude, lng = currentPosition.longitude;
+      final double distanceInMeters = WfGeoFence.metres(lat, lng, allowedLat, allowedLng);
 
-      debugPrint(
-          '📏 [GEOFENCE] User: ${currentPosition.latitude}, ${currentPosition
-              .longitude}');
-      debugPrint('   [GEOFENCE] Distance from location: ${distanceInMeters
-          .toStringAsFixed(1)} m');
+      debugPrint('📏 [GEOFENCE] User: $lat, $lng');
+      debugPrint('   [GEOFENCE] Distance from location: ${distanceInMeters.toStringAsFixed(1)} m');
 
-      // ── NEW: polygon check takes priority over radius ───────────────────
-      if (shapeType == 'polygon' &&
-          shapeCoords != null &&
-          shapeCoords.isNotEmpty) {
-        final polygon = _parsePolygonCoords(shapeCoords);
+      // v10.10: the shared check (wf_geo_fence.dart). Same order as before: polygon, then
+      // rectangle (strict corners, no buffer), then the radius; unreadable coords fall through.
+      final coords = (shapeCoords != null && shapeCoords.isNotEmpty) ? WfGeoFence.decodeCoords(shapeCoords) : null;
+      if (shapeType == 'polygon' && coords != null) {
+        final polygon = WfGeoFence.points(coords['coordinates']);
         if (polygon != null && polygon.isNotEmpty) {
-          final inside = _isPointInPolygon(
-              currentPosition.latitude, currentPosition.longitude, polygon);
+          final inside = WfGeoFence.rayCast(lat, lng, polygon);
           debugPrint('🔷 [GEOFENCE] Polygon check: inside=$inside');
           return inside;
         }
       }
-
-      // ── Rectangle check ─────────────────────────────────────────────────
-      if (shapeType == 'rectangle' &&
-          shapeCoords != null &&
-          shapeCoords.isNotEmpty) {
-        final rect = _parseRectangleCoords(shapeCoords);
-        if (rect != null) {
-          final inside = _isPointInRectangle(
-              currentPosition.latitude, currentPosition.longitude, rect);
+      if (shapeType == 'rectangle' && coords != null) {
+        final inside = WfGeoFence.inRectangle(lat, lng, coords, orderCorners: false);
+        if (inside != null) {
           debugPrint('🟦 [GEOFENCE] Rectangle check: inside=$inside');
           return inside;
         }
@@ -2122,85 +2109,13 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
       // Fallback: radius check
       debugPrint('📏 [GEOFENCE] Allowed radius: $radiusMeters m');
-      debugPrint(
-          '📏 [GEOFENCE] Within geofence: ${distanceInMeters <= radiusMeters}');
-      return distanceInMeters <= radiusMeters;
+      final inside = WfGeoFence.inCircle(lat, lng, allowedLat, allowedLng, radiusMeters);
+      debugPrint('📏 [GEOFENCE] Within geofence: $inside');
+      return inside;
     } catch (e) {
       debugPrint('❌ [GEOFENCE] Distance check error: $e');
       return false;
     }
-  }
-
-  // ── NEW: Polygon helpers ────────────────────────────────────────────────────
-
-  List<Map<String, double>>? _parsePolygonCoords(String? raw) {
-    if (raw == null || raw.isEmpty) return null;
-    try {
-      final j = jsonDecode(raw) as Map<String, dynamic>;
-      final coords = (j['coordinates'] as List<dynamic>)
-          .map((c) =>
-      {
-        'lat': double.parse(c['lat'].toString()),
-        'lng': double.parse(c['lng'].toString()),
-      })
-          .toList();
-      return coords;
-    } catch (e) {
-      debugPrint('⚠️ [GEOFENCE] _parsePolygonCoords error: $e');
-      return null;
-    }
-  }
-
-  bool _isPointInPolygon(double lat, double lng,
-      List<Map<String, double>> polygon) {
-    int n = polygon.length;
-    bool inside = false;
-    int j = n - 1;
-    for (int i = 0; i < n; i++) {
-      final double xi = polygon[i]['lat']!;
-      final double yi = polygon[i]['lng']!;
-      final double xj = polygon[j]['lat']!;
-      final double yj = polygon[j]['lng']!;
-      if (((yi > lng) != (yj > lng)) &&
-          (lat < (xj - xi) * (lng - yi) / (yj - yi) + xi)) {
-        inside = !inside;
-      }
-      j = i;
-    }
-    return inside;
-  }
-
-  /// Parses a rectangle shape_coords JSON into NE and SW corners.
-  Map<String, Map<String, double>>? _parseRectangleCoords(String? raw) {
-    if (raw == null || raw.isEmpty) return null;
-    try {
-      final j = jsonDecode(raw) as Map<String, dynamic>;
-      final ne = j['ne'] as Map<String, dynamic>;
-      final sw = j['sw'] as Map<String, dynamic>;
-      return {
-        'ne': {
-          'lat': double.parse(ne['lat'].toString()),
-          'lng': double.parse(ne['lng'].toString()),
-        },
-        'sw': {
-          'lat': double.parse(sw['lat'].toString()),
-          'lng': double.parse(sw['lng'].toString()),
-        },
-      };
-    } catch (e) {
-      debugPrint('⚠️ [GEOFENCE] _parseRectangleCoords error: $e');
-      return null;
-    }
-  }
-
-  /// Checks if a point is inside a rectangle defined by NE and SW corners.
-  bool _isPointInRectangle(double lat, double lng,
-      Map<String, Map<String, double>> rect) {
-    final neLat = rect['ne']!['lat']!;
-    final neLng = rect['ne']!['lng']!;
-    final swLat = rect['sw']!['lat']!;
-    final swLng = rect['sw']!['lng']!;
-    return lat >= swLat && lat <= neLat && lng >= swLng && lng <= neLng;
   }
 
 

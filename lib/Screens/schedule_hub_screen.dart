@@ -5,8 +5,8 @@ import 'package:intl/intl.dart';
 // schedule_hub_screen.dart
 import '../Services/wf_api.dart';
 import '../Services/wf_visit_actions.dart';
+import '../Services/wf_geo_fence.dart';
 import 'dart:convert';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -267,136 +267,6 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     return s.isEmpty ? null : s;
   }
 
-  Map<String, dynamic>? _getShapeCoords(Map<String, dynamic> r) {
-    final raw = r['SHAPE_COORDS'] ?? r['shape_coords'];
-    if (raw == null) return null;
-    try {
-      if (raw is String) {
-        if (raw.trim().isEmpty) return null;
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) return Map<String, dynamic>.from(decoded);
-        return null;
-      } else if (raw is Map) {
-        return Map<String, dynamic>.from(raw);
-      }
-    } catch (_) {
-      return null;
-    }
-    return null;
-  }
-
-  bool _isPointInRectangle(double lat, double lng, Map<String, dynamic> coords) {
-    try {
-      final ne = coords['ne'] as Map;
-      final sw = coords['sw'] as Map;
-      final neLat = _toDouble(ne['lat']);
-      final neLng = _toDouble(ne['lng']);
-      final swLat = _toDouble(sw['lat']);
-      final swLng = _toDouble(sw['lng']);
-      if (neLat == null || neLng == null || swLat == null || swLng == null) {
-        return false;
-      }
-      final minLat = swLat < neLat ? swLat : neLat;
-      final maxLat = swLat < neLat ? neLat : swLat;
-      final minLng = swLng < neLng ? swLng : neLng;
-      final maxLng = swLng < neLng ? neLng : swLng;
-
-      // ✅ Expand bounds slightly to tolerate normal GPS accuracy noise
-      final centerLat = (minLat + maxLat) / 2;
-      const latBufferDeg = _geofenceBufferMeters / 111320.0;
-      final lngBufferDeg = _geofenceBufferMeters /
-          (111320.0 * math.cos(centerLat * math.pi / 180.0));
-
-      return lat >= (minLat - latBufferDeg) &&
-          lat <= (maxLat + latBufferDeg) &&
-          lng >= (minLng - lngBufferDeg) &&
-          lng <= (maxLng + lngBufferDeg);
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Distance in meters from point to a line segment, using a flat-plane
-  /// approximation (accurate enough for short geofence-scale distances).
-  double _pointToSegmentDistanceMeters(
-      double lat,
-      double lng,
-      double lat1,
-      double lng1,
-      double lat2,
-      double lng2,
-      double refLat,
-      ) {
-    const mLat = 111320.0;
-    final mLng = 111320.0 * math.cos(refLat * math.pi / 180.0);
-
-    final px = (lng - lng1) * mLng;
-    final py = (lat - lat1) * mLat;
-    final dx = (lng2 - lng1) * mLng;
-    final dy = (lat2 - lat1) * mLat;
-
-    final lenSq = dx * dx + dy * dy;
-    double t = lenSq == 0 ? 0 : ((px * dx + py * dy) / lenSq);
-    t = t.clamp(0.0, 1.0);
-
-    final ddx = px - (dx * t);
-    final ddy = py - (dy * t);
-    return math.sqrt(ddx * ddx + ddy * ddy);
-  }
-
-  bool _isPointInPolygon(double lat, double lng, Map<String, dynamic> coords) {
-    try {
-      final List pts = coords['coordinates'] as List;
-      final List<List<double>> poly = [];
-      for (final p in pts) {
-        final m = p as Map;
-        final plat = _toDouble(m['lat']);
-        final plng = _toDouble(m['lng']);
-        if (plat == null || plng == null) return false;
-        poly.add([plat, plng]);
-      }
-      if (poly.length < 3) return false;
-
-      bool inside = false;
-      int j = poly.length - 1;
-      for (int i = 0; i < poly.length; i++) {
-        final yi = poly[i][0]; // lat
-        final xi = poly[i][1]; // lng
-        final yj = poly[j][0];
-        final xj = poly[j][1];
-        final intersect = ((yi > lat) != (yj > lat)) &&
-            (lng < (xj - xi) * (lat - yi) / (yj - yi) + xi);
-        if (intersect) inside = !inside;
-        j = i;
-      }
-
-      if (inside) {
-        debugPrint('🔷 [Polygon Check] userLat=$lat userLng=$lng result=true (inside)');
-        return true;
-      }
-
-      // ✅ Just outside? Check distance to nearest polygon edge — if within
-      // the GPS-accuracy buffer, still treat as inside.
-      final refLat = poly[0][0];
-      double minEdgeDist = double.infinity;
-      int k = poly.length - 1;
-      for (int i = 0; i < poly.length; i++) {
-        final d = _pointToSegmentDistanceMeters(
-          lat, lng, poly[k][0], poly[k][1], poly[i][0], poly[i][1], refLat,
-        );
-        if (d < minEdgeDist) minEdgeDist = d;
-        k = i;
-      }
-
-      final withinBuffer = minEdgeDist <= _geofenceBufferMeters;
-      debugPrint('🔷 [Polygon Check] userLat=$lat userLng=$lng nearestEdgeDist=${minEdgeDist.toStringAsFixed(1)}m buffer=${_geofenceBufferMeters}m result=$withinBuffer');
-      return withinBuffer;
-    } catch (e) {
-      debugPrint('❌ [Polygon Check] Parse error: $e | coords=$coords');
-      return false;
-    }
-  }
-
   /// ✅ Unified geofence check: handles circle (LAT_IN/LNG_IN/RADIUS),
   /// rectangle (NE/SW corners), and polygon (list of points) shapes.
   bool _isInsideGeofence({
@@ -408,19 +278,22 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     required double geoRadius,
   }) {
     final shapeType = _getShapeType(loc);
-    final shapeCoords = _getShapeCoords(loc);
+    final shapeCoords = WfGeoFence.decodeCoords(loc['SHAPE_COORDS'] ?? loc['shape_coords']);
 
     // 🐛 DEBUG (temporary): log raw shape info to diagnose geofence mismatches
     debugPrint('🧭 [Geofence Check] shapeType=$shapeType userLat=$userLat userLng=$userLng raw_shape_coords=${loc['SHAPE_COORDS'] ?? loc['shape_coords']}');
 
+    // v10.10: the shared check (wf_geo_fence.dart); this screen keeps its 10 m GPS buffer on
+    // rectangles / polygons, and a broken rectangle / polygon still counts as outside.
     if (shapeType == 'rectangle' && shapeCoords != null) {
-      return _isPointInRectangle(userLat, userLng, shapeCoords);
+      return WfGeoFence.inRectangle(userLat, userLng, shapeCoords, edgeBufferM: _geofenceBufferMeters) ?? false;
     } else if (shapeType == 'polygon' && shapeCoords != null) {
-      return _isPointInPolygon(userLat, userLng, shapeCoords);
+      final r = WfGeoFence.inPolygon(userLat, userLng, shapeCoords['coordinates'], edgeBufferM: _geofenceBufferMeters) ?? false;
+      debugPrint('🔷 [Polygon Check] userLat=$userLat userLng=$userLng buffer=${_geofenceBufferMeters}m result=$r');
+      return r;
     }
 
-    final distanceM = Geolocator.distanceBetween(userLat, userLng, geoLat, geoLng);
-    return distanceM <= geoRadius;
+    return WfGeoFence.inCircle(userLat, userLng, geoLat, geoLng, geoRadius);
   }
 
   DateTime? _getRawScheduleDate(Map<String, dynamic> r) {
@@ -600,7 +473,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
             duration: const Duration(seconds: 4),
           );
         } else {
-          final distanceM = Geolocator.distanceBetween(
+          final distanceM = WfGeoFence.metres(
             pos.latitude, pos.longitude, geoLat, geoLng,
           );
           _showStatusSnackBar(

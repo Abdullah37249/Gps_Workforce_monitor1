@@ -14,6 +14,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_geo_fence.dart';
 import '../../Services/wf_auth.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_timekeeper.dart';
@@ -247,7 +248,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
   /// Round 4: a person with site_check whose fence the phone knows, and I am outside it — ask
   /// first (the server still decides). true = go on.
   Future<bool> _fenceOk(List<Map<String, dynamic>> rows, FoFix? fix) async {
-    final out = [for (final r in rows) if (WfTimekeeper.outsideFence(r, fix?.lat, fix?.lng) == true) r];
+    final out = [for (final r in rows) if (WfGeoFence.outsideSiteFence(r, fix?.lat, fix?.lng) == true) r];
     if (out.isEmpty || !mounted) return true;
     final go = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('Outside the site?'),

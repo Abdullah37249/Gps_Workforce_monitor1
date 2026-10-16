@@ -19,7 +19,6 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:intl/intl.dart';
@@ -997,62 +996,6 @@ class WfTimekeeper {
   static bool photoNeeded(TkRules rules, Map row, String kind) {
     final v = row[kind == 'in' ? 'photo_required_in' : 'photo_required_out'];
     return v is bool ? v : rules.photoFor(kind);
-  }
-
-  /// Pure: is ([lat], [lng]) outside [row]'s `site_fence`? The fence is {locationId, versionNo,
-  /// shape} with shape {type: circle, center{lat,lng}, radiusM} | {type: polygon, coordinates[{lat,
-  /// lng}]} | {type: rectangle, ne{lat,lng}, sw{lat,lng}} (the /config location shapes); the flat
-  /// {lat, lng, radiusM} is kept as a fallback. null when the row has no site_check, no position,
-  /// or a fence / shape the phone cannot read. A hint only — the server decides.
-  static bool? outsideFence(Map row, double? lat, double? lng) {
-    if (row['site_check'] != true || lat == null || lng == null) return null;
-    final f = row['site_fence'];
-    if (f is! Map) return null;
-    final inside = insideShape(f['shape'] is Map ? f['shape'] as Map : {'type': 'circle', 'center': f, 'radiusM': f['radiusM'] ?? f['radius_m'] ?? f['radius']}, lat, lng);
-    return inside == null ? null : !inside;
-  }
-
-  /// Pure: is ([lat], [lng]) inside [shape]? null for an unknown or broken shape. (The app's other
-  /// geofence checks are private to their screens and read other formats, so this is its own.)
-  static bool? insideShape(Map shape, double lat, double lng) {
-    (double, double)? pt(dynamic p) {
-      if (p is! Map) return null;
-      final a = (p['lat'] as num?)?.toDouble(), b = (p['lng'] as num?)?.toDouble();
-      return a == null || b == null ? null : (a, b);
-    }
-    switch (shape['type']) {
-      case 'circle':
-        final c = pt(shape['center']);
-        final r = (shape['radiusM'] as num?)?.toDouble();
-        if (c == null || r == null) return null;
-        return metres(lat, lng, c.$1, c.$2) <= r;
-      case 'rectangle':
-        final ne = pt(shape['ne']), sw = pt(shape['sw']);
-        if (ne == null || sw == null) return null;
-        return lat <= ne.$1 && lat >= sw.$1 && lng <= ne.$2 && lng >= sw.$2;
-      case 'polygon':
-        final pts = [for (final p in (shape['coordinates'] as List? ?? const [])) pt(p)];
-        if (pts.length < 3 || pts.any((p) => p == null)) return null;
-        var inside = false;   // ray casting
-        for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-          final (yi, xi) = pts[i]!;
-          final (yj, xj) = pts[j]!;
-          if ((yi > lat) != (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
-        }
-        return inside;
-      default:
-        return null;
-    }
-  }
-
-  /// Pure: distance in metres (haversine).
-  static double metres(double lat1, double lng1, double lat2, double lng2) {
-    const earth = 6371000.0;
-    double rad(double d) => d * math.pi / 180;
-    final dLat = rad(lat2 - lat1), dLng = rad(lng2 - lng1);
-    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
-        math.cos(rad(lat1)) * math.cos(rad(lat2)) * math.sin(dLng / 2) * math.sin(dLng / 2);
-    return 2 * earth * math.asin(math.sqrt(a));
   }
 
   /// Pure: [row] (the crew row) with the profile [p] from GET /timekeeper/people/:id on top —

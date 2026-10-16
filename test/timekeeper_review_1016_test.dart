@@ -2,6 +2,7 @@
 // department → designation filtering on the wager form.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_timekeeper.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_geo_fence.dart';
 import 'package:GPS_Workforce_Monitor/Screens/Timekeeper/tk_wager_screen.dart' show tkJobsOfDept, tkShifts;
 import 'package:GPS_Workforce_Monitor/Screens/Timekeeper/tk_report_screen.dart' show dayStatusWords;
 
@@ -246,11 +247,11 @@ void main() {
     });
     test('site fence: warn only when known and outside', () {
       final row = {'site_check': true, 'site_fence': {'lat': 31.5, 'lng': 74.3, 'radiusM': 200}};
-      expect(WfTimekeeper.outsideFence(row, 31.5, 74.3), isFalse);
-      expect(WfTimekeeper.outsideFence(row, 31.52, 74.3), isTrue);   // about 2.2 km
-      expect(WfTimekeeper.outsideFence({...row, 'site_check': false}, 31.52, 74.3), isNull);
-      expect(WfTimekeeper.outsideFence({'site_check': true}, 31.52, 74.3), isNull);
-      expect(WfTimekeeper.outsideFence(row, null, null), isNull);
+      expect(WfGeoFence.outsideSiteFence(row, 31.5, 74.3), isFalse);
+      expect(WfGeoFence.outsideSiteFence(row, 31.52, 74.3), isTrue);   // about 2.2 km
+      expect(WfGeoFence.outsideSiteFence({...row, 'site_check': false}, 31.52, 74.3), isNull);
+      expect(WfGeoFence.outsideSiteFence({'site_check': true}, 31.52, 74.3), isNull);
+      expect(WfGeoFence.outsideSiteFence(row, null, null), isNull);
     });
     test('profile on top of the crew row', () {
       final r = WfTimekeeper.profileRow({'id': '1', 'full_name': 'A', 'state': 'not_marked', 'code': 'W1'}, {
@@ -281,25 +282,25 @@ void main() {
     Map row(Map shape) => {'site_check': true, 'site_fence': {'locationId': 'L1', 'versionNo': 2, 'shape': shape}};
     test('circle', () {
       final r = row({'type': 'circle', 'center': {'lat': 31.5, 'lng': 74.3}, 'radiusM': 200});
-      expect(WfTimekeeper.outsideFence(r, 31.5005, 74.3), isFalse);
-      expect(WfTimekeeper.outsideFence(r, 31.52, 74.3), isTrue);
+      expect(WfGeoFence.outsideSiteFence(r, 31.5005, 74.3), isFalse);
+      expect(WfGeoFence.outsideSiteFence(r, 31.52, 74.3), isTrue);
     });
     test('polygon', () {
       final r = row({'type': 'polygon', 'coordinates': [
         {'lat': 31.0, 'lng': 74.0}, {'lat': 31.0, 'lng': 74.1}, {'lat': 31.1, 'lng': 74.1}, {'lat': 31.1, 'lng': 74.0},
       ]});
-      expect(WfTimekeeper.outsideFence(r, 31.05, 74.05), isFalse);
-      expect(WfTimekeeper.outsideFence(r, 31.2, 74.05), isTrue);
+      expect(WfGeoFence.outsideSiteFence(r, 31.05, 74.05), isFalse);
+      expect(WfGeoFence.outsideSiteFence(r, 31.2, 74.05), isTrue);
     });
     test('rectangle', () {
       final r = row({'type': 'rectangle', 'ne': {'lat': 31.1, 'lng': 74.1}, 'sw': {'lat': 31.0, 'lng': 74.0}});
-      expect(WfTimekeeper.outsideFence(r, 31.05, 74.05), isFalse);
-      expect(WfTimekeeper.outsideFence(r, 31.05, 74.2), isTrue);
+      expect(WfGeoFence.outsideSiteFence(r, 31.05, 74.05), isFalse);
+      expect(WfGeoFence.outsideSiteFence(r, 31.05, 74.2), isTrue);
     });
     test('unknown or broken shape, or no fence: no hint', () {
-      expect(WfTimekeeper.outsideFence(row({'type': 'hexagon'}), 31.0, 74.0), isNull);
-      expect(WfTimekeeper.outsideFence(row({'type': 'polygon', 'coordinates': [{'lat': 1, 'lng': 1}]}), 31.0, 74.0), isNull);
-      expect(WfTimekeeper.outsideFence({'site_check': true, 'site_fence': null}, 31.0, 74.0), isNull);
+      expect(WfGeoFence.outsideSiteFence(row({'type': 'hexagon'}), 31.0, 74.0), isNull);
+      expect(WfGeoFence.outsideSiteFence(row({'type': 'polygon', 'coordinates': [{'lat': 1, 'lng': 1}]}), 31.0, 74.0), isNull);
+      expect(WfGeoFence.outsideSiteFence({'site_check': true, 'site_fence': null}, 31.0, 74.0), isNull);
     });
   });
 }
