@@ -163,6 +163,10 @@ class WfCrm {
   /// only, so the queue file has a name; the server ignores it).
   static Future<FoResult> complete(String activityId, Map<String, dynamic> body) async {
     await cancelReminder(activityId);
+    // the next step carries its own clientRef (server 16 Oct: accepted) — its reminder's local id
+    if (body['next'] is Map && (body['next'] as Map)['clientRef'] == null) {
+      body = {...body, 'next': {...Map<String, dynamic>.from(body['next'] as Map), 'clientRef': WfApi.newRef()}};
+    }
     final r = await WfFieldOps.submitQueued('crm_complete', '/crm/activities/$activityId/complete',
         withRecordedAt({'clientRef': WfApi.newRef(), ...body}, DateTime.now()), const [],
         label: 'Completing an activity');

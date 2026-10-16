@@ -166,7 +166,8 @@ class AttendanceRepository {
     for (final it in items) {
       if (it is! Map || it['refused'] == true) continue;
       final type = '${it['eventType'] ?? ''}'.toLowerCase().replaceAll('-', '_');
-      if (type.isNotEmpty && type != 'clock_in' && type != 'in' && type != 'clockin') continue;
+      // server types (16 Oct): clock_in / overtime_in; *_refused ones also carry refused:true
+      if (type.isNotEmpty && !const {'clock_in', 'overtime_in', 'in', 'clockin'}.contains(type)) continue;
       int? n = refToSerial['${it['clientRef'] ?? ''}'];
       final id = '${it['id'] ?? ''}';
       if (n == null && prefix.isNotEmpty && id.startsWith('$prefix-')) {
