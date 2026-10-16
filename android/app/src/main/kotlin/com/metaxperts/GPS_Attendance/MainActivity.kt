@@ -284,25 +284,11 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
                     }
 
                     // Security (15 Oct): sign-out wipe — cancel every scheduled alarm (interval selfies,
-                    // shift end, restart, overtime) and stop the location / overtime services.
+                    // shift end / overtime deadline, restart) and stop the location service.
                     "cancelAllScheduled" -> {
                         val ctx = applicationContext
                         try { LocationMonitorService.stop(ctx) } catch (_: Exception) {}
                         try { IntervalSelfieAlarmReceiver.cancelAll(ctx) } catch (_: Exception) {}
-                        try { OvertimeMonitorService.cancelPendingAlarms(ctx) } catch (_: Exception) {}
-                        try { ctx.stopService(Intent(ctx, OvertimeMonitorService::class.java)) } catch (_: Exception) {}
-                        result.success(true)
-                    }
-
-                    "startOvertimeMonitor" -> {
-                        android.util.Log.d("MainActivity", "▶️ [OT] startOvertimeMonitor called from Flutter")
-                        OvertimeMonitorService.start(this)
-                        result.success(true)
-                    }
-
-                    "stopOvertimeMonitor" -> {
-                        android.util.Log.d("MainActivity", "⏹️ [OT] stopOvertimeMonitor called from Flutter")
-                        OvertimeMonitorService.stop(this)
                         result.success(true)
                     }
 

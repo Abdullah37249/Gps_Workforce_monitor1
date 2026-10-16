@@ -147,6 +147,9 @@ class WfShiftClock {
     }
     await prefs.remove(kAt);
     await prefs.remove(kReason);
+    // leftovers of the old overtime timer (removed 16 Oct; this deadline replaced it)
+    await prefs.remove('overtime_session_clock_in_time');
+    await prefs.remove('overtime_session_end_time');
   }
 
   /// The stored deadline (null = none).

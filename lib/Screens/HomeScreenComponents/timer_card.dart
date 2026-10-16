@@ -21,7 +21,6 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 import '../../AppColors.dart';
 import '../../Repositories/LoginRepositories/login_repository.dart';
-import '../../Services/Overtime_Clock_Out_Service.dart';
 import '../../Services/auto_time_log_service.dart';
 import '../../Services/battery_consumption_service.dart';
 import '../../Services/developer_options_check_service.dart';
@@ -138,7 +137,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // Jab overtime=yes user shift end ke baad clock-in kare to yeh service
   // API se DAILY_OT_CAP fetch karke auto clock-out schedule karti hai.
   // Koi doosra logic touch nahi hota — sirf overtime session ke liye kaam karta hai.
-  final OvertimeClockOutService _overtimeService = OvertimeClockOutService();
 
   // ── Battery ────────────────────────────────────────────────────────────────
   final Battery _battery = Battery();
@@ -294,8 +292,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _permissionCheckTimer?.cancel();
     _fcmRefreshWorker?.dispose(); // ✅ FCM listener
     _autoLogoutTimer?.cancel();
-    // ✅ OVERTIME: Cancel overtime auto clock-out timers
-    unawaited(_overtimeService.cancel());
     // ✅ Stop auto location tracker
     // ✅ Stop battery monitoring
     _batteryTimer?.cancel();
@@ -983,6 +979,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       fired = true;
       timer.cancel();
       final bool atShiftEnd = d.reason == WfShiftClock.shiftEndReason;
+      final bool overtimeEnd = d.reason == WfOvertimeRules.overtimeReason;
       debugPrint('⏰ [AUTO CLOCK-OUT] deadline ${d.at} reached (${d.reason})');
       // the clock-out carries the deadline itself (a late tick never adds time)
       final DateTime eventTime = d.at;
@@ -1002,10 +999,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         longitude: locationViewModel.globalLongitude1.value,
       );
       await _showShiftEndAlarmNotification(
-        title: atShiftEnd ? 'Shift ended — clocked out automatically' : 'Clocked out automatically',
+        title: atShiftEnd ? 'Shift ended — clocked out automatically' : overtimeEnd ? 'Overtime ended' : 'Clocked out automatically',
         body: atShiftEnd
             ? 'You have been automatically clocked out at shift end (${DateFormat('hh:mm a').format(eventTime)})'
-            : 'Your session reached the most hours allowed and was closed at ${DateFormat('hh:mm a').format(eventTime)}',
+            : overtimeEnd
+                ? 'Your overtime period has ended. Auto clock-out triggered.'
+                : 'Your session reached the most hours allowed and was closed at ${DateFormat('hh:mm a').format(eventTime)}',
         payload: d.reason,
       );
       await _handleAutoClockOut(reason: d.reason, eventTime: eventTime);
@@ -1125,74 +1124,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     });
   }
 
-  // ══════════════════════════════════════════════════════════════════════════
-  // ✅ OVERTIME HELPERS — No other logic touched
-  // ══════════════════════════════════════════════════════════════════════════
-
-  // ── 1. Detect overtime clock-in ──────────────────────────────────────────
-  Future<bool> _isOvertimeClockIn() async {
-    // v10.5 (audit 11): an overtime session = a clock-in after today's shift had ended (§7.2),
-    // with overtime enabled in /config — not "a shift-end clock-out happened earlier today"
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final ci = DateTime.tryParse(prefs.getString('clockInTime') ?? '');
-      if (ci == null) return false;
-      final ot = await WfShiftClock.isOvertimeClockIn(ci);
-      debugPrint('⏰ [OT DETECT] clockIn=$ci → overtime=$ot');
-      return ot;
-    } catch (e) {
-      debugPrint('❌ [OT DETECT] Error: $e — returning false');
-      return false;
-    }
-  }
-
-  // ── 2. Callback passed to OvertimeClockOutService ────────────────────────
-  // DAILY_OT_CAP expire hone par service yahan call karti hai.
-  // Existing _handleAutoClockOut() use karta hai — same logic, naya reason.
-  Future<void> _triggerOvertimeClockOut() async {
-    if (!attendanceViewModel.isClockedIn.value) {
-      debugPrint('⏰ [OT TRIGGER] Already clocked out — skip');
-      return;
-    }
-
-    debugPrint('');
-    debugPrint('══════════════════════════════════════════════════════');
-    debugPrint('⏰ [OT TRIGGER] ===== OVERTIME CAP REACHED =====');
-    debugPrint('⏰ [OT TRIGGER] Triggering auto clock-out now...');
-    debugPrint('══════════════════════════════════════════════════════');
-    debugPrint('');
-
-    // the overtime end itself, never the moment this timer ran (Pixel 16 Oct: 14:36:59 for 14:36:56)
-    final dl = await WfShiftClock.stored();
-    final DateTime eventTime =
-        (dl != null && dl.reason == WfOvertimeRules.overtimeReason && !dl.at.isAfter(DateTime.now())) ? dl.at : DateTime.now();
-    final double currentDist = await _getCurrentDistance();
-    final double lat = locationViewModel.globalLatitude1.value;
-    final double lng = locationViewModel.globalLongitude1.value;
-
-    // Save critical event (same mechanism as shift-end clock-out)
-    await _saveCriticalEventData(
-      eventTime: eventTime,
-      reason: 'Overtime End - Auto Clockout',
-      distance: currentDist,
-      latitude: lat,
-      longitude: lng,
-    );
-
-    // Alarm notification — device alarm sound + vibration
-    await _showShiftEndAlarmNotification(
-      title: 'Overtime ended',
-      body: 'Your overtime period has ended. Auto clock-out triggered.',
-      payload: 'Overtime End - Auto Clockout',
-    );
-
-    // Existing auto clock-out handler — data post bhi isi mein hota hai
-    await _handleAutoClockOut(
-      reason: 'Overtime End - Auto Clockout',
-      eventTime: eventTime,
-    );
-  }
-
   // 16 Oct rules: a clock-in sent later was stored but refused (overtime not allowed) → close the
   // local session if it is still open and show the server's message.
   bool _refusalShowing = false;
@@ -1247,56 +1178,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     await WfOvertimeRules.clearServerClosed();
   }
 
-  // ── 3. App kill/restart ke baad restore ──────────────────────────────────
-  // Agar app kill hone se pehle overtime session tha (SharedPreferences mein
-  // overtime_session_clock_in_time saved hai) to service wapas start karo.
-  Future<void> _checkAndRestoreOvertimeService() async {
-    try {
-      final DateTime? savedTime =
-      await OvertimeClockOutService.getSavedOvertimeClockInTime();
-
-      if (savedTime == null) {
-        debugPrint('⏰ [OT RESTORE] No saved OT session — nothing to restore');
-        return;
-      }
-
-      final DateTime _otNow = DateTime.now();
-      final bool _isTodaySession =
-          savedTime.year == _otNow.year &&
-              savedTime.month == _otNow.month &&
-              savedTime.day == _otNow.day;
-      if (!_isTodaySession) {
-        debugPrint('⏰ [OT RESTORE] Stale OT session — '
-            'saved=${DateFormat('yyyy-MM-dd').format(savedTime)} '
-            'today=${DateFormat('yyyy-MM-dd').format(_otNow)} — '
-            'purging, NOT restoring');
-        // cancel() SharedPrefs key clear karta hai taake next session clean ho
-        unawaited(_overtimeService.cancel());
-        return;
-      }
-
-      debugPrint('');
-      debugPrint('══════════════════════════════════════════════════════');
-      debugPrint('⏰ [OT RESTORE] Saved OT session found: $savedTime');
-      debugPrint('⏰ [OT RESTORE] Restoring OvertimeClockOutService...');
-      debugPrint('══════════════════════════════════════════════════════');
-      debugPrint('');
-
-      // ✅ FIX: platform.invokeMethod('startOvertimeMonitor') yahan se hata diya —
-      // _overtimeService.start() apne andar hi Kotlin service start karta hai
-      // (_startKotlinOvertimeService()). Dono jagah se call karne se
-      // startForegroundService() do dafa near-simultaneously fire hoti thi,
-      // jis se Android "ForegroundServiceDidNotStartInTimeException" crash
-      // deta tha.
-      await _overtimeService.start(
-        onOvertimeExpired: _triggerOvertimeClockOut,
-        restoredClockInTime: savedTime,
-      );
-    } catch (e) {
-      debugPrint('❌ [OT RESTORE] Error: $e');
-    }
-  }
-
   // ══════════════════════════════════════════════════════════════════════════
   // AUTO CLOCKOUT HANDLER
   // ══════════════════════════════════════════════════════════════════════════
@@ -1320,14 +1201,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       _localBackupTimer?.cancel();
       _shiftEndClockOutTimer?.cancel(); // ✅ NEW: Shift end auto clock-out
       _permissionCheckTimer?.cancel();
-      // ✅ OVERTIME: Cancel overtime countdown on any clock-out (manual or auto)
-      unawaited(_overtimeService.cancel());
-      try {
-        await platform.invokeMethod('stopOvertimeMonitor');
-        debugPrint('🛑 [OT] OvertimeMonitorService stopped (Kotlin)');
-      } catch (e) {
-        debugPrint('⚠️ [OT] Could not stop OvertimeMonitorService: $e');
-      }
       // ✅ Stop auto location POST tracker
   
       // ✅ Stop bulk GPS tracker and flush remaining buffered records
@@ -1390,9 +1263,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       await _clearCriticalEventData();
       _triggerAutoSync();
 
-      // ✅ OVERTIME: Clear any running overtime session on any clock-out path
-      // (manual clock-out se bhi overtime timer cancel hona chahiye)
-      unawaited(_overtimeService.cancel());
 
       if (mounted) {
         AppToast.getSnackbar(
@@ -1832,8 +1702,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       _startLocalBackupTimer();
         _scheduleShiftEndClockOut();
       _startPermissionMonitoring();
-      // ✅ OVERTIME: Agar app kill hone se pehle overtime session tha to restore karo
-      unawaited(_checkAndRestoreOvertimeService());
       debugPrint('✅ [INIT] Full clocked-in state restored');
     } else {
       // ✅ FIX: On cold start while not clocked in, guarantee the timer display
@@ -1880,8 +1748,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         _startLocalBackupTimer();
             _scheduleShiftEndClockOut();
         _startPermissionMonitoring();
-        // ✅ OVERTIME: App resume par overtime session restore karo agar active tha
-        unawaited(_checkAndRestoreOvertimeService());
 
         if (mounted) setState(() {});
         debugPrint('✅ [RESTORE] Everything restored');
@@ -3222,27 +3088,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         _scheduleShiftEndClockOut();
       _startPermissionMonitoring();
 
-      // ── OVERTIME AUTO CLOCK-OUT ────────────────────────────────────────────
-      if (await _isOvertimeClockIn()) {
-        debugPrint('');
-        debugPrint('══════════════════════════════════════════════════════');
-        debugPrint('⏰ [CLOCK-IN] OVERTIME SESSION DETECTED');
-        debugPrint('⏰ [CLOCK-IN] Starting OvertimeClockOutService...');
-        debugPrint('══════════════════════════════════════════════════════');
-        debugPrint('');
-        // ✅ FIX: platform.invokeMethod('startOvertimeMonitor') yahan se hata diya —
-        // _overtimeService.start() apne andar hi Kotlin service start karta hai
-        // (_startKotlinOvertimeService()). Dono jagah se call karne se
-        // startForegroundService() do dafa near-simultaneously fire hoti thi,
-        // jis se Android "ForegroundServiceDidNotStartInTimeException" crash
-        // deta tha.
-        unawaited(_overtimeService.start(
-          onOvertimeExpired: _triggerOvertimeClockOut,
-        ));
-      } else {
-        debugPrint(
-            '⏰ [CLOCK-IN] Not an overtime session — OvertimeClockOutService not started');
-      }
+      // An overtime session (a clock-in after the shift ended) is closed by the same deadline as
+      // every other session: WfShiftClock.deadline gives it 'Overtime End - Auto Clockout' at
+      // clock-in + the allowed overtime minutes; the native LocationMonitorService alarm reads the
+      // same deadline when the app is closed.
 
       // ── Auto location POST — clock-in ke baad har 5 min mein ──────────────
 
@@ -3634,22 +3483,6 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _permissionCheckTimer?.cancel();
     _localClockInTime = null;
 
-    // ✅ FIX: Manual clock-out pe bhi overtime service cancel karo.
-    // Bug: _handleClockOut() mein _overtimeService.cancel() nahi tha —
-    // sirf _handleAutoClockOut() aur dispose() mein tha.
-    // Result: June 15 overtime manual clock-out ke baad SharedPreferences mein
-    // overtime_session_clock_in_time = June 15 reh jaata tha.
-    // June 16 normal clock-in ke baad _restoreEverything() → _checkAndRestoreOvertimeService()
-    // is stale time ko restore karta tha aur turant fire ho jaata tha (cap exceed).
-    unawaited(_overtimeService.cancel());
-    try {
-      await platform.invokeMethod('stopOvertimeMonitor');
-      debugPrint(
-          '🛑 [OT] OvertimeMonitorService stopped (Kotlin) — manual clockout');
-    } catch (e) {
-      debugPrint('⚠️ [OT] Could not stop OvertimeMonitorService: $e');
-    }
-
     attendanceViewModel.stopElapsedTimer();
     attendanceViewModel.elapsedTime.value =
     '00:00:00'; // ✅ FIX: reset ViewModel elapsed so UI shows 00:00:00
@@ -3893,7 +3726,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final s = (p.getString('cached_entry_time') ?? '').trim();
       final e = (p.getString('cached_end_time') ?? '').trim();
       final ot = (p.getString('cached_overtime') ?? 'no').toLowerCase().trim();
-      final otEnd = DateTime.tryParse(p.getString('overtime_session_end_time') ?? '');
+      // the overtime session's end = the stored deadline when its reason is the overtime end
+      final otMs = p.getInt(WfShiftClock.kAt);
+      final otEnd = (otMs != null && otMs > 0 && p.getString(WfShiftClock.kReason) == WfOvertimeRules.overtimeReason)
+          ? DateTime.fromMillisecondsSinceEpoch(otMs) : null;
       final geo = (p.getString('geoFencing') ?? 'yes').toLowerCase().trim() != 'no';
       final site = p.getString('selected_location_name') ?? '';
       final lastIn = DateTime.tryParse(p.getString(_kCardLastIn) ?? '');

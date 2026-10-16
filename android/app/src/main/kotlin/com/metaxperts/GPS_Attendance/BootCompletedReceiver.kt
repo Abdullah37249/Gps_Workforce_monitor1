@@ -24,13 +24,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 // not throw out of the receiver before the power-off record below is saved
                 startSafely(context, LocationMonitorService::class.java)
 
-                // v10.5 (audit MEDIUM): Flutter writes it as flutter.<key> (the bare key never existed)
-                val otClockInTime = prefs.getString("flutter.overtime_session_clock_in_time", null)
-                    ?: prefs.getString("overtime_session_clock_in_time", null)
-                if (!otClockInTime.isNullOrEmpty()) {
-                    android.util.Log.d("BootReceiver", "⏰ [OT] Restoring OvertimeMonitorService after boot")
-                    startSafely(context, OvertimeMonitorService::class.java)
-                }
+                // an overtime session's end is the same deadline (flutter.wf_auto_clockout_at) that
+                // LocationMonitorService re-arms on start
 
                 try {
                     // v10.10 (audit P23): emp_id is stored as a number (Long) — getString threw here

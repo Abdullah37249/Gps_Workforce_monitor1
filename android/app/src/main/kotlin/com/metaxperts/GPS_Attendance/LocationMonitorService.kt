@@ -253,13 +253,13 @@ class LocationMonitorService : Service() {
                 cancelShiftEndAlarm(context)
                 cancelRestartAlarm(context)
                 IntervalSelfieAlarmReceiver.cancelAll(context)
-                OvertimeMonitorService.cancelPendingAlarms(context)
-                context.stopService(Intent(context, OvertimeMonitorService::class.java))
 
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.cancel(1001)
                 nm.cancel(2001)
                 nm.cancel(9999)
+                nm.cancel(3001)   // the old overtime monitor's notifications (service removed 16 Oct)
+                nm.cancel(3002)
                 nm.cancel(8100)
                 android.util.Log.d("LocationMonitor", "🛑 [CLOCKOUT CLEANUP] Background alarms/services/notifications cancelled")
             } catch (e: Exception) {

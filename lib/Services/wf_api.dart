@@ -2157,13 +2157,6 @@ class WfConfig {
           {'post_interval_seconds': tracking['intervalSeconds'] ?? 30}
         ];
 
-      case 'max_ot':
-        final enabled = ot['enabled'] == true;
-        final mins = (ot['dailyCapMinutes'] as num?) ?? 0;
-        return [
-          {'daily_ot_cap': enabled ? mins / 60 : 0}
-        ];
-
       case 'selfie_policy':
         final sp = cfg['selfie'] is Map ? cfg['selfie'] as Map : const {};
         return [

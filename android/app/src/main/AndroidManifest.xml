@@ -50,13 +50,6 @@
         <!-- v10.10 (audit): no cloud backup or device-to-device copy — the database, settings and
              the offline queue must not be restored onto another phone or an older state -->
 
-        <!-- ✅ OvertimeMonitorService — background/foreground/killed overtime cap monitor -->
-        <service
-            android:name=".OvertimeMonitorService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="location|shortService" />
-
         <!-- ✅ Native Location Monitor Service (MERGED: Location + MQTT) -->
         <service
             android:name=".LocationMonitorService"
