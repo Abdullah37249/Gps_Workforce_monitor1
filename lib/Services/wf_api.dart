@@ -1914,7 +1914,7 @@ class WfApi {
         final sid = (b['attendance_id'] ?? '').toString();
         if ((b['resolution'] ?? '').toString().toUpperCase() == 'CLOSE' && sid.isNotEmpty) {
           final r = await closeForeignSession(sid);
-          final gone = r.statusCode == 409 && r.body.contains('NOT_CLOCKED_IN');   // already closed elsewhere
+          final gone = r.statusCode == 409 && errorCode(r) == 'NOT_CLOCKED_IN';   // already closed elsewhere
           return r.statusCode == 200 || gone ? _ok({'status': 'SUCCESS'}) : r;
         }
         return _ok({'status': 'SUCCESS'});

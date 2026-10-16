@@ -1,3 +1,4 @@
+import 'SelfService/self_service_ui.dart' show errorText;
 import '../Services/wf_saved_login.dart';
 import '../Services/wf_company_logo.dart';
 import 'dart:async';
@@ -143,7 +144,7 @@ class _CodeScreenState extends State<CodeScreen>
       final companyCode = companyCodeController.text.trim().toUpperCase();
 
       if (companyCode.isEmpty) {
-        throw Exception('Please enter a valid company code');
+        throw const CompanyCodeError('Please enter a valid company code');
       }
 
       // ✅ UPDATED: Using Remote Config for company validation URL
@@ -154,7 +155,7 @@ class _CodeScreenState extends State<CodeScreen>
       if (!mounted) return;
       final result = await WfWait.run(context, () => WfCompanyCheck.check(companyCode), what: WfWait.connecting);
       if (!result.ok) {
-        throw Exception(result.message);
+        throw CompanyCodeError(result.message);
       }
       final Map<String, dynamic> company = result.company!;
 
@@ -193,7 +194,8 @@ class _CodeScreenState extends State<CodeScreen>
       }
 
     } catch (e) {
-      final errorMsg = e.toString().replaceAll('Exception: ', '');
+      // Audit (core): only our own messages are shown as is; anything else in plain words
+      final errorMsg = e is CompanyCodeError ? e.message : errorText(e);
       if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() => errorMessage = errorMsg);
       _showSnackBar(errorMsg, isError: true);
@@ -435,3 +437,11 @@ class _CodeScreenState extends State<CodeScreen>
 }
 
 
+
+/// Audit (core): a message written for the user by the company check.
+class CompanyCodeError implements Exception {
+  final String message;
+  const CompanyCodeError(this.message);
+  @override
+  String toString() => message;
+}

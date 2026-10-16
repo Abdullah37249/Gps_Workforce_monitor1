@@ -4,7 +4,11 @@
 // error messages, document picker and viewer.
 // ═══════════════════════════════════════════════════════════════════════════
 import '../../ui/app_date_fmt.dart';
+import 'dart:async';
 import 'dart:io';
+
+import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -98,6 +102,10 @@ String errorText(Object e) {
     return e.message;
   }
   if (e is SocketException) return 'Can\'t reach the server. Check your internet and try again.';   // run 2 (F23): also when only the server is down
+  // Audit (core): timeouts and client errors are network trouble too; GPS errors in plain words
+  if (e is TimeoutException || e is http.ClientException) return 'Can\'t reach the server. Check your internet and try again.';
+  if (e is LocationServiceDisabledException) return 'Location not available — turn on GPS and try again.';
+  if (e is PermissionDeniedException) return 'Location permission is off — allow location and try again.';
   return 'Something went wrong. Please try again.';
 }
 

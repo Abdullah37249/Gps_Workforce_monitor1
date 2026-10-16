@@ -142,13 +142,13 @@ class WfAuth {
       return const WfSignInResult(0, 'NETWORK', '$unreachable (no answer in 30 seconds)');
     } on SocketException catch (e) {
       debugPrint('❌ [SIGN-IN] Socket: $e');
-      return WfSignInResult(0, 'NETWORK', '$unreachable (${e.osError?.message ?? e.message})');
+      return WfSignInResult(0, 'NETWORK', unreachable);
     } on http.ClientException catch (e) {
       debugPrint('❌ [SIGN-IN] Client: $e');
-      return WfSignInResult(0, 'NETWORK', '$unreachable (${e.message})');
+      return WfSignInResult(0, 'NETWORK', unreachable);
     } catch (e) {
       debugPrint('❌ [SIGN-IN] Unexpected error before request: $e');
-      return WfSignInResult(-1, 'APP_ERROR', 'Sign-in error on this phone: $e');
+      return WfSignInResult(-1, 'APP_ERROR', 'Sign-in could not start on this phone. Please try again.');
     }
 
     // v10.5 (audit 10): the answer holds the token — only the status is logged
@@ -227,7 +227,7 @@ class WfAuth {
     }
     // APP_ACCESS_OFF, ACCOUNT_FROZEN, TENANT_DEACTIVATED, others: show the server's message.
     return WfSignInResult(r.statusCode, code,
-        serverMsg ?? 'Sign-in failed (HTTP ${r.statusCode}).');
+        serverMsg ?? 'Sign-in failed. Please try again.');
   }
 
   // ── POST /auth/sign-out (no body) ─────────────────────────────────────────

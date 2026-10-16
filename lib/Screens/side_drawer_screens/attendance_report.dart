@@ -162,7 +162,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
       } catch (e) {
         serverError = e;
       }
-      if (parsed.isEmpty && serverError != null) throw Exception(errorText(serverError));
+      if (parsed.isEmpty && serverError != null) throw serverError;
         debugPrint('=== AttendanceScreen: parsed ${parsed.length} records');
         if (!mounted) return;   // Audit (15 Oct): closed while loading
 
@@ -185,7 +185,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     } catch (e) {
       if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
-        errorMessage = e.toString().replaceFirst('Exception: ', '');
+        errorMessage = errorText(e);   // Audit (core): never raw exception text
         isLoading    = false;
       });
     }

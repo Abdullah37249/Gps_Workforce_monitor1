@@ -1,3 +1,4 @@
+import 'SelfService/self_service_ui.dart' show errorText;
 import '../ui/app_date_fmt.dart';
 import 'dart:async';
 
@@ -205,7 +206,7 @@ class _AttendanceSyncDialogState extends State<AttendanceSyncDialog> {
         if (!mounted) return;
         setState(() {
           _syncing = false;
-          _banner = 'Sync stopped unexpectedly: $e';
+          _banner = 'Sync stopped unexpectedly. ${errorText(e)}';
           _bannerIsError = true;
         });
       },

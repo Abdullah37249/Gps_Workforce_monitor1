@@ -62,11 +62,11 @@ class WfCompanyCheck {
     } on SocketException catch (e) {
       debugPrint('❌ [COMPANY] Socket error: $e');
       return WfCompanyResult(0, 'NETWORK_SOCKET',
-          'Server unreachable: could not connect (${e.osError?.message ?? e.message}).');
+          'Can\'t reach the server. Check your internet and try again.');
     } on http.ClientException catch (e) {
       debugPrint('❌ [COMPANY] Client error: $e');
       return WfCompanyResult(0, 'NETWORK_CLIENT',
-          'Server unreachable: ${e.message}');
+          'Can\'t reach the server. Check your internet and try again.');
     }
     debugPrint('📡 [COMPANY] POST ${r.request?.url} → ${r.statusCode}');   // v10.5: no body in the log
 
@@ -106,7 +106,7 @@ class WfCompanyCheck {
               'The server had a problem. Please try again later.');
         }
         return WfCompanyResult(r.statusCode, errCode,
-            serverMsg ?? 'Something went wrong (HTTP ${r.statusCode}).');
+            serverMsg ?? 'Something went wrong. Please try again.');
     }
   }
 }

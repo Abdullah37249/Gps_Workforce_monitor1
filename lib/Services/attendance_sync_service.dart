@@ -375,7 +375,7 @@ class AttendanceSyncService {
     } catch (e, st) {
       debugPrint('❌ [AttendanceSync] $e\n$st');
       yield SyncProgress(total: 0, done: 0, synced: 0, failed: 0,
-          finished: true, message: 'Sync stopped unexpectedly: $e');
+          finished: true, message: 'Sync stopped unexpectedly. Please try again.');   // Audit (core): no raw error text
     } finally {
       _running = false;
     }
