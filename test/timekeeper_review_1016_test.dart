@@ -364,4 +364,9 @@ void main() {
       {'in': 'a', 'out': 'b'}, {'in': 'c', 'out': 'd'}]}), 'In c · Out d');
     expect(WfTimekeeper.lastSessionLine({'in_at': 'a', 'out_at': 'b'}), 'In a · Out b');
   });
+
+  test('worked today = sum of finished sessions', () {
+    expect(WfTimekeeper.workedToday({'sessions_today': [{'minutes': 1}, {'minutes': 98}, {'minutes': null}]}),
+        WfTimekeeper.minutesText(99));
+  });
 }

@@ -1067,6 +1067,20 @@ class WfTimekeeper {
   /// Pure: when the open session started — `session_in_at`, else `in_at` (older server).
   static dynamic sessionStart(Map r) => r['session_in_at'] ?? r['in_at'];
 
+  /// Pure: worked time today from the finished sessions (sessions_today minutes); older server:
+  /// in_at → out_at as before.
+  static String workedToday(Map r) {
+    final s = r['sessions_today'];
+    if (s is List) {
+      var m = 0;
+      for (final x in s) {
+        if (x is Map && x['minutes'] is num) m += (x['minutes'] as num).round();
+      }
+      return m > 0 ? minutesText(m) : '';
+    }
+    return hoursText(r['in_at'], r['out_at']);
+  }
+
   /// Pure: "In … · Out …" of the LAST finished session today (sessions_today), else the row's
   /// in_at / out_at (older server).
   static String lastSessionLine(Map r, {String Function(dynamic)? fmt}) {

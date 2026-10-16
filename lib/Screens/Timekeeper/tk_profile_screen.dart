@@ -109,9 +109,11 @@ class _TkProfileScreenState extends State<TkProfileScreen> {
           if (state == 'in' && WfTimekeeper.sessionStart(r) != null)
             _fact(Icons.timer_outlined, 'In since', foWhen(WfTimekeeper.sessionStart(r)))
           else if (r['in_at'] != null) _fact(Icons.login_rounded, 'In', foWhen(r['in_at'])),
-          if (r['out_at'] != null) _fact(Icons.logout_rounded, 'Out', foWhen(r['out_at'])),
-          if (WfTimekeeper.hoursText(r['in_at'], r['out_at']).isNotEmpty)
-            _fact(Icons.timer_outlined, 'Worked', WfTimekeeper.hoursText(r['in_at'], r['out_at'])),
+          // round 5: while in, the last OUT belongs to an earlier session (listed below) — not shown;
+          // worked = the sum of today's finished sessions, never first in → last out (gaps included)
+          if (r['out_at'] != null && '${r['state'] ?? ''}' != 'in') _fact(Icons.logout_rounded, 'Out', foWhen(r['out_at'])),
+          if (WfTimekeeper.workedToday(r).isNotEmpty)
+            _fact(Icons.timer_outlined, 'Worked', WfTimekeeper.workedToday(r)),
           if (r['leave'] is Map) _fact(Icons.beach_access_rounded, 'Leave', WfTimekeeper.leaveWords(r['leave'])),
           if (open == 'leave') _fact(Icons.hourglass_top_rounded, 'Request', 'Leave waiting for HR'),
           if (open == 'termination') _fact(Icons.hourglass_top_rounded, 'Request', 'Termination waiting for HR'),
