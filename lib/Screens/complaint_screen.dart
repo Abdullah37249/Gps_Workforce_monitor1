@@ -162,6 +162,7 @@ class _NewComplaintScreenState extends State<NewComplaintScreen> {
       for (final f in _files) {
         ids.add(_uploaded[f] ??= await WfSelf.uploadDocument(f.bytes, kind: 'complaint_file', fileName: f.name));
       }
+      if (!mounted) return;
       final r = await WfWait.run(context, () => WfSelf.complaintCreate(
           clientRef: _draft.refFor([_type, _subject.text.trim(), _text.text.trim(), _incident, ids]),
           type: _type, subject: _subject.text.trim(), description: _text.text.trim(),

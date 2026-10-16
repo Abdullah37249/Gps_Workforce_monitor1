@@ -84,7 +84,7 @@ class NetState {
   static String _snake(String s) => s.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]!.toLowerCase()}');
 
   @override
-  bool operator ==(Object o) => o is NetState && o.kind == kind && o.strength == strength && o.reason == reason;
+  bool operator ==(Object other) => other is NetState && other.kind == kind && other.strength == strength && other.reason == reason;
   @override
   int get hashCode => Object.hash(kind, strength, reason);
   @override

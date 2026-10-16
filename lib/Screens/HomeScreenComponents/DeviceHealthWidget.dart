@@ -108,9 +108,11 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
     });
 
     _connectivitySub = Connectivity().onConnectivityChanged.listen((results) {
-      if (mounted) setState(() {
-        _isOnline = results.any((r) => r != ConnectivityResult.none);
-      });
+      if (mounted) {
+        setState(() {
+          _isOnline = results.any((r) => r != ConnectivityResult.none);
+        });
+      }
     });
 
     // v10.5 (audit MEDIUM): only while the app is in front (resume re-checks at once); was every

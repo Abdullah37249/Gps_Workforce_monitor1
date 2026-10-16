@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 import '../../Services/wf_my_photo.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';

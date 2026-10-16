@@ -149,6 +149,7 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
         for (final l in _lines)
           {'categoryId': l.categoryId, 'date': l.date, 'description': l.description.text.trim(), 'amount': l.amount.text.trim(), 'receiptFileId': l.receiptFileId},
       ];
+      if (!mounted) return;
       final r = await WfWait.run(context, () => WfSelf.expenseCreate(
         clientRef: _draft.refFor([_title.text.trim(), for (final l in lines) [l['categoryId'], '${l['date']}', l['description'], l['amount'], l['receiptFileId']]]),
         title: _title.text.trim(),

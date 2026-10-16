@@ -203,8 +203,8 @@ class WfTimeCheck {
 
   /// Pure: THE wire mapping of the time fields (the server contract is not final — change only here).
   static Map<String, dynamic> toWire(TimeCheck c) => {
-        'autoTime': c.autoTime == null ? 'unknown' : c.autoTime,
-        'autoZone': c.autoZone == null ? 'unknown' : c.autoZone,
+        'autoTime': c.autoTime ?? 'unknown',
+        'autoZone': c.autoZone ?? 'unknown',
         'timeSource': c.timeSource,
         'lastSyncAgeMs': c.lastSyncAgeMs,
         'offsetMs': c.offsetMs,

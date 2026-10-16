@@ -52,6 +52,7 @@ class SessionRecoveryDialog {
     }
     _showing = true;
     try {
+      if (!context.mounted) return;
       final String? choice = await showDialog<String>(
         context: context,
         barrierDismissible: false,

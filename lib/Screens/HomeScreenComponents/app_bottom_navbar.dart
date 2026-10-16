@@ -180,8 +180,12 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
 
   @override
   void dispose() {
-    for (final c in _pressControllers) c.dispose();
-    for (final c in _bubbleControllers) c.dispose();
+    for (final c in _pressControllers) {
+      c.dispose();
+    }
+    for (final c in _bubbleControllers) {
+      c.dispose();
+    }
     _scrollController.dispose();
     super.dispose();
   }

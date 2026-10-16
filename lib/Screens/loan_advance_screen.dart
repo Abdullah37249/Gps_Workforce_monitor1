@@ -98,6 +98,7 @@ class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> {
     // v10.12 (P1 feedback): busy guard before any await + online-only gate.
     if (!await OnlineGate.begin(context, _sending, (v) => setState(() => _sending = v))) return;
     try {
+      if (!mounted) return;
       final r = await WfWait.run(context, () => WfSelf.loanCreate(
         clientRef: _draft.refFor([_kind, _amount.text.trim(), _kind == 'advance' ? 1 : _installments, _reason.text.trim()]),
         kind: _kind,

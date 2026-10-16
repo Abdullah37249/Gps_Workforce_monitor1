@@ -44,6 +44,7 @@ class _CrmQuotationScreenState extends State<CrmQuotationScreen> {
     // v10.12 (P1 feedback): busy set before the dialog + online-only gate.
     if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
+      if (!mounted) return;
       final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
       title: const Text('Mark as sent?'),
       content: const Text('This version is then fixed: it is what the customer receives. Changes after that need a new version (in the portal).'),

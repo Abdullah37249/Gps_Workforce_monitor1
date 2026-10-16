@@ -322,6 +322,7 @@ class _FoOrderScreenState extends State<FoOrderScreen> {
     // v10.12 (P1 feedback): busy set before the dialog + online-only gate (a withdraw is not queued).
     if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
+      if (!mounted) return;
       final reason = await foConfirmWithdraw(context, 'this order');
       if (reason == null || !mounted) return;
       await WfWait.run(context, () => WfFoStock.withdrawOrder(widget.id, reason.isEmpty ? 'Withdrawn by the employee' : reason), what: WfWait.saving);

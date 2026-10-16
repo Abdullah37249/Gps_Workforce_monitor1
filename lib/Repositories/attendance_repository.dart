@@ -81,7 +81,9 @@ class AttendanceRepository {
     final bytes = utf8.encode(s);
     if (bytes.length <= maxBytes) return s;
     int end = maxBytes;
-    while (end > 0 && (bytes[end] & 0xC0) == 0x80) end--;
+    while (end > 0 && (bytes[end] & 0xC0) == 0x80) {
+      end--;
+    }
     return utf8.decode(bytes.sublist(0, end));
   }
 

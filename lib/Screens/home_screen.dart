@@ -688,10 +688,10 @@ class _HomeScreenState extends State<HomeScreen>
     // Get user initials for navbar
     // v10.5: from the employee's own name (no "AK" / "Ahmed Khan" placeholder)
     // Same rule as the side menu: first letters of two words, or the first two letters of one word.
-    final _nameParts = _empName.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
-    String initials = _nameParts.length >= 2
-        ? '${_nameParts[0][0]}${_nameParts[1][0]}'.toUpperCase()
-        : (_nameParts.isEmpty ? '?' : _nameParts[0].substring(0, _nameParts[0].length >= 2 ? 2 : 1).toUpperCase());
+    final nameParts = _empName.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+    String initials = nameParts.length >= 2
+        ? '${nameParts[0][0]}${nameParts[1][0]}'.toUpperCase()
+        : (nameParts.isEmpty ? '?' : nameParts[0].substring(0, nameParts[0].length >= 2 ? 2 : 1).toUpperCase());
 
     // Run 1 (G2): PopScope instead of WillPopScope. With predictive back on (Android 13+ and
     // enableOnBackInvokedCallback in the manifest) a WillPopScope on the first route is not

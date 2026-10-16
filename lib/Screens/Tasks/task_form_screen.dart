@@ -197,6 +197,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
     // v10.12 (P1 feedback): busy guard before any await + online-only gate.
     if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
+      if (!mounted) return;
       final r = _template != null
           ? await WfWait.run(context, () => WfTasks.useTemplate('${_template!['id']}', due: _due, start: _start, assigneeIds: _people.toList(), shared: _shared, projectId: _projectId,
               clientRef: _templateDraft.refFor(['${_template!['id']}', _due, _start, (_people.toList()..sort()), _shared, _projectId])), what: WfWait.saving)

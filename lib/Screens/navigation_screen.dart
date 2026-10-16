@@ -132,8 +132,7 @@ class _TurnStep {
     if (m == 'sharp right')         return Icons.turn_sharp_right_rounded;
     if (m == 'right')               return Icons.turn_right_rounded;
     if (m == 'slight right')        return Icons.turn_slight_right_rounded;
-    if (t == 'roundabout' ||
-        t == 'rotary')              return Icons.roundabout_left_rounded;
+    if (t == 'roundabout' || t == 'rotary') return Icons.roundabout_left_rounded;
     return Icons.straight_rounded;  // straight / continue
   }
 }

@@ -2,7 +2,6 @@
 // instead of initials, when the server has one. Kept on the phone (also offline), refreshed at
 // most every 6 hours; a 404 (no photo on file) removes the kept copy so the initials show.
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';

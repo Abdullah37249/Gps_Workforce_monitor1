@@ -226,7 +226,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             icon: Icons.location_on_rounded,
             title: 'Location',
             status: 'Needed for clock-in and route tracking',
-            good: _location == null ? null : _location!.isGranted,
+            good: _location?.isGranted,
             pill: _pillText(_location),
             onTap: () => Geolocator.openLocationSettings(),
           ),
@@ -235,7 +235,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             icon: Icons.notifications_active_rounded,
             title: 'Notifications',
             status: 'Reminders, approvals and messages',
-            good: _notifications == null ? null : _notifications!.isGranted,
+            good: _notifications?.isGranted,
             pill: _pillText(_notifications),
             onTap: () => openAppSettings(),
           ),
@@ -246,7 +246,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             status: _battery == null
                 ? '…'
                 : (_battery!.isGranted ? 'Off · the app keeps running in the background' : 'On · Android may stop tracking'),
-            good: _battery == null ? null : _battery!.isGranted,
+            good: _battery?.isGranted,
             pill: _battery == null ? null : (_battery!.isGranted ? 'Good' : 'Fix'),
             onTap: () => openAppSettings(),
           ),

@@ -354,6 +354,7 @@ Future<void> maybeShowKeepRunningOnce(BuildContext context, {required bool Funct
     }
     if (!context.mounted || busy()) return; // next app start tries again
     await prefs.setBool(prefKeepRunningPrompted, true);
+    if (!context.mounted) return;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,

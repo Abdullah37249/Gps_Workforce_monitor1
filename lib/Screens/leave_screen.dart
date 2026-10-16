@@ -174,6 +174,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
       if (_doc != null && _docFileId == null) {
         _docFileId = await WfSelf.uploadDocument(_doc!.bytes, kind: 'leave_document', fileName: _doc!.name);
       }
+      if (!mounted) return;
       final r = await WfWait.run(context, () => WfSelf.leaveCreate(
         clientRef: _draft.refFor([_type!['id'], _from, _end, _dayPart, _reason.text.trim(), _docFileId]),
         leaveTypeId: '${_type!['id']}',

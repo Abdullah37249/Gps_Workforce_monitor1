@@ -232,6 +232,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     // v10.12 (P1 feedback): duplicate-tap guard (was missing) + online-only gate + "Fetching…" popup.
     if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
+      if (!mounted) return;
       a = await WfWait.run(context, () => WfHelpDesk.assignable(widget.id), what: WfWait.fetching);
     } catch (e) {
       if (mounted) showError(context, e);

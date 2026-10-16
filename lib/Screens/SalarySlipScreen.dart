@@ -124,6 +124,7 @@ class _SalarySlipDetailScreenState extends State<SalarySlipDetailScreen> {
     // v10.12 (P1 feedback): busy guard + online-only gate + "Downloading…" popup.
     if (!await OnlineGate.begin(context, _pdfBusy, (v) => setState(() => _pdfBusy = v))) return;
     try {
+      if (!mounted) return;
       final (bytes, _) = await WfWait.run(context, () => WfSelf.payslipPdf(widget.runId), what: WfWait.downloading);
       final dir = await getTemporaryDirectory();
       final f = File('${dir.path}/payslip-${widget.month}.pdf');

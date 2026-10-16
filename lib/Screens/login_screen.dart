@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'dart:typed_data';
 import '../Services/wf_company_logo.dart';
 import '../ui/app_ui.dart';
 import '../ui/online_gate.dart';
@@ -186,6 +185,7 @@ class _LoginScreenState extends State<LoginScreen>
       final code = EmployeeCodeFormatter.normalize(_userIdController.text, _policy.prefix, _policy.digits);
       _userIdController.text = code;
       final password = _passwordController.text;   // v10.5: the server does not trim passwords
+      if (!mounted) return;
       final success = await WfWait.run(context, () => loginViewModel.login(code, password), what: WfWait.connecting);
 
       if (success) {

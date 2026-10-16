@@ -327,8 +327,11 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
       int h = int.parse(parts[0]);
       int m = int.parse(parts[1]);
       final period = h >= 12 ? 'PM' : 'AM';
-      if (h == 0) h = 12;
-      else if (h > 12) h -= 12;
+      if (h == 0) {
+        h = 12;
+      } else if (h > 12) {
+        h -= 12;
+      }
       return '$h:${m.toString().padLeft(2, '0')} $period';
     } catch (_) { return raw; }
   }

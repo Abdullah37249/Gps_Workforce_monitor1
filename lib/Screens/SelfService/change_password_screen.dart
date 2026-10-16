@@ -51,6 +51,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     // v10.12 (P1 feedback): busy guard before any await + online-only gate.
     if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
+      if (!mounted) return;
       await WfWait.run(context, () => WfSelf.changePassword(current: _current.text, next: _next.text), what: WfWait.saving);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('wf_must_change_password', false);

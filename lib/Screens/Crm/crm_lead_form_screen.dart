@@ -153,6 +153,7 @@ class _CrmLeadFormScreenState extends State<CrmLeadFormScreen> {
     try {
       if (_edit) {
         if (!await OnlineGate.require(context)) return;   // v10.12 (P1 feedback): editing is online-only (adding works offline)
+        if (!mounted) return;
         await WfWait.run(context, () => WfCrm.editLead('${widget.lead!['id']}', _body(allowDuplicate: allowDuplicate)), what: WfWait.saving);
         if (mounted) { showDone(context, 'Saved'); Navigator.pop(context, true); }
         return;

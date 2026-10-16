@@ -294,6 +294,7 @@ class _FoStockDocScreenState extends State<FoStockDocScreen> {
   Future<void> _withdrawReturn() async {
     if (!await OnlineGate.begin(context, _busy, (v) => setState(() => _busy = v))) return;
     try {
+      if (!mounted) return;
       final reason = await foConfirmWithdraw(context, 'this return');
       if (reason == null || !mounted) return;
       await WfWait.run(context, () => WfFoStock.withdrawDoc(widget.id, reason.isEmpty ? 'Withdrawn by the employee' : reason), what: WfWait.saving);

@@ -151,6 +151,7 @@ class _CodeScreenState extends State<CodeScreen>
       debugPrint('🔍 Validating company: $companyCode | URL: $companyApiUrl');
 
       // POST /company { "companyCode": ... } (Mobile API v1 §4.1)
+      if (!mounted) return;
       final result = await WfWait.run(context, () => WfCompanyCheck.check(companyCode), what: WfWait.connecting);
       if (!result.ok) {
         throw Exception(result.message);

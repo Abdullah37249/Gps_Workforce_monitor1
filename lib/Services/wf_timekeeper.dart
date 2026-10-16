@@ -491,7 +491,7 @@ class WfTimekeeper {
   /// Round 4: a mark kept but not counted (`status: 'not_counted'`, `refused_code`).
   static String notCountedWords(String? refusedCode) => refusedCode == 'ON_LEAVE' || refusedCode == 'TIMEKEEPER_NOT_CLOCKED_IN'
       ? errorWords(refusedCode, null)   // round 5: "On leave today — not clocked in"
-      : 'Saved but not counted: ${errorWords(refusedCode, refusedCode == null ? null : refusedCode.toLowerCase().replaceAll('_', ' '))}';
+      : 'Saved but not counted: ${errorWords(refusedCode, refusedCode?.toLowerCase().replaceAll('_', ' '))}';
 
   /// Plain words for the stored flags.
   static String flagWords(String f) => switch (f) {

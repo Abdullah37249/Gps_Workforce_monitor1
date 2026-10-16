@@ -2766,7 +2766,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // ══════════════════════════════════════════════════════════════════════
     // §30.4: after a sign-in, no clock-in until the server confirms the set-up
     if (await WfSetup.required()) {
-      if (!mounted || !await SetupScreen.open(context)) return;
+      if (!context.mounted || !await SetupScreen.open(context)) return;
     }
     if (await _isShiftEndBlocked()) return;
 
@@ -3743,7 +3743,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (!mounted ||
           (s == _cardShiftStart && e == _cardShiftEnd && ot == _cardOvertime && otEnd == _cardOtEnd &&
               geo == _cardGeoFencing && site == _cardSiteName &&
-              lastIn == _cardLastIn && lastOut == _cardLastOut)) return;
+              lastIn == _cardLastIn && lastOut == _cardLastOut)) {
+        return;
+      }
       setState(() {
         _cardShiftStart = s;
         _cardShiftEnd = e;
