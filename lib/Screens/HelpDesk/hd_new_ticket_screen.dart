@@ -227,7 +227,7 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
         }
         return;
       }
-      final fid = hdCustomPath(e.field);   // v10.10 (HD 2, §26.6): 400 at custom / custom.<id>
+      final fid = hdCustomFieldOf(e.field, e.data);   // v10.10 (HD 2, §26.6): 400 at custom / custom.<id>
       if (e.status == 400 && fid != null) {
         setState(() { if (fid.isEmpty) { _errors['server'] = e.message; } else { _fieldErrors[fid] = e.message; } });
       } else if (e.status == 400) {

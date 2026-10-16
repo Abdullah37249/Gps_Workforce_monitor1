@@ -153,6 +153,30 @@ class AttendanceRepository {
   // ─────────────────────────────────────────────────────────────────────────
   // Audit (15 Oct): returns null when the server could not be asked, never a
   // silent 0 — the caller then falls back to the local DB max.
+  /// The highest serial among today's clock-ins in a GET /attendance/today reply
+  /// ({items[{id, clientRef, eventType, …, refused}]}): matched by clientRef ([refToSerial]),
+  /// else by an id that starts with [prefix]. Refused ones and other event types are skipped.
+  /// 0 = none today; null = the reply could not be read.
+  static int? todaySerialMax(String body, Map<String, int> refToSerial, String prefix) {
+    dynamic j;
+    try { j = jsonDecode(body); } catch (_) { return null; }
+    final items = j is Map ? j['items'] : j;
+    if (items is! List) return null;
+    var max = 0;
+    for (final it in items) {
+      if (it is! Map || it['refused'] == true) continue;
+      final type = '${it['eventType'] ?? ''}'.toLowerCase().replaceAll('-', '_');
+      if (type.isNotEmpty && type != 'clock_in' && type != 'in' && type != 'clockin') continue;
+      int? n = refToSerial['${it['clientRef'] ?? ''}'];
+      final id = '${it['id'] ?? ''}';
+      if (n == null && prefix.isNotEmpty && id.startsWith('$prefix-')) {
+        n = int.tryParse(id.split('-').last);
+      }
+      if (n != null && n > max) max = n;
+    }
+    return max;
+  }
+
   Future<int?> fetchMaxSerialFromServer({
     required String empId,
     required String companyCode,
@@ -176,6 +200,17 @@ class AttendanceRepository {
         final id = '$prefix-$day-$month-$year-${n.toString().padLeft(3, '0')}';
         ids[WfApi.ref('in|$id')] = n;
       }
+      // 16 Oct (server): GET /attendance/today lists today's own records — the serial comes from
+      // the clock-ins there. The 99-ref verify below is only for an older server (404 here).
+      final t = await WfApi.get('/attendance/today')
+          .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
+      if (t.statusCode == 200) {
+        final max = todaySerialMax(t.body, ids, prefix);
+        if (max == null) return null;
+        debugPrint('✅ [AttendanceRepo] fetchMaxSerial (today) → $max');
+        return max;
+      }
+      if (t.statusCode != 404) return null;
       final r = await WfApi.post('/attendance/verify', {'refs': ids.keys.toList()})
           .timeout(Duration(seconds: RemoteConfigService.getApiTimeout()));
       if (r.statusCode != 200) return null;

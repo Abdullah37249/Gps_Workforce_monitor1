@@ -82,6 +82,39 @@ String niceMonth(dynamic ym) {
   return d == null ? '${ym ?? ''}' : DateFormat('MMM yyyy').format(d);
 }
 
+/// 16 Oct (server): 413 FILE_TOO_LARGE in plain words; the app's own size hint ("… 5 MB …") is kept.
+String tooLargeText(String message) =>
+    message.contains('MB') ? 'The file is too large. ${message.trim()}' : 'The file is too large';
+
+String _days(dynamic v) {
+  final n = double.tryParse('$v');
+  if (n == null) return '$v';
+  final t = n == n.roundToDouble() ? n.toInt().toString() : n.toString();
+  return '$t ${n == 1 ? 'day' : 'days'}';
+}
+
+/// "available: X days (requested Y)" from a LEAVE_BALANCE / OVER_BALANCE body: balance as
+/// {available, requested}, as a number, or a top-level available (also under data). Null when absent.
+String? leaveBalanceNote(Map<String, dynamic>? d, [String message = '']) {
+  if (d == null) return null;
+  final inner = d['data'] is Map ? d['data'] as Map : const {};
+  final raw = d['balance'] ?? inner['balance'];
+  dynamic avail, req;
+  if (raw is Map) {
+    avail = raw['available'];
+    req = raw['requested'];
+  } else if (raw is num || (raw is String && double.tryParse(raw) != null)) {
+    avail = raw;
+  }
+  avail ??= d['available'] ?? inner['available'];
+  req ??= d['requested'] ?? inner['requested'];
+  if (avail == null || avail is Map || avail is List || '$avail'.isEmpty) return null;
+  // a message that already says the number (and no requested amount) is not repeated
+  if (req == null && message.contains(_days(avail).split(' ').first)) return null;
+  final r = req == null || req is Map || req is List || '$req'.isEmpty ? '' : ' (requested ${_days(req)})';
+  return 'available: ${_days(avail)}$r';
+}
+
 /// A readable message for any failure (offline, refused, …).
 String errorText(Object e) {
   if (e is WfApiError) {
@@ -98,10 +131,13 @@ String errorText(Object e) {
     }
     // Contract (15 Oct): the balance refusal carries the balance left — show it (audit: the server's
     // code is LEAVE_BALANCE; OVER_BALANCE kept for older servers)
-    final bal = e.data?['balance'] ?? e.data?['available'];
-    if ((e.code == 'LEAVE_BALANCE' || e.code == 'OVER_BALANCE') && bal != null && !e.message.contains('$bal')) {
-      return '${e.message} (balance: $bal)';
+    // 16 Oct (server): balance is now {available, requested}; a number / top-level available still read
+    if (e.code == 'LEAVE_BALANCE' || e.code == 'OVER_BALANCE') {
+      final note = leaveBalanceNote(e.data, e.message);
+      final msg = e.message.trim().isEmpty ? 'Not enough leave balance for these dates.' : e.message.trim();
+      return note == null ? msg : '$msg ($note)';
     }
+    if (e.status == 413 || e.code == 'FILE_TOO_LARGE') return tooLargeText(e.message);
     return e.message;
   }
   if (e is SocketException) return 'Can\'t reach the server. Check your internet and try again.';   // run 2 (F23): also when only the server is down

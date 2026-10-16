@@ -409,11 +409,25 @@ class WfFieldOps {
     try { return (jsonDecode(raw) as Map)[clientRef]?.toString(); } catch (_) { return null; }
   }
 
+  /// 16 Oct: the clientRefs whose record got server id [id] (reverse of [idOf]) — a CRM reminder
+  /// made offline is named by its clientRef, a later cancel knows only the server id.
+  static Future<List<String>> refsOf(String id) async {
+    final raw = (await SharedPreferences.getInstance()).getString(_kIds);
+    if (raw == null) return const [];
+    try { return refsIn(jsonDecode(raw) as Map, id); } catch (_) { return const []; }
+  }
+
+  /// Pure part of [refsOf].
+  static List<String> refsIn(Map ids, String id) =>
+      [for (final e in ids.entries) if ('${e.value}' == id && id.isNotEmpty && id != refusedId) '${e.key}'];
+
   /// A refused record: requests that name it are dropped too (their record does not exist).
   static const String refusedId = '!refused';
 
   static Future<void> _remember(String clientRef, Map<String, dynamic> answer) async {
     final id = answer['id']?.toString();
+    // 16 Oct: CRM replies echo clientRef — the phone's own ref is kept as the key either way
+    if ((clientRef.isEmpty || clientRef == 'null') && answer['clientRef'] != null) clientRef = '${answer['clientRef']}';
     if (id == null || clientRef.isEmpty || clientRef == 'null') return;
     final prefs = await SharedPreferences.getInstance();
     Map<String, dynamic> m = {};
@@ -747,7 +761,13 @@ class WfFieldOps {
             try { msg = ((jsonDecode(r.body) as Map)['message'] ?? msg).toString(); } catch (_) {}
             await _refuse(item, body, path, ref, r.statusCode, code, msg);
           } else {
-            try { await _remember(ref, Map<String, dynamic>.from(jsonDecode(r.body) as Map)); } catch (_) {}
+            try {
+              final ans = Map<String, dynamic>.from(jsonDecode(r.body) as Map);
+              await _remember(ref, ans);
+              // 16 Oct: a queued CRM complete — its next step's reminder was named by the next clientRef
+              final nx = ans['next'], bn = body['next'];
+              if (nx is Map && bn is Map && bn['clientRef'] != null) await _remember('${bn['clientRef']}', Map<String, dynamic>.from(nx));
+            } catch (_) {}
             // §27.3: one result per mark (never all-or-nothing) — the refused ones are listed;
             // REQUEST_NOT_FOUND (its wager request not on the server yet) stays queued
             if (item['kind'] == 'tk_marks') {
@@ -765,7 +785,8 @@ class WfFieldOps {
           // a photo upload: later unless the server refused the picture itself (validation 4xx)
           if (e.code == 'STORAGE_FULL' || e.status >= 500 || WfApi.isHold(e.status, e.code)) break;
           // audit 16 Oct: never dropped silently — listed as refused, and records naming it are dropped too
-          await _refuse(item, body, path, ref, e.status, e.code, e.message.trim().isEmpty ? 'A photo was refused.' : e.message);
+          await _refuse(item, body, path, ref, e.status, e.code, WfApi.isTooLarge(e.status, e.code) ? 'The file is too large'
+              : e.message.trim().isEmpty ? 'A photo was refused.' : e.message);   // 16 Oct: 413 refused, never retried
           await _remove(d, f, photos);
         } on http.ClientException {
           break;

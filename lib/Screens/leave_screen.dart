@@ -29,15 +29,9 @@ import 'requests_common.dart';
 String? leaveRefusalText(WfApiError e) {
   final msg = e.message.trim();
   if (e.code == 'LEAVE_BALANCE' || e.code == 'OVER_BALANCE') {
-    final d = e.data;
-    final inner = d?['data'] is Map ? d!['data'] as Map : null;
-    final raw = d?['balance'] ?? d?['available'] ?? inner?['balance'] ?? inner?['available'];
-    final bal = raw is Map ? raw['available'] : raw;
     final base = msg.isEmpty ? 'Not enough leave balance for these dates.' : msg;
-    if (bal == null || '$bal'.isEmpty || base.contains('$bal')) return base;
-    final n = double.tryParse('$bal');
-    final shown = n == null ? '$bal' : (n == n.roundToDouble() ? n.toInt().toString() : n.toString());
-    return '$base (balance left: $shown ${n == 1 ? 'day' : 'days'})';
+    final note = leaveBalanceNote(e.data, msg);   // 16 Oct: balance {available, requested}
+    return note == null ? base : '$base ($note)';
   }
   if (e.code == 'DOCUMENT_REQUIRED') {
     return msg.isEmpty ? 'This leave needs a supporting document. Attach it and send again.' : msg;

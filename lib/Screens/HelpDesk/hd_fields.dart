@@ -189,9 +189,21 @@ String? hdCustomPath(String? path) {
   return path.startsWith('custom.') ? path.substring(7) : '';
 }
 
+/// 16 Oct (server): a custom-field 400 keeps path `custom` and adds fields[0].fieldId — the field id
+/// to show the message under. `custom.<id>` (older server) still works. Null = not about custom
+/// fields; '' = the whole `custom` with no field named.
+String? hdCustomFieldOf(String? path, Map<String, dynamic>? data) {
+  final base = hdCustomPath(path);
+  if (base == null || base.isNotEmpty) return base;
+  final fs = data?['fields'];
+  final f0 = fs is List && fs.isNotEmpty && fs.first is Map ? fs.first as Map : const {};
+  final id = f0['fieldId'] ?? data?['fieldId'];
+  return id == null || '$id'.isEmpty ? '' : '$id';
+}
+
 /// Edit a ticket's custom fields; saves online. Returns true when saved.
 Future<bool> hdEditFields(BuildContext context, {required String ticketId, required List<Map<String, dynamic>> fields,
-    required Map<String, dynamic> values, String? stage, String? message}) async {
+    required Map<String, dynamic> values, String? stage, String? message, String? errorFieldId}) async {
   final working = Map<String, dynamic>.of(values);
   final r = await showModalBottomSheet<bool>(
     context: context,
@@ -199,7 +211,7 @@ Future<bool> hdEditFields(BuildContext context, {required String ticketId, requi
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppUi.rSheet))),
     // v10.10 (A32 test): ONE working copy — the builder runs again when the keyboard opens/closes,
     // and a copy made inside it threw away what had been typed ("Required" on a filled field)
-    builder: (_) => _FieldsSheet(ticketId: ticketId, fields: fields, values: working, stage: stage, message: message),
+    builder: (_) => _FieldsSheet(ticketId: ticketId, fields: fields, values: working, stage: stage, message: message, errorFieldId: errorFieldId),
   );
   return r == true;
 }
@@ -208,8 +220,8 @@ class _FieldsSheet extends StatefulWidget {
   final String ticketId;
   final List<Map<String, dynamic>> fields;
   final Map<String, dynamic> values;
-  final String? stage, message;
-  const _FieldsSheet({required this.ticketId, required this.fields, required this.values, this.stage, this.message});
+  final String? stage, message, errorFieldId;
+  const _FieldsSheet({required this.ticketId, required this.fields, required this.values, this.stage, this.message, this.errorFieldId});
   @override
   State<_FieldsSheet> createState() => _FieldsSheetState();
 }
@@ -223,6 +235,9 @@ class _FieldsSheetState extends State<_FieldsSheet> {
   void initState() {
     super.initState();
     _err = widget.message;
+    // 16 Oct (server): the server's custom-field message also under the field it names (fieldId)
+    final fid = widget.errorFieldId;
+    if (fid != null && fid.isNotEmpty && widget.message != null) _errors[fid] = widget.message!;
   }
 
   /// v10.10 (run 1, H10): the red "Fill in the required fields" goes once they are filled in.
@@ -247,7 +262,7 @@ class _FieldsSheetState extends State<_FieldsSheet> {
     } on WfApiError catch (e) {
       if (!mounted) return;
       if (e.status == 403) { setState(() => _err = e.message.isNotEmpty ? e.message : 'You cannot edit this ticket.'); return; }
-      final fid = hdCustomPath(e.field);
+      final fid = hdCustomFieldOf(e.field, e.data);
       setState(() { if (fid != null && fid.isNotEmpty) _errors[fid] = e.message; _err = e.message; });
     } catch (e) {
       if (mounted) showError(context, e);

@@ -365,6 +365,9 @@ class WfApi {
   /// [codeOf]). A 403 never holds: the record is listed as refused and dropped, and the queue
   /// goes on with the next item (other items / queues are never paused by a 403).
   // Contract (15 Oct): AFTER_SIGN_OUT is final whatever the status — drop, never retry.
+  /// 16 Oct (server): an upload over the size limit (413 FILE_TOO_LARGE, also a bare proxy 413).
+  static bool isTooLarge(int status, [String code = '']) => status == 413 || code == 'FILE_TOO_LARGE';
+
   static bool isHold(int status, [String code = '']) =>
       code != 'AFTER_SIGN_OUT' &&
       status != 403 &&
@@ -1101,6 +1104,9 @@ class WfApi {
       return (j is Map ? j['fileId'] : null)?.toString();
     }
     // v10.5 (audit 13): the server's status and code, so callers can tell "later" from "never"
+    // 16 Oct (server): 413 FILE_TOO_LARGE (fields[0].path 'file') in plain words — a queue refuses
+    // the record (4xx, not "later"), it is never retried forever
+    if (isTooLarge(r.statusCode, errorCode(r))) throw const WfApiError(413, 'FILE_TOO_LARGE', 'The file is too large', field: 'file');
     String msg = 'Upload refused (${r.statusCode})';
     try { msg = '${(jsonDecode(r.body) as Map)['message'] ?? msg}'; } catch (_) {}
     throw WfApiError(r.statusCode, errorCode(r), msg);

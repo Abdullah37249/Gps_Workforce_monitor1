@@ -481,7 +481,8 @@ class WfOutbox {
       return _Res.sent;
     }
     await WfRefused.add(stream: 'Signed-out phone', what: _what(item), status: r.statusCode,
-        code: WfApi.codeOf(r.body), message: WfApi.messageOf(r.body));
+        code: WfApi.codeOf(r.body),
+        message: WfApi.isTooLarge(r.statusCode, WfApi.codeOf(r.body)) ? 'The file is too large' : WfApi.messageOf(r.body));
     return _Res.dropped;   // 409 AFTER_SIGN_OUT, 400 …: can never be accepted
   }
 

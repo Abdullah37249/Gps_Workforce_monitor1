@@ -174,10 +174,10 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   }
 
 
-  Future<bool> _editFields({String? stage, String? message}) async {
+  Future<bool> _editFields({String? stage, String? message, String? errorFieldId}) async {
     final fields = _fields();
     if (fields.isEmpty) return false;
-    final ok = await hdEditFields(context, ticketId: widget.id, fields: fields, values: _values(fields), stage: stage, message: message);
+    final ok = await hdEditFields(context, ticketId: widget.id, fields: fields, values: _values(fields), stage: stage, message: message, errorFieldId: errorFieldId);
     if (!mounted) return false;
     if (ok) {
       showDone(context, 'Details saved');
@@ -200,20 +200,23 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
         textRequired: true, rootCause: true, button: 'Resolve', initialText: hdWorkDoneText(f2, _values(f2)));
     if (r == null || !mounted || _busy) return;
     setState(() => _busy = true);
-    String? fieldsMessage;
+    String? fieldsMessage, fieldsId;
     try {
       await WfHelpDesk.move(widget.id, 'resolve', reasonId: r.reasonId, text: r.text, rootCause: r.rootCause);
       if (mounted) showDone(context, 'Resolved');
     } on WfApiError catch (e) {
       if (mounted) showError(context, e);
-      if (e.status == 400 && hdCustomPath(e.field) != null) fieldsMessage = e.message;   // custom / custom.<id>
+      if (e.status == 400 && hdCustomPath(e.field) != null) {   // custom (+ fieldId) / custom.<id>
+        fieldsMessage = e.message;
+        fieldsId = hdCustomFieldOf(e.field, e.data);
+      }
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
       await _load();
     }
-    if (fieldsMessage != null && mounted) await _editFields(stage: 'resolve', message: fieldsMessage);
+    if (fieldsMessage != null && mounted) await _editFields(stage: 'resolve', message: fieldsMessage, errorFieldId: fieldsId);
   }
 
   Future<_Reason?> _reasonSheet({required String title, required List<Map> reasons, required String textLabel, required String button,

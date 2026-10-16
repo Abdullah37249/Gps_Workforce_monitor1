@@ -8,11 +8,11 @@ void main() {
   group('leave refusals (contract 16 Oct)', () {
     test('LEAVE_BALANCE adds the balance left', () {
       final t = leaveRefusalText(const WfApiError(409, 'LEAVE_BALANCE', 'Not enough balance.', data: {'balance': 2.5}));
-      expect(t, 'Not enough balance. (balance left: 2.5 days)');
+      expect(t, 'Not enough balance. (available: 2.5 days)');
     });
     test('old OVER_BALANCE name and nested balance still read', () {
       final t = leaveRefusalText(const WfApiError(409, 'OVER_BALANCE', 'No.', data: {'data': {'balance': 1}}));
-      expect(t, 'No. (balance left: 1 day)');
+      expect(t, 'No. (available: 1 day)');
     });
     test('balance already in the message is not repeated; empty message gets plain words', () {
       expect(leaveRefusalText(const WfApiError(409, 'LEAVE_BALANCE', 'Only 3 days left', data: {'balance': 3})), 'Only 3 days left');

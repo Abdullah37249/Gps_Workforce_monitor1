@@ -449,8 +449,15 @@ class WfCrm {
     }
   }
 
+  /// Also cancels a reminder made while the activity was queued: it was named by the phone's
+  /// clientRef, which the queue maps to this server id once the reply arrives (16 Oct: the reply
+  /// echoes clientRef).
   static Future<void> cancelReminder(String activityId) async {
-    try { await FlutterLocalNotificationsPlugin().cancel(reminderId(activityId)); } catch (_) {}
+    final ids = {activityId};
+    try { ids.addAll(await WfFieldOps.refsOf(activityId)); } catch (_) {}
+    for (final id in ids) {
+      try { await FlutterLocalNotificationsPlugin().cancel(reminderId(id)); } catch (_) {}
+    }
   }
 }
 
