@@ -145,7 +145,9 @@ class FcmService extends GetxService with WidgetsBindingObserver {
   static FcmService get instance => Get.find<FcmService>();
   static bool get isRegistered => Get.isRegistered<FcmService>();
 
-  final FirebaseMessaging _messaging = FirebaseMessaging.instance;
+  // A32 16 Oct: read on first use, never when the service is made — Firebase can still be
+  // starting (slow phone); reading it here threw core/no-app and left the app on its start screen
+  FirebaseMessaging get _messaging => FirebaseMessaging.instance;
 
   /// Latest completed refresh — UI layers react with `ever(...)`.
   final Rx<FcmRefreshEvent?> lastRefresh = Rx<FcmRefreshEvent?>(null);
