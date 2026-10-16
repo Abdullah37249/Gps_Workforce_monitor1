@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../../ui/app_ui.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_my_photo.dart';
 import '../SelfService/self_service_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -69,8 +70,8 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
         'contact_no': me['phone'], 'email': me['email'], 'address': me['address'], 'gender': PlainLabel.of(me['gender']),
         'dob': AppDateFmt.calendarDate(me['dateOfBirth']), 'dep_name': me['department'], 'job': me['designation'],
         'hiring_date': AppDateFmt.calendarDate(me['hiringDate']),
-        // Audit (15 Oct): the server's status when it sends one (no made-up 'Y'); else no badge
-        'active': me['status'] ?? me['active'], 'branch': me['branch'], 'company': me['company'], 'manager': me['managerName'],
+        // Contract (16 Oct): /me has no status/active, so no active badge is shown
+        'branch': me['branch'], 'company': me['company'], 'manager': me['managerName'],
         'employment_type': PlainLabel.of(me['employmentType']), 'id_type': me['idType'], 'city': me['city'],
         'manager_code': me['managerCode'], 'probation_end': AppDateFmt.calendarDate(me['probationEndDate']),
         'confirmation': AppDateFmt.calendarDate(me['confirmationDate']),
@@ -81,8 +82,12 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
         'task_teams': taskTeamsOf(me['taskTeams']),
       };
       // v8.1: the photo comes from GET /me/photo with the sign-in token (null = no photo on file)
+      // Audit round 2: one download shared with Home (WfMyPhoto keeps it, refreshed every 6 h)
       if (me['photoUrl'] != null) {
-        try { _photo = (await WfSelf.download('/me/photo')).$1; } catch (_) { _photo = null; }
+        try { await WfMyPhoto.load(); } catch (_) {}
+        _photo = WfMyPhoto.photo.value;
+      } else {
+        _photo = null;
       }
       if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() { employee = parsed; isLoading = false; });

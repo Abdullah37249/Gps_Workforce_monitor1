@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // wf_reviews.dart — performance self-review for the signed-in employee
 //
-//   • GET  /performance/reviews          → my reviews (bare array or {items})
+//   • GET  /performance/reviews          → my reviews (contract 16 Oct: bare array; {items} still read)
 //   • GET  /performance/reviews/:id      → goals + competencies (+ review fields)
 //   • POST /performance/reviews/:id/self → save draft / submit to manager
 // Only allowed while status == 'self_review' (409 INVALID_STATUS otherwise).
@@ -31,7 +31,7 @@ class WfReviews {
   }
 
   static Future<void> saveSelf(String id, Map<String, dynamic> body) async {
-    final r = await WfApi.post('/performance/reviews/${Uri.encodeComponent(id)}/self', body);
+    final r = await WfApi.post('/performance/reviews/${Uri.encodeComponent(id)}/self', withSnakeKeys(body));
     decode(r);
   }
 
@@ -137,6 +137,25 @@ class WfReviews {
       'competencies': comps,
       if (c.isNotEmpty) 'comment': c,
       'submit': submit,
+    };
+  }
+
+  /// Audit round 2 (16 Oct): the contract check did not name the /self body keys and the server
+  /// drops unknown keys silently, so each camelCase key is also sent in snake_case
+  /// (goalNo + goal_no, selfScore + self_score, competencyId + competency_id).
+  static Map<String, dynamic> withSnakeKeys(Map<String, dynamic> body) {
+    const twins = {'goalNo': 'goal_no', 'selfScore': 'self_score', 'competencyId': 'competency_id'};
+    Map<String, dynamic> row(dynamic e) {
+      final m = Map<String, dynamic>.from(e as Map);
+      for (final t in twins.entries) {
+        if (m.containsKey(t.key) && !m.containsKey(t.value)) m[t.value] = m[t.key];
+      }
+      return m;
+    }
+    return {
+      ...body,
+      if (body['goals'] is List) 'goals': [for (final g in body['goals'] as List) if (g is Map) row(g)],
+      if (body['competencies'] is List) 'competencies': [for (final c in body['competencies'] as List) if (c is Map) row(c)],
     };
   }
 

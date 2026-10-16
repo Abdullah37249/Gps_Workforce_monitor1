@@ -24,6 +24,27 @@ import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
 import 'requests_common.dart';
 
+/// Contract (16 Oct): plain text for the leave refusals the server sends, or null for any other
+/// error. LEAVE_BALANCE (old name OVER_BALANCE) adds the balance left when the message lacks it.
+String? leaveRefusalText(WfApiError e) {
+  final msg = e.message.trim();
+  if (e.code == 'LEAVE_BALANCE' || e.code == 'OVER_BALANCE') {
+    final d = e.data;
+    final inner = d?['data'] is Map ? d!['data'] as Map : null;
+    final raw = d?['balance'] ?? d?['available'] ?? inner?['balance'] ?? inner?['available'];
+    final bal = raw is Map ? raw['available'] : raw;
+    final base = msg.isEmpty ? 'Not enough leave balance for these dates.' : msg;
+    if (bal == null || '$bal'.isEmpty || base.contains('$bal')) return base;
+    final n = double.tryParse('$bal');
+    final shown = n == null ? '$bal' : (n == n.roundToDouble() ? n.toInt().toString() : n.toString());
+    return '$base (balance left: $shown ${n == 1 ? 'day' : 'days'})';
+  }
+  if (e.code == 'DOCUMENT_REQUIRED') {
+    return msg.isEmpty ? 'This leave needs a supporting document. Attach it and send again.' : msg;
+  }
+  return null;
+}
+
 class LeaveScreen extends StatefulWidget {
   /// Opened from the "Half Day" card: half-day types only, one date.
   final bool isHalfDayMode;
@@ -60,6 +81,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
   PickedDoc? _doc;
   String? _docFileId;
   bool _sending = false;
+  bool _serverWantsDoc = false;   // Contract (16 Oct): the server answered 409/400 DOCUMENT_REQUIRED
 
   @override
   void initState() {
@@ -104,7 +126,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
   DateTime? get _end => _half ? _from : _to;
 
   Map<String, dynamic> get _docRule => Map<String, dynamic>.from((_type?['document'] as Map?) ?? const {'required': 'never'});
-  bool get _docNeeded => _preview?['documentRequired'] == true || _docRule['required'] == 'always';
+  bool get _docNeeded => _serverWantsDoc || _preview?['documentRequired'] == true || _docRule['required'] == 'always';
 
   void _schedulePreview() {
     _debounce?.cancel();
@@ -196,7 +218,11 @@ class _LeaveScreenState extends State<LeaveScreen> {
       );
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (!mounted) return;
+      // Contract (16 Oct): 409 LEAVE_BALANCE (balance left) and DOCUMENT_REQUIRED in plain words
+      final refusal = e is WfApiError ? leaveRefusalText(e) : null;
+      if (e is WfApiError && e.code == 'DOCUMENT_REQUIRED') setState(() => _serverWantsDoc = true);
+      showError(context, refusal == null ? e : WfApiError((e as WfApiError).status, e.code, refusal));
     } finally {
       if (mounted) setState(() => _sending = false);
     }

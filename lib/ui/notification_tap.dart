@@ -54,6 +54,8 @@ String? inboxRoute(String? event, String? refType) {
       return 'crm_target';
     case 'survey_open':
       return 'survey';   // Surveys (16 Oct): opens the survey (refId)
+    case 'tk_open_after_shift':
+      return 'tk_attendance';   // Contract (16 Oct): "Clock-out not marked" → Timekeeper Attendance
     case 'phone_authorized' || 'phone_rejected' || 'phone_revoked':
       return 'message';   // revoked: the normal 401 handling signs out — never from the inbox
   }

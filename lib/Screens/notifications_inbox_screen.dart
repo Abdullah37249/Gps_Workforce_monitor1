@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'Timekeeper/tk_hub_screen.dart';
 import '../Services/wf_timekeeper.dart';
 import 'Timekeeper/tk_crew_screen.dart';
+import 'Timekeeper/tk_attendance_screen.dart';
 import 'Timekeeper/tk_wager_screen.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
@@ -200,6 +201,7 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       'crm_quotation' when id != null => CrmQuotationScreen(id: id),
       'crm_target' => const CrmTargetScreen(),
       'survey' => SurveysScreen(openId: id),   // Surveys (16 Oct)
+      'tk_attendance' => const TkAttendanceScreen(),   // Contract (16 Oct): tk_open_after_shift
       _ => null,
     };
     if (route == 'shift' || route == 'home') return home();
