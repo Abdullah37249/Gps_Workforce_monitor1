@@ -44,6 +44,7 @@ import 'FieldOps/fo_plan_screen.dart';
 import 'Crm/crm_deal_screen.dart';
 import 'Crm/crm_quotation_screen.dart';
 import 'Crm/crm_target_screen.dart';
+import 'SelfService/surveys_screen.dart';
 
 class NotificationsInboxScreen extends StatefulWidget {
   const NotificationsInboxScreen({super.key});
@@ -198,6 +199,7 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       'crm_deal' when id != null => CrmDealScreen(id: id),
       'crm_quotation' when id != null => CrmQuotationScreen(id: id),
       'crm_target' => const CrmTargetScreen(),
+      'survey' => SurveysScreen(openId: id),   // Surveys (16 Oct)
       _ => null,
     };
     if (route == 'shift' || route == 'home') return home();

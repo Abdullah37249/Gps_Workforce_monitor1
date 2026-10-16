@@ -27,6 +27,7 @@ import '../../Services/wf_wipe.dart';
 import '../Tasks/task_notification_settings_screen.dart';
 import '../Tasks/task_performance_screen.dart';
 import '../Performance/my_reviews_screen.dart';
+import '../SelfService/surveys_screen.dart';
 import '../SelfService/change_password_screen.dart';
 import '../FieldOps/field_ops_hub_screen.dart';
 import '../Crm/crm_hub_screen.dart';
@@ -263,6 +264,12 @@ class _AppDrawerState extends State<AppDrawer>
           // different-looking list of the same announcements.
           onTap: () => NavGuard.to(() => CompanyScreen(currentIndex: 5, onNavTap: (_) => _backToHome())),
         ),
+      // Surveys (16 Oct): always listed; the screen says "Not available for your company" on 403
+      _NavItem(
+        icon:  Icons.poll_rounded,
+        label: 'Surveys',
+        onTap: () => NavGuard.to(() => const SurveysScreen()),
+      ),
       _NavItem(
         icon:  Icons.settings_rounded,
         label: 'Settings',
@@ -278,7 +285,7 @@ class _AppDrawerState extends State<AppDrawer>
     'Home': 'ME', 'Profile': 'ME', 'Attendance': 'ME', 'Salary Slip': 'ME',
     'Field Operations': 'WORK', 'Fleet': 'WORK', 'CRM': 'WORK', 'My Team': 'WORK', 'My Timesheet': 'WORK',
     'My Performance': 'WORK', 'My reviews': 'WORK', 'Task Notifications': 'WORK',
-    'News & Policies': 'COMPANY',
+    'News & Policies': 'COMPANY', 'Surveys': 'COMPANY',
     'Change Password': 'ACCOUNT', 'Settings': 'ACCOUNT',
   };
   static const _groupOrder = ['ME', 'WORK', 'COMPANY', 'ACCOUNT'];
@@ -501,6 +508,7 @@ class _AppDrawerState extends State<AppDrawer>
     'My reviews': Icons.rate_review_outlined,
     'Task Notifications': Icons.notifications_none_rounded,
     'News & Policies': Icons.campaign_outlined,
+    'Surveys': Icons.poll_outlined,
     'Change Password': Icons.lock_reset_outlined,
     'Settings': Icons.settings_outlined,
   };

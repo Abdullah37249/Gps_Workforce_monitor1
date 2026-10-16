@@ -4,15 +4,18 @@
 // only the LAST handler, so each of them calls this first. Returns true when it opened a screen.
 //
 //   crm_activity:<id>  → CRM · Today (the activity's list)
+//   survey:<id>        → Surveys, opening that survey (16 Oct)
 // ═══════════════════════════════════════════════════════════════════════════
 import 'package:get/get.dart';
 
 import '../Screens/Crm/crm_activities_screen.dart';
+import '../Screens/SelfService/surveys_screen.dart';
 
 /// Pure: the kind of screen a payload opens ('crm_activity'), or null.
 String? notificationRoute(String? payload) {
   if (payload == null) return null;
   if (payload.startsWith('crm_activity:')) return 'crm_activity';
+  if (payload.startsWith('survey:')) return 'survey';
   return null;
 }
 
@@ -49,6 +52,8 @@ String? inboxRoute(String? event, String? refType) {
       return 'crm_quotation';
     case 'crm_target_set':
       return 'crm_target';
+    case 'survey_open':
+      return 'survey';   // Surveys (16 Oct): opens the survey (refId)
     case 'phone_authorized' || 'phone_rejected' || 'phone_revoked':
       return 'message';   // revoked: the normal 401 handling signs out — never from the inbox
   }
@@ -66,6 +71,7 @@ String? inboxRoute(String? event, String? refType) {
     'crm_quotation' => 'crm_quotation',
     'crm_target' => 'crm_target',
     'employee_device' => 'message',
+    'survey' => 'survey',
     _ => null,
   };
 }
@@ -74,6 +80,10 @@ Future<bool> openFromNotificationPayload(String? payload) async {
   switch (notificationRoute(payload)) {
     case 'crm_activity':
       Get.to(() => const CrmActivitiesScreen(), preventDuplicates: false);
+      return true;
+    case 'survey':
+      final id = payload!.substring('survey:'.length);
+      Get.to(() => SurveysScreen(openId: id.isEmpty ? null : id), preventDuplicates: false);
       return true;
   }
   return false;
