@@ -129,7 +129,6 @@ class WfShiftClock {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(kAt);
     await prefs.remove(kReason);
-    await prefs.remove(WfOvertimeRules.kAutoAt);
   }
 
   /// The stored deadline (null = none).

@@ -5,8 +5,8 @@
 //    clockIn.afterShiftEnd 'refuse' | 'overtime'}. 'refuse' blocks after that day's end (a night
 //    shift ends on the next date); a day without a start (off day / holiday / leave) with 'refuse'
 //    blocks all day; hasShiftRule false is never blocked. Judged on the phone, so it works offline.
-// 2. Overtime auto clock-out at the server's `autoClockOutAt` (/config.overtime, the clock-in reply
-//    and the heartbeat's overtime) — kept here and used by WfShiftClock as the deadline.
+// 2. Owner rule: every session ends at its shift end; overtime is a new clock-in after it, clocked
+//    out after the allowed minutes counted from that clock-in (WfShiftClock.deadline).
 // 3. A clock-in sent later from the queue can come back 200 {refused: true, code:
 //    'OVERTIME_NOT_ALLOWED', message}: the open local session is closed and the message shown.
 // ═════════════════════════════════════════════════════════════════════════════
@@ -26,7 +26,6 @@ class WfClockInRefusal {
 class WfOvertimeRules {
   WfOvertimeRules._();
 
-  static const String kAutoAt = 'wf_ot_auto_at';            // epoch ms from the server
   static const String kRefused = 'wf_clockin_refused';      // {attendanceId, message}
   static const String overtimeReason = 'Overtime End - Auto Clockout';
   static const String serverClosedReason = 'Closed by server - shift end';
@@ -84,33 +83,15 @@ class WfOvertimeRules {
     return false;   // field not sent (old server) → never blocked here
   }
 
-  /// Keeps the server's overtime auto clock-out time from an `overtime` object (null = no change;
-  /// an object without autoClockOutAt clears it).
+  /// Keeps the overtime minutes left from a server `overtime` object (clock-in reply, heartbeat).
+  /// [remaining] false while clocked in: a running overtime session keeps the minutes it started with.
   static Future<void> noteServer(Object? overtime, {bool remaining = true}) async {
-    if (overtime is! Map) return;
-    final prefs = await SharedPreferences.getInstance();
+    if (overtime is! Map || !remaining) return;
     final rem = overtime['remainingTodayMinutes'];
-    // the minutes left as the overtime session STARTS; later beats during it would shorten it
-    if (rem is num && remaining) {
+    if (rem is num) {
+      final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(kRemaining, rem.toInt());
     }
-    final at = DateTime.tryParse('${overtime['autoClockOutAt'] ?? ''}');
-    if (at == null) {
-      await prefs.remove(kAutoAt);
-    } else {
-      await prefs.setInt(kAutoAt, at.millisecondsSinceEpoch);
-    }
-  }
-
-  /// The overtime auto clock-out instant: the server's latest value, else /config.overtime.
-  static Future<DateTime?> autoAt(Map<String, dynamic>? cfg) async {
-    final prefs = await SharedPreferences.getInstance();
-    final ms = prefs.getInt(kAutoAt);
-    if (ms != null && ms > 0) return DateTime.fromMillisecondsSinceEpoch(ms);
-    final ot = cfg?['overtime'];
-    final now = cfg?['overtimeNow'];
-    return DateTime.tryParse('${(now is Map ? now['autoClockOutAt'] : null) ?? (ot is Map ? ot['autoClockOutAt'] : null) ?? ''}')
-        ?.toLocal();
   }
 
   static const String kRemaining = 'wf_ot_remaining_min';   // from the server's latest `overtime`
@@ -128,11 +109,6 @@ class WfOvertimeRules {
     final now = cfg?['overtimeNow'];
     final n = (now is Map ? now['remainingTodayMinutes'] : null) ?? (ot is Map ? ot['dailyCapMinutes'] : null);
     return n is num && n > 0 ? n.toInt() : null;
-  }
-
-  static Future<void> clearAutoAt() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(kAutoAt);
   }
 
   /// Pure: the refusal in a 200 reply to a clock-in sent later (null = accepted).

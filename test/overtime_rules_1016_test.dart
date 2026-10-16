@@ -71,12 +71,12 @@ void main() {
     expect(d.reason, WfOvertimeRules.overtimeReason);
   });
 
-  test('noteServer keeps and clears the server time', () async {
+  test('noteServer keeps the overtime minutes only while clocked out', () async {
     SharedPreferences.setMockInitialValues({});
-    await WfOvertimeRules.noteServer({'autoClockOutAt': '2026-10-12T15:00:00Z'});
-    expect((await WfOvertimeRules.autoAt(null))!.toUtc(), DateTime.utc(2026, 10, 12, 15));
-    await WfOvertimeRules.noteServer({'enabled': true});
-    expect(await WfOvertimeRules.autoAt(null), isNull);
+    await WfOvertimeRules.noteServer({'remainingTodayMinutes': 30});
+    await WfOvertimeRules.noteServer({'remainingTodayMinutes': 5}, remaining: false);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt(WfOvertimeRules.kRemaining), 30);
   });
 
   test('NO_SHIFT: hasShiftRule false with refuse NO_SHIFT → blocked; without it → allowed', () {
