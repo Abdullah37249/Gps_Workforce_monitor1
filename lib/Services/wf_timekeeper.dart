@@ -18,7 +18,6 @@
 // every mark (`photoFileId@*`) when rules.groupPhoto.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:intl/intl.dart';
@@ -280,7 +279,8 @@ class WfTimekeeper {
       final lists = j['lists'];
       if (lists is Map) await WfIdentity.apply(lists['identity']);
       return j;
-    } on SocketException {
+    } on Object catch (e) {
+      if (!WfFieldOps.isOffline(e)) rethrow;   // audit 16 Oct: timeouts too
       final raw = prefs.getString(_kHome);
       if (raw != null) return Map<String, dynamic>.from(jsonDecode(raw) as Map)..['_cached'] = true;
       rethrow;
@@ -306,7 +306,8 @@ class WfTimekeeper {
       j = await _read(() async => WfFieldOps.decode(await WfApi.get('/timekeeper/crew${qs.isEmpty ? '' : '?${qs.join('&')}'}'), module: 'Timekeeper'),
           today: isToday);
       if (isToday && q.isEmpty) await prefs.setString(_kCrew, jsonEncode(j));
-    } on SocketException {
+    } on Object catch (e) {
+      if (!WfFieldOps.isOffline(e)) rethrow;   // audit 16 Oct: timeouts too
       final raw = prefs.getString(_kCrew);
       if (raw == null || !isToday) rethrow;
       j = Map<String, dynamic>.from(jsonDecode(raw) as Map)..['_cached'] = true;
@@ -600,7 +601,8 @@ class WfTimekeeper {
           WfFieldOps.decode(await WfApi.get('/timekeeper/leave?personId=${Uri.encodeQueryComponent(personId)}'), module: 'Timekeeper'));
       await prefs.setString(k, jsonEncode(j));
       return j;
-    } on SocketException {
+    } on Object catch (e) {
+      if (!WfFieldOps.isOffline(e)) rethrow;   // audit 16 Oct: timeouts too
       final raw = prefs.getString(k);
       if (raw == null) rethrow;
       return Map<String, dynamic>.from(jsonDecode(raw) as Map)..['_cached'] = true;
@@ -649,7 +651,8 @@ class WfTimekeeper {
   }
 
   // ── v10.10 (run 1, T5 / T8): leave and termination requests made for my crew ──
-  // The server has no list of them for the timekeeper yet; the phone keeps what it sent (90 days)
+  // GET /timekeeper/requests now lists them; the phone also keeps what it sent (90 days) so a request
+  // not yet on the server (queued) still shows — merged with unlistedSent.
   // so My requests and the crew rows can show them. Leave statuses are refreshed from
   // GET /timekeeper/leave?personId= (its items carry code + status).
 

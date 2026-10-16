@@ -64,6 +64,9 @@ class FoFix {
   }
 }
 
+/// Plain words for a failed GPS fix (audit 16 Oct: never a raw platform message).
+String fixErrorText(Object e) => e is FoFixError ? e.message : 'Location not available — turn on GPS and try again.';
+
 class FoFixError implements Exception {
   final String message;
   const FoFixError(this.message);

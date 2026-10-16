@@ -120,7 +120,7 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
       final ev = await WfFieldOps.evidenceForFix(f.at);
       if (mounted) setState(() { _fix = f; _evidence = ev; });
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = fixErrorText(e));
     } finally {
       if (mounted) setState(() => _locating = false);
     }

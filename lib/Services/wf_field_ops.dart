@@ -124,6 +124,14 @@ class WfFieldOps {
   /// {today, counts{visits_today, shops_today, flagged_today, my_pending, added_today},
   ///  rules{minPhotos, maxPhotos, toleranceM, outsideAction, shopPhotoRequired, approvalMode, cameraOnly},
   ///  lists{types, cities, areas, purposes}} — cached for offline use of the forms.
+  /// Pure (audit 16 Oct): a failure that means "no network" — the saved copy is used for it.
+  static bool isOffline(Object e) => e is SocketException || e is TimeoutException || e is http.ClientException;
+
+  /// Pure (audit 16 Oct): queued records sent later are marked offline (fleet records too —
+  /// one queued after a timeout was sent as live before).
+  static bool sendsAsOffline(String kind) =>
+      kind == 'visit' || kind == 'crm_visit' || kind == 'fo_order' || kind.startsWith('fleet_');
+
   static Future<Map<String, dynamic>> home() async {
     final prefs = await SharedPreferences.getInstance();
     try {
@@ -132,7 +140,8 @@ class WfFieldOps {
       companyToday = DateTime.tryParse('${j['today'] ?? ''}');   // v10.5: the company's date
       await WfIdentity.apply(j['identity']);   // v10.4: the form's ID / phone formats
       return j;
-    } on SocketException {
+    } on Object catch (e) {
+      if (!isOffline(e)) rethrow;   // audit 16 Oct: a timeout / dropped connection is offline too
       final raw = prefs.getString('wf_fo_home');
       if (raw != null) return Map<String, dynamic>.from(jsonDecode(raw) as Map)..['offline'] = true;
       rethrow;
@@ -156,7 +165,8 @@ class WfFieldOps {
         'lat': lat?.toStringAsFixed(6), 'lng': lng?.toStringAsFixed(6), 'q': q, 'areaId': areaId, 'limit': '$limit'})}'));
       if ((q ?? '').isEmpty && areaId == null) await prefs.setString('wf_fo_shops', jsonEncode(rows));
       return rows;
-    } on SocketException {
+    } on Object catch (e) {
+      if (!isOffline(e)) rethrow;
       final raw = prefs.getString('wf_fo_shops');
       if (raw == null) rethrow;
       var rows = [for (final e in jsonDecode(raw) as List) Map<String, dynamic>.from(e as Map)];
@@ -222,7 +232,8 @@ class WfFieldOps {
       final j = _json(await WfApi.get('/field-ops/plan${_q({'date': d})}'));
       if (d == null || d == day(DateTime.now())) await prefs.setString('wf_fo_plan', jsonEncode(j));
       return j;
-    } on SocketException {
+    } on Object catch (e) {
+      if (!isOffline(e)) rethrow;
       final raw = prefs.getString('wf_fo_plan');
       if (raw != null) {
         final j = Map<String, dynamic>.from(jsonDecode(raw) as Map);
@@ -706,7 +717,7 @@ class WfFieldOps {
           for (final ph in photos) {
             putFileId(body, '${ph['field']}', '${ph['fileId']}');
           }
-          if (item['kind'] == 'visit' || item['kind'] == 'crm_visit' || item['kind'] == 'fo_order') body['offline'] = true;   // §20.8: an order booked offline
+          if (sendsAsOffline('${item['kind']}')) body['offline'] = true;   // §20.8: an order booked offline
           // §27.3: Timekeeper marks kept on the phone are sent as offline (never refused for the
           // person's state; the server flags state_conflict)
           if (item['kind'] == 'tk_marks') {
@@ -725,22 +736,7 @@ class WfFieldOps {
           if (r.statusCode >= 400) {
             String msg = 'Refused';
             try { msg = ((jsonDecode(r.body) as Map)['message'] ?? msg).toString(); } catch (_) {}
-            final prefs = await SharedPreferences.getInstance();
-            final l = prefs.getStringList(_kRefused) ?? <String>[];
-            final what = '${item['label'] ?? (item['kind'] == 'visit' ? 'Visit' : item['kind'] == 'shop' ? 'Shop "${body['name']}"' : 'Location fix')}';
-            final k0 = '${item['kind']}';
-            l.add('$what: $msg');
-            await prefs.setStringList(_kRefused, l);
-            // v10.10 (audit week 1): also in the app-wide list shown in Sync details
-            await WfRefused.add(stream: streamOf(k0), what: what, status: r.statusCode, code: code, message: msg);
-            // v10.10 (HD 3): a refused field job step (e.g. 400 recordedAt) is also shown on its job
-            final jm = item['kind'] == 'hd_job' ? RegExp(r'^/helpdesk/jobs/([^/]+)/').firstMatch(path) : null;
-            if (jm != null) {
-              final jl = prefs.getStringList('wf_hd_job_refused') ?? <String>[];
-              jl.add(jsonEncode({'jobId': jm.group(1), 'message': '${item['label'] ?? 'Step'}: $msg'}));
-              await prefs.setStringList('wf_hd_job_refused', jl);
-            }
-            await _remember(ref, {'id': refusedId});
+            await _refuse(item, body, path, ref, r.statusCode, code, msg);
           } else {
             try { await _remember(ref, Map<String, dynamic>.from(jsonDecode(r.body) as Map)); } catch (_) {}
             // §27.3: one result per mark (never all-or-nothing) — the refused ones are listed;
@@ -759,7 +755,11 @@ class WfFieldOps {
         } on WfApiError catch (e) {
           // a photo upload: later unless the server refused the picture itself (validation 4xx)
           if (e.code == 'STORAGE_FULL' || e.status >= 500 || const {401, 403, 408, 409, 423, 426, 429}.contains(e.status)) break;
+          // audit 16 Oct: never dropped silently — listed as refused, and records naming it are dropped too
+          await _refuse(item, body, path, ref, e.status, e.code, e.message.trim().isEmpty ? 'A photo was refused.' : e.message);
           await _remove(d, f, photos);
+        } on http.ClientException {
+          break;
         } catch (e) {
           debugPrint('⚠️ [FIELD OPS] queue item $ref: $e');
           break;
@@ -773,6 +773,28 @@ class WfFieldOps {
       // test run 1 #11: the heartbeat runs this after a sign-in — keep the offline copies fresh
       unawaited(warmCache());
     }
+  }
+
+  /// A refused queue item: listed for the hub and in Sync details, and its clientRef marked refused
+  /// so records that name it by {ref:…} are dropped with it.
+  static Future<void> _refuse(Map<String, dynamic> item, Map<String, dynamic> body, String path, String ref,
+      int status, String code, String msg) async {
+    final prefs = await SharedPreferences.getInstance();
+    final l = prefs.getStringList(_kRefused) ?? <String>[];
+    final what = '${item['label'] ?? (item['kind'] == 'visit' ? 'Visit' : item['kind'] == 'shop' ? 'Shop "${body['name']}"' : 'Location fix')}';
+    final k0 = '${item['kind']}';
+    l.add('$what: $msg');
+    await prefs.setStringList(_kRefused, l);
+    // v10.10 (audit week 1): also in the app-wide list shown in Sync details
+    await WfRefused.add(stream: streamOf(k0), what: what, status: status, code: code, message: msg);
+    // v10.10 (HD 3): a refused field job step (e.g. 400 recordedAt) is also shown on its job
+    final jm = item['kind'] == 'hd_job' ? RegExp(r'^/helpdesk/jobs/([^/]+)/').firstMatch(path) : null;
+    if (jm != null) {
+      final jl = prefs.getStringList('wf_hd_job_refused') ?? <String>[];
+      jl.add(jsonEncode({'jobId': jm.group(1), 'message': '${item['label'] ?? 'Step'}: $msg'}));
+      await prefs.setStringList('wf_hd_job_refused', jl);
+    }
+    await _remember(ref, {'id': refusedId});
   }
 
   /// v10.10: an item that named a record the server refused (e.g. an order booked on a refused

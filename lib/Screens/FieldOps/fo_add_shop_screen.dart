@@ -79,7 +79,7 @@ class _FoAddShopScreenState extends State<FoAddShopScreen> {
       final f = await FoFix.take();
       if (mounted) setState(() => _fix = f);
     } catch (e) {
-      if (mounted) setState(() => _fixError = '$e');
+      if (mounted) setState(() => _fixError = fixErrorText(e));
     } finally {
       if (mounted) setState(() => _locating = false);
     }
