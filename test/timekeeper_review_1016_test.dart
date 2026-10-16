@@ -167,4 +167,47 @@ void main() {
     expect(dayStatusWords('incomplete'), 'Missing in / out');
     expect(dayStatusWords('some_new_code'), 'Some new code');
   });
+
+  group('round 3', () {
+    final rows = <Map<String, dynamic>>[
+      {'id': '1', 'full_name': 'Ali Khan', 'code': 'W-001', 'person_type': 'wager', 'father_name': 'Akbar'},
+      {'id': '2', 'full_name': 'Sara', 'code': 'E-002', 'is_wager': false},
+    ];
+    test('tabs', () {
+      expect(WfTimekeeper.byTab(rows, 'all').length, 2);
+      expect(WfTimekeeper.byTab(rows, 'wager').map((r) => r['id']), ['1']);
+      expect(WfTimekeeper.byTab(rows, 'employee').map((r) => r['id']), ['2']);
+    });
+    test('search by name, ID or father name', () {
+      expect(WfTimekeeper.search(rows, 'ali').map((r) => r['id']), ['1']);
+      expect(WfTimekeeper.search(rows, 'e-002').map((r) => r['id']), ['2']);
+      expect(WfTimekeeper.search(rows, 'akbar').map((r) => r['id']), ['1']);
+      expect(WfTimekeeper.search(rows, '  ').length, 2);
+    });
+    test('timer text', () {
+      final now = DateTime.utc(2026, 10, 16, 12, 0, 0);
+      expect(WfTimekeeper.timerText('2026-10-16T09:58:55Z', now), '02:01:05');
+      expect(WfTimekeeper.timerText('2026-10-16T13:00:00Z', now), '00:00:00');
+      expect(WfTimekeeper.timerText(null, now), '');
+    });
+    test('reason code and text', () {
+      expect(WfTimekeeper.reasonCode('Poor Performance'), 'POOR_PERFORMANCE');
+      expect(WfTimekeeper.reasonCode('Absconding'), 'ABSCONDING');
+      expect(WfTimekeeper.reasonCode('??'), 'OTHER');
+      expect(WfTimekeeper.termReasons.length, 8);
+      expect(WfTimekeeper.reasonText('Misconduct', ' fought on site '), 'Misconduct: fought on site');
+    });
+    test('leave report: range overlap and tabs', () {
+      final items = <Map<String, dynamic>>[
+        {'person_id': 1, 'from': '2026-10-01', 'to': '2026-10-03'},
+        {'person_id': 2, 'from': '2026-09-28T00:00:00Z', 'to': '2026-10-01T00:00:00Z'},
+        {'person_id': 2, 'from': '2026-11-01', 'to': '2026-11-02'},
+        {'person_id': 3, 'from': '2026-10-05', 'is_wager': true},
+      ];
+      final f = DateTime(2026, 10, 1), t = DateTime(2026, 10, 31);
+      expect(WfTimekeeper.leaveReport(items, f, t).length, 3);
+      expect(WfTimekeeper.leaveReport(items, f, t, tab: 'wager', wagerIds: {'1'}).map((i) => i['person_id']), [1, 3]);
+      expect(WfTimekeeper.leaveReport(items, f, t, tab: 'employee', wagerIds: {'1'}).map((i) => i['person_id']), [2]);
+    });
+  });
 }

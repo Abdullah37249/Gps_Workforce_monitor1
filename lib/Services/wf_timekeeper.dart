@@ -921,4 +921,62 @@ class WfTimekeeper {
         'NOTHING_TO_PAY' => 'There is nothing to pay on this line.',
         _ => message ?? 'Not accepted',
       };
+
+  // ── Timekeeper UI round 3 (16 Oct): tabs, search, live timer, reasons, leave report ──
+
+  /// Pure: the rows of a tab — 'all', 'wager' or 'employee' ([isWager]).
+  static List<Map<String, dynamic>> byTab(List<Map<String, dynamic>> rows, String tab) => tab == 'all'
+      ? rows
+      : rows.where((r) => isWager(r) == (tab == 'wager')).toList();
+
+  /// Pure: search by name, ID (code) or father name.
+  static List<Map<String, dynamic>> search(List<Map<String, dynamic>> rows, String q) {
+    final s = q.trim().toLowerCase();
+    if (s.isEmpty) return rows;
+    return rows.where((r) => '${r['full_name'] ?? ''} ${r['code'] ?? ''} ${r['father_name'] ?? ''}'.toLowerCase().contains(s)).toList();
+  }
+
+  /// Pure: the live badge since [inAt] — "HH:MM:SS" ('' when not parseable; never negative).
+  static String timerText(dynamic inAt, DateTime now) {
+    final a = DateTime.tryParse('${inAt ?? ''}');
+    if (a == null) return '';
+    var d = now.difference(a);
+    if (d.isNegative) d = Duration.zero;
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
+  }
+
+  /// The termination reasons (label, reasonCode).
+  static const List<(String, String)> termReasons = [
+    ('Misconduct', 'MISCONDUCT'),
+    ('Poor Performance', 'POOR_PERFORMANCE'),
+    ('Contract Ended', 'CONTRACT_ENDED'),
+    ('Redundancy', 'REDUNDANCY'),
+    ('Resignation', 'RESIGNATION'),
+    ('Health Issues', 'HEALTH_ISSUES'),
+    ('Absconding', 'ABSCONDING'),
+    ('Other', 'OTHER'),
+  ];
+
+  /// Pure: the reasonCode of a reason label ('OTHER' when unknown).
+  static String reasonCode(String label) =>
+      termReasons.firstWhere((r) => r.$1 == label, orElse: () => ('Other', 'OTHER')).$2;
+
+  /// Pure: the reason text sent as before — "<Reason>: <remarks>".
+  static String reasonText(String label, String remarks) => '$label: ${remarks.trim()}';
+
+  /// Pure: leave requests that overlap [from]–[to] (by `from` / `to`, dates only), on a tab
+  /// ('all' | 'wager' | 'employee'; [wagerIds] are the crew's wagers by person id).
+  static List<Map<String, dynamic>> leaveReport(List<Map<String, dynamic>> items, DateTime from, DateTime to,
+      {String tab = 'all', Set<String> wagerIds = const {}}) {
+    final f = day(from), t = day(to);
+    String d10(dynamic v) { final x = '${v ?? ''}'; return x.length >= 10 ? x.substring(0, 10) : x; }
+    return items.where((i) {
+      final a = d10(i['from']), b = d10(i['to'] ?? i['from']);
+      if (a.isEmpty || a.compareTo(t) > 0 || b.compareTo(f) < 0) return false;
+      if (tab == 'all') return true;
+      final w = i.containsKey('is_wager') || i.containsKey('person_type') ? isWager(i) : wagerIds.contains('${i['person_id']}');
+      return w == (tab == 'wager');
+    }).toList();
+  }
 }

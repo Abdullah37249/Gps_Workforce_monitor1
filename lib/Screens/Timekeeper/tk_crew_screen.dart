@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // tk_crew_screen.dart — My crew (v10.10, D-117, MOBILE_API §27.2–27.3, 27.5)
-//   The approved people assigned to me, as Employees and Wagers, their state for the day (≤ 7 days
-//   back), search, and a tap for the person's details. View only (Timekeeper review, 16 Oct):
+//   The approved people assigned to me, tabs All / Wagers / Employees, their state for the day
+//   (≤ 7 days back), search, and a tap for the person's profile (tk_profile_screen.dart). View only (Timekeeper review, 16 Oct):
 //   marks and leave are on Attendance (tk_attendance_screen.dart), termination on Terminate.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:async';
@@ -17,6 +17,7 @@ import '../../Services/wf_timekeeper.dart';
 import '../../ui/app_ui.dart';
 import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
+import 'tk_profile_screen.dart';
 
 class TkCrewScreen extends StatefulWidget {
   const TkCrewScreen({super.key});
@@ -32,6 +33,7 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
   DateTime? _first;                   // v10.10 (run 1, T1): the first day I am a timekeeper
   List<Map<String, dynamic>> _sent = const [];   // T8: leave / termination sent for my crew
   Timer? _debounce;
+  int _tab = 0;                       // round 3: 0 All · 1 Wagers · 2 Employees
 
   bool get _isToday => WfTimekeeper.day(_day) == WfTimekeeper.day(DateTime.now());
 
@@ -81,51 +83,10 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
 
   // ── the screen ───────────────────────────────────────────────────────────
 
-  // Timekeeper review (16 Oct): My crew is view only — clock in / out and leave are on Attendance,
-  // termination on Terminate. A tap shows the person's details.
-  Future<void> _details(Map<String, dynamic> row) async {
+  // Timekeeper UI round 3 (16 Oct): a tap opens the person's full profile (was a details sheet)
+  Future<void> _open(Map<String, dynamic> row) async {
     FocusScope.of(context).unfocus();
-    final shown = WfTimekeeper.shownState(row, isToday: _isToday);
-    final hours = WfTimekeeper.hoursText(row['in_at'], row['out_at']);
-    final flags = [for (final f in (row['flags'] as List? ?? const [])) WfTimekeeper.flagWords('$f')];
-    final open = WfTimekeeper.openRequestFor(_sent, '${row['id']}', DateTime.now());
-    final shift = row['shift'] is Map ? row['shift'] as Map : null;
-    // v10.10 (run 1, T3): the person's day — in / out, hours, site, flags, leave
-    final facts = <(IconData, String)>[
-      (WfTimekeeper.isWager(row) ? Icons.engineering_rounded : Icons.badge_rounded, WfTimekeeper.isWager(row) ? 'Wager' : 'Employee'),
-      if ('${row['wage_basis'] ?? ''}'.isNotEmpty) (Icons.payments_outlined, row['wage_basis'] == 'monthly' ? 'Monthly salary' : row['wage_basis'] == 'daily' ? 'Daily wage' : '${row['wage_basis']}'),
-      if (shift != null) (Icons.schedule_rounded, 'Shift ${shift['start'] ?? ''}–${shift['end'] ?? ''}'),
-      if (row['in_at'] != null) (Icons.login_rounded, 'In ${foWhen(row['in_at'])}'),
-      if (row['out_at'] != null) (Icons.logout_rounded, 'Out ${foWhen(row['out_at'])}'),
-      if (shown == 'out_missing') (Icons.warning_amber_rounded, 'No mark-out was recorded for this day'),
-      if (hours.isNotEmpty) (Icons.timer_outlined, 'Worked $hours'),
-      if ('${row['site_name'] ?? ''}'.isNotEmpty) (Icons.location_on_rounded, '${row['site_name']}'),
-      if (row['leave'] is Map) (Icons.beach_access_rounded, WfTimekeeper.leaveWords(row['leave'])),
-      if (open == 'leave') (Icons.hourglass_top_rounded, 'Leave request waiting for HR'),
-      if (open == 'termination') (Icons.hourglass_top_rounded, 'Termination request waiting for HR'),
-      if (row['_waiting'] == true) (Icons.schedule_send_rounded, 'A mark is waiting to send'),
-      if (flags.isNotEmpty) (Icons.flag_rounded, flags.join(', ')),
-    ];
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(leading: TkAvatar(row: row, headers: _headers), title: Text('${row['full_name'] ?? ''}', style: AppUi.title),
-            subtitle: Text([row['code'], row['department']].where((e) => e != null && '$e'.isNotEmpty).join(' · ')),
-            trailing: StatusChip(label: tkStateLabel(shown), tone: tkStateTone(shown))),
-        for (final (icon, text) in facts)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 2, 20, 2),
-            child: Row(children: [
-              Icon(icon, size: 16, color: icon == Icons.warning_amber_rounded ? AppColors.warning : AppColors.textMuted),
-              const SizedBox(width: 10),
-              Expanded(child: Text(text, style: AppUi.caption)),
-            ]),
-          ),
-        const SizedBox(height: 16),
-      ]))),
-    );
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => TkProfileScreen(row: row, sent: _sent, isToday: _isToday)));
   }
 
   /// v10.11 (run 1 T1): crewDays can skip days, so the label is from the date, not the position.
@@ -138,10 +99,8 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Timekeeper review (16 Oct): approved people only, in two sections
-    final rows = WfTimekeeper.approved(WfTimekeeper.items(_crew ?? const {}));
-    final wagers = rows.where(WfTimekeeper.isWager).toList();
-    final employees = rows.where((r) => !WfTimekeeper.isWager(r)).toList();
+    // Timekeeper review (16 Oct): approved people only; round 3: tabs All / Wagers / Employees
+    final rows = WfTimekeeper.byTab(WfTimekeeper.approved(WfTimekeeper.items(_crew ?? const {})), const ['all', 'wager', 'employee'][_tab]);
     final today = DateTime.now();
     // v10.11 (run 1 T1): only the days I was a timekeeper (home.timekeeper.crewDays) when sent
     final chips = WfTimekeeper.crewDayChips(today, _first, WfTimekeeper.crewDays(_home));
@@ -165,6 +124,7 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
               ),
           ]),
         ),
+        AppTabs(labels: const ['All', 'Wagers', 'Employees'], index: _tab, onChanged: (i) => setState(() => _tab = i)),
         TextField(
           controller: _search,
           textInputAction: TextInputAction.search,
@@ -192,19 +152,11 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
               actionLabel: 'Clear search', onAction: () { _search.clear(); setState(() {}); _load(); }),
         if (_crew != null && rows.isEmpty && !searching)
           const AppEmptyState(icon: Icons.groups_rounded, title: 'Nobody here', message: 'No one is assigned to you for this day.'),
-        if (employees.isNotEmpty) _section('Employees', employees.length),
-        for (final r in employees) _row(r),
-        if (wagers.isNotEmpty) _section('Wagers', wagers.length),
-        for (final r in wagers) _row(r),
+        for (final r in rows) _row(r),
         const SizedBox(height: 80),
       ],
     );
   }
-
-  Widget _section(String title, int n) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
-        child: Text('$title ($n)', style: AppUi.title.copyWith(fontSize: 15)),
-      );
 
   Widget _row(Map<String, dynamic> r) {
     final state = WfTimekeeper.shownState(r, isToday: _isToday);
@@ -212,7 +164,7 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
     final shift = r['shift'] is Map ? r['shift'] as Map : null;
     final flags = [for (final f in (r['flags'] as List? ?? const [])) WfTimekeeper.flagWords('$f')];
     return AppCard(
-      onTap: () => _details(r),
+      onTap: () => _open(r),
       child: Row(children: [
         TkAvatar(row: r, headers: _headers),
         const SizedBox(width: 12),
@@ -323,3 +275,42 @@ class _TkAvatarState extends State<TkAvatar> {
     );
   }
 }
+
+/// Timekeeper UI round 3 (16 Oct): pick one person of [rows] — a bottom sheet with a search field
+/// (name, ID, father name); each row shows the photo, the name and "ID: …".
+Future<Map<String, dynamic>?> tkPickPerson(BuildContext context, List<Map<String, dynamic>> rows, {String title = 'Choose a person'}) =>
+    showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) {
+        var q = '';
+        return StatefulBuilder(builder: (ctx, set) {
+          final shown = WfTimekeeper.search(rows, q);
+          return Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: SafeArea(child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.8),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text(title, style: AppUi.title)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: TextField(autofocus: false, onChanged: (v) => set(() => q = v),
+                      decoration: fieldDecoration('Search name or ID', suffix: const Icon(Icons.search_rounded))),
+                ),
+                if (shown.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No match')),
+                Flexible(child: ListView(shrinkWrap: true, children: [
+                  for (final r in shown)
+                    ListTile(
+                      leading: TkAvatar(row: r, headers: null),
+                      title: Text('${r['full_name'] ?? ''}'),
+                      subtitle: Text('ID: ${r['code'] ?? ''}'),
+                      onTap: () => Navigator.pop(ctx, r),
+                    ),
+                ])),
+              ]),
+            )),
+          );
+        });
+      },
+    );

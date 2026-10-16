@@ -1,7 +1,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // tk_hub_screen.dart — Timekeeper home (v10.10, D-117, MOBILE_API §27.1)
 //   Today's counts for my crew, my sites, the rules in force, and the way into My crew,
-//   Attendance, Attendance report, Wager pay, Terminate, Add wager and My requests. Offline: the saved copy with a banner.
+//   Attendance, Attendance report, Wager pay, Terminate, Add wager and My requests. Round 3:
+//   quick actions in a grid, reports one per row, Wager leave via a person picker. Offline: the saved copy with a banner.
 // ═══════════════════════════════════════════════════════════════════════════
 import '../../ui/nav_guard.dart';
 import 'package:flutter/material.dart';
@@ -11,11 +12,11 @@ import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_timekeeper.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
-import '../FieldOps/fo_widgets.dart';
 import 'tk_attendance_screen.dart';
 import 'tk_crew_screen.dart';
 import 'tk_pay_screen.dart';
-import 'tk_person_screen.dart' show TkTerminateScreen;
+import 'tk_leave_report_screen.dart';
+import 'tk_person_screen.dart' show TkLeaveScreen, TkTerminateScreen;
 import 'tk_report_screen.dart';
 import 'tk_wager_screen.dart';
 
@@ -59,8 +60,7 @@ class _TkHubScreenState extends State<TkHubScreen> {
     final rules = WfTimekeeper.rulesOf(h);
     final sites = h?['timekeeper'] is Map ? (h!['timekeeper'] as Map)['sites'] as List? ?? const [] : const [];
     return BannerScaffold(
-      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'My crew today',
-          subtitle: h == null ? null : 'Today · ${foDay(DateTime.tryParse('${h['today'] ?? ''}') ?? DateTime.now())}'),
+      banner: selfBanner(context, eyebrow: 'TimeKeeper', title: 'TimeKeeper', subtitle: 'Manage daily-wage workers'),
       onRefresh: _load,
       children: [
         if (h == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
@@ -84,14 +84,29 @@ class _TkHubScreenState extends State<TkHubScreen> {
             _count('On leave', c['onLeave'], AppColors.info),
             _count('Wager requests', c['pendingRequests'], AppColors.textSecondary),   // run 1 T5: only wager requests
           ])),
-          // Timekeeper review (16 Oct): My crew is view only; marks and leave on Attendance,
-          // termination on Terminate
-          _tile(Icons.groups_rounded, 'My crew', 'Employees and wagers', () => _open(const TkCrewScreen())),
-          _tile(Icons.how_to_reg_rounded, 'Attendance', 'Clock in, clock out, leave', () => _open(const TkAttendanceScreen())),
+          // Timekeeper UI round 3 (16 Oct): quick actions in a 2-column grid, reports one per row.
+          // No "Register employee": HR creates employees (owner ruling).
+          _heading('QUICK ACTIONS'),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.5,
+            children: [
+              _action(Icons.person_add_alt_1_rounded, 'Register wager', () => _open(const TkWagerFormScreen())),
+              _action(Icons.how_to_reg_rounded, 'Wagers attendance', () => _open(const TkAttendanceScreen(wagers: true))),
+              _action(Icons.badge_rounded, 'Employee attendance', () => _open(const TkAttendanceScreen(wagers: false))),
+              _action(Icons.beach_access_rounded, 'Wager leave', _wagerLeave),
+              _action(Icons.person_off_rounded, 'Terminate', () => _open(const TkTerminateScreen())),
+            ],
+          ),
+          _heading('REPORTS'),
+          _tile(Icons.groups_rounded, 'Crew', 'Employees and wagers', () => _open(const TkCrewScreen())),
           _tile(Icons.event_note_rounded, 'Attendance report', 'Every in and out, up to 62 days', () => _open(const TkReportScreen())),
+          _tile(Icons.beach_access_rounded, 'Leave report', 'Leave you asked for your crew', () => _open(const TkLeaveReportScreen())),
           _tile(Icons.payments_outlined, 'Wager pay', 'Mark cash handed over', () => _open(const TkPayScreen())),
-          _tile(Icons.person_off_rounded, 'Terminate', 'Ask HR to end someone\'s work', () => _open(const TkTerminateScreen())),
-          _tile(Icons.person_add_alt_1_rounded, 'Add wager', 'Waits for HR approval', () => _open(const TkWagerFormScreen())),
           _tile(Icons.assignment_rounded, 'My requests', 'New wagers, leave and termination you asked for', () => _open(const TkRequestsScreen())),
           if (sites.isNotEmpty)
             SectionCard(title: 'My sites', children: [
@@ -114,6 +129,34 @@ class _TkHubScreenState extends State<TkHubScreen> {
       ],
     );
   }
+
+  /// Round 3: Wager leave — pick an approved wager (not being terminated), then the leave form.
+  Future<void> _wagerLeave() async {
+    try {
+      final (_, hidden) = await WfTimekeeper.terminations();
+      final c = await WfTimekeeper.crew();
+      final rows = WfTimekeeper.byTab([for (final r in WfTimekeeper.approved(WfTimekeeper.items(c))) if (!hidden(r)) r], 'wager');
+      if (!mounted) return;
+      final r = await tkPickPerson(context, rows, title: 'Leave for which wager?');
+      if (r != null && mounted) await _open(TkLeaveScreen(person: TkPerson.of(r)));
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Widget _heading(String t) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+        child: Text(t, style: AppUi.caption.copyWith(fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+      );
+
+  Widget _action(IconData icon, String label, VoidCallback onTap) => AppCard(
+        onTap: onTap,
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          IconTile(icon: icon, size: 36),
+          const SizedBox(height: 8),
+          Text(label, style: AppUi.title.copyWith(fontSize: 14), maxLines: 2, overflow: TextOverflow.ellipsis),
+        ]),
+      );
 
   Widget _count(String label, dynamic v, Color color) => SizedBox(
         width: 92,

@@ -1,11 +1,13 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // tk_attendance_screen.dart — Attendance (Timekeeper review, 16 Oct; MOBILE_API §27.3, 27.5)
-//   Every approved employee and wager of my crew today with the action for their state now:
-//   Clock in (not in yet) / Clock out (in since …) / Leave. The marks are the ones My crew made
-//   before (moved here): camera photo when the rules ask, my phone's GPS, one clientRef per mark,
+//   Every approved employee and wager of my crew today, tabs Wagers / Employees and a search
+//   (round 3), with Clock In / Clock Out / Leave and a live timer while in. The marks are the
+//   ones My crew made before (moved here): camera photo when the rules ask, my phone's GPS, one clientRef per mark,
 //   kept on the phone when offline. "Mark all present" as before. People with a termination
 //   pending or confirmed are not listed.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
@@ -23,7 +25,8 @@ import 'tk_crew_screen.dart' show TkAvatar, tkStateLabel, tkStateTone;
 import 'tk_person_screen.dart';
 
 class TkAttendanceScreen extends StatefulWidget {
-  const TkAttendanceScreen({super.key});
+  final bool wagers;   // round 3: the tab it opens on (hub: Wagers attendance / Employee attendance)
+  const TkAttendanceScreen({super.key, this.wagers = true});
   @override
   State<TkAttendanceScreen> createState() => _TkAttendanceScreenState();
 }
@@ -37,6 +40,9 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
   bool Function(Map) _hidden = _none;  // termination pending / confirmed: not listed
   static bool _none(Map _) => false;
   Map<String, String>? _headers;
+  late bool _wagers = widget.wagers;  // round 3: tab Wagers / Employees
+  final _search = TextEditingController();
+  Timer? _tick;                       // round 3: one timer for every live badge
 
   TkRules get _rules => WfTimekeeper.rulesOf(_home);
   List<Map> get _sites => _home?['timekeeper'] is Map ? [for (final s in ((_home!['timekeeper'] as Map)['sites'] as List? ?? const [])) if (s is Map) s] : const [];
@@ -47,6 +53,16 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
     WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
     WfTimekeeper.cachedHome().then((h) { if (mounted && h != null) setState(() => _home = h); });
     _load();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _shown.any((r) => r['state'] == 'in')) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    _search.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -62,6 +78,9 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
   /// Approved people of today's crew, without the ones being terminated.
   List<Map<String, dynamic>> get _rows =>
       [for (final r in WfTimekeeper.approved(WfTimekeeper.items(_crew ?? const {}))) if (!_hidden(r)) r];
+
+  /// The rows of the tab, searched (round 3).
+  List<Map<String, dynamic>> get _shown => WfTimekeeper.search(WfTimekeeper.byTab(_rows, _wagers ? 'wager' : 'employee'), _search.text);
 
   // ── marking ──────────────────────────────────────────────────────────────
 
@@ -154,7 +173,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
 
   Future<void> _markAll() async {
     if (_busy) return;
-    final rows = WfTimekeeper.notMarked(WfTimekeeper.items(_crew ?? const {}));
+    final rows = WfTimekeeper.notMarked(_shown);   // the people on screen only
     if (rows.isEmpty) return;
     final rules = _rules;
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
@@ -271,8 +290,9 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final rows = _rows;
+    final rows = _shown;
     final notMarked = WfTimekeeper.notMarked(rows).length;
+    final searching = _search.text.trim().isNotEmpty;
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Attendance', subtitle: foDay(DateTime.now())),
       onRefresh: () async { await WfFieldOps.syncQueue(); await _load(); },
@@ -281,6 +301,15 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
               loading: _bulk, onPressed: _busy ? null : _markAll))
           : null,
       children: [
+        AppTabs(labels: const ['Wagers', 'Employees'], index: _wagers ? 0 : 1, onChanged: (i) => setState(() => _wagers = i == 0)),
+        TextField(
+          controller: _search,
+          textInputAction: TextInputAction.search,
+          onChanged: (_) => setState(() {}),
+          decoration: fieldDecoration('Search name or ID', suffix: searching
+              ? IconButton(tooltip: 'Clear', icon: const Icon(Icons.close_rounded), onPressed: () => setState(_search.clear))
+              : const Icon(Icons.search_rounded)),
+        ),
         if (_crew?['_cached'] == true)
           const AppInfoBanner(icon: Icons.cloud_off_rounded, message: 'Saved copy — you are offline. Marks are kept on this phone and sent when you are online.', tone: InfoTone.warning),
         if (_crew == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
@@ -288,8 +317,12 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
           const AppEmptyState(icon: Icons.group_off_rounded, title: 'No longer a timekeeper', message: 'Your company ended your timekeeper role. Marks already on this phone are still sent.'),
         if (_crew == null && _error != null && !WfTimekeeper.isRoleEnded(_error!))
           AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load),
-        if (_crew != null && rows.isEmpty)
-          const AppEmptyState(icon: Icons.groups_rounded, title: 'Nobody here', message: 'No approved person is assigned to you today.'),
+        if (_crew != null && rows.isEmpty && searching)
+          AppEmptyState(icon: Icons.search_off_rounded, title: 'No match', message: 'Nobody here matches "${_search.text.trim()}".',
+              actionLabel: 'Clear search', onAction: () => setState(_search.clear)),
+        if (_crew != null && rows.isEmpty && !searching)
+          AppEmptyState(icon: Icons.groups_rounded, title: 'Nobody here',
+              message: 'No approved ${_wagers ? 'wager' : 'employee'} is assigned to you today.'),
         for (final r in rows) _row(r),
         const SizedBox(height: 80),
       ],
@@ -300,6 +333,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
     final state = '${r['state'] ?? ''}';
     final action = WfTimekeeper.attendanceAction(r);
     final inAt = DateTime.tryParse('${r['in_at'] ?? ''}');
+    final timer = state == 'in' && r['_waiting'] != true ? WfTimekeeper.timerText(r['in_at'], DateTime.now()) : '';
     final line = state == 'in' && inAt != null ? 'In since ${AppDateFmt.time(inAt)}'
         : state == 'not_marked' ? 'Not in yet'
         : state == 'on_leave' ? WfTimekeeper.leaveWords(r['leave']).isEmpty ? 'On leave' : WfTimekeeper.leaveWords(r['leave'])
@@ -311,29 +345,57 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${r['full_name'] ?? ''}', style: AppUi.title.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
-            Text([
-              if ('${r['code'] ?? ''}'.isNotEmpty) r['code'],
-              WfTimekeeper.isWager(r) ? 'Wager' : 'Employee',
-            ].join(' · '), style: AppUi.caption),
+            if ('${r['code'] ?? ''}'.isNotEmpty) Text('ID: ${r['code']}', style: AppUi.caption),
+            if ('${r['father_name'] ?? ''}'.trim().isNotEmpty) Text('Father: ${r['father_name']}', style: AppUi.caption),
             Text(line, style: AppUi.caption),
           ])),
           const SizedBox(width: 8),
-          r['_waiting'] == true
-              ? const StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded)
-              : StatusChip(label: tkStateLabel(state), tone: tkStateTone(state)),
+          if (r['_waiting'] == true)
+            const StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded)
+          else if (timer.isNotEmpty)
+            // round 3: live time since the clock-in, HH:MM:SS
+            StatusChip(label: timer, tone: ChipTone.success, icon: Icons.timer_outlined)
+          else
+            StatusChip(label: tkStateLabel(state), tone: tkStateTone(state)),
         ]),
         const SizedBox(height: 10),
+        // round 3: three equal buttons — the same mark logic as before ([attendanceAction])
         Row(children: [
-          if (action != null) ...[
-            Expanded(child: AppButton(label: action == 'in' ? 'Clock in' : 'Clock out', height: 44,
-                icon: action == 'in' ? Icons.login_rounded : Icons.logout_rounded,
-                onPressed: _busy ? null : () => _markOne(r, action))),
-            const SizedBox(width: 10),
-          ],
-          Expanded(child: AppButton(label: 'Leave', height: 44, kind: AppButtonKind.secondary, icon: Icons.beach_access_rounded,
+          Expanded(child: _ActionButton(label: 'Clock In', icon: Icons.login_rounded, color: AppColors.tealLight,
+              onPressed: _busy || action != 'in' ? null : () => _markOne(r, 'in'))),
+          const SizedBox(width: 8),
+          Expanded(child: _ActionButton(label: 'Clock Out', icon: Icons.logout_rounded, color: AppColors.error,
+              onPressed: _busy || action != 'out' ? null : () => _markOne(r, 'out'))),
+          const SizedBox(width: 8),
+          Expanded(child: _ActionButton(label: 'Leave', icon: Icons.beach_access_rounded, color: AppColors.warning,
               onPressed: _busy ? null : () => _leave(r))),
         ]),
       ]),
     );
   }
+}
+
+/// A filled button in one colour (teal / red / amber), the same height for all three.
+class _ActionButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color color;
+  final VoidCallback? onPressed;
+  const _ActionButton({required this.label, required this.icon, required this.color, this.onPressed});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: 44,
+        child: FilledButton.icon(
+          onPressed: onPressed,
+          icon: Icon(icon, size: 18),
+          label: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
+          style: FilledButton.styleFrom(
+            backgroundColor: color,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+      );
 }
