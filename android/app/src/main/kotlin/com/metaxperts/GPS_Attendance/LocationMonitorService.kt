@@ -468,7 +468,10 @@ class LocationMonitorService : Service() {
             android.util.Log.d("LocationMonitor", "startForeground failed")
             // v10.10 (audit P3): the deadline clock-out is only prefs writes — do it anyway
             if (isShiftEndTrigger && prefs.getBoolean(KEY_IS_CLOCKED_IN, false)) {
-                try { handleCriticalEvent(autoClockOutReason(prefs)) } catch (_: Exception) {}
+                try {
+                    val dl = autoClockOutAt(prefs)
+                    handleCriticalEvent(autoClockOutReason(prefs), if (dl > 0L && dl <= System.currentTimeMillis()) dl else System.currentTimeMillis())
+                } catch (_: Exception) {}
             }
             stopSelf()
             return START_NOT_STICKY
@@ -494,7 +497,9 @@ class LocationMonitorService : Service() {
             }
 
             if (clk && !frz) {
-                handler.postDelayed({ handleCriticalEvent(autoClockOutReason(prefs)) }, 300)
+                // 16 Oct (EMP-0009): the clock-out time is the deadline itself, never the moment a
+                // late alarm / check ran (a frozen phone stamped 20:16 for a 20:00 shift end)
+                handler.postDelayed({ handleCriticalEvent(autoClockOutReason(prefs), deadlineNow) }, 300)
             } else {
                 android.util.Log.d("LocationMonitor", "⏰ [SHIFT END ALARM] Already clocked out — ignoring")
                 stopSelf()
@@ -681,7 +686,7 @@ class LocationMonitorService : Service() {
             if (currentTime - lastEventTime > 60000 && lastEventReason != "auto_deadline") {
                 lastEventTime   = currentTime
                 lastEventReason = "auto_deadline"
-                handleCriticalEvent(autoClockOutReason(prefs))
+                handleCriticalEvent(autoClockOutReason(prefs), deadline)
                 return
             }
         }
@@ -1635,7 +1640,7 @@ class LocationMonitorService : Service() {
             val deadline = autoClockOutAt(prefs)
             if (deadline > 0L) {
                 if (System.currentTimeMillis() >= deadline) {
-                    handleCriticalEvent(autoClockOutReason(prefs))
+                    handleCriticalEvent(autoClockOutReason(prefs), deadline)
                     return   // handleCriticalEvent calls stopSelf()
                 }
                 scheduleShiftEndAlarm()
