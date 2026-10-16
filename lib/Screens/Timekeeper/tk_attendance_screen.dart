@@ -34,7 +34,8 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
   bool _busy = false;
   String? _siteId;
   bool _bulk = false;                 // "Mark all present" running (only then its button spins)
-  Set<String> _hidden = const {};     // termination pending / confirmed: not listed
+  bool Function(Map) _hidden = _none;  // termination pending / confirmed: not listed
+  static bool _none(Map _) => false;
   Map<String, String>? _headers;
 
   TkRules get _rules => WfTimekeeper.rulesOf(_home);
@@ -60,7 +61,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> {
 
   /// Approved people of today's crew, without the ones being terminated.
   List<Map<String, dynamic>> get _rows =>
-      [for (final r in WfTimekeeper.approved(WfTimekeeper.items(_crew ?? const {}))) if (!_hidden.contains('${r['id']}')) r];
+      [for (final r in WfTimekeeper.approved(WfTimekeeper.items(_crew ?? const {}))) if (!_hidden(r)) r];
 
   // ── marking ──────────────────────────────────────────────────────────────
 

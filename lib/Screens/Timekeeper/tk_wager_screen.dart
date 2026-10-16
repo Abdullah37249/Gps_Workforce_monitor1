@@ -36,7 +36,7 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
   IdentityRules _id = WfIdentity.rules;
   final _name = TextEditingController(), _cnic = TextEditingController(), _phone = TextEditingController(),
       _rate = TextEditingController(), _note = TextEditingController();
-  String? _gender, _deptId, _jobId, _siteId, _payBasis;
+  String? _gender, _deptId, _jobId, _siteId, _payBasis, _shiftId;
   DateTime? _dob;
   DateTime _joining = DateTime.now();
   final List<FoPhoto> _photo = [], _front = [], _back = [];
@@ -71,7 +71,7 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
   /// The typed part of the form (photos are not kept in a draft).
   Map<String, dynamic> _draft() => tkWagerDraft(
         name: _name.text, cnic: _cnic.text, phone: _phone.text, rate: _rate.text, note: _note.text,
-        gender: _gender, deptId: _deptId, jobId: _jobId, siteId: _siteId, payBasis: _payBasis, dob: _dob, joining: _joining);
+        gender: _gender, deptId: _deptId, jobId: _jobId, siteId: _siteId, shiftId: _shiftId, payBasis: _payBasis, dob: _dob, joining: _joining);
 
   bool get _filled => tkWagerFilled(_draft()) || _photo.isNotEmpty || _front.isNotEmpty || _back.isNotEmpty;
 
@@ -90,6 +90,7 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
         _deptId = d['deptId'] as String?;
         _jobId = d['jobId'] as String?;
         _siteId = d['siteId'] as String?;
+        _shiftId = d['shiftId'] as String?;
         _payBasis = d['payBasis'] as String? ?? _payBasis;
         _dob = DateTime.tryParse('${d['dob'] ?? ''}');
         _joining = DateTime.tryParse('${d['joining'] ?? ''}') ?? _joining;
@@ -140,11 +141,11 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
   List<Map> get _jobs => _linkedJobs ?? _l('jobs');
   bool get _noJobs => _deptId != null && _linkedJobs != null && _linkedJobs!.isEmpty;
 
-  Widget _drop(String label, List<Map> items, String? value, String Function(Map) text, void Function(String?) on) =>
+  Widget _drop(String label, List<Map> items, String? value, String Function(Map) text, void Function(String?) on, {String? error}) =>
       DropdownButtonFormField<String>(
         value: items.any((e) => '${e['id']}' == value) ? value : null,
         isExpanded: true,
-        decoration: fieldDecoration(label),
+        decoration: fieldDecoration(label).copyWith(errorText: error, errorMaxLines: 3),
         items: [for (final e in items) DropdownMenuItem(value: '${e['id']}', child: Text(text(e), overflow: TextOverflow.ellipsis))],
         onChanged: on,
       );
@@ -167,6 +168,13 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
     if (rateErr != null) _errors['rate'] = rateErr;
     if (_photo.isEmpty) _topError = 'Take a photo of the person.';
     if (_noJobs) _topError = kTkNoDesignations;   // Timekeeper review (16 Oct): blocks the request
+    // Timekeeper review (16 Oct): the shift to apply is required when the server lists shifts
+    final shifts = tkShifts(_lists);
+    if (shifts != null && shifts.isEmpty) {
+      _topError = kTkNoShifts;
+    } else if (shifts != null && !shifts.any((x) => '${x['id']}' == _shiftId)) {
+      _errors['shiftPolicyId'] = 'Choose the shift';
+    }
     if (_errors.isNotEmpty || _topError != null) {
       setState(() {});
       return;
@@ -189,6 +197,7 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
         if (_deptId != null) 'departmentId': _deptId,
         if (_jobId != null && _jobs.any((j) => '${j['id']}' == _jobId)) 'jobId': _jobId,
         if (_siteId != null) 'siteId': _siteId,
+        if (tkShifts(_lists) != null && _shiftId != null) 'shiftPolicyId': _shiftId,
         'payBasis': _payBasis ?? 'daily',
         'rate': _rate.text.trim(),
         if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
@@ -243,7 +252,7 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
                 if (!mounted) return;
                 setState(() {
                   for (final c in [_name, _cnic, _phone, _rate, _note]) { c.clear(); }
-                  _gender = _deptId = _jobId = _siteId = null;
+                  _gender = _deptId = _jobId = _siteId = _shiftId = null;
                   _dob = null;
                   _joining = DateTime.now();
                   _draftRestored = false;
@@ -286,13 +295,35 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
           if (_l('departments').isNotEmpty) _drop('Department', _l('departments'), _deptId, (e) => '${e['name']}', (v) => setState(() {
             _deptId = v;
             if (!_jobs.any((j) => '${j['id']}' == _jobId)) _jobId = null;   // a designation of the old department
+            _errors.remove('jobId');
             if (_topError == kTkNoDesignations) _topError = null;
           })),
           // Timekeeper review (16 Oct): only the designations of the chosen department
           if (_noJobs)
             const AppInfoBanner(icon: Icons.info_outline_rounded, message: kTkNoDesignations, tone: InfoTone.warning)
           else if (_jobs.isNotEmpty)
-            _drop('Designation', _jobs, _jobId, (e) => '${e['title'] ?? e['name']}', (v) => setState(() => _jobId = v)),
+            _drop('Designation', _jobs, _jobId, (e) => '${e['title'] ?? e['name']}', (v) => setState(() { _jobId = v; _errors.remove('jobId'); }),
+                error: _errors['jobId']),   // 400 "This designation is not in the chosen department…"
+          // Timekeeper review (16 Oct): shift to apply — hidden for an older server without lists.shifts
+          if (tkShifts(_lists) case final shifts?)
+            if (shifts.isEmpty)
+              const AppInfoBanner(icon: Icons.info_outline_rounded, message: kTkNoShifts, tone: InfoTone.warning)
+            else
+              DropdownButtonFormField<String>(
+                value: shifts.any((x) => '${x['id']}' == _shiftId) ? _shiftId : null,
+                isExpanded: true,
+                itemHeight: null,
+                decoration: fieldDecoration('Shift *').copyWith(errorText: _errors['shiftPolicyId'], errorMaxLines: 3),
+                selectedItemBuilder: (_) => [for (final x in shifts) Text('${x['name'] ?? x['code'] ?? ''}', overflow: TextOverflow.ellipsis)],
+                items: [
+                  for (final x in shifts)
+                    DropdownMenuItem(value: '${x['id']}', child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Text('${x['name'] ?? x['code'] ?? ''}', overflow: TextOverflow.ellipsis),
+                      if ('${x['summary'] ?? ''}'.isNotEmpty) Text('${x['summary']}', style: AppUi.caption, overflow: TextOverflow.ellipsis),
+                    ])),
+                ],
+                onChanged: (v) => setState(() { _shiftId = v; _errors.remove('shiftPolicyId'); }),
+              ),
           if (_sites.isNotEmpty) _drop('Site', _sites, _siteId, (e) => '${e['name']}', (v) => setState(() => _siteId = v)),
           Wrap(spacing: 8, children: [
             for (final p in pay)
@@ -548,15 +579,29 @@ Widget tkSentCard(Map r) => AppCard(child: Row(children: [
           : stateChip('${r['status']}'),
     ]));
 
+const String kTkNoShifts = 'No shifts available yet — ask HR';
+
+/// Pure (Timekeeper review, 16 Oct): the shifts offered on the wager form (lists.shifts[{id, code,
+/// name, summary}]). null when the server sends no `shifts` key (an older server: the field is
+/// hidden); [] blocks the request.
+List<Map>? tkShifts(Map lists) {
+  final l = lists['shifts'];
+  if (l is! List) return null;
+  return [for (final e in l) if (e is Map) e];
+}
+
 const String kTkNoDesignations = 'No designations in this department yet — ask HR';
 
-/// Pure (Timekeeper review, 16 Oct): the designations (lists.jobs) of department [deptId]; none
-/// before a department is chosen. null when no job carries `departmentId` (the server does not send
-/// the link yet): then every job is offered, as before.
+/// Pure (Timekeeper review, 16 Oct): the designations (lists.jobs) of department [deptId] —
+/// `departmentId` (or the older `department_id`); null there is company-wide and fits every
+/// department. Before a department is chosen only the company-wide ones. null when no job carries
+/// the key at all (an older server): then every job is offered, as before.
 List<Map>? tkJobsOfDept(List<Map> jobs, String? deptId) {
-  if (!jobs.any((j) => j['departmentId'] != null)) return null;
-  if (deptId == null) return const [];
-  return jobs.where((j) => '${j['departmentId']}' == deptId).toList();
+  if (!jobs.any((j) => j.containsKey('departmentId') || j.containsKey('department_id'))) return null;
+  return jobs.where((j) {
+    final d = j['departmentId'] ?? j['department_id'];
+    return d == null || (deptId != null && '$d' == deptId);
+  }).toList();
 }
 
 /// Pure (v10.10 run 1, T10): why the rate cannot be sent (null = fine). Empty → "Enter the …";
@@ -575,12 +620,13 @@ final TextInputFormatter tkRateFormatter = TextInputFormatter.withFunction(
 
 /// Pure: the typed part of the wager form as a draft.
 Map<String, dynamic> tkWagerDraft({String name = '', String cnic = '', String phone = '', String rate = '', String note = '',
-    String? gender, String? deptId, String? jobId, String? siteId, String? payBasis, DateTime? dob, DateTime? joining}) => {
+    String? gender, String? deptId, String? jobId, String? siteId, String? shiftId, String? payBasis, DateTime? dob, DateTime? joining}) => {
       'name': name.trim(), 'cnic': cnic.trim(), 'phone': phone.trim(), 'rate': rate.trim(), 'note': note.trim(),
       if (gender != null) 'gender': gender,
       if (deptId != null) 'deptId': deptId,
       if (jobId != null) 'jobId': jobId,
       if (siteId != null) 'siteId': siteId,
+      if (shiftId != null) 'shiftId': shiftId,
       if (payBasis != null) 'payBasis': payBasis,
       if (dob != null) 'dob': dob.toIso8601String(),
       if (joining != null) 'joining': joining.toIso8601String(),
@@ -590,4 +636,4 @@ Map<String, dynamic> tkWagerDraft({String name = '', String cnic = '', String ph
 /// joining date are filled in by default, so they don't count).
 bool tkWagerFilled(Map<String, dynamic> d) =>
     ['name', 'cnic', 'phone', 'rate', 'note'].any((k) => '${d[k] ?? ''}'.isNotEmpty) ||
-    ['gender', 'deptId', 'jobId', 'siteId', 'dob'].any((k) => d[k] != null);
+    ['gender', 'deptId', 'jobId', 'siteId', 'shiftId', 'dob'].any((k) => d[k] != null);

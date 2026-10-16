@@ -2,7 +2,7 @@
 // department → designation filtering on the wager form.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_timekeeper.dart';
-import 'package:GPS_Workforce_Monitor/Screens/Timekeeper/tk_wager_screen.dart' show tkJobsOfDept;
+import 'package:GPS_Workforce_Monitor/Screens/Timekeeper/tk_wager_screen.dart' show tkJobsOfDept, tkShifts;
 
 void main() {
   group('approved / isWager', () {
@@ -14,9 +14,11 @@ void main() {
       ];
       expect(WfTimekeeper.approved(rows).map((r) => r['id']), ['1']);
     });
-    test('person_type wager goes under Wagers, anything else under Employees', () {
+    test('person_type first, then is_wager', () {
       expect(WfTimekeeper.isWager({'person_type': 'wager'}), isTrue);
-      expect(WfTimekeeper.isWager({'person_type': 'employee'}), isFalse);
+      expect(WfTimekeeper.isWager({'person_type': 'employee', 'is_wager': true}), isFalse);
+      expect(WfTimekeeper.isWager({'is_wager': true}), isTrue);
+      expect(WfTimekeeper.isWager({'person_type': null, 'is_wager': false}), isFalse);
       expect(WfTimekeeper.isWager({}), isFalse);
     });
   });
@@ -61,22 +63,101 @@ void main() {
     });
   });
 
+  group('terminationHidden', () {
+    test('server termination pending hides', () {
+      expect(WfTimekeeper.terminationHidden({'id': 1, 'termination': 'pending'}, const {}, const {}, const {}), isTrue);
+    });
+    test('requests list pending / confirmed hides', () {
+      expect(WfTimekeeper.terminationHidden({'id': 2}, const {}, const {}, {'2'}), isTrue);
+    });
+    test('local mark: hides on an older server without the field', () {
+      expect(WfTimekeeper.terminationHidden({'id': 3}, {'3': 'r'}, const {}, const {}), isTrue);
+    });
+    test('server says null once sent: the server wins', () {
+      expect(WfTimekeeper.terminationHidden({'id': 3, 'termination': null}, {'3': 'r'}, const {}, const {}), isFalse);
+    });
+    test('server null but the request is still in the queue: still hidden', () {
+      expect(WfTimekeeper.terminationHidden({'id': 3, 'termination': null}, {'3': 'r'}, {'r'}, const {}), isTrue);
+    });
+    test('nothing pending: shown', () {
+      expect(WfTimekeeper.terminationHidden({'id': 4, 'termination': null}, const {}, const {}, const {}), isFalse);
+    });
+  });
+
   group('tkJobsOfDept', () {
     final jobs = <Map>[
       {'id': 'j1', 'title': 'Mason', 'departmentId': 'd1'},
-      {'id': 'j2', 'title': 'Driver', 'departmentId': 'd2'},
+      {'id': 'j2', 'title': 'Driver', 'department_id': 'd2'},
+      {'id': 'j3', 'title': 'Helper', 'departmentId': null},
     ];
-    test('only the chosen department', () {
-      expect(tkJobsOfDept(jobs, 'd1')!.map((j) => j['id']), ['j1']);
+    test('the chosen department plus company-wide (null)', () {
+      expect(tkJobsOfDept(jobs, 'd1')!.map((j) => j['id']), ['j1', 'j3']);
+      expect(tkJobsOfDept(jobs, 'd2')!.map((j) => j['id']), ['j2', 'j3']);
     });
     test('a department without designations → empty (form blocks)', () {
-      expect(tkJobsOfDept(jobs, 'd3'), isEmpty);
+      expect(tkJobsOfDept(jobs.take(2).toList(), 'd3'), isEmpty);
     });
-    test('no department chosen yet → none offered', () {
-      expect(tkJobsOfDept(jobs, null), isEmpty);
+    test('no department chosen yet → only company-wide', () {
+      expect(tkJobsOfDept(jobs, null)!.map((j) => j['id']), ['j3']);
     });
-    test('no department link in the data → null (all jobs, as before)', () {
+    test('no department key in the data → null (all jobs, as before)', () {
       expect(tkJobsOfDept([{'id': 'j1', 'title': 'Mason'}], 'd1'), isNull);
+    });
+  });
+
+  group('tkShifts', () {
+    test('absent → null (field hidden)', () => expect(tkShifts({}), isNull));
+    test('empty → [] (Send blocked)', () => expect(tkShifts({'shifts': []}), isEmpty));
+    test('listed', () => expect(tkShifts({'shifts': [{'id': 's1', 'name': 'Day'}, 'x']})!.length, 1));
+  });
+
+  group('attendance report', () {
+    test('default range: 1st of the month to today', () {
+      final (a, b) = WfTimekeeper.reportDefaultRange(DateTime(2026, 10, 16, 15));
+      expect(a, DateTime(2026, 10, 1));
+      expect(b, DateTime(2026, 10, 16));
+    });
+    test('at most 62 days, in order', () {
+      expect(WfTimekeeper.reportRangeError(DateTime(2026, 1, 1), DateTime(2026, 3, 3)), isNull);   // 62 days
+      expect(WfTimekeeper.reportRangeError(DateTime(2026, 1, 1), DateTime(2026, 3, 4)), isNotNull);
+      expect(WfTimekeeper.reportRangeError(DateTime(2026, 2, 2), DateTime(2026, 2, 1)), isNotNull);
+    });
+    test('people, days, sessions, missing and offline flags', () {
+      final j = {
+        'people': [
+          {'id': 1, 'full_name': 'A', 'days': [
+            {'date': '2026-10-01', 'sessions': [{'in': 'x', 'out': 'y', 'minutes': 450, 'offlineIn': true}], 'missingIn': false, 'missingOut': false},
+            {'date': '2026-10-02', 'sessions': [{'in': 'x', 'out': null}], 'missingOut': true},
+          ], 'totals': {'minutes': 450}},
+          'junk',
+        ],
+      };
+      final p = WfTimekeeper.reportPeople(j);
+      expect(p.length, 1);
+      final d = WfTimekeeper.reportDays(p.first);
+      expect(WfTimekeeper.dayMissing(d[0]), isFalse);
+      expect(WfTimekeeper.dayMissing(d[1]), isTrue);
+      expect(WfTimekeeper.sessionOffline(WfTimekeeper.reportSessions(d[0]).first), isTrue);
+      expect(WfTimekeeper.minutesText(450), '7h 30m');
+      expect(WfTimekeeper.minutesText(null), '0m');
+    });
+  });
+
+  group('wager pay', () {
+    test('grouped by run, in order; unpaid lines', () {
+      final g = WfTimekeeper.payByRun([
+        {'line_id': 'l1', 'run_id': 'r1', 'paid_on': null},
+        {'line_id': 'l2', 'run_id': 'r2', 'paid_on': '2026-10-10'},
+        {'line_id': 'l3', 'run_id': 'r1'},
+      ]);
+      expect(g.map((e) => e.$1['run_id']), ['r1', 'r2']);
+      expect(g.first.$2.map((l) => l['line_id']), ['l1', 'l3']);
+      expect(WfTimekeeper.payUnpaid(g.first.$2.first), isTrue);
+      expect(WfTimekeeper.payUnpaid(g.last.$2.first), isFalse);
+    });
+    test('409 words', () {
+      expect(WfTimekeeper.payErrorWords('ALREADY_PAID', null), contains('already'));
+      expect(WfTimekeeper.payErrorWords('OTHER', 'Server says'), 'Server says');
     });
   });
 }

@@ -751,9 +751,13 @@ class WfTimekeeper {
   static List<Map<String, dynamic>> approved(List<Map<String, dynamic>> rows) =>
       rows.where((r) => r['pending'] != true && r['_unsentWager'] != true).toList();
 
-  /// Pure: a wager, not an employee. The crew rows carry no type yet; `person_type: 'wager'` is
-  /// asked of the server. Without it everyone is listed under Employees.
-  static bool isWager(Map r) => '${r['person_type'] ?? ''}' == 'wager';
+  /// Pure: a wager, not an employee — `person_type` ('employee' | 'wager'), else the older
+  /// `is_wager` boolean.
+  static bool isWager(Map r) {
+    final t = '${r['person_type'] ?? ''}';
+    if (t == 'wager' || t == 'employee') return t == 'wager';
+    return r['is_wager'] == true;
+  }
 
   /// Pure: the action Attendance offers a row now — 'in' (not in yet, or out again), 'out' (in), or
   /// null (on leave, a mark still waiting to send). Same rules as [canMarkIn] / [canMarkOut].
@@ -802,9 +806,21 @@ class WfTimekeeper {
           if (i['status'] == 'pending' || i['status'] == 'confirmed') '${i['person_id']}',
       };
 
-  /// The termination requests I raised (server list, [] when it cannot be read) and the ids to leave
-  /// out of Attendance. A rejection clears the phone's "termination pending" mark.
-  static Future<(List<Map<String, dynamic>>, Set<String>)> terminations() async {
+  /// Pure (part 2): is [row] left out of Attendance / Terminate? The crew row's `termination`
+  /// ('pending' | null) wins once the server sends it; a request still in the phone's queue
+  /// ([queuedRefs]) is not on the server yet, so the phone's mark counts until it is sent.
+  /// [serverIds] are the pending / confirmed ones from the requests list ([terminatedIds]).
+  static bool terminationHidden(Map row, Map<String, String> local, Set<String> queuedRefs, Set<String> serverIds) {
+    final id = '${row['id']}';
+    if (row['termination'] == 'pending' || serverIds.contains(id)) return true;
+    final ref = local[id];
+    if (ref == null) return false;
+    return !row.containsKey('termination') || queuedRefs.contains(ref);
+  }
+
+  /// The termination requests I raised (server list, [] when it cannot be read), and a test for
+  /// the crew rows to leave out of Attendance / Terminate. A rejection clears the phone's mark.
+  static Future<(List<Map<String, dynamic>>, bool Function(Map))> terminations() async {
     var local = await _termPending();
     List<Map<String, dynamic>> items = const [];
     try {
@@ -814,6 +830,95 @@ class WfTimekeeper {
       if (kept.length != local.length) await _saveTermPending(kept);
       local = kept;
     } catch (_) {}
-    return (items, terminatedIds(local, items));
+    final queued = {
+      for (final q in await WfFieldOps.queuedItems())
+        if (q['kind'] == 'tk_term' && q['body'] is Map) '${(q['body'] as Map)['clientRef']}',
+    };
+    final server = terminatedIds(const {}, items);
+    return (items, (Map row) => terminationHidden(row, local, queued, server));
   }
+
+  // ── Timekeeper review part 2 (16 Oct): attendance report and wager pay ──
+
+  /// Pure: the report's default range — the 1st of this month to today.
+  static (DateTime, DateTime) reportDefaultRange(DateTime now) =>
+      (DateTime(now.year, now.month, 1), DateTime(now.year, now.month, now.day));
+
+  static const int reportMaxDays = 62;
+
+  /// Pure: why [from]–[to] cannot be asked for (null = fine): order, and at most 62 days.
+  static String? reportRangeError(DateTime from, DateTime to) {
+    final a = DateTime(from.year, from.month, from.day), b = DateTime(to.year, to.month, to.day);
+    if (b.isBefore(a)) return 'The last day cannot be before the first day.';
+    if (b.difference(a).inDays + 1 > reportMaxDays) return 'Choose at most $reportMaxDays days.';
+    return null;
+  }
+
+  /// GET /timekeeper/attendance?from&to → {from, to, people[{id, code, full_name, is_wager,
+  /// department, days[{date, status, leave, holiday, sessions[{in, out, inLocal, outLocal, minutes,
+  /// offlineIn, offlineOut}], sessionCount, totalMinutes, missingIn, missingOut}], totals{days,
+  /// present, leave, minutes, sessions, missing}}]}.
+  static Future<Map<String, dynamic>> attendance(DateTime from, DateTime to) async => _read(() async =>
+      WfFieldOps.decode(await WfApi.get('/timekeeper/attendance?from=${day(from)}&to=${day(to)}'), module: 'Timekeeper'));
+
+  static List<Map<String, dynamic>> _maps(dynamic l) => [for (final e in (l as List? ?? const [])) if (e is Map) Map<String, dynamic>.from(e)];
+
+  /// Pure: the report's people, and a person's days / a day's sessions.
+  static List<Map<String, dynamic>> reportPeople(Map j) => _maps(j['people']);
+  static List<Map<String, dynamic>> reportDays(Map person) => _maps(person['days']);
+  static List<Map<String, dynamic>> reportSessions(Map d) => _maps(d['sessions']);
+
+  /// Pure: a day with an in or an out missing (shown in red).
+  static bool dayMissing(Map d) => d['missingIn'] == true || d['missingOut'] == true ||
+      reportSessions(d).any((s) => s['in'] == null || s['out'] == null);
+
+  /// Pure: a session made offline (either end).
+  static bool sessionOffline(Map s) => s['offlineIn'] == true || s['offlineOut'] == true;
+
+  /// Pure: minutes as "7h 30m" ('0m' for none).
+  static String minutesText(dynamic m) {
+    final n = (m is num ? m : num.tryParse('${m ?? ''}') ?? 0).toInt();
+    final h = n ~/ 60, min = n % 60;
+    return h == 0 ? '${min}m' : min == 0 ? '${h}h' : '${h}h ${min}m';
+  }
+
+  /// GET /timekeeper/pay → the pay lines of my wagers [{line_id, run_id, run_code, period_from,
+  /// period_to, run_status, person_id, code, full_name, net, currency, paid_on, method, source, paid_by}].
+  static Future<List<Map<String, dynamic>>> pay() async => _read(() async {
+        final j = WfFieldOps.decode(await WfApi.get('/timekeeper/pay'), module: 'Timekeeper');
+        return _maps(j['items'] ?? j['lines']);
+      });
+
+  /// Pure: the lines grouped by pay run, in the order the runs first appear.
+  static List<(Map<String, dynamic>, List<Map<String, dynamic>>)> payByRun(List<Map<String, dynamic>> lines) {
+    final runs = <String, (Map<String, dynamic>, List<Map<String, dynamic>>)>{};
+    for (final l in lines) {
+      runs.putIfAbsent('${l['run_id']}', () => (l, <Map<String, dynamic>>[])).$2.add(l);
+    }
+    return runs.values.toList();
+  }
+
+  /// Pure: a line not paid yet (offers "Cash handed over").
+  static bool payUnpaid(Map l) => l['paid_on'] == null || '${l['paid_on']}'.isEmpty;
+
+  /// POST /timekeeper/pay/:lineId/handed-over {paidOn, photoFileId?} → {ok, runPaid, left}. Online
+  /// only (money); the receipt photo is optional and goes up first as a tk_photo file.
+  static Future<Map<String, dynamic>> handedOver(String lineId, DateTime paidOn, {FoPhoto? photo}) async {
+    String? fileId;
+    if (photo != null) {
+      fileId = await WfApi.uploadFile(photo.bytes, kind: 'tk_photo', seed: 'pay|$lineId|${photo.at.microsecondsSinceEpoch}',
+          at: photo.at, lat: photo.lat, lng: photo.lng);
+      if (fileId == null) throw const WfApiError(409, 'STORAGE_FULL', 'Your company’s storage is full. Please tell your HR.');
+    }
+    return WfFieldOps.decode(await WfApi.post('/timekeeper/pay/${Uri.encodeComponent(lineId)}/handed-over',
+        {'paidOn': day(paidOn), if (fileId != null) 'photoFileId': fileId}), module: 'Timekeeper');
+  }
+
+  /// Plain words for the pay refusals (409).
+  static String payErrorWords(String? code, String? message) => switch (code) {
+        'ALREADY_PAID' => 'This pay was already handed over.',
+        'NOT_APPROVED' => 'This pay run is not approved yet.',
+        'NOTHING_TO_PAY' => 'There is nothing to pay on this line.',
+        _ => message ?? 'Not accepted',
+      };
 }

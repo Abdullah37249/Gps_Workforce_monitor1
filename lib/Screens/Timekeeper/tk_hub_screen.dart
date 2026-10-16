@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // tk_hub_screen.dart — Timekeeper home (v10.10, D-117, MOBILE_API §27.1)
 //   Today's counts for my crew, my sites, the rules in force, and the way into My crew,
-//   Attendance, Terminate, Add wager and My requests. Offline: the saved copy with a banner.
+//   Attendance, Attendance report, Wager pay, Terminate, Add wager and My requests. Offline: the saved copy with a banner.
 // ═══════════════════════════════════════════════════════════════════════════
 import '../../ui/nav_guard.dart';
 import 'package:flutter/material.dart';
@@ -14,7 +14,9 @@ import '../SelfService/self_service_ui.dart';
 import '../FieldOps/fo_widgets.dart';
 import 'tk_attendance_screen.dart';
 import 'tk_crew_screen.dart';
+import 'tk_pay_screen.dart';
 import 'tk_person_screen.dart' show TkTerminateScreen;
+import 'tk_report_screen.dart';
 import 'tk_wager_screen.dart';
 
 class TkHubScreen extends StatefulWidget {
@@ -86,6 +88,8 @@ class _TkHubScreenState extends State<TkHubScreen> {
           // termination on Terminate
           _tile(Icons.groups_rounded, 'My crew', 'Employees and wagers', () => _open(const TkCrewScreen())),
           _tile(Icons.how_to_reg_rounded, 'Attendance', 'Clock in, clock out, leave', () => _open(const TkAttendanceScreen())),
+          _tile(Icons.event_note_rounded, 'Attendance report', 'Every in and out, up to 62 days', () => _open(const TkReportScreen())),
+          _tile(Icons.payments_outlined, 'Wager pay', 'Mark cash handed over', () => _open(const TkPayScreen())),
           _tile(Icons.person_off_rounded, 'Terminate', 'Ask HR to end someone\'s work', () => _open(const TkTerminateScreen())),
           _tile(Icons.person_add_alt_1_rounded, 'Add wager', 'Waits for HR approval', () => _open(const TkWagerFormScreen())),
           _tile(Icons.assignment_rounded, 'My requests', 'New wagers, leave and termination you asked for', () => _open(const TkRequestsScreen())),

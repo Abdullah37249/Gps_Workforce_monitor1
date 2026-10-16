@@ -186,7 +186,8 @@ class TkTerminateScreen extends StatefulWidget {
 class _TkTerminateScreenState extends State<TkTerminateScreen> {
   List<Map<String, dynamic>>? _crew;
   List<Map<String, dynamic>> _items = const [], _waiting = const [];
-  Set<String> _hidden = const {};
+  bool Function(Map) _hidden = _none;   // termination pending / confirmed: not offered
+  static bool _none(Map _) => false;
   Object? _error;
   String? _personId;
   DateTime _last = DateTime.now();
@@ -219,7 +220,7 @@ class _TkTerminateScreenState extends State<TkTerminateScreen> {
     }
   }
 
-  List<Map<String, dynamic>> get _people => [for (final r in _crew ?? const <Map<String, dynamic>>[]) if (!_hidden.contains('${r['id']}')) r];
+  List<Map<String, dynamic>> get _people => [for (final r in _crew ?? const <Map<String, dynamic>>[]) if (!_hidden(r)) r];
   Map<String, dynamic>? get _person => _people.where((r) => '${r['id']}' == _personId).firstOrNull;
 
   Future<void> _send() async {
