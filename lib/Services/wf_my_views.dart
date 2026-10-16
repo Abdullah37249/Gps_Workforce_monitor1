@@ -15,7 +15,9 @@ class MonthView {
   final Map<String, dynamic>? data;
   final DateTime? fetchedAt;
   final bool fromCache;
-  const MonthView(this.data, this.fetchedAt, this.fromCache);
+  /// Audit (selfservice): why the refresh failed when it was NOT a network problem (null = offline / ok).
+  final String? problem;
+  const MonthView(this.data, this.fetchedAt, this.fromCache, [this.problem]);
 }
 
 class WfMyViews {
@@ -39,6 +41,7 @@ class WfMyViews {
         cachedAt = DateTime.tryParse('${j['at']}');
       }
     } catch (_) {}
+    String? problem;
     try {
       final etag = prefs.getString('${k}_etag');
       final r = await WfApi.get('$path?month=$month',
@@ -59,9 +62,25 @@ class WfMyViews {
           if (e != null) await prefs.setString('${k}_etag', e);
           return MonthView(d, now, false);
         }
+        problem = plainHttpReason(500);
+      } else {
+        problem = plainHttpReason(r.statusCode);
       }
-    } catch (_) {}
-    return MonthView(cached, cachedAt, true);
+    } catch (_) {
+      // network / timeout / client error → offline; the saved copy is shown
+    }
+    return MonthView(cached, cachedAt, true, problem);
+  }
+
+  /// Pure (audit selfservice): plain words for an HTTP refusal that carried no usable message.
+  static String plainHttpReason(int status) {
+    if (status == 401) return 'Your sign-in has expired. Please sign in again.';
+    if (status == 403) return 'You do not have access to this.';
+    if (status == 404) return 'Not available yet — try again later.';
+    if (status == 423) return 'Your account is locked. Contact HR.';
+    if (status == 426) return 'Please update the app to continue.';
+    if (status >= 500) return 'The server had a problem. Please try again shortly.';
+    return 'Something went wrong. Please try again.';
   }
 
   /// Pure: minutes as "7 h 21 m" ("0 m" for 0 / null).

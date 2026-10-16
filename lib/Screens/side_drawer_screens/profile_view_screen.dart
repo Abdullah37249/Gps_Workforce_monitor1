@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../../ui/app_ui.dart';
 import '../../Services/wf_api.dart';
+import '../SelfService/self_service_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../AppColors.dart';
@@ -90,7 +91,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
       if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
         // Audit (15 Oct): a readable line, never a raw SocketException
-        errorMessage = e is WfApiError ? e.message : 'Can\'t reach the server. Check your internet and try again.';
+        errorMessage = errorText(e);   // Audit (selfservice): mapped — never a raw route / HTML text
         isLoading = false;
       });
     }

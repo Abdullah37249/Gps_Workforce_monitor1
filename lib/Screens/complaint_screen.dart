@@ -18,6 +18,7 @@ import 'package:flutter/material.dart';
 
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
+import '../Services/wf_my_views.dart';
 import '../ui/app_ui.dart';
 import '../ui/online_gate.dart';
 import '../ui/unsaved_guard.dart';
@@ -377,7 +378,7 @@ Future<Map<String, dynamic>> _complaintWithdraw(String id, String reason) async 
   final code = j is Map && j['code'] is String ? j['code'] as String : 'HTTP_${r.statusCode}';
   var msg = j is Map && j['message'] != null ? j['message'].toString() : '';
   if (j is Map && j['message'] is List) msg = (j['message'] as List).join('\n');
-  if (msg.isEmpty) msg = 'Something went wrong (${r.statusCode}). Please try again.';
+  if (msg.isEmpty) msg = WfMyViews.plainHttpReason(r.statusCode);   // Audit (selfservice): same plain words as WfSelf
   throw WfApiError(r.statusCode, code, msg);
 }
 

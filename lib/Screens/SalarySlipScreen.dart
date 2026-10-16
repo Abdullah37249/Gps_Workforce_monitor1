@@ -135,7 +135,7 @@ class _SalarySlipDetailScreenState extends State<SalarySlipDetailScreen> {
         AppToast.show(
             res.type == ResultType.noAppToOpen
                 ? 'No app on this phone can open PDF files. Install a PDF viewer and try again.'
-                : 'Could not open the payslip: ${res.message}',
+                : 'Could not open the payslip on this phone. Please try again.',
             tone: ToastTone.error);
       }
     } catch (e) {

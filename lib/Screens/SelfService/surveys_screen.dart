@@ -2,7 +2,11 @@
 // surveys_screen.dart — Surveys (§31): open surveys I am invited to, and answering one.
 // Online only (no queue). Logic in Services/wf_surveys.dart.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:get/get.dart';
 
 import '../../AppColors.dart';
@@ -177,10 +181,11 @@ class _SurveyAnswerScreenState extends State<SurveyAnswerScreen> {
       if (e is WfApiError && e.status == 400 && e.field != null && _qs.any((q) => '${q['id']}' == e.field)) {
         setState(() => _errors = {e.field!: e.message});   // shown under that question
       } else if (e is WfApiError && WfSurveys.reloadAfter(e.code)) {
-        _toast(context, e.message);
+        _toast(context, errorText(e));
         Navigator.pop(context, true);   // the list reloads
       } else {
-        _toast(context, e is WfApiError ? e.message : (e.toString().contains('Socket') ? _offline : errorText(e)));
+        // Audit (selfservice): mapped text (no raw 5xx/HTML); offline in plain words
+        _toast(context, (e is SocketException || e is TimeoutException || e is http.ClientException) ? _offline : errorText(e));
       }
     } finally {
       if (mounted) setState(() => _sending = false);

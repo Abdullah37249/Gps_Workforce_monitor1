@@ -30,8 +30,9 @@ class _MyMonthScreenState extends State<MyMonthScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final k = WfMyViews.monthKey(_month);
-    final d = await WfMyViews.month(k);
-    final r = await WfMyViews.record(k);
+    // Audit (selfservice): both months load together (they were one after the other)
+    final both = await Future.wait([WfMyViews.month(k), WfMyViews.record(k)]);
+    final d = both[0], r = both[1];
     if (!mounted) return;
     setState(() { _days = d; _record = r; _loading = false; });
   }
@@ -89,13 +90,15 @@ class _MyMonthScreenState extends State<MyMonthScreen> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
-                'Offline — saved copy from ${view!.fetchedAt == null ? 'earlier' : AppDateFmt.dateTime(view.fetchedAt!)}',
+                '${view!.problem == null ? 'Offline' : "Couldn't refresh (${view.problem})"} — saved copy from ${view.fetchedAt == null ? 'earlier' : AppDateFmt.dateTime(view.fetchedAt!)}',
                 style: TextStyle(fontSize: 12, color: AppColors.warning)),
           ),
         if (_loading && view?.data == null)
           const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
         else if (view?.data == null)
-          const AppCard(child: Text('Could not load this month. Check the internet connection and pull to refresh.'))
+          AppCard(child: Text(view?.problem != null
+              ? 'Could not load this month: ${view!.problem}'
+              : 'Could not load this month. Check the internet connection and pull to refresh.'))
         else if (_tab == 0)
           ..._daysView(view!.data!)
         else
