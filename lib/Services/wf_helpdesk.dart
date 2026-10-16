@@ -669,6 +669,20 @@ class WfHelpDesk {
     return x.endsWith('.') ? x.substring(0, x.length - 1) : x;
   }
 
+  /// Audit 2: 409 POSSIBLE_DUPLICATE — the server puts `candidates` at the top level of the error
+  /// body; older builds read data.candidates. Both are accepted.
+  static List<Map<String, dynamic>> duplicateCandidates(Map? body) {
+    var l = body?['candidates'];
+    if (l is! List) {
+      final d = body?['data'];
+      l = d is Map ? d['candidates'] : null;
+    }
+    return l is List ? [for (final c in l) if (c is Map) Map<String, dynamic>.from(c)] : const [];
+  }
+
+  /// Audit 2: the photos reply flag is `photoReused` (photo_reused accepted too).
+  static bool photosReplyReused(Map? a) => a?['photoReused'] == true || a?['photo_reused'] == true;
+
   /// A job photo was used before (on another job) — reused_from_code / reused_from_job_id.
   static bool photoReused(Map p) => p['reused_from_code'] != null || p['reused_from_job_id'] != null;
 

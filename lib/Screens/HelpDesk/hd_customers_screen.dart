@@ -21,10 +21,10 @@ import '../../ui/unsaved_guard.dart';
 import '../SelfService/self_service_ui.dart';
 import 'hd_tickets_screen.dart' show hdCustomerName, hdJoin;
 
-/// 409 POSSIBLE_DUPLICATE: shows e.data['candidates']. Returns 'anyway' (send again with
+/// 409 POSSIBLE_DUPLICATE: shows the candidates (top level of the error body). Returns 'anyway' (send again with
 /// allowDuplicate), a candidate Map (the user chose to open / use it) or null (cancel).
 Future<Object?> hdConfirmDuplicates(BuildContext context, WfApiError e, {required String what, String openLabel = 'Open'}) async {
-  final cands = [for (final c in (e.data?['candidates'] as List? ?? const [])) Map<String, dynamic>.from(c as Map)];
+  final cands = WfHelpDesk.duplicateCandidates(e.data);
   return showDialog<Object>(context: context, builder: (ctx) => AlertDialog(
     title: const Text('This may already exist'),
     content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [

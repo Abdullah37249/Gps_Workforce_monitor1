@@ -142,8 +142,12 @@ class WfTasks {
     return parts.isEmpty ? '' : '?${parts.join('&')}';
   }
 
-  static List<Map<String, dynamic>> rows(Map<String, dynamic> j, [String key = 'items']) =>
-      (j[key] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  /// Audit 2: lists come as bare arrays (wrapped as `items` by _json) or under [key]; anything
+  /// that is not a list of maps is skipped instead of throwing.
+  static List<Map<String, dynamic>> rows(Map<String, dynamic> j, [String key = 'items']) {
+    final l = j[key];
+    return l is List ? [for (final e in l) if (e is Map) Map<String, dynamic>.from(e)] : <Map<String, dynamic>>[];
+  }
 
   /// Company-local "YYYY-MM-DDTHH:mm" (what the server expects for dueAt).
   static String localDue(DateTime d) => DateFormat("yyyy-MM-dd'T'HH:mm").format(d);

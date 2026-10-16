@@ -178,7 +178,7 @@ class _HdJobScreenState extends State<HdJobScreen> {
       return;
     }
     await _step(() => WfHelpDesk.addPhotos(widget.id, [FoPhoto(bytes, DateTime.now())]), 'Photo added', after: (a) {
-      if (a?['photoReused'] == true && mounted) {
+      if (WfHelpDesk.photosReplyReused(a) && mounted) {
         showError(context, 'This photo was used before — the office will see it. Please take a new photo of the work.');
       }
     });
