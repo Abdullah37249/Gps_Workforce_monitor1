@@ -108,6 +108,13 @@ class AttendanceOutRepository {
   Future<int> add(AttendanceOutModel model) async {
     model.attendance_out_id ??= const Uuid().v4();
     model.reason ??= 'manual';
+    // 16 Oct (EMP-0009): ONE clock-out per session. Two automatic paths (the native deadline and
+    // the app's deadline poll) both saved one for 15 Oct (20:16 and 20:00); the second was sent a
+    // day later as a new clock-out. A row for this session already kept = this one is dropped.
+    if (await idExists(model.attendance_out_id!)) {
+      debugPrint('⏭️ [OutRepo] clock-out for ${model.attendance_out_id} already kept — second one dropped');
+      return 0;
+    }
     await WfEvidence.remember('out|${model.attendance_out_id}');   // §28: trusted time of the clock-out
     await WfEvidence.rememberFixNow('out|${model.attendance_out_id}', model.lat_out, model.lng_out);   // Work-Force #6: accuracyM of an offline record
 
