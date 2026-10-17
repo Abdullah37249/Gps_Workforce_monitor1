@@ -590,6 +590,10 @@ class WfDeviceEvents {
           final facts = <Map>[];
           for (final l in lines) { try { facts.add(jsonDecode(l) as Map); } catch (_) {} }
           final prefs = await SharedPreferences.getInstance();
+          // Phase 1 (Work-Force, 17 Oct): the screen side and the shift service both classify facts;
+          // without a reload each read its own stale copy of the open intervals and sent a second
+          // "start" for an episode the other had already opened (3 Data Saver starts in a row)
+          await prefs.reload();
           final st = _state(prefs);
           final c = DeviceFactClassifier.fromJson(st['open'] as Map? ?? const {});
           final events = <DevEvent>[for (final f in facts) ...c.feed(f)];
@@ -632,6 +636,7 @@ class WfDeviceEvents {
         if (!WfPolicy.reliabilityV1) return;
         try {
           final prefs = await SharedPreferences.getInstance();
+          await prefs.reload();   // Phase 1: it writes the whole state back — never a stale copy
           final st = _state(prefs);
           final t = SignalTracker.fromJson(st['signal'] as Map? ?? const {});
           // the last accepted point's position: where a NO_SIGNAL started (§9.7 no-signal map)
