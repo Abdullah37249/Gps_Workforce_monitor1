@@ -38,7 +38,6 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
 
   late AnimationController _animController;
   late Animation<double>   _fadeAnim;
-  late Animation<Offset>   _slideAnim;
 
   static const List<String> _possibleIdKeys = [
     'emp_id', 'user_id', 'userId', 'employee_id', 'employeeId',
@@ -51,8 +50,6 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     _animController = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 650));
     _fadeAnim  = CurvedAnimation(parent: _animController, curve: Curves.easeOut);
-    _slideAnim = Tween<Offset>(begin: const Offset(0, 0.06), end: Offset.zero)
-        .animate(CurvedAnimation(parent: _animController, curve: Curves.easeOut));
     _initAndFetch();
   }
 
@@ -88,6 +85,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
   }
 
   Future<void> _initAndFetch() async {
+    _dayCache.clear();
     _resolvedId = await _resolveEmpId();
     await _fetchAttendance();
   }
@@ -146,6 +144,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
             'attendance_in_time': d['clockIn'],
             'attendance_out_time': d['clockOut'],
             'is_today': isToday,
+            'has_punches': hasIn || hasOut,   // 17 Oct (owner's design): its sessions are listed
             'total_time': worked > 0 ? '${worked ~/ 60}:${(worked % 60).toString().padLeft(2, '0')}' : null,
             'address': [
               // v10.10 (run 1, P4): today is not "Absent" while the day is still running
@@ -226,35 +225,25 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
 
   static String _fmtKey(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-  Future<void> _pickFrom() async {
+  /// 17 Oct (owner's design): the date filter is the banner's button — one range picker.
+  Future<void> _pickRange() async {
     final now = DateTime.now();
-    final first = DateTime(2000), last = _toDate ?? now;
-    final picked = await showDatePicker(
+    final last = DateTime(now.year, now.month, now.day);
+    final picked = await showDateRangePicker(
       context: context,
-      // v10.10 (run 1, P2): never after lastDate (TO set to a past day made the picker assert)
-      initialDate: AttendanceReportRules.clampDay(_fromDate ?? last, first, last),
-      firstDate: first,
+      firstDate: DateTime(2000),
       lastDate: last,
+      // v10.10 (run 1, P2): never after lastDate
+      initialDateRange: _fromDate == null
+          ? null
+          : DateTimeRange(
+              start: AttendanceReportRules.clampDay(_fromDate!, DateTime(2000), last),
+              end: AttendanceReportRules.clampDay(_toDate ?? last, _fromDate!, last)),
       builder: _datePickerTheme,
     );
     if (picked != null) {
-      _fromDate = DateTime(picked.year, picked.month, picked.day);
-      _applyFilter();
-    }
-  }
-
-  Future<void> _pickTo() async {
-    final now = DateTime.now();
-    final first = _fromDate ?? DateTime(2000);
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: AttendanceReportRules.clampDay(_toDate ?? now, first, now),   // v10.10 (run 1, P2)
-      firstDate: first,
-      lastDate: now,
-      builder: _datePickerTheme,
-    );
-    if (picked != null) {
-      _toDate = DateTime(picked.year, picked.month, picked.day);
+      _fromDate = DateTime(picked.start.year, picked.start.month, picked.start.day);
+      _toDate = DateTime(picked.end.year, picked.end.month, picked.end.day);
       _applyFilter();
     }
   }
@@ -280,14 +269,6 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     }
     return '—';
   }
-
-  String _empId(Map<String, dynamic> r) => _v(r, [
-    'EMP_ID', 'emp_id', 'emp_ID', 'Emp_Id', 'empId',
-  ]);
-
-  String _empName(Map<String, dynamic> r) => _v(r, [
-    'EMP_NAME', 'emp_name', 'emp_NAME', 'Emp_Name', 'empName',
-  ]);
 
   String _inDate(Map<String, dynamic> r) => _v(r, [
     'ATTENDANCE_IN_DATE', 'attendance_in_date', 'Attendance_In_Date',
@@ -403,14 +384,37 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
 
   @override
   Widget build(BuildContext context) {
-    // UI (15 Oct): BannerScaffold like the other screens; content lifts over the banner.
+    // UI (15 Oct): BannerScaffold like the other screens
+    final ready = !isLoading && errorMessage.isEmpty && records.isNotEmpty;
+    final groups = ready ? _groupByDate() : const <Map<String, dynamic>>[];
     return BannerScaffold(
       banner: _buildAppBar(),
-      body: CustomScrollView(
-        physics: const BouncingScrollPhysics(),
-        slivers: [
-          SliverToBoxAdapter(child: _buildContent()),
-        ],
+      body: RefreshIndicator(
+        color: AppColors.tealLight,
+        onRefresh: _initAndFetch,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          slivers: [
+            if (!ready)
+              SliverToBoxAdapter(child: _buildContent())
+            else ...[
+              SliverToBoxAdapter(child: _listTop()),
+              if (_filtered.isEmpty)
+                SliverToBoxAdapter(child: _noFilterResults())
+              else
+                // 17 Oct (owner's design): one card per day, built as it scrolls into view
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 40),
+                  sliver: SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (_, i) => FadeTransition(opacity: _fadeAnim, child: _dayGroup(groups[i])),
+                      childCount: groups.length,
+                    ),
+                  ),
+                ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -418,22 +422,19 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
   AppBanner _buildAppBar() {
     return AppBanner(
         eyebrow: 'My account',
-        title: 'Attendance report',
+        title: 'Attendance',
         subtitle: _resolvedId.isEmpty
             ? ''
-            : (records.isEmpty
-                ? 'ID: $_resolvedId'
-                : 'ID: $_resolvedId  •  ${_filtered.length} of ${records.length} records'),
+            : (_isFiltered ? 'ID: $_resolvedId  •  ${_fmt(_fromDate)} – ${_fmt(_toDate)}' : 'ID: $_resolvedId  •  last 2 months'),
         leading: BannerBackButton(onTap: () => Navigator.pop(context)),
-        action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _initAndFetch),
+        action: BannerIconButton(icon: Icons.date_range_rounded, tooltip: 'Filter by date', onTap: _pickRange),
     );
   }
 
   Widget _buildContent() {
     if (isLoading)               return _stateLoading();
     if (errorMessage.isNotEmpty) return _stateError();
-    if (records.isEmpty)         return _stateEmpty();
-    return _buildListWithFilter();
+    return _stateEmpty();
   }
 
   // UI (15 Oct): shared loading / empty-state widgets.
@@ -470,201 +471,210 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     ),
   );
 
-  Widget _buildListWithFilter() {
-    return FadeTransition(
-      opacity: _fadeAnim,
-      child: SlideTransition(
-        position: _slideAnim,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 48),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _filterBar(),
-              const SizedBox(height: 12),
-              if (_serverNotice.isNotEmpty) ...[
-                Text(_serverNotice, style: TextStyle(fontSize: 12.5, color: AppColors.warning) /* UI (15 Oct): AppColors */),
-                const SizedBox(height: 8),
-              ],
-              if (_filtered.isEmpty)
-                _noFilterResults()
-              else
-                _buildGroupedList(),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildGroupedList() {
-    final groups = _groupByDate();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: groups.map((group) {
-        final dateKey = group['date'] as String;
-        final recs    = group['records'] as List<Map<String, dynamic>>;
-
-        final dailyTotalRaw   = _dailyTotal(recs.first);
-        final dailyTotalLabel = dailyTotalRaw != '—'
-            ? _formatDuration(dailyTotalRaw)
-            : _minutesToLabel(
-            recs.fold<int>(0, (s, r) => s + _toMinutes(_totalTime(r))));
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _dateHeaderRow(_formatDateHeader(dateKey), dailyTotalLabel),
-            const SizedBox(height: 6),
-            ...recs.map((r) => Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: _recordCard(r),
-            )),
-            const SizedBox(height: 10),
-          ],
-        );
-      }).toList(),
-    );
-  }
-
-  Widget _dateHeaderRow(String dateLabel, String totalLabel) {
+  /// Above the days: the server notice and the active date filter (tap ✕ to clear).
+  Widget _listTop() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            dateLabel,
-            style: TextStyle(
-              fontSize: 15, fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary, letterSpacing: -0.2,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (_serverNotice.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(_serverNotice, style: TextStyle(fontSize: 12.5, color: AppColors.warning)),
+          ),
+        if (_isFiltered)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: InputChip(
+              label: Text('${_fmt(_fromDate)} – ${_fmt(_toDate)} · ${_filtered.length} of ${records.length}'),
+              labelStyle: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.tealLight),
+              backgroundColor: AppColors.tealDarkLt,
+              side: BorderSide.none,
+              shape: const StadiumBorder(),
+              onPressed: _pickRange,
+              onDeleted: _clearFilter,
+              deleteIconColor: AppColors.tealLight,
             ),
           ),
-          Text(
-            totalLabel,
-            style: TextStyle(
-              fontSize: 15, fontWeight: FontWeight.w800,
-              color: AppColors.tealLight,
-            ),
-          ),
-        ],
-      ),
+      ]),
     );
   }
 
-  Widget _recordCard(Map<String, dynamic> row) {
-    final addr      = _address(row);
-    final empId     = _empId(row);
-    final empName   = _empName(row);
-    final inT       = _formatTime(_inTime(row));
-    final outT      = _formatTime(_outTime(row));
-    final rawTotal  = _totalTime(row);
-    final duration  = _formatDuration(rawTotal);
-    // v10.10 (run 1, P4): no "?" — an open day shows "now" (today) or "no clock-out"
-    final isToday = row['is_today'] == true;
-    final timeRange = '${inT != '—' ? inT : 'no clock-in'}  –  ${outT != '—' ? outT : AttendanceReportRules.missingOut(isToday: isToday)}';
-    final noPunches = inT == '—' && outT == '—';
-    // Icon tile colour follows the status text already shown on the card.
-    final st = '$addr $empName'.toLowerCase();
-    final ({Color bg, Color fg, IconData icon, bool brand}) tone =
-        st.contains('absent') ? (bg: AppColors.errorBg, fg: AppColors.error, icon: Icons.event_busy_rounded, brand: false)
-        : (st.contains('weekly off') || st.contains('holiday') || st.contains('off day')) ? (bg: AppColors.neutralBg, fg: AppColors.textSecondary, icon: Icons.weekend_rounded, brand: false)
-        : (st.contains('half day') || st.contains('leave')) ? (bg: AppColors.warningBg, fg: AppColors.warning, icon: Icons.timelapse_rounded, brand: false)
-        : (bg: AppColors.tealLight, fg: AppColors.textOnDark, icon: Icons.schedule_rounded, brand: true);
+  // ── 17 Oct (owner's design): day header + one card with a row per session ──────────────────
+  /// The sessions of each day (GET /me/day), loaded when the day comes into view; kept until refresh.
+  final Map<String, Future<List<ClockSession>>> _dayCache = {};
 
-    final primaryLabel =
-    addr != '—' ? addr : (empName != '—' ? empName : 'Unknown');
+  Future<List<ClockSession>> _sessionsFor(String dateKey) =>
+      _dayCache.putIfAbsent(dateKey, () => WfSelf.attendanceDay(DateTime.parse(dateKey)).then(ClockSession.listFrom));
 
-    final subLabel = addr != '—' && empName != '—'
-        ? '$empName  ·  $empId'
-        : null;
-
-    // v10.10 (run 1, P5): the whole status reads in up to 3 lines, and a tap shows the day in full
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _showDay(row, primaryLabel, noPunches ? 'No punches' : timeRange, duration),
-      child: Container(
-      decoration: BoxDecoration(
-        color: AppColors.cardBg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.divider),
-        boxShadow: AppColors.cardShadow,
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Container(
-            width: 40, height: 40,
-            decoration: BoxDecoration(
-              gradient: tone.brand ? AppColors.primaryButtonGradient : null,
-              color: tone.brand ? null : tone.bg,
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: Icon(tone.icon, size: 20, color: tone.fg),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  primaryLabel,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+  Widget _dayGroup(Map<String, dynamic> group) {
+    final dateKey = group['date'] as String;
+    final recs = group['records'] as List<Map<String, dynamic>>;
+    final dailyTotalRaw = _dailyTotal(recs.first);
+    final total = dailyTotalRaw != '—'
+        ? _formatDuration(dailyTotalRaw)
+        : _minutesToLabel(recs.fold<int>(0, (s, r) => s + _toMinutes(_totalTime(r))));
+    final row = recs.first;
+    final withSessions = dateKey != 'pending' && row['has_punches'] == true && DateTime.tryParse(dateKey) != null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // the server's total; a running day (no total yet) adds up its sessions
+        if (total == '—' && withSessions)
+          FutureBuilder<List<ClockSession>>(
+            future: _sessionsFor(dateKey),
+            builder: (_, snap) {
+              final now = DateTime.now();
+              final sum = (snap.data ?? const <ClockSession>[]).fold<int>(0, (a, x) => a + (x.workedMinutes ??
+                  (x.inP?.at != null ? (x.outP?.at ?? now).difference(x.inP!.at!).inMinutes : 0)));
+              return _dayHeader(_formatDateHeader(dateKey), _minutesToLabel(sum));
+            },
+          )
+        else
+          _dayHeader(_formatDateHeader(dateKey), total),
+        const SizedBox(height: 8),
+        _dayCard(
+          onTap: () => _openDay(row),
+          rows: withSessions
+              ? [
+                  FutureBuilder<List<ClockSession>>(
+                    future: _sessionsFor(dateKey),
+                    builder: (_, snap) {
+                      final list = snap.data ?? const <ClockSession>[];
+                      // until the sessions arrive (or when they can't be loaded): the day's summary
+                      if (list.isEmpty) return _summaryRow(row);
+                      final now = DateTime.now();
+                      return Column(children: [
+                        for (var i = 0; i < list.length; i++) ...[
+                          if (i > 0) Divider(height: 1, thickness: 1, color: AppColors.divider),
+                          _sessionRow(list[i], now),
+                        ],
+                      ]);
+                    },
                   ),
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 3,
-                ),
-                if (subLabel != null) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    subLabel,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.textSecondary,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
+                ]
+              : [
+                  for (var i = 0; i < recs.length; i++) ...[
+                    if (i > 0) Divider(height: 1, thickness: 1, color: AppColors.divider),
+                    _summaryRow(recs[i]),
+                  ],
                 ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (duration != '—') Text(
-                duration,
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w400,
-                  color: duration != '—'
-                      ? AppColors.textPrimary
-                      : AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                noPunches ? 'No punches' : timeRange,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: noPunches ? AppColors.textMuted : AppColors.textSecondary,
-                  fontStyle: noPunches ? FontStyle.italic : FontStyle.normal,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-      ),
+        ),
+      ]),
     );
+  }
+
+  Widget _dayHeader(String dateLabel, String totalLabel) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Row(children: [
+        Expanded(
+          child: Text(dateLabel,
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+        ),
+        if (totalLabel != '—')
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(color: AppColors.tealDarkLt, borderRadius: BorderRadius.circular(999)),
+            child: Text(totalLabel,
+                maxLines: 1, softWrap: false,
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.tealLight)),
+          ),
+      ]),
+    );
+  }
+
+  Widget _dayCard({required List<Widget> rows, required VoidCallback onTap}) {
+    return Material(
+      color: AppColors.cardBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: AppColors.divider),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onTap, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows)),
+    );
+  }
+
+  /// One line of a day card: icon · title · duration over the times. Nothing wraps.
+  Widget _line({required IconData icon, required Color iconColor, required String title, String? duration,
+      required String times, bool mutedTimes = false, Color? durationColor}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      child: Row(children: [
+        Icon(icon, size: 20, color: iconColor),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Text(title,
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500, color: AppColors.textPrimary)),
+        ),
+        const SizedBox(width: 10),
+        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          if (duration != null && duration != '—')
+            Text(duration,
+                maxLines: 1, softWrap: false,
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: durationColor ?? AppColors.textPrimary)),
+          const SizedBox(height: 2),
+          Text(times,
+              maxLines: 1, softWrap: false,
+              style: TextStyle(fontSize: 12.5, color: AppColors.textMuted,
+                  fontStyle: mutedTimes ? FontStyle.italic : FontStyle.normal)),
+        ]),
+      ]),
+    );
+  }
+
+  /// A session: where, how long, when; an automatic clock-out shows an amber icon, an open one "now".
+  Widget _sessionRow(ClockSession x, DateTime now) {
+    final icon = x.open ? Icons.radio_button_checked_rounded : (x.automatic ? Icons.timer_off_outlined : Icons.place_outlined);
+    final color = x.open ? AppColors.success : (x.automatic ? AppColors.warning : AppColors.tealLight);
+    final mins = x.workedMinutes ??
+        (x.inP?.at != null ? ((x.outP?.at ?? now).difference(x.inP!.at!).inMinutes) : null);
+    return _line(
+      icon: icon, iconColor: color, title: x.place,
+      duration: mins == null || mins <= 0 ? null : _minutesToLabel(mins),
+      times: x.times(now),
+      durationColor: x.open ? AppColors.success : null,
+    );
+  }
+
+  /// A day without its sessions (not loaded yet, unsent, absent, off): the server's summary.
+  Widget _summaryRow(Map<String, dynamic> row) {
+    final addr = _address(row);
+    final inT = _formatTime(_inTime(row));
+    final outT = _formatTime(_outTime(row));
+    final duration = _formatDuration(_totalTime(row));
+    final isToday = row['is_today'] == true;
+    final noPunches = inT == '—' && outT == '—';
+    final st = addr.toLowerCase();
+    final ({Color fg, IconData icon}) tone =
+        row['pending'] == true ? (fg: AppColors.warning, icon: Icons.cloud_upload_outlined)
+        : st.contains('absent') ? (fg: AppColors.error, icon: Icons.event_busy_outlined)
+        : (st.contains('weekly off') || st.contains('holiday') || st.contains('off day')) ? (fg: AppColors.textMuted, icon: Icons.weekend_outlined)
+        : (st.contains('half day') || st.contains('leave')) ? (fg: AppColors.warning, icon: Icons.timelapse_rounded)
+        : (fg: AppColors.tealLight, icon: Icons.schedule_rounded);
+    // v10.10 (run 1, P4): an open day shows "now" (today) or "no clock-out"
+    final times = noPunches
+        ? 'No punches'
+        : '${inT != '—' ? inT : 'no clock-in'} – ${outT != '—' ? outT : AttendanceReportRules.missingOut(isToday: isToday)}';
+    return _line(
+      icon: tone.icon, iconColor: tone.fg,
+      title: addr != '—' ? addr.split(' · ').first : 'Attendance',
+      duration: duration, times: times, mutedTimes: noPunches,
+    );
+  }
+
+  /// The day in full (status, times, worked, every session) — the list stays short.
+  void _openDay(Map<String, dynamic> row) {
+    final addr = _address(row);
+    final inT = _formatTime(_inTime(row));
+    final outT = _formatTime(_outTime(row));
+    final noPunches = inT == '—' && outT == '—';
+    final times = noPunches
+        ? 'No punches'
+        : '${inT != '—' ? inT : 'no clock-in'}  –  ${outT != '—' ? outT : AttendanceReportRules.missingOut(isToday: row['is_today'] == true)}';
+    _showDay(row, addr != '—' ? addr : 'Attendance', times, _formatDuration(_totalTime(row)));
   }
 
   void _showDay(Map<String, dynamic> row, String status, String times, String duration) {
@@ -710,159 +720,6 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
           actionIcon: Icons.add_rounded,
           onAction: _clearFilter,
         ),
-      ),
-    );
-  }
-
-  Widget _filterBar() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.cardBg,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: _isFiltered
-              ? AppColors.tealLight.withOpacity(0.45)
-              : AppColors.divider,
-          width: _isFiltered ? 1.5 : 1,
-        ),
-        boxShadow: AppColors.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(children: [
-            Container(
-              width: 30, height: 30,
-              decoration: BoxDecoration(
-                gradient: AppColors.primaryButtonGradient,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.filter_alt_outlined,
-                  size: 16, color: Colors.white),
-            ),
-            const SizedBox(width: 10),
-            Text(
-              'Filter by Date',
-              style: TextStyle(
-                fontSize: 15, fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary, letterSpacing: -0.2,
-              ),
-            ),
-            const Spacer(),
-            if (_isFiltered)
-              GestureDetector(
-                onTap: _clearFilter,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppColors.error.withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: AppColors.error.withOpacity(0.25)),
-                  ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.close_rounded, size: 11, color: AppColors.error),
-                    const SizedBox(width: 4),
-                    Text('Clear', style: TextStyle(
-                      fontSize: 10, color: AppColors.error,
-                      fontWeight: FontWeight.w600,
-                    )),
-                  ]),
-                ),
-              ),
-          ]),
-          const SizedBox(height: 10),
-          Row(children: [
-            Expanded(child: _datePicker(
-              label: 'FROM',
-              value: _fmt(_fromDate),
-              active: _fromDate != null,
-              onTap: _pickFrom,
-            )),
-            const SizedBox(width: 10),
-            Expanded(child: _datePicker(
-              label: 'TO',
-              value: _fmt(_toDate),
-              active: _toDate != null,
-              onTap: _pickTo,
-            )),
-          ]),
-          if (_isFiltered) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.tealSurface,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(children: [
-                Icon(Icons.info_outline_rounded,
-                    size: 12, color: AppColors.tealLight),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Showing ${_filtered.length} of ${records.length} records'
-                        '${_fromDate != null ? '  •  From ${_fmt(_fromDate)}' : ''}'
-                        '${_toDate   != null ? '  •  To ${_fmt(_toDate)}' : ''}',
-                    style: TextStyle(
-                      fontSize: 10.5, color: AppColors.mintText,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ]),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _datePicker({
-    required String label,
-    required String value,
-    required bool active,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          color: active ? AppColors.tealDarkLt : AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: active
-                ? AppColors.tealLight.withOpacity(0.35)
-                : AppColors.divider,
-          ),
-        ),
-        child: Row(children: [
-          Icon(Icons.calendar_month_rounded, size: 13,
-              color: active ? AppColors.cyan : AppColors.textSecondary),
-          const SizedBox(width: 7),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 8,
-                color: active ? AppColors.cyan : AppColors.textSecondary,
-                fontWeight: FontWeight.w700, letterSpacing: 0.7,
-              ),
-            ),
-            const SizedBox(height: 1),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w600,
-                color: active ? AppColors.cyan : AppColors.textSecondary,
-              ),
-            ),
-          ]),
-          const Spacer(),
-          Icon(Icons.arrow_drop_down_rounded, size: 16,
-              color: active ? AppColors.cyan : AppColors.textSecondary),
-        ]),
       ),
     );
   }
