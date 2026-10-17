@@ -1299,6 +1299,8 @@ class WfTimekeeper {
       'NOT_ALLOCATED_HERE' => 'Not allocated to this location',
       'NO_ALLOCATION' => 'No location allocated — ask HR',
       'WEAK_GPS' => 'GPS too weak — move to open sky and try again',
+      'LOCATION_REQUIRED' => 'Your location was not found — turn on location and try again',   // Work-Force 17 Oct
+      'LOCATION_INACTIVE' => 'This site is no longer active — ask HR',
       'MOCK_LOCATION' => 'Fake location detected',
       _ => null,
     };

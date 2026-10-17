@@ -139,19 +139,24 @@ class WfOvertimeRules {
   /// Pure: the refusal in a 200 reply to a clock-in sent later (null = accepted).
   /// Phase 0 (17 Oct audit): with no message the reason comes from the code — it said "overtime is
   /// not allowed" for every refusal (§30.9: also time zone, selfie, place, geofence).
+  /// Pure: a refused clock-in in plain words (Work-Force 17 Oct: location codes added).
+  static String refusedText(String code) => switch (code) {
+        'OVERTIME_NOT_ALLOWED' => 'The server did not accept this clock-in: overtime is not allowed.',
+        'NO_SHIFT' => noShiftText,
+        'LOCATION_REQUIRED' => 'Not accepted: your location could not be found when you clocked in. Turn on location and try again.',
+        'WEAK_GPS' => 'Not accepted: the GPS signal was too weak. Move to open sky and try again.',
+        'LOCATION_INACTIVE' => 'Not accepted: this work site is no longer active. Ask HR which site to use.',
+        '' => 'The server did not accept this clock-in.',
+        _ => 'The server did not accept this clock-in ($code).',
+      };
+
   static String? refusedMessage(String body) {
     try {
       final j = jsonDecode(body);
       if (j is Map && j['refused'] == true) {
         final m = '${j['message'] ?? ''}'.trim();
         if (m.isNotEmpty) return m;
-        final code = '${j['code'] ?? ''}'.trim();
-        return switch (code) {
-          'OVERTIME_NOT_ALLOWED' => 'The server did not accept this clock-in: overtime is not allowed.',
-          'NO_SHIFT' => noShiftText,
-          '' => 'The server did not accept this clock-in.',
-          _ => 'The server did not accept this clock-in ($code).',
-        };
+        return refusedText('${j['code'] ?? ''}'.trim());
       }
     } catch (_) {}
     return null;

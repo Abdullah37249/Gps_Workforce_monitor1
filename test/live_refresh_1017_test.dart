@@ -6,6 +6,8 @@ import 'package:GPS_Workforce_Monitor/constants.dart';
 import 'package:GPS_Workforce_Monitor/Database/util.dart' as util;
 import 'package:GPS_Workforce_Monitor/Services/wf_api.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_push.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_overtime_rules.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_auth_state.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_refresh.dart';
 
 Map<String, dynamic> site(String id, String name, {double lat = 31.5, double r = 100}) =>
@@ -81,16 +83,32 @@ void main() {
     expect(await WfRefresh.reconcileSite(p, [site('a', 'Afzaal Awais', lat: 31.6, r: 150)]), 'kept');
   });
 
-  test('no shift any more → the old saved times go; a normal config keeps them', () async {
+  test('no shift today (start: null in the 8 days) → the old saved times go', () async {
     SharedPreferences.setMockInitialValues({'cached_entry_time': '09:00', 'cached_end_time': '18:00', 'cached_shift_schedule': '{}'});
     final p = await SharedPreferences.getInstance();
-    expect(await WfRefresh.reconcileShift(p, {'shifts': [{'date': '2026-10-17'}]}), isFalse);
-    expect(await WfRefresh.reconcileShift(p, {}), isFalse);   // not said → kept
+    final today = DateTime(2026, 10, 17);
+    Map<String, dynamic> cfg(dynamic start) => {'shifts': [
+          {'date': '2026-10-16', 'start': '2026-10-16T04:00:00Z'},
+          {'date': '2026-10-17', 'start': start, 'clockIn': {'refuse': start == null ? 'NO_SHIFT' : null}},
+        ]};
+    expect(await WfRefresh.reconcileShift(p, cfg('2026-10-17T04:00:00Z'), today: today), isFalse);
+    expect(await WfRefresh.reconcileShift(p, {}, today: today), isFalse);   // not said → kept
     expect(p.getString('cached_entry_time'), '09:00');
-    expect(await WfRefresh.reconcileShift(p, {'shifts': []}), isTrue);
+    expect(await WfRefresh.reconcileShift(p, cfg(null), today: today), isTrue);
     expect(p.containsKey('cached_entry_time'), isFalse);
     expect(p.containsKey('cached_end_time'), isFalse);
-    expect(p.containsKey('cached_shift_schedule'), isFalse);
+    expect(p.getString('cached_shift_schedule'), '{}');   // the week stays (other days may have shifts)
+  });
+
+  test('new refusal codes read in plain words', () {
+    expect(WfOvertimeRules.refusedText('LOCATION_REQUIRED'), contains('location could not be found'));
+    expect(WfOvertimeRules.refusedText('WEAK_GPS'), contains('GPS signal was too weak'));
+    expect(WfOvertimeRules.refusedText('LOCATION_INACTIVE'), contains('no longer active'));
+    expect(WfOvertimeRules.refusedText('NO_SHIFT'), WfOvertimeRules.noShiftText);
+  });
+
+  test('a password reset / unused phone ends the session', () {
+    expect(WfAuthState.sessionEnded, containsAll(['PASSWORD_RESET', 'TOKEN_EXPIRED']));
   });
 
   test('name / designation from /config reach Home without a new sign-in', () async {

@@ -21,6 +21,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Screens/location_consent_dialog.dart';
+import '../Screens/SelfService/change_password_screen.dart';
 import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'wf_auth.dart';
 import 'wf_wipe.dart';
@@ -31,7 +32,8 @@ import '../ui/app_toast.dart';
 class WfAuthState {
   WfAuthState._();
 
-  static const sessionEnded = {'TOKEN_INVALID', 'TOKEN_REVOKED', 'SIGNED_IN_ELSEWHERE', 'DEVICE_REVOKED'};
+  // Work-Force 17 Oct: PASSWORD_RESET (HR reset the password), TOKEN_EXPIRED (phone unused 30 days)
+  static const sessionEnded = {'TOKEN_INVALID', 'TOKEN_REVOKED', 'SIGNED_IN_ELSEWHERE', 'DEVICE_REVOKED', 'PASSWORD_RESET', 'TOKEN_EXPIRED'};
   static const String kUpdateRequiredBuild = 'wf_update_required_build';
 
   /// Set by Home: shows the blocking update dialog.
@@ -61,6 +63,19 @@ class WfAuthState {
       }
     });
   }
+  static bool _pwOpen = false;
+
+  /// 409 PASSWORD_CHANGE_REQUIRED: the flag Home checks + the required Change password screen
+  /// (no back button; "Sign out instead" stays). Never twice at once, never on the sign-in screens.
+  static Future<void> passwordChangeNeeded() async {
+    try { (await SharedPreferences.getInstance()).setBool('wf_must_change_password', true); } catch (_) {}
+    if (_pwOpen || Get.context == null || Get.currentRoute.contains('login') || Get.currentRoute.contains('ChangePassword')) return;
+    _pwOpen = true;
+    Timer(const Duration(milliseconds: 300), () async {
+      try { await Get.to(() => const ChangePasswordScreen(required: true)); } finally { _pwOpen = false; }
+    });
+  }
+
   static DateTime? _frozenShown;
   static const blocked = {'EMPLOYEE_INACTIVE', 'APP_ACCESS_OFF', 'TENANT_DEACTIVATED'};
 
@@ -87,7 +102,11 @@ class WfAuthState {
           ? 'You signed in on another phone, so this phone was signed out.'
           : code == 'DEVICE_REVOKED'
               ? 'This phone is no longer authorized for your account. Please contact your administrator.'
-              : 'Your session has ended. Please sign in again.');
+              : code == 'PASSWORD_RESET'
+                  ? 'Your password was reset by your company. Sign in with the new password.'
+                  : code == 'TOKEN_EXPIRED'
+                      ? 'You were signed out because the app was not used for a long time. Please sign in again.'
+                      : 'Your session has ended. Please sign in again.');
       // after the current call returns (the caller may still be writing its own state)
       Timer(const Duration(milliseconds: 300), () async {
         try { await WfWipe.signOutAndWipe(message: msg); } finally { _signingOut = false; }
@@ -96,6 +115,11 @@ class WfAuthState {
     }
     if (r.statusCode == 409 && code == 'CONSENT_REQUIRED') {
       await consentNeeded();
+      return;
+    }
+    // Work-Force 17 Oct: a password set by HR must be changed first — open the required screen once
+    if (r.statusCode == 409 && code == 'PASSWORD_CHANGE_REQUIRED') {
+      await passwordChangeNeeded();
       return;
     }
     if (r.statusCode == 403 && blocked.contains(code)) {

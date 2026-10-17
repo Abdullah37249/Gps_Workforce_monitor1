@@ -1363,7 +1363,7 @@ class WfApi {
         var refusedMsg = WfOvertimeRules.refusedMessage(r.body);
         final rc = WfSync.clockReceipt(r.body);   // §30.1
         if (refusedMsg == null && rc.status == 'refused') {
-          refusedMsg = rc.code == 'NO_SHIFT' ? WfOvertimeRules.noShiftText : 'The server did not accept this clock-in (${rc.code}).';
+          refusedMsg = WfOvertimeRules.refusedText(rc.code);
         }
         if (refusedMsg != null) await WfOvertimeRules.noteRefused(id, refusedMsg);
         if (j is Map && j['overtime'] is Map) {

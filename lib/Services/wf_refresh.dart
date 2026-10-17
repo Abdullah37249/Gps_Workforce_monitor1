@@ -27,6 +27,7 @@ import '../ui/app_toast.dart';
 import '../ui/notification_tap.dart' show inboxRoute;
 import 'wf_api.dart';
 import 'wf_my_photo.dart';
+import 'wf_today.dart';
 
 class WfRefresh {
   WfRefresh._();
@@ -215,14 +216,31 @@ class WfRefresh {
     );
   }
 
-  /// When the company has no shift for the employee any more: the old saved times go too (the
-  /// legacy fallback used them). Only when /config says so explicitly (shifts: []).
-  static Future<bool> reconcileShift(SharedPreferences prefs, Map<String, dynamic> cfg) async {
+  /// Pure (Work-Force 17 Oct): no shift [today] — /config.shifts always lists 8 days, a day with
+  /// no shift has start: null; an empty list (older server) means none at all.
+  static bool noShiftToday(Map<String, dynamic> cfg, String today) {
     final shifts = cfg['shifts'];
-    if (shifts is! List || shifts.isNotEmpty) return false;
+    if (shifts is! List) return false;   // not said → keep what is saved
+    if (shifts.isEmpty) return true;
+    for (final s in shifts) {
+      if (s is Map && '${s['date']}' == today) return s['start'] == null;
+    }
+    return false;
+  }
+
+  /// When the employee has no shift today any more, the old saved times go too (the legacy
+  /// fallback used them); the next /config with a shift writes them again.
+  static Future<bool> reconcileShift(SharedPreferences prefs, Map<String, dynamic> cfg, {DateTime? today}) async {
+    final d = today ?? WfToday.lastCompanyToday ?? DateTime.now();
+    final key = '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    if (!noShiftToday(cfg, key)) return false;
     var removed = false;
-    for (final k in const ['cached_entry_time', 'cached_end_time', 'cached_shift_schedule']) {
+    for (final k in const ['cached_entry_time', 'cached_end_time']) {
       if (prefs.containsKey(k)) { await prefs.remove(k); removed = true; }
+    }
+    if ((cfg['shifts'] as List).isEmpty && prefs.containsKey('cached_shift_schedule')) {
+      await prefs.remove('cached_shift_schedule');
+      removed = true;
     }
     return removed;
   }
