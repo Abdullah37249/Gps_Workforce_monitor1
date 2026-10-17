@@ -117,6 +117,12 @@ void main() {
       // Run 1 (G12): no longer holds Home; the cold-start point drain below waits for it.
       backfill = _bootStep('company-code backfill', () => DBHelper().backfillCompanyCode(savedCompanyCode), max: const Duration(seconds: 20));
     }
+    // Phase 0 (audit C1): location records an old build's native service left on disk move into
+    // the encrypted queue (before, native code wrote them with plain SQLite and Android deleted the
+    // database). Not awaited: start-up never waits for it.
+    unawaited(backfill.then((_) => DBHelper().importLegacyNativePoints()).then((_) {}, onError: (Object e) {
+      debugPrint('⚠️ [BOOT] old native points: $e');
+    }));
 
     // ✅ FRESH INSTALL DETECTION
     // final isAppInstalled = prefs.getBool('app_installed_flag') ?? false;

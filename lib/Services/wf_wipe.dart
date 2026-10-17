@@ -48,6 +48,7 @@ import 'wf_health_trigger.dart';
 import 'wf_event_chain.dart';
 
 import '../ui/app_ui.dart';
+import '../ui/owned_dialog.dart';
 import '../AppColors.dart';
 class WfWipe {
   WfWipe._();
@@ -71,7 +72,7 @@ class WfWipe {
   static Future<void> signOutAndWipe({String? message, bool tellServer = false, bool askUnsent = true}) async {
     if (_running) return;
     _running = true;
-    var kept = 0, keptRecords = 0;
+    var kept = 0, keptRecords = 0, lostRecords = 0;
     try {
       final prefs = await SharedPreferences.getInstance();
       final token = await WfAuth.token();
@@ -89,7 +90,7 @@ class WfWipe {
       var pending = await WfOutbox.pendingCounts();
       if (tellServer) _closeProgress();
       while (tellServer && askUnsent && WfOutbox.total(pending) > 0) {
-        final choice = await _askUnsent(WfOutbox.total(pending));
+        final choice = await _askUnsent(WfOutbox.total(pending), await WfOutbox.notKeptAtSignOut());
         if (choice == null) return;                 // the employee closed the question: stay signed in
         if (choice == 'anyway') break;
         _progress('Sending your data…');
@@ -109,8 +110,13 @@ class WfWipe {
 
       // 3. what is still unsent stays, encrypted, with this employee's (send-only) token
       if (WfOutbox.total(pending) > 0 && token != null && employeeId != null) {
+        // Phase 0 (audit E2): only what the store can keep is announced as "will be sent"
+        final notKept = await WfOutbox.notKeptAtSignOut();
         kept = await WfOutbox.keepUnsent(employeeId, token);
-        keptRecords = WfOutbox.total(pending);
+        keptRecords = (WfOutbox.total(pending) - notKept).clamp(0, WfOutbox.total(pending));
+        lostRecords = WfOutbox.total(pending) - keptRecords;
+      } else {
+        lostRecords = WfOutbox.total(pending);   // nothing can keep them (no token / employee)
       }
 
       // 4. stop tracking and every background job; cancel scheduled notifications (no clock-out is sent)
@@ -195,15 +201,21 @@ class WfWipe {
     }
     WfOutbox.startSender();
     if (message != null) {
-      final more = kept > 0 ? '\n\n$keptRecords record${keptRecords == 1 ? '' : 's'} will be sent automatically when you\'re online.' : '';
+      final more = (kept > 0 && keptRecords > 0
+              ? '\n\n$keptRecords record${keptRecords == 1 ? '' : 's'} will be sent automatically when you\'re online.'
+              : '') +
+          // Phase 0 (audit E2): never silent about records the sign-out could not keep
+          (lostRecords > 0
+              ? '\n\n$lostRecords record${lostRecords == 1 ? '' : 's'} could not be kept on this phone and ${lostRecords == 1 ? 'was' : 'were'} deleted.'
+              : '');
       Future.delayed(const Duration(milliseconds: 400), () {
-        Get.dialog(AppDialog(
+        OwnedDialog.show<void>(null, builder: (ctx) => AppDialog(
           icon: Icons.logout_rounded,
           tone: ChipTone.warning,
           title: 'Signed out on this phone',
           message: '$message$more',
-          actions: [AppButton(label: 'OK', height: 48, onPressed: () => Get.back())],
-        ), barrierDismissible: false);
+          actions: [AppButton(label: 'OK', height: 48, onPressed: () => closeOwnRoute<void>(ctx))],
+        ));
       });
     }
   }
@@ -219,55 +231,83 @@ class WfWipe {
     return v == null || '$v'.isEmpty ? null : '$v';
   }
 
+  // Phase 0 (17 Oct audit, "UI stuck"): the progress popup is closed by its own route. Get.back()
+  // only hid a visible toast (e.g. "signed out" from the drawer), so "Sending your data…" stayed
+  // on screen and could not be dismissed.
+  static OwnedDialog<void>? _progressDialog;
+
   static void _progress(String text) {
-    Get.dialog(
-      PopScope(canPop: false, child: AlertDialog(content: Row(children: [
-        const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
-        const SizedBox(width: 16),
-        Expanded(child: Text(text)),
-      ]))),
-      barrierDismissible: false,
-    );
+    _closeProgress();
+    _progressDialog = OwnedDialog.show<void>(null,
+        builder: (_) => PopScope(canPop: false, child: AlertDialog(content: Row(children: [
+              const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
+              const SizedBox(width: 16),
+              Expanded(child: Text(text)),
+            ]))));
   }
 
   static void _closeProgress() {
-    if (Get.isDialogOpen == true) Get.back();
+    _progressDialog?.close();
+    _progressDialog = null;
   }
 
   /// 'retry' | 'anyway' | null (closed: stay signed in).
-  static Future<String?> _askUnsent(int n) => Get.dialog<String>(Dialog(
-        backgroundColor: AppColors.cardBg,
-        surfaceTintColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 22),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
-          side: BorderSide(color: AppColors.divider),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            IconTile(icon: Icons.cloud_off_rounded, color: AppColors.warning, background: AppColors.warningBg, size: 56),
-            const SizedBox(height: 12),
-            Text('Not everything is sent',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: AppColors.textPrimary)),
-            const SizedBox(height: 8),
-            Text('$n record${n == 1 ? ' is' : 's are'} not sent yet. Connect to the internet to send them before signing out.\n\n'
-                'If you sign out anyway, they stay on this phone (encrypted) and are sent automatically when it is online.',
-                style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary)),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: AppButton(label: 'Try again', height: 48, onPressed: () => Get.back(result: 'retry')),
-            ),
-            const SizedBox(height: 10),
-            Row(children: [
-              Expanded(child: AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 48, onPressed: () => Get.back(result: null))),
-              const SizedBox(width: 10),
-              Expanded(child: AppButton(label: 'Sign out anyway', kind: AppButtonKind.danger, height: 48, onPressed: () => Get.back(result: 'anyway'))),
+  ///
+  /// Phase 0 (17 Oct audit E1/E2): honest about what a sign-out can keep. [notKept] of the [n]
+  /// records (visit results, vehicle forms …) can be sent only while signed in — the sign-out
+  /// deletes them, so the employee is told before choosing. The buttons close this dialog by its
+  /// own route (Get.back() only hid a visible toast, so a tap was lost).
+  static Future<String?> _askUnsent(int n, [int notKept = 0]) async {
+    final d = OwnedDialog.show<String>(null, builder: (ctx) => Dialog(
+          backgroundColor: AppColors.cardBg,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 22),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+            side: BorderSide(color: AppColors.divider),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              IconTile(icon: Icons.cloud_off_rounded, color: AppColors.warning, background: AppColors.warningBg, size: 56),
+              const SizedBox(height: 12),
+              Text('Not everything is sent',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: AppColors.textPrimary)),
+              const SizedBox(height: 8),
+              Text(unsentText(n, notKept), style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary)),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: AppButton(label: 'Try again', height: 48, onPressed: () => closeOwnRoute<String>(ctx, 'retry')),
+              ),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 48, onPressed: () => closeOwnRoute<String>(ctx))),
+                const SizedBox(width: 10),
+                Expanded(child: AppButton(label: 'Sign out anyway', kind: AppButtonKind.danger, height: 48, onPressed: () => closeOwnRoute<String>(ctx, 'anyway'))),
+              ]),
             ]),
-          ]),
-        ),
-      ), barrierDismissible: false);
+          ),
+        ));
+    return d == null ? null : await d.result;
+  }
+
+  /// Pure (Phase 0, audit E2): what the unsent-records question says. [notKept] of [n] cannot be
+  /// kept by a sign-out (their routes are not send-only) and are deleted with the phone's data.
+  static String unsentText(int n, int notKept) {
+    final k = notKept.clamp(0, n);
+    String recs(int x) => '$x record${x == 1 ? '' : 's'}';
+    final head = '${recs(n)} ${n == 1 ? 'is' : 'are'} not sent yet. Connect to the internet to send '
+        '${n == 1 ? 'it' : 'them'} before signing out.\n\n';
+    if (k == 0) {
+      return '${head}If you sign out anyway, ${n == 1 ? 'it stays' : 'they stay'} on this phone (encrypted) and '
+          '${n == 1 ? 'is' : 'are'} sent automatically when it is online.';
+    }
+    final kept = n - k;
+    return '$head${kept > 0 ? 'If you sign out anyway, ${recs(kept)} stay on this phone (encrypted) and are sent automatically when it is online. ' : ''}'
+        '${recs(k)} (visit results or vehicle forms) can be sent only while you are signed in: '
+        '${k == 1 ? 'it is' : 'they are'} deleted if you sign out now.';
+  }
 
   static Future<void> _emptyDir(Directory d) async {
     if (!await d.exists()) return;

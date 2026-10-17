@@ -10,15 +10,20 @@
 import 'package:flutter/material.dart';
 
 import '../../AppColors.dart';
+import '../../ui/owned_dialog.dart';
 
 enum ClockOutStep { stopTracking, save, send, confirm, finalCheck }
 
 enum _StepState { waiting, running, done, skipped, failed }
 
 class ClockOutProgress {
-  ClockOutProgress._(this._ctx);
+  ClockOutProgress._();
 
-  BuildContext? _ctx;
+  /// Phase 0 (17 Oct audit, "UI stuck"): held from the moment it is shown and closed by its own
+  /// route. Before, close() popped the TOP route of the dialog's context (the refusal dialog
+  /// opened on top of it), and a close() before the first frame did nothing — either way
+  /// "Clocking out" stayed on screen and could not be dismissed.
+  OwnedDialog<void>? _dialog;
   final ValueNotifier<Map<ClockOutStep, _StepState>> _states = ValueNotifier({
     for (final s in ClockOutStep.values) s: _StepState.waiting,
   });
@@ -35,15 +40,9 @@ class ClockOutProgress {
 
   /// Opens the dialog; the returned controller drives it.
   static ClockOutProgress show(BuildContext context) {
-    final p = ClockOutProgress._(null);
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) {
-        p._ctx = ctx;
-        return PopScope(canPop: false, child: _ClockOutProgressDialog(p));
-      },
-    );
+    final p = ClockOutProgress._();
+    p._dialog = OwnedDialog.show<void>(context,
+        builder: (_) => PopScope(canPop: false, child: _ClockOutProgressDialog(p)));
     return p;
   }
 
@@ -62,9 +61,8 @@ class ClockOutProgress {
   }
 
   void close() {
-    final c = _ctx;
-    _ctx = null;
-    if (c != null && c.mounted) Navigator.of(c).pop();
+    _dialog?.close();
+    _dialog = null;
   }
 }
 

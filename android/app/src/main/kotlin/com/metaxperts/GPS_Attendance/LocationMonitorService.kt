@@ -102,7 +102,6 @@ class LocationMonitorService : Service() {
     private val DEFAULT_BULK_CAPTURE_MS = 60_000L
     private val MIN_BULK_CAPTURE_MS     = 5_000L  // matches server CHK_GPS_CFG_INTERVAL (>=5s)
     private val PREF_GPS_INTERVAL_SECONDS_KEY = "gps_post_interval_seconds"
-    private val BULK_POST_MS    = 30_000L
 
     // ✅ FIX #3: Accuracy filter — skip poor GPS readings
     private val MIN_ACCURACY_METERS  = 50f    // skip if GPS accuracy worse than 50m
@@ -110,8 +109,9 @@ class LocationMonitorService : Service() {
     // Flutter side pe bhi yeh fix apply hai. 0f = har point record hoga
     private val MIN_DISTANCE_METERS  = 0f
 
-    // ✅ FIX #5: Offline persistence file name
-    private val OFFLINE_BUFFER_FILE = "bulk_location_offline.json"
+    // Phase 0 (audit C1, 17 Oct): an old build's bulk_location_offline.json is no longer read
+    // here (it was deleted first and then written into the encrypted DB with plain SQLite, which
+    // made Android delete the database). Dart imports it: DBHelper.importLegacyNativePoints.
 
     // v10.3 (D-101): the old native MQTT client (Paho, tcp://…:1883) is removed. The live feed is
     // Dart's WfLive (HTTPS or our own broker, chosen by the server in /config.network).
@@ -135,7 +135,6 @@ class LocationMonitorService : Service() {
     private var checkRunnable: Runnable     = Runnable {}
     private var watchdogRunnable: Runnable? = null
     private var heartbeatRunnable: Runnable? = null
-    private var bulkPostRunnable: Runnable? = null
     private var isDestroyed = false
 
     // ✅ FIX: Class-level reference so onDestroy() can unregisterReceiver()
@@ -306,36 +305,6 @@ class LocationMonitorService : Service() {
         }
     }
 
-    // ══════════════════════════════════════════════════════════════════════════
-    // ✅ FIX #4: OFFLINE BUFFER PERSISTENCE
-    // Saves in-memory buffer to disk so it survives service kill
-    // ══════════════════════════════════════════════════════════════════════════
-
-
-    /**
-     * Loads previously-saved offline records from disk and DELETES the file.
-     * Called at the start of every postBulkLocationToApi() so stale records
-     * are included in the next successful API call.
-     */
-    private fun loadAndClearOfflineBuffer(): List<JSONObject> {
-        val result = mutableListOf<JSONObject>()
-        try {
-            val file = File(filesDir, OFFLINE_BUFFER_FILE)
-            if (!file.exists()) return result
-            val content = file.readText().trim()
-            if (content.isEmpty()) { file.delete(); return result }
-            val array = JSONArray(content)
-            for (i in 0 until array.length()) {
-                result.add(array.getJSONObject(i))
-            }
-            file.delete()   // Clear file after loading — prevents re-posting
-            android.util.Log.d("LocationMonitor",
-                "📂 [BULK OFFLINE] Loaded ${result.size} saved records from disk")
-        } catch (e: Exception) {
-            android.util.Log.e("LocationMonitor", "❌ [BULK OFFLINE] loadOfflineBuffer error: ${e.message}")
-        }
-        return result
-    }
 
     // ══════════════════════════════════════════════════════════════════════════
     // HELPERS
@@ -460,7 +429,7 @@ class LocationMonitorService : Service() {
         android.util.Log.d("LocationMonitor",
             "identity → deviceId=$deviceId  company=$companyCode  emp=$empName")
         android.util.Log.d("LocationMonitor",
-            "⚙️ [CONFIG] BULK_CAPTURE=${getDynamicCaptureIntervalMs()}ms(dynamic)  BULK_POST=${BULK_POST_MS}ms  " +
+            "⚙️ [CONFIG] BULK_CAPTURE=${getDynamicCaptureIntervalMs()}ms(dynamic)  " +
                     "MIN_ACCURACY=${MIN_ACCURACY_METERS}m  DISTANCE_FILTER=DISABLED(stationary safe)")
 
         val isShiftEndTrigger = intent?.getBooleanExtra(EXTRA_SHIFT_END_TRIGGER, false) ?: false
@@ -569,52 +538,8 @@ class LocationMonitorService : Service() {
             }
         }
         handler.post(checkRunnable)
-
-        // Every 30 s: location records saved by an older version move into the app's SQLite queue.
-        bulkPostRunnable?.let { handler.removeCallbacks(it) }
-        bulkPostRunnable = object : Runnable {
-            override fun run() {
-                if (isDestroyed) return
-                val p = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                val clocked = p.getBoolean(KEY_IS_CLOCKED_IN, false)
-                if (clocked) moveLegacyLocationRecords()
-                if (!isDestroyed) handler.postDelayed(this, BULK_POST_MS)
-            }
-        }
-        handler.postDelayed(bulkPostRunnable!!, BULK_POST_MS)
-
     }
 
-    // ══════════════════════════════════════════════════════════════════════════
-    // ✅ FIX #12: Flutter foreground check — duplicate data prevention
-    // Flutter app open ho to Kotlin ka bulk capture skip karo.
-    // Flutter SQLite-first architecture use karta hai — dono chalenge to
-    // same user ke duplicate records server pe jayenge.
-    // ══════════════════════════════════════════════════════════════════════════
-    @Suppress("DEPRECATION")
-
-    // ══════════════════════════════════════════════════════════════════════════
-    // ✅ BULK CAPTURE — FIXED VERSION
-    //    Fix #2:  Accuracy filter (skip if GPS > 50m accuracy)
-    //    Fix #11: Distance filter REMOVED — stationary users bhi capture hon
-    //    Fix #12: Flutter foreground check — no duplicate records
-    //    Fix: Comprehensive debug logs for every decision
-    // ══════════════════════════════════════════════════════════════════════════
-    // ══════════════════════════════════════════════════════════════════════════
-    // ✅ BULK POST — FIXED VERSION
-    //    Fix #4: Load offline saved records from disk and merge before posting
-    //    Fix: Save to file on failure so no data is lost
-    //    Fix: Comprehensive request/response logging
-    // ══════════════════════════════════════════════════════════════════════════
-    private fun moveLegacyLocationRecords() {
-        // Records saved on disk by an older version of this service move into the SQLite queue once.
-        try {
-            val leftover = loadAndClearOfflineBuffer()
-            if (leftover.isNotEmpty()) WfNative.insertLegacyRecords(applicationContext, leftover)
-        } catch (e: Exception) {
-            android.util.Log.e("LocationMonitor", "❌ [BULK] move to SQLite failed: ${e.message}")
-        }
-    }
 
     // ══════════════════════════════════════════════════════════════════════════
     // ✅ NEW: NATIVE DRAIN OF THE FLUTTER SQLite BULK QUEUE
@@ -935,7 +860,6 @@ class LocationMonitorService : Service() {
         handler.removeCallbacks(checkRunnable)
         watchdogRunnable?.let { handler.removeCallbacks(it) }
         heartbeatRunnable?.let { handler.removeCallbacks(it) }
-        bulkPostRunnable?.let { handler.removeCallbacks(it) }
 
         // v10.10: send it now (headless Flutter if nothing else runs); the service stays in the
         // foreground 30 s more so Android keeps the process alive while it is sent
@@ -1296,7 +1220,6 @@ class LocationMonitorService : Service() {
                     handler.post {
                         // ✅ FIX: Trigger bulk post when internet comes back
                         if (!isDestroyed) {
-                            moveLegacyLocationRecords()
                             flushDeadZoneOffline()
                         }
                     }
@@ -1762,7 +1685,6 @@ class LocationMonitorService : Service() {
         handler.removeCallbacks(checkRunnable)
         watchdogRunnable?.let { handler.removeCallbacks(it) }
         heartbeatRunnable?.let { handler.removeCallbacks(it) }
-        bulkPostRunnable?.let { handler.removeCallbacks(it) }
 
         // Permission-revoked auto clockout check
         try {

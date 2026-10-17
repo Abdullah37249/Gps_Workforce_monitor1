@@ -17,7 +17,9 @@ import 'wf_outbox.dart';
 /// Sync state of one half (IN or OUT) of a session.
 /// Mirrors the SQLite `posted` column: 0 pending, 1 synced, 2 failed.
 /// `verified` = posted=1 AND the server confirmed it holds the row.
-enum RecordSync { pending, synced, verified, failed, missing }
+/// Phase 0 (17 Oct audit A5): [refused] = refused by the server for good (posted = 3). It showed as
+/// "Pending" ("will be sent automatically"), which it never is.
+enum RecordSync { pending, synced, verified, failed, missing, refused }
 
 /// One complete Clock-in → Clock-out session, paired by attendance id
 /// (attendance_out_id == attendance_in_id).
@@ -54,6 +56,7 @@ class AttendanceSession {
   RecordSync get status {
     final parts = [if (hasIn) inStatus, if (hasOut) outStatus];
     if (parts.isEmpty) return RecordSync.missing;
+    if (parts.any((p) => p == RecordSync.refused)) return RecordSync.refused;
     if (parts.any((p) => p == RecordSync.failed)) return RecordSync.failed;
     if (parts.any((p) => p == RecordSync.pending)) return RecordSync.pending;
     if (parts.every((p) => p == RecordSync.verified)) return RecordSync.verified;
@@ -105,6 +108,7 @@ class AttendanceSyncService {
             ? RecordSync.verified
             : RecordSync.synced;
       case 2:  return RecordSync.failed;
+      case 3:  return RecordSync.refused;   // Phase 0 (audit A5): final — never "Pending"
       default: return RecordSync.pending;
     }
   }

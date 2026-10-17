@@ -137,12 +137,21 @@ class WfOvertimeRules {
   }
 
   /// Pure: the refusal in a 200 reply to a clock-in sent later (null = accepted).
+  /// Phase 0 (17 Oct audit): with no message the reason comes from the code — it said "overtime is
+  /// not allowed" for every refusal (§30.9: also time zone, selfie, place, geofence).
   static String? refusedMessage(String body) {
     try {
       final j = jsonDecode(body);
       if (j is Map && j['refused'] == true) {
         final m = '${j['message'] ?? ''}'.trim();
-        return m.isEmpty ? 'The server did not accept this clock-in: overtime is not allowed.' : m;
+        if (m.isNotEmpty) return m;
+        final code = '${j['code'] ?? ''}'.trim();
+        return switch (code) {
+          'OVERTIME_NOT_ALLOWED' => 'The server did not accept this clock-in: overtime is not allowed.',
+          'NO_SHIFT' => noShiftText,
+          '' => 'The server did not accept this clock-in.',
+          _ => 'The server did not accept this clock-in ($code).',
+        };
       }
     } catch (_) {}
     return null;

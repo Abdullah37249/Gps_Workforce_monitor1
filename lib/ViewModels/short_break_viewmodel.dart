@@ -460,6 +460,11 @@ class ShortBreakViewModel extends GetxController {
     _geofenceTimer?.cancel();
     isEndingBreak.value = true;
     statusMessage.value = 'Ending break…';
+    // Phase 0 (17 Oct audit, "UI stuck"): any error below used to leave "Ending break…" up and
+    // every break card disabled until the app restarted. The flag is now always cleared; once
+    // the end is queued the break is over on this phone, otherwise the employee can try again.
+    var endQueued = false;
+    try {
 
     // ── Capture selfie ─────────────────────────────────────────────────────
     String selfieBase64 = '';
@@ -523,9 +528,11 @@ class ShortBreakViewModel extends GetxController {
 
     // v10.5 (audit 13): BREAK_END (+ the JPEG selfie) through the break queue
     await WfBreaks.end(selfie: selfieBase64.isEmpty ? null : base64Decode(selfieBase64), at: endPos);
+    endQueued = true;
 
     // ── Update used count & persist ────────────────────────────────────────
-    _activeBreak!.usedCount++;
+    final ab = _activeBreak;   // null when the break expired meanwhile
+    if (ab != null) ab.usedCount++;
     await _persistUsedCounts();
     await _noteTodayBreak(_breakStartTime == null ? _elapsedSeconds : DateTime.now().difference(_breakStartTime!).inSeconds);   // run 2 (F26): overrun included
     breakPolicies.refresh();
@@ -548,6 +555,31 @@ class ShortBreakViewModel extends GetxController {
 
     Future.delayed(const Duration(seconds: 3),
             () => statusMessage.value = '');
+    } catch (e) {
+      debugPrint('❌ [SB-VM] endBreak failed: $e');
+      if (endQueued) {
+        // the end is queued (the break queue sends it): the break is over on this phone
+        isOnShortBreak.value  = false;
+        activeBreakType.value = '';
+        timerDisplay.value    = '';
+        elapsedDisplay.value  = '';
+        _activeBreak          = null;
+        _breakStartTime       = null;
+        _startTimestamp       = null;
+        _startLat             = null;
+        _startLng             = null;
+        try { await _clearActiveSession(); } catch (_) {}
+        statusMessage.value = 'Break ended ✓';
+        Future.delayed(const Duration(seconds: 3), () => statusMessage.value = '');
+      } else {
+        statusMessage.value = '';
+        _resumeTimers();
+        AppToast.getSnackbar('Break not ended', 'Something went wrong. Please try again.',
+            snackPosition: SnackPosition.BOTTOM, duration: const Duration(seconds: 4));
+      }
+    } finally {
+      isEndingBreak.value = false;
+    }
   }
 
   /// v10.10 (audit P4): the countdown reached 0. The break ends at its planned end with no selfie

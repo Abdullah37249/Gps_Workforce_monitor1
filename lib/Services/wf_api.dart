@@ -1480,7 +1480,10 @@ class WfApi {
     final prefs = await SharedPreferences.getInstance();
     final sessionId = prefs.getString('wf_session_in_$id') ?? prefs.getString(kSessionId);
     final loc = await WfConfig.locationByName((p['location_name'] ?? '').toString());
-    final offline = (p['attendance_mode'] ?? 'online').toString() == 'offline';
+    // Phase 0 (17 Oct audit C2): like the clock-in, a clock-out sent more than 2 min after it was
+    // made is offline (the server decides from this flag only). A queued one went out as online.
+    final offline = (p['attendance_mode'] ?? 'online').toString() == 'offline' ||
+        DateTime.now().difference(when).inMinutes.abs() > 2;
     // v10.5: a fresh fix only for a clock-out made just now, never for an old queued one
     final fix = await _withKeptFix(
         await _fixFor(lat, lng, when, lookUp: !offline && DateTime.now().difference(when).inMinutes.abs() <= 2), 'out|$id');   // WF #6

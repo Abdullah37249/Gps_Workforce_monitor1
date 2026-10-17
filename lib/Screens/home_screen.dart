@@ -55,6 +55,7 @@ import '../Services/background_location_permission.dart';
 
 
 import '../ui/app_toast.dart';
+import '../ui/owned_dialog.dart';
 import '../ui/app_date_fmt.dart';
 import 'HomeScreenComponents/app_usage_card.dart';
 // ── Responsive helper ────────────────────────────────────────────────────────
@@ -82,9 +83,8 @@ class AppSetupDialog extends StatelessWidget {
   static Future<void> _dismissPermanently(BuildContext context) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(prefSetupDialogAcknowledged, true);
-    if (context.mounted) {
-      Navigator.of(context).pop();
-    }
+    // Phase 0 (17 Oct audit): close THIS dialog (after the await another one can be on top)
+    if (context.mounted) closeOwnRoute<void>(context);
   }
 
   @override
@@ -388,13 +388,13 @@ class _HomeScreenState extends State<HomeScreen>
       try {
         final prev = jsonDecode(raw) as Map;
         final model = '${prev['model'] ?? 'unknown model'}';
-        Get.dialog(AppDialog(
+        OwnedDialog.show<void>(context, builder: (ctx) => AppDialog(
           icon: Icons.phonelink_erase_rounded,
           tone: ChipTone.warning,
           title: 'Your old phone has unsent records',
           message: 'Your old phone ($model) still has ${prev['pending']} records not sent. '
               'Open the app on it with internet once to send them.',
-          actions: [AppButton(label: 'OK', height: 48, onPressed: () => Get.back())],
+          actions: [AppButton(label: 'OK', height: 48, onPressed: () => closeOwnRoute<void>(ctx))],
         ));
       } catch (_) {}
     });
@@ -623,16 +623,25 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  /// Phase 0 (17 Oct audit, "UI stuck"): one developer-options dialog at a time. The check runs
+  /// on every resume and stacked a new undismissable dialog each time.
+  OwnedDialog<void>? _devDialog;
+
   Future<void> _checkDeveloperOptions() async {
     final result = await DeveloperOptionsCheckService.checkAndPost();
     if (DeveloperOptionsCheckService.bypassForTesting) return; // TEMP: testing only (debug builds)
-    if (result.isDeveloperOptionsEnabled && mounted) _showDeveloperOptionsDialog();
+    if (!mounted) return;
+    if (result.isDeveloperOptionsEnabled) {
+      _showDeveloperOptionsDialog();
+    } else {
+      _devDialog?.close();   // turned off meanwhile
+      _devDialog = null;
+    }
   }
 
   void _showDeveloperOptionsDialog() {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
+    if (_devDialog?.isOpen == true) return;
+    _devDialog = OwnedDialog.show<void>(context,
       builder: (ctx) => PopScope(
         canPop: false,
         child: AppDialog(
@@ -646,7 +655,7 @@ class _HomeScreenState extends State<HomeScreen>
               icon: Icons.settings_rounded,
               height: 48,
               onPressed: () {
-                        Navigator.of(ctx).pop();
+                        closeOwnRoute<void>(ctx);
                         const MethodChannel('com.metaxperts.GPS_Workforce_Monitor/location_monitor')
                             .invokeMethod('openDeveloperSettings').catchError((_) {});
                       },
@@ -873,7 +882,7 @@ class _HomeScreenState extends State<HomeScreen>
                       });
                       // Pop back to home screen if needed
                       if (Get.isDialogOpen != true) {
-                        Get.back();
+                        popTop();   // Phase 0: Get.back() only hid a visible toast
                       }
                     },
                   ),
@@ -895,7 +904,7 @@ class _HomeScreenState extends State<HomeScreen>
                         _navIndex = index;
                       });
                       if (Get.isDialogOpen != true) {
-                        Get.back();
+                        popTop();   // Phase 0: Get.back() only hid a visible toast
                       }
                     },
                   ),
@@ -918,7 +927,7 @@ class _HomeScreenState extends State<HomeScreen>
                           _navIndex = index;
                         });
                         if (Get.isDialogOpen != true) {
-                          Get.back();
+                          popTop();   // Phase 0: Get.back() only hid a visible toast
                         }
                       },
                     ),

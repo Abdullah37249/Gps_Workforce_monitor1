@@ -61,6 +61,8 @@ import '../../Services/wf_time_check.dart';  // ✅ Server Time Sync
 import '../../Services/gps_fraud_detection_service.dart';
 import '../../ui/app_toast.dart';
 import '../../ui/app_feedback.dart';
+import '../../ui/owned_dialog.dart';
+import '../../Services/session_recovery_dialog.dart';
 import '../../ui/app_strings.dart';
 import '../../Services/wf_fresh_fix.dart';
 import '../../Services/live_distance.dart' show distanceReliabilityLine;   // v10.12 (P2 distance)
@@ -280,6 +282,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _clockBusy.dispose();
     WfOvertimeRules.refused.removeListener(_onClockInRefused);
     WfOvertimeRules.serverClosed.removeListener(_onServerClosed);
     _wallClockTimer?.cancel();
@@ -2655,30 +2658,26 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       openSettingsAndWaitForReturn(() async { await Geolocator.openLocationSettings(); });
 
   // ── v10.6 (audit 4): ONE owner of the clock-in / clock-out loading dialog ──────────────────
-  BuildContext? _loadingCtx;
+  // Phase 0 (17 Oct audit, "UI stuck"): held from the moment it is shown and closed by its own
+  // route. Before, close popped the TOP route of the dialog's context (a dialog opened on top of
+  // the spinner), and a close before the first frame did nothing, so the spinner stayed.
+  OwnedDialog<void>? _loading;
   void _showLoading(Color color) {
     _closeLoading();
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) {
-        _loadingCtx = ctx;
-        return Center(
-          child: SizedBox(
-            width: 80,
-            height: 80,
-            child: CircularProgressIndicator(strokeWidth: 3, valueColor: AlwaysStoppedAnimation<Color>(color)),
-          ),
-        );
-      },
-    );
+    _loading = OwnedDialog.show<void>(context,
+        builder: (_) => Center(
+              child: SizedBox(
+                width: 80,
+                height: 80,
+                child: CircularProgressIndicator(strokeWidth: 3, valueColor: AlwaysStoppedAnimation<Color>(color)),
+              ),
+            ));
   }
 
   /// Closes the loading dialog if it is open — never another route.
   void _closeLoading() {
-    final c = _loadingCtx;
-    _loadingCtx = null;
-    if (c != null && c.mounted) Navigator.of(c).pop();
+    _loading?.close();
+    _loading = null;
   }
 
   Future<void> _handleClockIn(BuildContext context) async {
@@ -3058,6 +3057,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             ),
           );
         }
+        // Phase 0 (17 Oct audit A1): the server has another open session — offer it (continue on
+        // this phone, or close it), as after a reinstall, instead of pretending this one counted
+        if (attendanceViewModel.lastClockInRefusalCode == 'ALREADY_CLOCKED_IN' && context.mounted) {
+          unawaited(SessionRecoveryDialog.checkAndShow(context, force: true));
+        }
         return;
       }
 
@@ -3305,14 +3309,17 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
   /// v10.5 (audit 11): one clock action at a time — a double tap made two clock-ins / clock-outs
   /// with different client refs (offline both were kept).
-  bool _clockActionBusy = false;
+  /// Phase 0 (17 Oct audit, "UI stuck"): the button shows it is working from the first tap. The
+  /// time check alone can take 12–27 s before any dialog appears; with no sign of life people
+  /// tapped again and again and reported the app as frozen.
+  final ValueNotifier<bool> _clockBusy = ValueNotifier(false);
   Future<void> _guardClockAction(Future<void> Function() action) async {
-    if (_clockActionBusy) return;
-    _clockActionBusy = true;
+    if (_clockBusy.value) return;
+    _clockBusy.value = true;
     try {
       await action();
     } finally {
-      _clockActionBusy = false;
+      _clockBusy.value = false;
     }
   }
 
@@ -3405,7 +3412,14 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
     // ✅ Stop bulk GPS tracker and flush remaining buffered records
     // ✅ FIX: await kiya — pehle sab SQLite records server ko sync hon, phir aage
-    await LocationBulkTracker.instance.stopAndFlush();
+    // Phase 0 (17 Oct audit, "UI stuck"): at most 25 s here. Every point is already saved on the
+    // phone (posted = 0); a slow upload (up to 45 s per batch) goes on in the background and the
+    // next sync sends the rest. An error here used to leave "Clocking out" on screen for ever.
+    try {
+      await LocationBulkTracker.instance.stopAndFlush().timeout(const Duration(seconds: 25));
+    } catch (e) {
+      debugPrint('⚠️ [CLOCK-OUT] point upload not finished ($e) — the points stay on the phone and are sent later');
+    }
     progress.done(ClockOutStep.stopTracking);
     progress.start(ClockOutStep.save);
 
@@ -3464,13 +3478,25 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       return;
     }
     progress.done(ClockOutStep.save);
-    await _rememberTodaySession(prefs, DateTime.tryParse(clockInTimeStr ?? '') ?? _localClockInTime, clockOutTime);   // Run 1 (A10)
+    try {
+      await _rememberTodaySession(prefs, DateTime.tryParse(clockInTimeStr ?? '') ?? _localClockInTime, clockOutTime);   // Run 1 (A10)
+    } catch (e) {
+      debugPrint('⚠️ [CLOCK-OUT] today\'s session not remembered: $e');
+    }
 
-    setState(() {
+    // Phase 0: the card can be gone by now (the employee left Home) — setState would throw and
+    // the progress dialog was never closed
+    if (mounted) {
+      setState(() {
+        _localElapsedTime = '00:00:00';
+        _elapsedRx.value = '00:00:00';
+        _currentDistance = 0.0;
+      });
+    } else {
       _localElapsedTime = '00:00:00';
       _elapsedRx.value = '00:00:00';
       _currentDistance = 0.0;
-    });
+    }
 
     // ✅ Stop battery monitoring on clock-out
     _batteryTimer?.cancel();
@@ -4205,37 +4231,48 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                           : () => _guardClockAction(() => _handleClockIn(context)),
                       // Button in the bottom-navbar style: the selected-tab pill
                       // (mint) with dark-teal icon and label.
-                      child: Container(
-                        height: 56,
-                        decoration: BoxDecoration(
-                          color: isClockedIn ? const Color(0xFFFDECEA) : const Color(0xFFDDF0E9),
-                          borderRadius: BorderRadius.circular(28),
-                          border: Border.all(
-                            color: isClockedIn
-                                ? const Color(0xFFB42318).withOpacity(0.18)
-                                : const Color(0xFF0B4F42).withOpacity(0.12),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              isClockedIn ? Icons.logout_rounded : Icons.login_rounded,
-                              size: 20,
-                              color: isClockedIn ? const Color(0xFFB42318) : const Color(0xFF0B4F42),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              isClockedIn ? 'Clock out' : 'Clock in',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: isClockedIn ? const Color(0xFFB42318) : const Color(0xFF0B4F42),
-                                letterSpacing: 0.2,
+                      // Phase 0: while a clock action runs it shows a spinner and "Please wait…"
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: _clockBusy,
+                        builder: (_, busy, __) {
+                          final fg = isClockedIn ? const Color(0xFFB42318) : const Color(0xFF0B4F42);
+                          return Semantics(
+                            button: true,
+                            enabled: !busy,
+                            label: busy ? 'Please wait' : (isClockedIn ? 'Clock out' : 'Clock in'),
+                            child: AnimatedOpacity(
+                              duration: const Duration(milliseconds: 150),
+                              opacity: busy ? 0.75 : 1,
+                              child: Container(
+                                height: 56,
+                                decoration: BoxDecoration(
+                                  color: isClockedIn ? const Color(0xFFFDECEA) : const Color(0xFFDDF0E9),
+                                  borderRadius: BorderRadius.circular(28),
+                                  border: Border.all(
+                                    color: isClockedIn
+                                        ? const Color(0xFFB42318).withOpacity(0.18)
+                                        : const Color(0xFF0B4F42).withOpacity(0.12),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    if (busy)
+                                      SizedBox(width: 20, height: 20,
+                                          child: CircularProgressIndicator(strokeWidth: 2.4, color: fg))
+                                    else
+                                      Icon(isClockedIn ? Icons.logout_rounded : Icons.login_rounded, size: 20, color: fg),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      busy ? 'Please wait…' : (isClockedIn ? 'Clock out' : 'Clock in'),
+                                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: fg, letterSpacing: 0.2),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ],
-                        ),
+                          );
+                        },
                       ),
                     ),
                   ),

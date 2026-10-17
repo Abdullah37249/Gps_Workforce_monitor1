@@ -405,8 +405,27 @@ class AttendanceRepository {
   // POST – Single JSON method
   // ✅ UPDATED: Using Remote Config for API URL
   // ─────────────────────────────────────────────────────────────────────────
+  /// Phase 0 (17 Oct audit A1/A2): the outcome name for [code] / [body] (tests).
+  @visibleForTesting
+  static String classifyForTest(int code, String body) => _classify(code, body).name;
+
+  /// Pure (Phase 0, audit A2): a 200 that STORED the record but refused it — §30.1 receipt
+  /// status 'refused' or {refused:true} (e.g. an offline clock-in after the shift, outside the
+  /// fence, without the required selfie). It is final and never counted: not a success.
+  static bool storedButRefused(String body) {
+    try {
+      final j = jsonDecode(body);
+      if (j is! Map) return false;
+      if (j['refused'] == true) return true;
+      final r = j['receipt'];
+      return r is Map && '${r['status'] ?? ''}' == 'refused';
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Interprets the server reply (handler now returns status/error/status_code).
-  _InPostOutcome _classify(int code, String body) {
+  static _InPostOutcome _classify(int code, String body) {
     String status = '';
     String error  = '';
     try {
@@ -425,7 +444,10 @@ class AttendanceRepository {
     if (code == 409) {
       String c = '';
       try { final j = jsonDecode(body); if (j is Map) c = (j['code'] ?? '').toString(); } catch (_) {}
-      if (c == 'ALREADY_CLOCKED_IN') return _InPostOutcome.success;
+      // Phase 0 (17 Oct audit A1): NOT a success. The server already has a DIFFERENT open session;
+      // this record was not stored. Before, the phone said "clocked in", marked it verified /
+      // "Synced" and deleted its selfie. Final (posted = 3), listed as not accepted.
+      if (c == 'ALREADY_CLOCKED_IN') return _InPostOutcome.rejected;
       if (c == 'CONSENT_REQUIRED') {
         // No accepted consent on the server (D-86): keep the clock-in queued; it is
         // sent after the employee accepts the notice at the next sign-in.
@@ -438,6 +460,8 @@ class AttendanceRepository {
     if (up.contains('ID_COLLISION')) return _InPostOutcome.collision;
     if (up.contains('DUPLICATE')) return _InPostOutcome.success;
 
+    // Phase 0 (audit A2): stored but refused (offline rules, §30.9) — final, never "Synced"
+    if ((code == 200 || code == 201) && storedButRefused(body)) return _InPostOutcome.rejected;
     if (code == 200 || code == 201) {
       if (up.contains('SUCCESS')) return _InPostOutcome.success;
       if (up.contains('ORA-') || error.isNotEmpty) return _InPostOutcome.permanent;

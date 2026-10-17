@@ -6,17 +6,16 @@ package com.metaxperts.GPS_Workforce_Monitor
 //
 // Native code never calls the server itself and never holds the sign-in
 // token (it stays in flutter_secure_storage, Mobile API §4.2 / §14):
-//   • location points  → the Flutter SQLite queue `location_tracking` (posted = 0);
-//                        LocationBulkTracker uploads them with POST /locations.
+//   • location points  → recorded only by the Dart tracker (LocationBulkTracker), which
+//                        uploads them with POST /locations. Native code never opens the
+//                        app database (it is SQLCipher-encrypted).
 //   • device events    → the outbox `flutter.wf_native_outbox` (JSON array in
 //                        FlutterSharedPreferences); WfApi.drainNativeOutbox()
 //                        sends them with POST /events.
 // Nothing goes to the old servers (oracle.metaxperts.net, 103.120.70.171) any more.
 // ═════════════════════════════════════════════════════════════════════════════
 
-import android.content.ContentValues
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,8 +33,6 @@ object WfNative {
     private const val QUEUE_DIR = "wf_native_outbox"      // v10.6: Kotlin's own event queue (Dart drains it)
     private const val QUEUE_FILE = "pending.jsonl"
     private const val MAX_QUEUE_BYTES = 2_000_000L
-    private const val DB_NAME = "employee_portal.db"
-    private const val TABLE = "location_tracking"
     /** shared_preferences (Android) stores doubles as strings with this prefix. */
     private const val DOUBLE_PREFIX = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu"
     private val lock = Any()
@@ -149,70 +146,12 @@ object WfNative {
         dir.listFiles()?.any { it.isFile && it.length() > 0 && it.name.endsWith(".jsonl") } ?: false
     } catch (_: Exception) { false }
 
-    /**
-     * Writes one location point into the Flutter SQLite queue (posted = 0), with the fix's
-     * quality. The Dart tracker uploads it; the row id is the point's never-resetting seq.
-     */
-    fun insertPoint(
-        ctx: Context, trackingId: String, date: String, time: String, userId: String, bookerName: String, designation: String, companyCode: String,
-        lat: Double, lng: Double, accuracy: Float?, speed: Float? = null, bearing: Float? = null, altitude: Double? = null, mock: Boolean = false, battery: Int? = null,
-        atUtc: String? = null,
-    ): Boolean {
-        val base = ContentValues().apply {
-            put("locationtracking_id", trackingId); put("locationtracking_date", date); put("locationtracking_time", time)
-            put("user_id", userId); put("lat_in", lat); put("lng_in", lng); put("booker_name", bookerName)
-            put("designation", designation); put("company_code", companyCode); put("posted", 0)
-        }
-        val full = ContentValues(base).apply {
-            if (accuracy != null) put("accuracy", accuracy.toDouble())
-            if (speed != null) put("speed", speed.toDouble())
-            if (bearing != null) put("bearing", bearing.toDouble())
-            if (altitude != null) put("altitude", altitude)
-            put("is_mock", if (mock) 1 else 0)
-            if (battery != null) put("battery", battery)
-            // v10.6 (audit 2): the exact instant in UTC ISO when it is known
-            if (atUtc != null) put("at_utc", atUtc)
-        }
-        synchronized(lock) {
-            var db: SQLiteDatabase? = null
-            return try {
-                val file = ctx.getDatabasePath(DB_NAME)
-                if (!file.exists()) { Log.w(TAG, "SQLite not created yet — point skipped"); return false }
-                db = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
-                val id = try {
-                    db.insertWithOnConflict(TABLE, null, full, SQLiteDatabase.CONFLICT_IGNORE)
-                } catch (_: Exception) {
-                    // the app has not opened since the update (no quality columns yet)
-                    db.insertWithOnConflict(TABLE, null, base, SQLiteDatabase.CONFLICT_IGNORE)
-                }
-                id > 0
-            } catch (e: Exception) {
-                Log.e(TAG, "insertPoint failed: ${e.message}")
-                false
-            } finally {
-                try { db?.close() } catch (_: Exception) {}
-            }
-        }
-    }
-
-    /** Old-format records (lat_in / lng_in / locationtracking_*) still on disk → the SQLite queue. */
-    fun insertLegacyRecords(ctx: Context, records: List<JSONObject>): Int {
-        var n = 0
-        for (r in records) {
-            val lat = r.optDouble("lat_in", 0.0)
-            val lng = r.optDouble("lng_in", 0.0)
-            if (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) continue
-            val ok = insertPoint(
-                ctx, r.optString("locationtracking_id", "KT-${System.currentTimeMillis()}-$n"), r.optString("locationtracking_date"),
-                r.optString("locationtracking_time"), r.optString("user_id"), r.optString("booker_name"), r.optString("designation", "GPS"),
-                r.optString("company_code"), lat, lng, if (r.has("accuracy")) r.optDouble("accuracy").toFloat() else null,
-                atUtc = if (r.has("timestamp_ms")) utc(Date(r.optLong("timestamp_ms"))) else r.optString("at_utc").ifEmpty { null },
-            )
-            if (ok) n++
-        }
-        if (n > 0) Log.d(TAG, "moved $n saved record(s) into the SQLite queue")
-        return n
-    }
+    // Phase 0 (audit C1, 17 Oct): insertPoint / insertLegacyRecords are gone. They opened
+    // employee_portal.db with Android's plain SQLite; since 15 Oct that file is SQLCipher-encrypted,
+    // so the open failed as "not a database" and Android's default error handler DELETED the
+    // database (every unsent clock-in/out, point and selfie). Native code never opens the app
+    // database any more: an old build's bulk_location_offline.json is imported by Dart
+    // (DBHelper.importLegacyNativePoints) through the encrypted connection.
 
     /**
      * A phone time / zone change from DateTimeChangeReceiver → TIME_CHANGED (§9.2).

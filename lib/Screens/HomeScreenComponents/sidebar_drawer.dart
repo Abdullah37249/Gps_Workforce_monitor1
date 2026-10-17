@@ -39,6 +39,7 @@ import '../../Services/wf_modules.dart';
 import '../../ui/app_toast.dart';
 import '../settings_screen.dart';
 import '../../ui/nav_guard.dart';
+import '../../ui/owned_dialog.dart';
 class AppDrawer extends StatefulWidget {
   const AppDrawer({super.key});
 
@@ -154,7 +155,7 @@ class _AppDrawerState extends State<AppDrawer>
         label: 'Home',
         // v10.10 (audit L6): return to the existing Home route instead of
         // stacking a fresh HomeScreen (which re-ran its Get.put calls).
-        // The drawer itself is already closed by Get.back() before onTap.
+        // The drawer itself is already closed (_closeDrawer) before onTap.
         onTap: _backToHome,
       ),
       _NavItem(
@@ -371,6 +372,12 @@ class _AppDrawerState extends State<AppDrawer>
   /// Back to the existing Home route (v10.10 audit L6: not a fresh HomeScreen).
   static void _backToHome() => Get.until(isHomeOrFirst);
 
+  /// Phase 0 (17 Oct audit): closes the menu itself. Get.back() only hid a visible toast, so the
+  /// menu stayed open under the screen it opened.
+  void _closeDrawer() {
+    if (mounted) Navigator.of(context).pop();
+  }
+
   /// Pure: the route Home-bound navigation stops at (Home, or the first route when Home is not
   /// in the stack — never further).
   static bool isHomeOrFirst(Route<dynamic> r) => r.isFirst || r.settings.name == routeHome;
@@ -394,7 +401,7 @@ class _AppDrawerState extends State<AppDrawer>
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        Get.back();
+        _closeDrawer();
         _backToHome();   // run 1 (G10)
         NavGuard.to(() => const EmployeeProfileScreen());
       },
@@ -521,7 +528,7 @@ class _AppDrawerState extends State<AppDrawer>
         splashColor:    Colors.white.withOpacity(0.10),
         highlightColor: Colors.white.withOpacity(0.06),
         onTap: () {
-          Get.back();
+          _closeDrawer();
           // Run 1 (G10): a menu screen opens over Home, also when the menu was opened on a tab
           // (Tasks, Breaks, Company …) — Back from it then lands on Home, not on that tab.
           if (item.label != 'Home') _backToHome();
@@ -837,7 +844,7 @@ class _AppDrawerState extends State<AppDrawer>
       radius: 28,
       onConfirm: () {
         confirmed = true;
-        Get.back();
+        popTop();   // Phase 0: Get.back() only hid a visible toast (the dialog stayed)
       },
     );
     return confirmed;

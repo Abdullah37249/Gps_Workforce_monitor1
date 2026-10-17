@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 // Security (15 Oct): SQLCipher build of sqflite — the local DB (locations, attendance, events) is encrypted.
 import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:path/path.dart';
+import 'package:path_provider/path_provider.dart' show getApplicationSupportDirectory;
 
 import '../Services/app_usage_service.dart';
 class DBHelper {
@@ -1122,6 +1123,16 @@ class DBHelper {
     );
   }
 
+  /// Phase 0 (17 Oct audit C2): the `posted` state of the clock-in [attendanceId] (null = no such
+  /// row on this phone). Its clock-out waits while it is unsent (0) or to be retried (2).
+  Future<int?> clockInPosted(String attendanceId) async {
+    final db = await database;
+    final r = await db.query(attendanceTable, columns: ['posted'],
+        where: 'attendance_in_id = ?', whereArgs: [attendanceId], limit: 1);
+    if (r.isEmpty) return null;
+    return (r.first['posted'] as num?)?.toInt() ?? 0;
+  }
+
   Future<int> requeueAttendanceIn(String id) async {
     final db = await database;
     return await db.update(
@@ -1345,6 +1356,119 @@ class DBHelper {
     if (ids.isEmpty) return 0;
     final db = await database;
     return db.rawDelete('DELETE FROM $locationTrackingTable WHERE id IN (${ids.map((_) => '?').join(',')})', ids);
+  }
+
+  // ── Phase 0 (audit C1, 17 Oct): an old build's native location buffer ──────────────────────
+  //
+  // Builds up to 8.6.0+78 let the native service keep location records in
+  // files/bulk_location_offline.json, and the native code later wrote them into this database
+  // with Android's plain SQLite. Since 15 Oct the database is SQLCipher-encrypted: that open
+  // failed as "not a database" and Android's default error handler DELETED the database, with
+  // every unsent clock-in/out, point and selfie. Native code no longer touches the database;
+  // the file is imported here, through the encrypted connection, and deleted only after the
+  // rows are committed. A file that cannot be read is kept aside, never deleted.
+
+  static const String legacyNativePointsFile = 'bulk_location_offline.json';
+
+  /// Pure: the rows to queue from the old native buffer [json] (a JSON array of
+  /// {locationtracking_id, locationtracking_date, locationtracking_time, user_id, booker_name,
+  /// designation, company_code, lat_in, lng_in, accuracy?, timestamp_ms? | at_utc?}).
+  /// A record without a position (0,0 or missing) is skipped, as the native import did. The
+  /// session is unknown (null): such points are never filed under the session open now.
+  /// Throws [FormatException] when [json] is not a JSON array.
+  static List<Map<String, dynamic>> legacyNativePointRows(String json, {String? companyCode, required int nowMs}) {
+    final t = json.trim();
+    if (t.isEmpty) return const [];
+    final decoded = jsonDecode(t);
+    if (decoded is! List) throw const FormatException('not a JSON array');
+    String? str(Object? v) {
+      final s = v?.toString().trim();
+      return (s == null || s.isEmpty || s == 'null') ? null : s;
+    }
+    double? toNum(Object? v) => v is num ? v.toDouble() : double.tryParse('${v ?? ''}');
+    final rows = <Map<String, dynamic>>[];
+    for (var i = 0; i < decoded.length; i++) {
+      final r = decoded[i];
+      if (r is! Map) continue;
+      final lat = toNum(r['lat_in']), lng = toNum(r['lng_in']);
+      if (lat == null || lng == null || (lat.abs() < 0.001 && lng.abs() < 0.001)) continue;
+      final acc = toNum(r['accuracy']);
+      final ms = toNum(r['timestamp_ms']);
+      final atUtc = ms != null && ms > 0
+          ? DateTime.fromMillisecondsSinceEpoch(ms.toInt(), isUtc: true).toIso8601String()
+          : str(r['at_utc']);
+      rows.add({
+        'locationtracking_id': str(r['locationtracking_id']) ?? 'LEGACY-$nowMs-$i',
+        'locationtracking_date': str(r['locationtracking_date']),
+        'locationtracking_time': str(r['locationtracking_time']),
+        'user_id': str(r['user_id']),
+        'lat_in': lat,
+        'lng_in': lng,
+        'booker_name': str(r['booker_name']),
+        'designation': str(r['designation']) ?? 'GPS',
+        'company_code': str(r['company_code']) ?? companyCode,
+        'posted': 0,
+        if (acc != null && acc > 0) 'accuracy': acc,
+        if (atUtc != null) 'at_utc': atUtc,
+        'session_id': null,
+      });
+    }
+    return rows;
+  }
+
+  /// Moves an old build's native location buffer into the encrypted queue (see above). Returns
+  /// how many points were queued. Run from the screen isolate only (main.dart), so the file is
+  /// never imported twice at the same time.
+  Future<int> importLegacyNativePoints() async {
+    File? f;
+    try {
+      f = File(join((await getApplicationSupportDirectory()).path, legacyNativePointsFile));
+      if (!await f.exists()) return 0;
+    } catch (_) {
+      return 0;
+    }
+    List<Map<String, dynamic>> rows;
+    try {
+      rows = legacyNativePointRows(await f.readAsString(),
+          companyCode: _currentCompanyCode, nowMs: DateTime.now().millisecondsSinceEpoch);
+    } catch (e) {
+      // unreadable: kept aside for support, never deleted, never retried every start
+      try {
+        await f.rename('${f.path}.unreadable-${DateTime.now().millisecondsSinceEpoch}');
+      } catch (_) {}
+      debugPrint('⚠️ [DB] old native location buffer unreadable — kept aside: $e');
+      return 0;
+    }
+    var added = 0;
+    if (rows.isNotEmpty) {
+      final db = await database;
+      int lastSeq = 0;
+      await db.transaction((txn) async {
+        final meta = await txn.query('wf_meta', where: 'key = ?', whereArgs: ['point_seq_base']);
+        final base = meta.isEmpty ? 0 : int.tryParse('${meta.first['value']}') ?? 0;
+        for (final row in rows) {
+          final dup = await txn.query(locationTrackingTable, columns: ['id'],
+              where: 'locationtracking_id = ?', whereArgs: [row['locationtracking_id']], limit: 1);
+          if (dup.isNotEmpty) continue;
+          final id = await txn.insert(locationTrackingTable, row);
+          lastSeq = base + id;
+          await txn.update(locationTrackingTable, {'seq': lastSeq}, where: 'id = ?', whereArgs: [id]);
+          added++;
+        }
+      });
+      if (lastSeq > 0) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          if (lastSeq > (prefs.getInt(pointSeqLastPref) ?? 0)) await prefs.setInt(pointSeqLastPref, lastSeq);
+        } catch (_) {}
+      }
+    }
+    // committed (or nothing to keep): only now is the file removed
+    try {
+      await f.delete();
+    } catch (_) {}
+    debugPrint('📦 [DB] old native location buffer: $added point(s) queued');
+    return added;
   }
 
   // ══════════════════════════════════════════════════════════════════════════

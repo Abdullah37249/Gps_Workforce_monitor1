@@ -27,6 +27,7 @@ import 'package:get/get.dart';
 import '../AppColors.dart';
 import 'app_busy.dart';
 import 'app_ui.dart';
+import 'owned_dialog.dart';
 
 class OnlineGate {
   OnlineGate._();
@@ -123,20 +124,18 @@ class WfWait {
 
   /// Shows a blocking popup at once, runs [task], closes the popup, returns the result
   /// (errors are rethrown to the caller, after the popup is closed).
+  ///
+  /// Phase 0 (17 Oct audit, "UI stuck"): the popup is closed by its OWN route. The task may push
+  /// a screen on top of it (sign-in on a phone not yet approved opens "phone not authorized"),
+  /// and Navigator.pop() then closed that screen and left "Connecting…" up for ever.
   static Future<T> run<T>(BuildContext context, Future<T> Function() task,
       {WfWaitText what = connecting}) async {
-    final nav = Navigator.of(context, rootNavigator: true);
-    var open = true;
-    unawaited(showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      useRootNavigator: true,
-      builder: (_) => PopScope(canPop: false, child: _WaitDialog(what: what)),
-    ).whenComplete(() => open = false));
+    final d = OwnedDialog.show<void>(context,
+        builder: (_) => PopScope(canPop: false, child: _WaitDialog(what: what)));
     try {
       return await task();
     } finally {
-      if (open && nav.mounted) nav.pop();
+      d?.close();
     }
   }
 }

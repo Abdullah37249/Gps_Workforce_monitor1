@@ -750,6 +750,8 @@ class _SessionTile extends StatelessWidget {
         return Icon(Icons.schedule_rounded, color: AppColors.warning, size: 20);
       case RecordSync.missing:
         return Icon(Icons.help_outline_rounded, color: _textSec, size: 20);
+      case RecordSync.refused:
+        return Icon(Icons.block_rounded, color: AppColors.error, size: 20);
     }
   }
 
@@ -763,6 +765,8 @@ class _SessionTile extends StatelessWidget {
         return Icon(Icons.schedule_rounded, color: AppColors.warning, size: 14);
       case RecordSync.missing:
         return const SizedBox.shrink();
+      case RecordSync.refused:
+        return Icon(Icons.block_rounded, color: AppColors.error, size: 14);
     }
   }
 
@@ -774,6 +778,7 @@ class _SessionTile extends StatelessWidget {
       case RecordSync.failed:   text = 'Pending'; fg = AppColors.warning; bg = AppColors.warningBg; break; // will retry
       case RecordSync.pending:  text = 'Pending'; fg = AppColors.warning; bg = AppColors.warningBg; break;
       case RecordSync.missing: text = '—';       fg = _textSec;                bg = AppColors.surface; break;
+      case RecordSync.refused: text = 'Not accepted'; fg = AppColors.error; bg = AppColors.errorBg; break;   // Phase 0 (A5)
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

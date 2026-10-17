@@ -17,6 +17,7 @@ import 'package:connectivity_plus/connectivity_plus.dart'; // ✅ FIX #8
 import '../Database/db_helper.dart';
 import '../Models/attendance_Model.dart';
 import '../Repositories/attendance_repository.dart';
+import '../Repositories/attendance_out_repository.dart';
 import '../constants.dart';
 import '../Services/attendance_sync_service.dart';
 import '../Services/session_beacon_service.dart';
@@ -373,6 +374,7 @@ class AttendanceViewModel extends GetxController {
       return null;
     }
     _clockInBusy = true;
+    lastClockInRefusalCode = '';
     try {
       return await _clockInInner(
         empId: empId, empName: empName, job: job, city: city, photoBytes: photoBytes,
@@ -516,7 +518,9 @@ class AttendanceViewModel extends GetxController {
     elapsedTime.value = '00:00:00';
     _startTimer();
 
-    AppToast.getSnackbar('Clock-In Successful', 'You are now clocked in',
+    // Phase 0 (17 Oct audit A3): this path is the OFFLINE clock-in — never the same words as a
+    // clock-in the server confirmed
+    AppToast.getSnackbar('Clocked in (offline)', 'Saved on this phone — it will be sent when the server is reached',
         backgroundColor: Colors.green);
     debugPrint('✅ [VM] Clock-in set. ID: $attendanceId');
 
@@ -531,6 +535,25 @@ class AttendanceViewModel extends GetxController {
       photoBytes: photoBytes,
     ));
     return null;
+  }
+
+  /// Phase 0 (17 Oct audit A1): the server's code of the last refused online clock-in ('' = none),
+  /// e.g. ALREADY_CLOCKED_IN — Home then offers the session that is open on the server.
+  String lastClockInRefusalCode = '';
+
+  /// Pure (Phase 0): what the employee is told when the server refused a clock-in.
+  /// [clockOutWaiting]: this phone still holds an unsent clock-out (the open session's).
+  static String clockInRefusalText({required String code, required String message, required int status, num? distanceM,
+      bool clockOutWaiting = false}) {
+    if (code == 'ALREADY_CLOCKED_IN') {
+      return clockOutWaiting
+          ? 'The server still shows you clocked in: your last clock-out has not reached it yet. '
+              'It is sent automatically — try again once Sync shows it was sent. This clock-in was not saved.'
+          : 'You are already clocked in on the server — another clock-in is still open. '
+              'This clock-in was not saved. If that is wrong, ask your manager to close the open session.';
+    }
+    final dist = distanceM == null ? '' : ' (${distanceM.round()} m away)';
+    return message.isNotEmpty ? '$message$dist' : 'Clock-in refused (${code.isEmpty ? status : code})$dist';
   }
 
   /// v10.5 (audit 3): online clock-in. Returns '' = clocked in (accepted), a message = refused by
@@ -562,6 +585,14 @@ class AttendanceViewModel extends GetxController {
       attendance_in_date: when, attendance_in_time: when, profile: profileBase64,
       company_code: DBHelper.getCompanyCode() ?? '', posted: 0,
     );
+    // Phase 0 (17 Oct audit A1): the previous session's clock-out goes first (≤ 15 s). Otherwise
+    // the server still has that session open and refuses this clock-in (ALREADY_CLOCKED_IN).
+    try {
+      final outRepo = AttendanceOutRepository();
+      if ((await outRepo.getUnposted()).isNotEmpty) {
+        await outRepo.syncUnposted().timeout(const Duration(seconds: 15));
+      }
+    } catch (_) {}
     AttendanceRepository.hold(attendanceId);   // the periodic sync must not post it at the same time
     var saved = false;
     try {
@@ -573,8 +604,13 @@ class AttendanceViewModel extends GetxController {
         // refused: undo everything on the phone, show the server's reason
         await _repo.delete(attendanceId);
         await AttendanceRepository.deleteSelfie(attendanceId);
-        final dist = res.distanceM == null ? '' : ' (${res.distanceM!.round()} m away)';
-        return res.message.isNotEmpty ? '${res.message}$dist' : 'Clock-in refused (${res.code.isEmpty ? res.status : res.code})$dist';
+        lastClockInRefusalCode = res.code;
+        var outWaiting = false;
+        if (res.code == 'ALREADY_CLOCKED_IN') {
+          try { outWaiting = (await AttendanceOutRepository().getUnposted()).isNotEmpty; } catch (_) {}
+        }
+        return clockInRefusalText(code: res.code, message: res.message, status: res.status, distanceM: res.distanceM,
+            clockOutWaiting: outWaiting);
       }
       if (!res.ok) {
         // not reached / server busy: the SAME record (same clientRef, so a copy the server may
@@ -626,7 +662,8 @@ class AttendanceViewModel extends GetxController {
       await prefs.remove('fastClockOutDistance');
       _serialCounter++;
       await _saveSerialCounter();
-      AppToast.getSnackbar('Clock-In Successful', mode == 'online' ? 'You are now clocked in' : 'Clocked in — it will be sent when the server is reached',
+      AppToast.getSnackbar(mode == 'online' ? 'Clock-In Successful' : 'Clocked in (offline)',
+          mode == 'online' ? 'You are now clocked in' : 'Saved on this phone — it will be sent when the server is reached',
           backgroundColor: Colors.green);
       unawaited(fetchAllAttendance());
       return '';

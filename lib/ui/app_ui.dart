@@ -241,7 +241,14 @@ class BannerBackButton extends StatelessWidget {
   Widget build(BuildContext context) => BannerIconButton(
         icon: Icons.arrow_back_rounded,
         tooltip: 'Back',
-        onTap: onTap ?? () => Navigator.of(context).maybePop(),
+        onTap: () {
+          // Phase 0 (17 Oct audit): a double tap on Back closed two screens (the second tap
+          // popped the screen underneath). Back acts only while its own screen is on top — not
+          // while it is already closing.
+          final own = ModalRoute.of(context);
+          if (own != null && !own.isCurrent) return;
+          (onTap ?? () => Navigator.of(context).maybePop())();
+        },
       );
 }
 

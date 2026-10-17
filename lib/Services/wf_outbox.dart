@@ -155,6 +155,38 @@ class WfOutbox {
 
   static int total(Map<String, int> c) => c.values.fold(0, (a, b) => a + b);
 
+  /// Phase 0 (17 Oct audit E2): records a sign-out cannot keep, because their routes are not
+  /// send-only ([captured]): queued items such as vehicle (Fleet) forms, and Scheduler visit
+  /// results. They are sent only while signed in; the sign-out wipe deletes them, so the
+  /// sign-out question names them instead of promising "sent automatically".
+  static Future<int> notKeptAtSignOut() async {
+    var n = 0;
+    try {
+      for (final item in await WfFieldOps.queuedItems()) {
+        final path = '${item['path'] ?? ''}';
+        if (path.isNotEmpty && !isCaptured(path)) n++;
+      }
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      n += notKeptVisitActions(prefs.getStringList(WfVisitActions.kQueue) ?? const <String>[]);
+    } catch (_) {}
+    return n;
+  }
+
+  /// Pure: queued Scheduler actions whose RESULT cannot be kept by a sign-out (a 'complete'
+  /// carries the result; its VISIT_COMPLETE event alone would be kept).
+  static int notKeptVisitActions(List<String> queue) {
+    var n = 0;
+    for (final e in queue) {
+      try {
+        final a = jsonDecode(e);
+        if (a is Map && a['type'] == 'complete') n++;
+      } catch (_) {}
+    }
+    return n;
+  }
+
   // ── send everything once (the app's own queues) ───────────────────────────
 
   static Future<void> _run(String name, Future<void> Function() f) async {
@@ -286,6 +318,9 @@ class WfOutbox {
     capturing = true;
     try {
       await syncAll();
+      // Phase 0 (audit E2): late selfies of clock records made before the sign-out are a
+      // send-only route too (/attendance/selfie); before, nothing tried them while capturing
+      await _run('late selfies', () => WfLateSelfie.drain());
     } finally {
       capturing = false;
     }

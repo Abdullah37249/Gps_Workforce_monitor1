@@ -7,6 +7,7 @@ import '../AppColors.dart';
 import '../ui/app_ui.dart' show AppButton, AppButtonKind;
 import '../ui/app_strings.dart';
 import '../ui/app_feedback.dart';
+import '../ui/owned_dialog.dart';
 
 /// Result of one validation step.
 enum CheckStatus { pass, warn, fail }
@@ -259,7 +260,10 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
     // the employee reads them and taps Continue (or fixes them first).
     if (_allOk && !_hasWarnings) {
       await Future.delayed(const Duration(milliseconds: 550));
-      if (mounted && gen == _generation) Navigator.of(context).pop(true);
+      // Phase 0 (17 Oct audit, "UI stuck"): close THIS dialog. The background-location prompt can
+      // open on top ~3 s after Home; pop(true) closed that prompt instead (answering it), left
+      // this checklist up with no buttons, and Clock In/Out stayed dead until the app was killed.
+      if (mounted && gen == _generation) closeOwnRoute<bool>(context, true);
     }
   }
 
@@ -497,7 +501,7 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
                 label: 'Cancel',
                 kind: AppButtonKind.secondary,
                 height: 48,
-                onPressed: () { _cancelled = true; Navigator.of(context).pop(false); },
+                onPressed: () { _cancelled = true; closeOwnRoute<bool>(context, false); },
               ),
             ),
           ],
@@ -514,7 +518,7 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
                 label: 'Cancel',
                 kind: AppButtonKind.secondary,
                 height: 48,
-                onPressed: () => Navigator.of(context).pop(false),
+                onPressed: () => closeOwnRoute<bool>(context, false),
               ),
             ),
             const SizedBox(width: 10),
@@ -523,7 +527,7 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
                 label: 'Continue',
                 icon: Icons.arrow_forward_rounded,
                 height: 48,
-                onPressed: () => Navigator.of(context).pop(true),
+                onPressed: () => closeOwnRoute<bool>(context, true),
               ),
             ),
           ],
@@ -551,7 +555,7 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
               label: 'Cancel',
               kind: AppButtonKind.secondary,
               height: 48,
-              onPressed: () => Navigator.of(context).pop(false),
+              onPressed: () => closeOwnRoute<bool>(context, false),
             ),
           ),
           const SizedBox(width: 10),

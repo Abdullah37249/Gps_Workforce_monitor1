@@ -261,7 +261,11 @@ class AttendanceOutRepository {
   /// Interprets the server reply. The PL/SQL handler catches every error and
   /// (on old deployments) still answers HTTP 200 with {"status":"ORA-..."},
   /// so the body MUST be inspected — the status code alone is not proof.
-  _PostOutcome _classify(int code, String body) {
+  /// Phase 0 (17 Oct audit E3): the outcome name for [code] / [body] (tests).
+  @visibleForTesting
+  static String classifyForTest(int code, String body) => _classify(code, body).name;
+
+  static _PostOutcome _classify(int code, String body) {
     String status = '';
     String error  = '';
     try {
@@ -285,6 +289,16 @@ class AttendanceOutRepository {
     if (code == 423 || code == 426 || code == 429) return _PostOutcome.retryable;
     if (code == 400 || code == 422) return _PostOutcome.rejected;
 
+    // Phase 0 (17 Oct audit E3): a CODED 409 from the new server (AFTER_SIGN_OUT, APP_DISABLED,
+    // EMPLOYEE_INACTIVE …) refuses this clock-out — it was counted as posted, then re-queued by
+    // the verify for ever. Only the old server's uncoded "duplicate" 409 means "already stored".
+    if (code == 409) {
+      String c = '';
+      try { final j = jsonDecode(body); if (j is Map) c = '${j['code'] ?? ''}'; } catch (_) {}
+      if (c == 'ALREADY_CLOCKED_OUT') return _PostOutcome.success;   // the session is closed already
+      if (c.isNotEmpty) return _PostOutcome.rejected;
+    }
+
     // Idempotent: already on server → treat as posted.
     if (up.contains('DUPLICATE') ||
         up.contains('ORA-00001') ||
@@ -296,6 +310,9 @@ class AttendanceOutRepository {
     // Audit 2 (16 Oct): ALREADY_CLOCKED_OUT is a 200 refused reply — the session is closed on the
     // server already, so this row is done (never re-sent)
     if (code == 200 && WfApi.alreadyClockedOut(body)) return _PostOutcome.success;
+    // Phase 0 (audit E3): any other 200 refused (the clock-out of a refused clock-in) is stored
+    // refused with the same code — final, listed as not accepted, never "sent"
+    if ((code == 200 || code == 201) && AttendanceRepository.storedButRefused(body)) return _PostOutcome.rejected;
 
     if (code == 200 || code == 201) {
       if (up.contains('SUCCESS')) return _PostOutcome.success;
@@ -384,6 +401,19 @@ class AttendanceOutRepository {
   // SYNC
   // ══════════════════════════════════════════════════════════════════════════
 
+  /// Pure (Phase 0, audit C2): the clock-in's posted state → must its clock-out wait?
+  /// 0 (unsent) / 2 (to be retried) = wait; sent (1), refused for good (3) or no row on this
+  /// phone (null) = the clock-out may go (the server stores a refused clock-in's clock-out refused).
+  static bool clockInBlocksClockOut(int? clockInPosted) => clockInPosted == 0 || clockInPosted == 2;
+
+  static Future<bool> _clockOutMustWait(String id) async {
+    try {
+      return clockInBlocksClockOut(await DBHelper().clockInPosted(id));
+    } catch (_) {
+      return false;   // unknown: never block a clock-out for ever
+    }
+  }
+
   /// Returns (posted, failedPermanently, stillPending).
   Future<({int posted, int failed, int pending})> syncUnposted() async {
     if (WfOutbox.capturing) await WfOutbox.waitWhile(() => _syncInProgress || _held.isNotEmpty);   // v10.5
@@ -397,9 +427,12 @@ class AttendanceOutRepository {
       final unposted = await getUnposted();
       if (unposted.isEmpty) return (posted: 0, failed: 0, pending: 0);
       // 16 Oct (A32 test): no network at all → no attempts (it retried every 10 s offline, three
-      // posts each time); the next sync after the connection returns sends it
+      // posts each time); the next sync after the connection returns sends it.
+      // Phase 0 (17 Oct audit E1): through WfNet — "online" while a sign-out captures. The direct
+      // Connectivity() check returned early offline, so the unsent clock-out was never captured
+      // and the wipe deleted it.
       try {
-        final c = await Connectivity().checkConnectivity();
+        final c = await WfNet.check();
         if (c.every((x) => x == ConnectivityResult.none)) {
           return (posted: 0, failed: 0, pending: unposted.length);
         }
@@ -421,6 +454,13 @@ class AttendanceOutRepository {
 
       for (final model in unique.values) {
         final id = model.attendance_out_id.toString();
+        // Phase 0 (17 Oct audit C2): a clock-out waits for its clock-in. The shift service sent it
+        // first; the server had nothing open (409 NOT_CLOCKED_IN, final) and never closed the session.
+        if (await _clockOutMustWait(id)) {
+          pending++;
+          debugPrint('⏸️ [OutRepo] $id waits for its clock-in to be sent first');
+          continue;
+        }
         switch (await _postWithRetry(model)) {
           case _PostOutcome.success:
             await markAsPosted(id);

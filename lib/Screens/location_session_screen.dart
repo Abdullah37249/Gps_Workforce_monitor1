@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart' as geo;
 import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import '../ui/owned_dialog.dart';
 
 import '../AppColors.dart';
 import '../Services/remote_config_service.dart';
@@ -263,7 +264,10 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
       await prefs.remove('selected_shape_type');
     }
 
-    Get.back(result: {
+    // Phase 0 (17 Oct audit): closes THIS screen once — Get.back() was swallowed by a visible
+    // toast (the pick was lost), and a double tap ran it twice and closed the clock-in screen too
+    if (!mounted) return;
+    closeOwnRoute<Map<String, dynamic>>(context, {
       'location_id'  : item.locationId,
       'location_name': item.locationName,
       'lat'          : item.lat,
@@ -366,7 +370,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
       eyebrow: 'Attendance',
       title: 'Select work site',
       subtitle: 'Choose your work site',
-      leading: BannerBackButton(onTap: () => Get.back()),
+      leading: const BannerBackButton(),
       action: BannerIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', onTap: _fetchLocations),
     );
   }
