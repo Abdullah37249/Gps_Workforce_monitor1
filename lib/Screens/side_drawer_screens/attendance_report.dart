@@ -167,16 +167,13 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
         if (!mounted) return;   // Audit (15 Oct): closed while loading
 
         if (parsed.isEmpty) {
-          setState(() {
-            errorMessage = 'No attendance in the last two months.';
-            isLoading = false;
-          });
+          setState(() => isLoading = false);   // a real empty list: the "No records yet" state
           return;
         }
 
         setState(() {
-          // Audit (15 Oct): say so when only the unsent rows could be shown
-          _serverNotice = serverError != null ? 'Could not load history from the server' : '';
+          // Owner (17 Oct): never an error line — the saved copy (WfReadCache) or the unsent rows show
+          _serverNotice = '';
           records   = parsed;
           _filtered = parsed;
           isLoading = false;
@@ -444,18 +441,10 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     child: AppLoadingList(message: 'Loading attendance...'),
   );
 
+  // Owner (17 Oct): never an error — nothing saved on this phone yet and nothing loads now
   Widget _stateError() => Padding(
     padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
-    child: AppCard(
-      child: AppEmptyState(
-        icon: Icons.error_outline_rounded,
-        title: 'Couldn’t load attendance',
-        message: errorMessage,
-        actionLabel: 'Try Again',
-        actionIcon: Icons.refresh_rounded,
-        onAction: _initAndFetch,
-      ),
-    ),
+    child: AppCard(child: AppNoDataYet(what: 'your attendance', onRefresh: _initAndFetch)),
   );
 
   Widget _stateEmpty() => Padding(

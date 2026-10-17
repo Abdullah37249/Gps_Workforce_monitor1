@@ -16,6 +16,7 @@ import '../AppColors.dart';
 import 'app_feedback.dart';
 import 'app_busy.dart';
 import 'offline_banner.dart';
+import '../Services/wf_read_cache.dart';
 
 // ── Tokens ──────────────────────────────────────────────────────────────────
 class AppUi {
@@ -365,15 +366,16 @@ class BannerScaffold extends StatelessWidget {
             child: ClipRect(
               child: Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: showOfflineBanner
-                    ? Column(children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: ClipRRect(borderRadius: BorderRadius.circular(12), child: const OfflineBanner()),
-                        ),
-                        Expanded(child: content),
-                      ])
-                    : content,
+                child: Column(children: [
+                  if (showOfflineBanner)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: ClipRRect(borderRadius: BorderRadius.circular(12), child: const OfflineBanner()),
+                    ),
+                  // Owner (17 Oct): never an error — a saved copy is shown with when it was saved
+                  const LastUpdatedNote(),
+                  Expanded(child: content),
+                ]),
               ),
             ),
           ),
@@ -1287,4 +1289,53 @@ void blockTapsBriefly(BuildContext context, [Duration d = const Duration(millise
   Future.delayed(d, () {
     if (entry.mounted) entry.remove();
   });
+}
+
+/// Owner (17 Oct): "Last updated 3:02 PM" while the screen shows the copy saved on the phone
+/// (WfReadCache) because the latest could not be loaded. Quiet, never an error.
+class LastUpdatedNote extends StatelessWidget {
+  const LastUpdatedNote({super.key});
+
+  static String text(DateTime at, DateTime now) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    final h = at.hour % 12 == 0 ? 12 : at.hour % 12;
+    final time = '$h:${two(at.minute)} ${at.hour < 12 ? 'AM' : 'PM'}';
+    final sameDay = at.year == now.year && at.month == now.month && at.day == now.day;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return 'Last updated ${sameDay ? time : '${at.day} ${months[at.month - 1]}, $time'}';
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<DateTime?>(
+        valueListenable: WfReadCache.staleSince,
+        builder: (_, at, __) => at == null
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                child: Row(children: [
+                  Icon(Icons.history_rounded, size: 14, color: AppColors.textMuted),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(text(at, DateTime.now()), style: TextStyle(fontSize: 12, color: AppColors.textMuted))),
+                ]),
+              ),
+      );
+}
+
+/// Owner (17 Oct): what a screen shows when it has NEVER had its data on this phone and cannot
+/// load it now (offline, server down, any passing problem). Neutral — never an error.
+/// With data saved before, the screen shows that copy instead (WfReadCache + LastUpdatedNote).
+class AppNoDataYet extends StatelessWidget {
+  final String what;   // "your attendance", "tasks" …
+  final VoidCallback? onRefresh;
+  const AppNoDataYet({super.key, this.what = 'this', this.onRefresh});
+
+  @override
+  Widget build(BuildContext context) => AppEmptyState(
+        icon: Icons.cloud_sync_outlined,
+        title: 'Nothing to show yet',
+        message: 'We’ll show $what here as soon as the phone is connected.',
+        actionLabel: onRefresh == null ? null : 'Refresh',
+        actionIcon: onRefresh == null ? null : Icons.refresh_rounded,
+        onAction: onRefresh,
+      );
 }

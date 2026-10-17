@@ -48,6 +48,7 @@ import 'wf_health_trigger.dart';
 import 'wf_event_chain.dart';
 import 'wf_privacy.dart';
 import 'wf_evidence.dart';
+import 'wf_read_cache.dart';
 
 import '../ui/app_ui.dart';
 import '../ui/owned_dialog.dart';
@@ -147,6 +148,9 @@ class WfWipe {
       for (final k in prefs.getKeys().toList()) {
         if (!keepKeys.contains(k)) await prefs.remove(k);
       }
+
+      // 6b. owner (17 Oct): the kept copies of the employee's server data
+      await _quiet(() => WfReadCache.clear());
 
       // 7. the local databases (their unsent rows were uploaded or copied into the store in 1–3) (attendance, locations, breaks, events, selfie queue, offline queues …)
       await DBHelper.closeForWipe();

@@ -117,6 +117,13 @@ String? leaveBalanceNote(Map<String, dynamic>? d, [String message = '']) {
 }
 
 /// A readable message for any failure (offline, refused, …).
+/// Owner (17 Oct): a passing problem (no internet, timeout, server down / busy) — a screen that
+/// views data shows its saved copy or [AppNoDataYet], never an error for these.
+bool isPassingProblem(Object e) {
+  if (e is WfApiError) return e.status >= 500 || e.status == 408 || e.status == 429;
+  return e is SocketException || e is TimeoutException || e is http.ClientException || e is HandshakeException;
+}
+
 String errorText(Object e) {
   if (e is WfApiError) {
     // 16 Oct: a route the server does not have yet answers "Cannot GET /api/…" — never shown as is

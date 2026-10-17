@@ -57,6 +57,7 @@ import 'wf_travel.dart';
 import 'wf_breaks.dart';
 import 'wf_network.dart';
 import 'wf_device_events.dart';
+import 'wf_read_cache.dart';
 import 'wf_identity.dart';
 import 'wf_tasks.dart';
 import 'wf_modules.dart';
@@ -136,20 +137,37 @@ class WfApi {
     } on TimeoutException {
       WfNetwork.noteNetworkError('timeout');   // v10.12 (P1 net): the reason feeds the honest state
       unawaited(WfDeviceEvents.noteRequestTime(path, timedOut: true));
+      final kept = method == 'GET' ? await WfReadCache.serve(path) : null;   // owner 17 Oct: never an error
+      if (kept != null) return kept;
       throw const SocketException('timeout');
     } on HandshakeException catch (e) {
       WfNetwork.noteNetworkError(e);
+      final kept = method == 'GET' ? await WfReadCache.serve(path) : null;
+      if (kept != null) return kept;
       throw SocketException('ssl: $e');
     } on http.ClientException catch (e) {
       WfNetwork.noteNetworkError(e);
+      final kept = method == 'GET' ? await WfReadCache.serve(path) : null;
+      if (kept != null) return kept;
       throw SocketException(e.message);
     } on SocketException catch (e) {
       WfNetwork.noteNetworkError(e);
+      final kept = method == 'GET' ? await WfReadCache.serve(path) : null;
+      if (kept != null) return kept;
       rethrow;
     }
     WfNetwork.noteOk(r.statusCode);   // v10.12 (P1 net): a 5xx means Work-Force, not the internet
     unawaited(WfDeviceEvents.noteRequestTime(path, rttMs: sw.elapsedMilliseconds));
     await _afterResponse(r, path);
+    // Owner (17 Oct): every read is kept; a server that is down / busy answers with the kept copy
+    if (method == 'GET') {
+      if (r.statusCode >= 200 && r.statusCode < 300) {
+        unawaited(WfReadCache.keep(path, r));
+      } else if (WfReadCache.fallsBack(status: r.statusCode)) {
+        final kept = await WfReadCache.serve(path);
+        if (kept != null) return kept;
+      }
+    }
     return r;
   }
 
