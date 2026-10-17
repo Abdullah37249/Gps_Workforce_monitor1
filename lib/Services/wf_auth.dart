@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'wf_server_switch.dart';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -45,6 +46,8 @@ class WfAuth {
   static const _kToken = 'wf_token';
 
   static Future<String?> token() async {
+    // owner (17 Oct, dev / prod split): data of another server → no token, nothing is sent
+    if (await WfServerSwitch.blocked()) return null;
     try {
       final t = await _storage.read(key: _kToken);
       return (t == null || t.isEmpty) ? null : t;
@@ -82,6 +85,12 @@ class WfAuth {
 
   /// v9.3/9.4: everything in secure storage (token and any saved sign-in secrets) EXCEPT the
   /// unsent-records stores of earlier sign-outs (keys starting with `wf_outbox_`).
+  /// Owner (17 Oct, dev / prod split): everything in the secure store — token, saved sign-in,
+  /// unsent-records keys, DB and media keys — when the phone moves to another server.
+  static Future<void> wipeEverything() async {
+    try { await _storage.deleteAll(); } catch (_) {}
+  }
+
   static Future<void> clearAll() async {
     try {
       final all = await _storage.readAll();

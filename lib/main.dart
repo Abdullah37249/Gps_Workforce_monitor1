@@ -1,4 +1,6 @@
 import 'dart:ui' show DartPluginRegistrant;
+import 'Services/wf_wipe.dart';
+import 'Services/wf_server_switch.dart';
 import 'Services/wf_app_session.dart';
 import 'Services/wf_native_clockout.dart';
 import 'package:flutter/services.dart';
@@ -102,6 +104,13 @@ void main() {
       debugPrint('ℹ️ app_installed_flag missing but data exists — flag restored, nothing cleared');
     }
     // ✅ END
+
+    // Owner (17 Oct, dev / prod split): data of another server is forgotten here, before any
+    // request (nothing is sent to the new server); then this phone belongs to WfServer.host
+    if (await WfServerSwitch.blocked()) {
+      await _bootStep('new server wipe', WfWipe.forNewServer, max: const Duration(seconds: 20));
+    }
+    await WfServerSwitch.settle();
 
     // v10.10 (audit M12): the pending power-off post moved after runApp (unawaited) — it can wait
     // ~15 s on the network. The old note "must be BEFORE prefs.clear()" was wrong: the fresh-install

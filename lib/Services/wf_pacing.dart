@@ -34,6 +34,10 @@ bool historyUploadDue({required DateTime now, required DateTime? lastUpload, req
 String apiBase({required String builtIn, required String? apiUrl, required DateTime? failingSince, required DateTime now}) {
   final u = (apiUrl ?? '').trim();
   if (u.isEmpty || !u.startsWith('https://')) return builtIn;
+  // owner (17 Oct, dev / prod split): only this build's own server — a wrong portal setting can
+  // never move phones to the other server
+  final h = Uri.tryParse(u)?.host.toLowerCase(), own = Uri.tryParse(builtIn)?.host.toLowerCase();
+  if (h == null || own == null || h != own) return builtIn;
   if (failingSince != null && now.difference(failingSince) >= const Duration(minutes: 5)) return builtIn;
   return u.endsWith('/') ? u.substring(0, u.length - 1) : u;
 }

@@ -9,6 +9,8 @@
 // automatically when online. Also kept: the install id, the company code / name and — after
 // an offline Logout with nothing pending — the pending server sign-out (token + time only).
 // ═════════════════════════════════════════════════════════════════════════════
+import 'wf_server.dart';
+import 'wf_server_switch.dart';
 import '../Screens/login_screen.dart';
 import 'wf_company_logo.dart';
 import 'wf_my_photo.dart';
@@ -64,6 +66,53 @@ class WfWipe {
     WfEventChain.kHead, WfEventChain.kLinks, WfPrivacy.kUrl,   // v10.12 (§9.7): the event chain is per install
     WfApi.kRefV2Since,   // 17 Oct: made again after a sign-out, it moved past an open clock-in (duplicate clock-in)
     WfEvidence.kChain};   // 17 Oct (Work-Force): the punch chain is per install — restarted at seq 1 after a sign-out it read seq_reused + prev_mismatch
+
+  /// Owner (17 Oct, dev / prod split): the app now talks to ANOTHER server — forget everything of
+  /// the old one, locally, and send nothing anywhere (WfServerSwitch). Runs at start-up, before any
+  /// request. Kept: the install id and the display settings. Then the company-code screen.
+  static Future<void> forNewServer() async {
+    debugPrint('🔀 [SERVER] new server ${WfServer.host}: clearing the old server\'s data on this phone');
+    await _quiet(() => BackgroundTracker().clockOut());   // stops recording (no clock-out is sent)
+    await _quiet(() => FlutterForegroundTask.stopService());
+    await _quiet(() => FlutterLocalNotificationsPlugin().cancelAll());
+    if (Platform.isAndroid) {
+      await _quiet(() => const MethodChannel('com.metaxperts.GPS_Workforce_Monitor/location_monitor')
+          .invokeMethod('cancelAllScheduled'));
+    }
+    await WfAuth.wipeEverything();
+    WfVault.forget();
+    final prefs = await SharedPreferences.getInstance();
+    const keep = {'install_id', 'app_installed_flag', 'wf_theme_mode', 'wf_text_scale'};
+    for (final k in prefs.getKeys().toList()) {
+      if (!keep.contains(k)) await prefs.remove(k);
+    }
+    await _quiet(() => WfReadCache.clear());
+    await _quiet(() => WfOutbox.deleteAllStores());
+    await _quiet(() => DBHelper.closeForWipe());
+    for (final name in databases) {
+      await _quiet(() async => deleteDatabase(p.join(await getDatabasesPath(), name)));
+    }
+    await _quiet(() async {
+      await for (final f in Directory(await getDatabasesPath()).list()) {
+        if (f is File && p.basename(f.path).startsWith('${DBHelper.dbName}.')) await f.delete();
+      }
+    });
+    await _quiet(() async => _emptyDir(await getTemporaryDirectory()));
+    await _quiet(() async {
+      final docs = await getApplicationDocumentsDirectory();
+      final selfies = Directory(p.join(docs.path, 'selfies'));
+      if (await selfies.exists()) await selfies.delete(recursive: true);
+      await WfFieldOps.deleteQueue();
+      await WfBreaks.deleteFiles();
+      await WfVisitActions.deleteFiles();
+      final nq = await WfApi.nativeQueueDir();
+      if (await nq.exists()) await nq.delete(recursive: true);
+      await for (final f in docs.list()) {
+        if (f is File && p.basename(f.path).startsWith('selfie_pending_')) await f.delete();
+      }
+    });
+    await WfServerSwitch.settle();
+  }
 
   /// The local databases of the app (every table, unsent records included).
   static const databases = ['employee_portal.db', 'attendance_app.db', 'offline_queue.db'];

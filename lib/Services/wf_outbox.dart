@@ -17,6 +17,7 @@
 // A store is deleted when it is empty (then POST /auth/sign-out { pending: {} }), or when the
 // server answers 401 (the 7-day send-only pass ended: HR already has the count).
 // ═════════════════════════════════════════════════════════════════════════════
+import 'wf_server_switch.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -376,6 +377,7 @@ class WfOutbox {
   /// Uploads every store with its own employee's token. Safe to call any time.
   static Future<void> sendStores() async {
     if (_sending || capturing) return;
+    if (await WfServerSwitch.blocked()) return;   // owner (17 Oct): never to another server
     _sending = true;
     try {
       // v10.5 (audit 10): sign-outs made offline end their session on the server now
@@ -535,6 +537,12 @@ class WfOutbox {
   // ── storage helpers ───────────────────────────────────────────────────────
 
   static String _keyOf(String employeeId) => sha256.convert(utf8.encode('wf-outbox:$employeeId')).toString().substring(0, 24);
+
+  /// Owner (17 Oct, dev / prod split): every kept store goes when the phone moves to another server.
+  static Future<void> deleteAllStores() async {
+    final r = await _root();
+    if (await r.exists()) await r.delete(recursive: true);
+  }
 
   static Future<Directory> _root() async => Directory('${(await getApplicationSupportDirectory()).path}/wf_outbox');
 

@@ -63,6 +63,24 @@ android {
         versionName = flutter.versionName
     }
 
+    // Owner (17 Oct): dev / prod split — one codebase, two apps that can sit side by side.
+    //   prod: the store app (same ID as today), server gps.metaxperts.net
+    //   dev:  internal APK, ".dev" ID, "WorkForce DEV", orange icon, server workforce.metaxperts.net
+    // The server is chosen in Dart from the flavour (lib/Services/wf_server.dart).
+    flavorDimensions "env"
+    productFlavors {
+        prod {
+            dimension "env"
+            manifestPlaceholders = [appLabel: "GPS Workforce Monitor"]
+        }
+        dev {
+            dimension "env"
+            applicationIdSuffix ".dev"
+            versionNameSuffix "-dev"
+            manifestPlaceholders = [appLabel: "WorkForce DEV"]
+        }
+    }
+
     signingConfigs {
         release {
             if (keystorePropertiesFile.exists()) {
@@ -87,6 +105,32 @@ android {
 
 flutter {
     source = "../.."
+}
+
+// Owner (17 Oct): a prod build must never talk to the development server. The address lives in
+// lib/Services/wf_server.dart; any prod build fails here if production resolves to the dev host.
+def checkProdServer = tasks.register("checkProdServer") {
+    doLast {
+        def src = file("../../lib/Services/wf_server.dart").text
+        def prod = (src =~ /prodHost\s*=\s*'([^']+)'/)
+        def dev = (src =~ /devHost\s*=\s*'([^']+)'/)
+        if (!prod.find() || !dev.find()) throw new GradleException("wf_server.dart: prodHost / devHost not found")
+        def prodHost = prod.group(1), devHost = dev.group(1)
+        if (prodHost == devHost || prodHost == "workforce.metaxperts.net") {
+            throw new GradleException("PROD build points at the development server ($prodHost) — fix lib/Services/wf_server.dart")
+        }
+        if (!(src =~ /appFlavor\s*==\s*'dev'\s*\?\s*devHost\s*:\s*prodHost/).find()) {
+            throw new GradleException("wf_server.dart: the host must be chosen from the flavour (appFlavor == 'dev' ? devHost : prodHost)")
+        }
+    }
+}
+tasks.configureEach { t ->
+    if (t.name.startsWith("preProd") && t.name.endsWith("Build")) t.dependsOn(checkProdServer)
+    // The dev Firebase file comes from the owner (android/app/src/dev/google-services.json, see
+    // android/app/FLAVORS.md). Until it is there, dev builds skip the Google services step (no push).
+    if (t.name.startsWith("processDev") && t.name.endsWith("GoogleServices") && !file("src/dev/google-services.json").exists()) {
+        t.enabled = false
+    }
 }
 
 dependencies {
