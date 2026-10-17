@@ -547,8 +547,12 @@ class AttendanceViewModel extends GetxController {
   /// Pure (Phase 0): what the employee is told when the server refused a clock-in.
   /// [clockOutWaiting]: this phone still holds an unsent clock-out (the open session's).
   static String clockInRefusalText({required String code, required String message, required int status, num? distanceM,
-      bool clockOutWaiting = false}) {
+      bool clockOutWaiting = false, DateTime? openSince}) {
     if (code == 'ALREADY_CLOCKED_IN') {
+      if (openSince != null && !clockOutWaiting) {
+        return 'You are already clocked in on the server since ${DateFormat('d MMM, h:mm a').format(openSince)} — '
+            'that session is still open. This clock-in was not saved.';
+      }
       return clockOutWaiting
           ? 'The server still shows you clocked in: your last clock-out has not reached it yet. '
               'It is sent automatically — try again once Sync shows it was sent. This clock-in was not saved.'
@@ -613,7 +617,7 @@ class AttendanceViewModel extends GetxController {
           try { outWaiting = (await AttendanceOutRepository().getUnposted()).isNotEmpty; } catch (_) {}
         }
         return clockInRefusalText(code: res.code, message: res.message, status: res.status, distanceM: res.distanceM,
-            clockOutWaiting: outWaiting);
+            clockOutWaiting: outWaiting, openSince: res.openSince);
       }
       if (!res.ok) {
         // not reached / server busy: the SAME record (same clientRef, so a copy the server may

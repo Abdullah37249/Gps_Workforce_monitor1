@@ -703,8 +703,7 @@ class LocationMonitorService : Service() {
     // A fake location app left on for 2 minutes → automatic clock-out AT THE MOMENT it was first
     // seen (like location off), plus FAKE_GPS_CLOCK_OUT for the company. Such an app may mock only
     // the GPS provider while the network provider still gives real fixes, so the episode ends only
-    // after 60 s with no fake fix at all. The reason sent is location_off until the server has a
-    // mock_location reason (Work-Force, 17 Oct).
+    // after 60 s with no fake fix at all. Sent with reason mock_location (D-125, live 17 Oct).
     private val MOCK_GRACE_MS = 120_000L
     private val MOCK_END_MS = 60_000L
     private val KEY_MOCK_SINCE = "flutter.wf_mock_since"      // ms; first fake fix of the episode
@@ -758,7 +757,7 @@ class LocationMonitorService : Service() {
                 put("firstSeenAt", WfNative.utc(Date(since)))
                 put("secondsOn", (now - since) / 1000)
                 if (first != null) put("fix", JSONObject(first))
-                put("reasonSent", "location_off")
+                put("reasonSent", "mock_location")   // D-125 (17 Oct, live)
             })
         } catch (_: Exception) {}
         handleCriticalEvent("System Clockout - Fake GPS", since)

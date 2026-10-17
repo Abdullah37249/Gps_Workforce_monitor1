@@ -28,7 +28,9 @@ class ClockInPostResult {
   final int status;
   final String code, message;
   final num? distanceM;
-  const ClockInPostResult({required this.ok, required this.rejected, required this.status, required this.code, required this.message, this.distanceM});
+  /// D-125 (17 Oct): 409 ALREADY_CLOCKED_IN carries the open session's clock-in time.
+  final DateTime? openSince;
+  const ClockInPostResult({required this.ok, required this.rejected, required this.status, required this.code, required this.message, this.distanceM, this.openSince});
 }
 
 class AttendanceRepository {
@@ -488,6 +490,7 @@ class AttendanceRepository {
     final r = _lastResponse;
     String code = '', message = '';
     num? distance;
+    DateTime? openSince;
     try {
       final j = jsonDecode(r?.body ?? '');
       if (j is Map) {
@@ -495,6 +498,8 @@ class AttendanceRepository {
         message = j['message'] is List ? (j['message'] as List).join('\n') : '${j['message'] ?? ''}';
         final geo = j['geo'];
         if (geo is Map && geo['distanceM'] is num) distance = geo['distanceM'] as num;
+        final ses = j['session'];
+        if (ses is Map) openSince = DateTime.tryParse('${ses['clockInAt'] ?? ''}')?.toLocal();
       }
     } catch (_) {}
     if (outcome == _InPostOutcome.success) {
@@ -505,7 +510,7 @@ class AttendanceRepository {
       await deleteSelfie(id);
     }
     return ClockInPostResult(ok: outcome == _InPostOutcome.success, rejected: outcome == _InPostOutcome.rejected,
-        status: r?.statusCode ?? 0, code: code, message: message, distanceM: distance);
+        status: r?.statusCode ?? 0, code: code, message: message, distanceM: distance, openSince: openSince);
   }
 
   /// v10.5: the date / time strings exactly as sent (the clientRef seed, WfApi.clockInSeed).

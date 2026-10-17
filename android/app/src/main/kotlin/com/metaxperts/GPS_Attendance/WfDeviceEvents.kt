@@ -97,6 +97,14 @@ object WfDeviceEvents {
         try {
             val now = android.os.SystemClock.elapsedRealtime()
             if (lastNet?.get("transport") != m["transport"]) try { sampleDataUsage() } catch (_: Exception) {}   // Phase 1: bytes so far go to the old network
+            // Phase 1 (Work-Force §9.2): a VPN on / off (interval)
+            val vpn = m["transport"] == "vpn"
+            val p = prefs()
+            if (!p.contains("vpn_on") || p.getBoolean("vpn_on", !vpn) != vpn) {
+                val first = !p.contains("vpn_on")
+                p.edit().putBoolean("vpn_on", vpn).apply()
+                if (!first || vpn) record("vpn") { put("on", vpn) }
+            }
             lastNet = m; lastNetElapsed = now
             if (m["transport"] == "wifi" || m["underlying"] == "wifi") { lastWifiNet = m; lastWifiElapsed = now }
             checkNotices()

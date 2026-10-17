@@ -1449,6 +1449,7 @@ class WfApi {
   static const clockOutReasons = {
     'user', 'shift_end', 'overtime_end', 'location_off', 'midnight', 'stale_session',
     'admin_signout', 'app_data_cleared', 'permission_revoked', 'auto_time_off',
+    'mock_location',   // D-125 (17 Oct, live): the 2-minute fake-GPS clock-out
   };
 
   static String mapReason(String? old) {
@@ -1458,9 +1459,8 @@ class WfApi {
     if (r.contains('admin')) return 'admin_signout';
     if (r.contains('overtime')) return 'overtime_end';
     if (r.contains('shift end')) return 'shift_end';
-    // Phase 0 (17 Oct, owner's ruling): the 2-minute fake-GPS clock-out — location_off until the
-    // server has a mock_location reason (its FAKE_GPS_CLOCK_OUT event tells the two apart)
-    if (r.contains('fake gps')) return 'location_off';
+    // Phase 0 (17 Oct, owner's ruling; D-125 live): the 2-minute fake-GPS clock-out
+    if (r.contains('fake gps')) return 'mock_location';
     if (r.contains('location')) return 'location_off';
     if (r.contains('midnight') || r.contains('11:58')) return 'midnight';
     if (r.contains('stale')) return 'stale_session';

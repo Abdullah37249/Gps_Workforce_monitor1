@@ -183,8 +183,9 @@ void main() {
       expect(WfPolicy.fakeLocationOnAt(1000000 - 59000, 1000000), isTrue);
       expect(WfPolicy.fakeLocationOnAt(1000000 - 61000, 1000000), isFalse);
     });
-    test('the automatic fake-GPS clock-out is sent as location_off (until the server has its own reason)', () {
-      expect(WfApi.mapReason('System Clockout - Fake GPS'), 'location_off');
+    test('the automatic fake-GPS clock-out is sent as mock_location (D-125)', () {
+      expect(WfApi.mapReason('System Clockout - Fake GPS'), 'mock_location');
+      expect(WfApi.mapReason('mock_location'), 'mock_location');
       expect(WfApi.mapReason('System Clockout - Location Off'), 'location_off');
       expect(WfApi.mapReason('Shift End - Auto Clockout'), 'shift_end');
     });

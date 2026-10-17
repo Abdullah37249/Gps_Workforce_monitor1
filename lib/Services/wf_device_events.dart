@@ -70,7 +70,7 @@ const List<String> kDeviceEventTypes = [
   // Phase 1 (17 Oct audit, owner-approved)
   'SCREEN_ON', 'SCREEN_OFF', 'SCREEN_UNLOCKED', 'CHARGING', 'APP_NETWORK_BLOCKED', 'APP_BACKGROUND_DATA_RESTRICTED',
   'APP_BATTERY_RESTRICTED', 'APP_STANDBY_BUCKET', 'NOTIFICATIONS_BLOCKED', 'DO_NOT_DISTURB', 'USB_DEBUGGING',
-  'DATA_USAGE', 'APP_SWIPED_AWAY', 'EVENTS_DROPPED',
+  'DATA_USAGE', 'APP_SWIPED_AWAY', 'EVENTS_DROPPED', 'LOCATION_ACCURACY', 'BACKGROUND_LOCATION', 'VPN',
 ];
 
 /// Pure (Phase 1): Android's app standby bucket number → its name (null = unknown).
@@ -211,6 +211,11 @@ class DeviceFactClassifier {
         return [
           _point(f, 'LOCATION_PERMISSION_CHANGED',
               {'precise': fine, 'approximate': coarse, 'background': bg, 'previous': f['prev'], 'change': change, 'noticedAt': f['at']}),
+          // Phase 1 (Work-Force §9.2, 17 Oct): the two changes the company is alerted to on a shift
+          if (prevAny && (fine || coarse) && prevFine != fine)
+            _point(f, 'LOCATION_ACCURACY', {'precise': fine, 'summary': fine ? 'Precise location turned on' : 'Location set to approximate'}),
+          if (prevBg != null && bg != null && prevBg != bg)
+            _point(f, 'BACKGROUND_LOCATION', {'granted': bg, 'summary': bg ? '"Allow all the time" turned on' : '"Allow all the time" removed'}),
         ];
       case 'time_set':
         final auto = _b(f['autoTime']);
@@ -294,6 +299,8 @@ class DeviceFactClassifier {
             'summary': 'Data used by the app this shift (sampled by network in use)',
           }, confidence: 'estimated'),
         ];
+      case 'vpn':
+        return _interval(f, 'vpn', 'VPN', _b(f['on']) ?? false, {'summary': 'A VPN was on'});
       case 'task_removed':
         return [_point(f, 'APP_SWIPED_AWAY', {'clockedIn': _b(f['clockedIn']), 'summary': 'App swiped away from recent apps'})];
       case 'facts_dropped':

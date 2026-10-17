@@ -127,8 +127,13 @@ void main() {
   });
 
   test('permission poll → estimated, change named', () {
-    final e = DeviceFactClassifier()
-        .feed({...fact('permission', {'fine': false, 'coarse': true, 'background': false, 'prev': 'true|true|true'}), 'source': 'poll'}).single;
+    final all = DeviceFactClassifier()
+        .feed({...fact('permission', {'fine': false, 'coarse': true, 'background': false, 'prev': 'true|true|true'}), 'source': 'poll'});
+    // Phase 1 (Work-Force §9.2): the downgrade also gives the two alert events
+    expect(all.map((x) => x.type), ['LOCATION_PERMISSION_CHANGED', 'LOCATION_ACCURACY', 'BACKGROUND_LOCATION']);
+    expect(all[1].data['precise'], false);
+    expect(all[2].data['granted'], false);
+    final e = all.first;
     expect(e.type, 'LOCATION_PERMISSION_CHANGED');
     expect(e.data['change'], 'downgraded');
     expect(e.confidence, 'estimated');
