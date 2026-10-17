@@ -20,6 +20,19 @@ package com.metaxperts.GPS_Workforce_Monitor
 //   gnss            {inView, used}                                            (GnssStatus, ≤ 1 line / 2 min unless "used" crosses 4)
 //   process_start   {versionCode, prevVersionCode, lastUpdateAt, prevBootId, bootAt}
 //   app_exit        {reason, reasonText, exitAt, description}                 (ApplicationExitInfo, Android 11+)
+// Phase 1 (17 Oct audit, owner-approved tracking; screen / data only while clocked in):
+//   screen          {state: on|off|unlock}                                    (SCREEN_ON/OFF, USER_PRESENT)
+//   charging        {on, plug}                                                (POWER_(DIS)CONNECTED)
+//   net_blocked     {blocked}                                                 (NetworkCallback.onBlockedStatusChanged, 10+)
+//   restrict_bg     {status: on|exempt|off}                                   (poll: Data Saver for this app)
+//   bg_restricted   {on}                                                      (poll: battery "Restricted", 9+)
+//   standby_bucket  {bucket}                                                  (poll: app standby bucket, 9+)
+//   notifications   {enabled, blockedChannels[]}                              (poll)
+//   dnd             {filter}                                                  (poll: Do Not Disturb)
+//   usb_debugging   {on}                                                      (poll: ADB enabled)
+//   data_usage      {mobileRx, mobileTx, wifiRx, wifiTx, otherRx, otherTx, sinceMs, method}   (poll, every 30 min on shift)
+//   task_removed    {clockedIn}                                               (the app swiped away from recents)
+//   facts_dropped   {count}                                                   (the fact file was full: never silent)
 // Readings that need a permission the app does not hold (READ_PHONE_STATE for isDataEnabled on
 // Android 8–11 / per-SIM data, SSID) are null — never guessed.
 // Appended to files/wf_dev/facts.jsonl (bounded); Dart drains it ("devDrain").
@@ -64,9 +77,12 @@ object WfDeviceEvents {
     // v10.12 (P1 notices): live employee notices (WfNotices) re-checked after each fact and every minute
     @Volatile private var wifiOffAtElapsed = 0L
     private val noticeCheck = Runnable { try { WfNotices.evaluate(app, wifiOffAtElapsed) } catch (_: Exception) {} }
+    private var tickCount = 0
     private val noticeTick = object : Runnable {
         override fun run() {
             try { WfNotices.evaluate(app, wifiOffAtElapsed) } catch (_: Exception) {}
+            // Phase 1: the polled states (settings, data used) every 5 min even with no screen
+            if (++tickCount % 5 == 0) try { poll() } catch (_: Exception) {}
             main.postDelayed(this, 60_000L)
         }
     }
@@ -80,6 +96,7 @@ object WfDeviceEvents {
     fun onNetSnapshot(m: Map<String, Any?>) {
         try {
             val now = android.os.SystemClock.elapsedRealtime()
+            if (lastNet?.get("transport") != m["transport"]) try { sampleDataUsage() } catch (_: Exception) {}   // Phase 1: bytes so far go to the old network
             lastNet = m; lastNetElapsed = now
             if (m["transport"] == "wifi" || m["underlying"] == "wifi") { lastWifiNet = m; lastWifiElapsed = now }
             checkNotices()
@@ -115,6 +132,7 @@ object WfDeviceEvents {
     private fun record(kind: String, source: String = "os_callback", fill: JSONObject.() -> Unit) {
         try {
             if (!WfNative.consentAllowed(app)) return
+            if (!WfNative.signedIn(app)) return   // Phase 0 (H3): nothing is recorded while signed out
             val clock = WfNative.clockEvidence(app)
             val o = JSONObject().apply {
                 put("kind", kind)
@@ -141,6 +159,10 @@ object WfDeviceEvents {
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)          // Phase 1
+            addAction(Intent.ACTION_USER_PRESENT)        // Phase 1: unlocked
+            addAction(Intent.ACTION_POWER_CONNECTED)     // Phase 1
+            addAction(Intent.ACTION_POWER_DISCONNECTED)  // Phase 1
         }
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, i: Intent?) { try { onBroadcast(i ?: return) } catch (_: Exception) {}; checkNotices() }
@@ -210,7 +232,159 @@ object WfDeviceEvents {
                 put("tz", i.getStringExtra("time-zone") ?: java.util.TimeZone.getDefault().id)
                 put("autoZone", WfTimeCheckNative.readGlobalFlag(app.contentResolver, Settings.Global.AUTO_TIME_ZONE) ?: JSONObject.NULL)
             }
-            Intent.ACTION_SCREEN_ON -> poll()
+            Intent.ACTION_SCREEN_ON -> { if (onShift()) record("screen") { put("state", "on") }; poll() }
+            Intent.ACTION_SCREEN_OFF -> if (onShift()) record("screen") { put("state", "off") }
+            Intent.ACTION_USER_PRESENT -> if (onShift()) record("screen") { put("state", "unlock") }
+            Intent.ACTION_POWER_CONNECTED, Intent.ACTION_POWER_DISCONNECTED -> {
+                val on = i.action == Intent.ACTION_POWER_CONNECTED
+                val p = prefs()
+                if (p.contains("charging") && p.getBoolean("charging", !on) == on) return
+                p.edit().putBoolean("charging", on).apply()
+                record("charging") { put("on", on); put("plug", plugType() ?: JSONObject.NULL) }
+            }
+        }
+    }
+
+    // ── Phase 1 (17 Oct audit) ───────────────────────────────────────────────
+    /** The owner-approved shift-only facts (screen, data used) are recorded only while clocked in. */
+    private fun onShift(): Boolean = try {
+        app.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).getBoolean("flutter.isClockedIn", false)
+    } catch (_: Exception) { false }
+
+    private fun plugType(): String? = try {
+        val b = app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        when (b?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, -1)) {
+            android.os.BatteryManager.BATTERY_PLUGGED_AC -> "ac"
+            android.os.BatteryManager.BATTERY_PLUGGED_USB -> "usb"
+            android.os.BatteryManager.BATTERY_PLUGGED_WIRELESS -> "wireless"
+            0 -> "none"
+            else -> null
+        }
+    } catch (_: Exception) { null }
+
+    /** From WfNetMonitor's default-network callback (Android 10+ reports it). */
+    fun onBlockedStatus(blocked: Boolean) {
+        if (!::app.isInitialized) return
+        val p = prefs()
+        if (p.contains("net_blocked") && p.getBoolean("net_blocked", !blocked) == blocked) return
+        p.edit().putBoolean("net_blocked", blocked).apply()
+        record("net_blocked") { put("blocked", blocked) }
+    }
+
+    /** From LocationMonitorService.onTaskRemoved: the employee swiped the app away. */
+    fun onTaskRemoved(ctx: Context, clockedIn: Boolean) {
+        if (!::app.isInitialized) app = ctx.applicationContext
+        record("task_removed") { put("clockedIn", clockedIn) }
+    }
+
+    /** Records [kind] when its state [key] changed (the first reading too, marked initial). */
+    private fun changed(kind: String, key: String, value: String, fill: JSONObject.() -> Unit) {
+        val p = prefs()
+        val prev = p.getString("st_$key", null)
+        if (prev == value) return
+        p.edit().putString("st_$key", value).apply()
+        record(kind, "poll") { fill(); put("initial", prev == null); put("prev", prev ?: JSONObject.NULL) }
+    }
+
+    private fun pollSettings() {
+        try {
+            val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val st = when (cm.restrictBackgroundStatus) {
+                android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED -> "on"
+                android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_WHITELISTED -> "exempt"
+                else -> "off"
+            }
+            changed("restrict_bg", "restrict_bg", st) { put("status", st) }
+        } catch (_: Exception) {}
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                val am = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                val on = am.isBackgroundRestricted
+                changed("bg_restricted", "bg_restricted", "$on") { put("on", on) }
+            } catch (_: Exception) {}
+            try {
+                val us = app.getSystemService(Context.USAGE_STATS_SERVICE) as android.app.usage.UsageStatsManager
+                val b = us.appStandbyBucket
+                changed("standby_bucket", "standby_bucket", "$b") { put("bucket", b) }
+            } catch (_: Exception) {}
+        }
+        try {
+            val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            val enabled = androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled()
+            val blocked = if (Build.VERSION.SDK_INT >= 26)
+                nm.notificationChannels.filter { it.importance == android.app.NotificationManager.IMPORTANCE_NONE }.map { it.id }.sorted()
+            else emptyList()
+            changed("notifications", "notifications", "$enabled|${blocked.joinToString(",")}") {
+                put("enabled", enabled); put("blockedChannels", org.json.JSONArray(blocked))
+            }
+            val f = nm.currentInterruptionFilter
+            changed("dnd", "dnd", "$f") { put("filter", f) }
+        } catch (_: Exception) {}
+        try {
+            val adb = Settings.Global.getInt(app.contentResolver, Settings.Global.ADB_ENABLED, 0) != 0
+            changed("usb_debugging", "usb_debugging", "$adb") { put("on", adb) }
+        } catch (_: Exception) {}
+    }
+
+    /**
+     * Data used by THIS app, split by the network in use: the app's own byte counters
+     * (TrafficStats, no permission) are sampled and each step goes to the transport seen at that
+     * moment. An estimate by sampling — the method is sent with it. Reset at each clock-in; one
+     * fact every 30 min on shift (and the last one at clock-out, see onShiftEnd).
+     */
+    private fun sampleDataUsage() {
+        try {
+            val uid = android.os.Process.myUid()
+            val rx = android.net.TrafficStats.getUidRxBytes(uid)
+            val tx = android.net.TrafficStats.getUidTxBytes(uid)
+            if (rx < 0 || tx < 0) return   // UNSUPPORTED on this phone: nothing is guessed
+            val p = prefs()
+            val fp = app.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            val shift = onShift()
+            val ci = if (shift) (fp.getString("flutter.clockInTime", null) ?: "on") else null
+            val known = p.getString("du_ci", null)
+            if (known != null && known != ci) {
+                // the shift ended (or a new one began): its last totals, then the counters start again
+                sampleStep(p, rx, tx)
+                emitUsage(p, ended = true)
+                val e = p.edit()
+                for (k in listOf("mobile", "wifi", "other")) { e.remove("du_${k}_rx"); e.remove("du_${k}_tx") }
+                e.remove("du_ci").remove("du_since").remove("du_sent_at").apply()
+            }
+            if (ci == null) { p.edit().putLong("du_last_rx", rx).putLong("du_last_tx", tx).apply(); return }
+            if (p.getString("du_ci", null) == null) {
+                p.edit().putString("du_ci", ci).putLong("du_since", System.currentTimeMillis())
+                    .putLong("du_sent_at", System.currentTimeMillis()).putLong("du_last_rx", rx).putLong("du_last_tx", tx).apply()
+                return
+            }
+            sampleStep(p, rx, tx)
+            if (System.currentTimeMillis() - p.getLong("du_sent_at", 0L) >= 30 * 60_000L) emitUsage(p, ended = false)
+        } catch (_: Exception) {}
+    }
+
+    /** Adds the bytes since the last sample to the network in use until now. */
+    private fun sampleStep(p: android.content.SharedPreferences, rx: Long, tx: Long) {
+        val lastRx = p.getLong("du_last_rx", -1L)
+        val lastTx = p.getLong("du_last_tx", -1L)
+        val e = p.edit()
+        if (lastRx >= 0 && rx >= lastRx && tx >= lastTx) {
+            val t = (lastNet?.get("transport") as? String) ?: "none"
+            val key = when (t) { "wifi" -> "wifi"; "cellular" -> "mobile"; else -> "other" }
+            e.putLong("du_${key}_rx", p.getLong("du_${key}_rx", 0L) + (rx - lastRx))
+            e.putLong("du_${key}_tx", p.getLong("du_${key}_tx", 0L) + (tx - lastTx))
+        }
+        e.putLong("du_last_rx", rx).putLong("du_last_tx", tx).apply()
+    }
+
+    private fun emitUsage(p: android.content.SharedPreferences, ended: Boolean) {
+        p.edit().putLong("du_sent_at", System.currentTimeMillis()).apply()
+        record("data_usage", "poll") {
+            for (k in listOf("mobile", "wifi", "other")) {
+                put("${k}Rx", p.getLong("du_${k}_rx", 0L)); put("${k}Tx", p.getLong("du_${k}_tx", 0L))
+            }
+            put("sinceMs", p.getLong("du_since", System.currentTimeMillis()))
+            put("shiftEnded", ended)
+            put("method", "uid_counters_sampled")
         }
     }
 
@@ -306,6 +480,8 @@ object WfDeviceEvents {
                 }
             }
         } catch (_: Exception) {}
+        try { pollSettings() } catch (_: Exception) {}   // Phase 1
+        try { sampleDataUsage() } catch (_: Exception) {}   // Phase 1
         checkNotices()
     }
 
@@ -352,7 +528,13 @@ object WfDeviceEvents {
         try {
             val f = file()
             if (f.length() > MAX_BYTES) {
-                val lines = f.readLines(); f.writeText(lines.takeLast(lines.size / 2).joinToString("\n", postfix = "\n"))
+                val lines = f.readLines()
+                // Phase 1 (audit E6): never silent — the drop itself is recorded
+                val dropped = lines.size - lines.size / 2
+                val note = JSONObject().apply {
+                    put("kind", "facts_dropped"); put("at", WfNative.utcNow()); put("count", dropped); put("source", "inferred")
+                }.toString()
+                f.writeText((lines.takeLast(lines.size / 2) + note).joinToString("\n", postfix = "\n"))
             }
             f.appendText(line + "\n")
         } catch (_: Exception) {}

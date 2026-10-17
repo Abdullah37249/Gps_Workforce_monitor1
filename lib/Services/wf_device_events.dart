@@ -22,6 +22,9 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'dart:io';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart' show getApplicationSupportDirectory;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_net_monitor.dart';
@@ -63,7 +66,17 @@ const List<String> kDeviceEventTypes = [
   'LOCATION_SERVICES_OFF', 'LOCATION_PERMISSION_CHANGED', 'GPS_GAP', 'MOCK_LOCATION', 'APP_KILLED',
   'PHONE_REBOOT', 'APP_PROCESS_START', 'APP_UPDATED', 'BATTERY_MODE', 'DOZE', 'BATTERY_OPTIMIZATION_CHANGED',
   'TIME_CHANGED_MANUALLY', 'TIME_CHANGED', 'TIMEZONE_CHANGED', 'AUTO_TIME_TOGGLED',
+  // Phase 1 (17 Oct audit, owner-approved)
+  'SCREEN_ON', 'SCREEN_OFF', 'SCREEN_UNLOCKED', 'CHARGING', 'APP_NETWORK_BLOCKED', 'APP_BACKGROUND_DATA_RESTRICTED',
+  'APP_BATTERY_RESTRICTED', 'APP_STANDBY_BUCKET', 'NOTIFICATIONS_BLOCKED', 'DO_NOT_DISTURB', 'USB_DEBUGGING',
+  'DATA_USAGE', 'APP_SWIPED_AWAY', 'EVENTS_DROPPED',
 ];
+
+/// Pure (Phase 1): Android's app standby bucket number → its name (null = unknown).
+String? standbyBucketName(int? b) => switch (b) {
+      5 => 'exempted', 10 => 'active', 20 => 'working_set', 30 => 'frequent', 40 => 'rare', 45 => 'restricted', 50 => 'never',
+      _ => null,
+    };
 
 bool? _b(dynamic v) => v is bool ? v : null;
 int? _i(dynamic v) => v is num ? v.toInt() : null;
@@ -95,18 +108,24 @@ class DeviceFactClassifier {
         bootId: f['bootId']?.toString(), elapsedMs: _i(f['elapsedMs']), data: data,
       );
 
-  /// Opens (on == true) or closes an interval; returns the closed interval as an event.
+  /// Opens (on == true) or closes an interval.
+  /// Phase 1 (17 Oct audit, real time): the START is sent at once ({phase:'start', episodeId}, no
+  /// endedAt); the end comes as the full interval ({phase:'end', same episodeId}). Before, an
+  /// interval reached the server only when it ended — airplane mode left on all day showed nothing.
   List<DevEvent> _interval(Map f, String key, String type, bool on, Map<String, dynamic> data) {
     if (on) {
-      open.putIfAbsent(key, () => {'type': type, 'at': '${f['at']}', 'bootId': f['bootId'], 'elapsedMs': f['elapsedMs'], 'data': data});
-      return const [];
+      if (open.containsKey(key)) return const [];
+      final episode = '${key}_${f['at']}';
+      open[key] = {'type': type, 'at': '${f['at']}', 'bootId': f['bootId'], 'elapsedMs': f['elapsedMs'], 'data': data, 'episodeId': episode};
+      return [_point(f, type, {...data, 'phase': 'start', 'episodeId': episode})];
     }
     final o = open.remove(key);
     if (o == null) return const [];
     return [
       DevEvent(type, '${o['at']}', endedAt: '${f['at']}', source: _src(f), confidence: _src(f) == 'os_callback' ? 'verified' : 'estimated',
           bootId: o['bootId']?.toString(), elapsedMs: _i(o['elapsedMs']),
-          data: {...Map<String, dynamic>.from(o['data'] as Map? ?? const {}), 'durationMs': _durMs(o['at'], f['at'])}),
+          data: {...Map<String, dynamic>.from(o['data'] as Map? ?? const {}), 'durationMs': _durMs(o['at'], f['at']),
+            'phase': 'end', if (o['episodeId'] != null) 'episodeId': o['episodeId']}),
     ];
   }
 
@@ -231,6 +250,54 @@ class DeviceFactClassifier {
               at: '${f['lastUpdateAt'] ?? f['at']}'));
         }
         return out;
+      // ── Phase 1 (17 Oct audit, owner-approved tracking) ──
+      case 'screen':
+        final st = '${f['state']}';
+        final type = st == 'on' ? 'SCREEN_ON' : st == 'off' ? 'SCREEN_OFF' : st == 'unlock' ? 'SCREEN_UNLOCKED' : null;
+        return type == null ? const [] : [_point(f, type, {'state': st})];
+      case 'charging':
+        return _interval(f, 'charging', 'CHARGING', _b(f['on']) ?? false,
+            {'plug': f['plug'], 'summary': 'Phone was charging'});
+      case 'net_blocked':
+        return _interval(f, 'net_blocked', 'APP_NETWORK_BLOCKED', _b(f['blocked']) ?? false,
+            {'summary': "Android blocked the app's internet (Data Saver, background data off or battery restriction)"});
+      case 'restrict_bg':
+        return _interval(f, 'restrict_bg', 'APP_BACKGROUND_DATA_RESTRICTED', '${f['status']}' == 'on',
+            {'initial': _b(f['initial']), 'summary': 'Data Saver restricted the app in the background'});
+      case 'bg_restricted':
+        return _interval(f, 'bg_restricted', 'APP_BATTERY_RESTRICTED', _b(f['on']) ?? false,
+            {'initial': _b(f['initial']), 'summary': 'Battery use for the app was set to "Restricted"'});
+      case 'standby_bucket':
+        final b = _i(f['bucket']);
+        return [_point(f, 'APP_STANDBY_BUCKET', {'bucket': b, 'name': standbyBucketName(b), 'initial': _b(f['initial'])})];
+      case 'notifications':
+        final en = _b(f['enabled']);
+        final chans = (f['blockedChannels'] as List? ?? const []).map((e) => '$e').toList();
+        return _interval(f, 'notifications', 'NOTIFICATIONS_BLOCKED', en == false || chans.isNotEmpty,
+            {'appNotificationsOff': en == false, 'blockedChannels': chans, 'summary': 'App notifications were blocked'});
+      case 'dnd':
+        final filter = _i(f['filter']);
+        return _interval(f, 'dnd', 'DO_NOT_DISTURB', filter != null && filter > 1,
+            {'filter': filter, 'summary': 'Do Not Disturb was on'});
+      case 'usb_debugging':
+        return _interval(f, 'usb_debugging', 'USB_DEBUGGING', _b(f['on']) ?? false,
+            {'initial': _b(f['initial']), 'summary': 'USB debugging was on'});
+      case 'data_usage':
+        int n(String k) => _i(f[k]) ?? 0;
+        return [
+          _point(f, 'DATA_USAGE', {
+            'mobileBytes': n('mobileRx') + n('mobileTx'), 'wifiBytes': n('wifiRx') + n('wifiTx'), 'otherBytes': n('otherRx') + n('otherTx'),
+            'mobileRx': n('mobileRx'), 'mobileTx': n('mobileTx'), 'wifiRx': n('wifiRx'), 'wifiTx': n('wifiTx'),
+            'since': f['sinceMs'] is num ? DateTime.fromMillisecondsSinceEpoch(n('sinceMs'), isUtc: true).toIso8601String() : null,
+            'shiftEnded': _b(f['shiftEnded']), 'method': f['method'],
+            'summary': 'Data used by the app this shift (sampled by network in use)',
+          }, confidence: 'estimated'),
+        ];
+      case 'task_removed':
+        return [_point(f, 'APP_SWIPED_AWAY', {'clockedIn': _b(f['clockedIn']), 'summary': 'App swiped away from recent apps'})];
+      case 'facts_dropped':
+        return [_point(f, 'EVENTS_DROPPED', {'count': _i(f['count']), 'summary': 'Phone events were dropped: the store was full'},
+            confidence: 'verified')];
       case 'app_exit':
         final r = _i(f['reason']) ?? 0;
         if (r == 1 || r == 15 || r == 16) return const [];   // exit by itself / package change / update
@@ -501,7 +568,14 @@ class WfDeviceEvents {
   static Future<void> collect() => _serial(() async {
         if (!WfPolicy.reliabilityV1) return;
         try {
-          final lines = await _ch.invokeListMethod<String>('devDrain') ?? const [];
+          List<String> lines;
+          try {
+            lines = await _ch.invokeListMethod<String>('devDrain') ?? const [];
+          } on MissingPluginException {
+            // Phase 1 (17 Oct audit): no screen (the shift service) — the fact file is taken
+            // directly (atomic rename; Kotlin starts a new file), so events go out in real time
+            lines = await _takeFactFile();
+          }
           final facts = <Map>[];
           for (final l in lines) { try { facts.add(jsonDecode(l) as Map); } catch (_) {} }
           final prefs = await SharedPreferences.getInstance();
@@ -519,6 +593,28 @@ class WfDeviceEvents {
           debugPrint('⚠️ [DeviceEvents] $e');
         }
       });
+
+  /// Phase 1: the native fact file (files/wf_dev/facts.jsonl), taken by rename then read.
+  static Future<List<String>> _takeFactFile() async {
+    try {
+      final dir = Directory(p.join((await getApplicationSupportDirectory()).path, 'wf_dev'));
+      final f = File(p.join(dir.path, 'facts.jsonl'));
+      if (await f.exists() && await f.length() > 0) {
+        await f.rename(p.join(dir.path, 'taken-${DateTime.now().millisecondsSinceEpoch}.jsonl'));
+      }
+      if (!await dir.exists()) return const [];
+      final taken = (await dir.list().where((e) => e is File && p.basename(e.path).startsWith('taken-')).cast<File>().toList())
+        ..sort((a, b) => a.path.compareTo(b.path));
+      final out = <String>[];
+      for (final t in taken) {
+        out.addAll((await t.readAsLines()).where((l) => l.trim().isNotEmpty));
+        await t.delete();
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
 
   /// From WfNetMonitor: every NET fact sample feeds the signal intervals.
   static Future<void> onNetFacts(Map f) => _serial(() async {

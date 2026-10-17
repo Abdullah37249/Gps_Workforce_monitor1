@@ -61,6 +61,11 @@ object WfNetMonitor {
                 override fun onCapabilitiesChanged(network: Network, nc: NetworkCapabilities) { hasNetwork = true; caps = nc; changed() }
                 override fun onLost(network: Network) { hasNetwork = false; caps = null; changed() }
                 override fun onUnavailable() { hasNetwork = false; caps = null; changed() }
+                // Phase 1 (17 Oct audit): Android blocks this app's network (Data Saver, background
+                // data off, "restricted" battery, app standby) — reported to the honest record
+                override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+                    try { WfDeviceEvents.onBlockedStatus(blocked) } catch (_: Exception) {}
+                }
             }, main)
         } catch (_: Exception) {}
         try {

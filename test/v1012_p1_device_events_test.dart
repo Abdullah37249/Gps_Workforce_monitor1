@@ -70,8 +70,14 @@ void main() {
 
   test('airplane / location / battery saver are intervals with start and endedAt', () {
     final c = DeviceFactClassifier();
-    expect(c.feed(fact('airplane', {'on': true}, at: '2026-10-14T08:00:00.000Z')), isEmpty);
+    // Phase 1 (17 Oct audit): the start is sent at once, the end carries the same episode
+    final start = c.feed(fact('airplane', {'on': true}, at: '2026-10-14T08:00:00.000Z')).single;
+    expect(start.type, 'AIRPLANE_MODE');
+    expect(start.endedAt, isNull);
+    expect(start.data['phase'], 'start');
     final e = c.feed(fact('airplane', {'on': false}, at: '2026-10-14T08:05:00.000Z')).single;
+    expect(e.data['phase'], 'end');
+    expect(e.data['episodeId'], start.data['episodeId']);
     expect(e.type, 'AIRPLANE_MODE');
     expect(e.at, '2026-10-14T08:00:00.000Z');
     expect(e.endedAt, '2026-10-14T08:05:00.000Z');

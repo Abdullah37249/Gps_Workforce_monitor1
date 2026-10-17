@@ -24,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'wf_api.dart';
 import 'wf_auth.dart';
+import 'wf_policy.dart';
 
 class WfBackgroundSync {
   WfBackgroundSync._();
@@ -84,6 +85,7 @@ class WfBackgroundSync {
       if (!beatDue(uiAliveMs: prefs.getInt(kUiAliveMs), nowMs: now, lastBeatMs: _lastBeat.millisecondsSinceEpoch)) return;
       _lastBeat = DateTime.now();
       if (await WfAuth.token() == null) return;
+      await WfPolicy.reload();   // Phase 1: this isolate reads the latest /config switches too
       debugPrint('💓 [BG] screen side gone — heartbeat + queues from the shift service');
       await WfApi.heartbeat(force: true);
     } catch (e) {

@@ -1674,6 +1674,8 @@ class LocationMonitorService : Service() {
         super.onTaskRemoved(rootIntent)
         val prefs   = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val clocked = prefs.getBoolean(KEY_IS_CLOCKED_IN, false)
+        // Phase 1 (17 Oct audit): the swipe-away is recorded when it happens (APP_SWIPED_AWAY)
+        try { WfDeviceEvents.onTaskRemoved(applicationContext, clocked) } catch (_: Exception) {}
         val frozen  = prefs.getBoolean(KEY_IS_TIMER_FROZEN, false)
 
         if (clocked && !frozen) {

@@ -14,6 +14,7 @@ import 'package:GPS_Workforce_Monitor/Services/wf_privacy.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_background_sync.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_auth.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_tasks.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_device_events.dart';
 
 void main() {
   group('C1: old native location buffer is imported by Dart (never by plain native SQLite)', () {
@@ -246,6 +247,46 @@ void main() {
       final long = WfTasks.safeFileName('${'a' * 200}.pdf');
       expect(long.length, 120);
       expect(long.endsWith('.pdf'), isTrue);
+    });
+  });
+
+  group('Phase 1: new phone events (owner-approved)', () {
+    Map f(String kind, Map<String, dynamic> d, {String at = '2026-10-17T06:00:00.000Z', String source = 'os_callback'}) =>
+        {'kind': kind, 'at': at, 'bootId': 'b1', 'elapsedMs': 1, 'source': source, ...d};
+    test('screen on / off / unlock', () {
+      final c = DeviceFactClassifier();
+      expect(c.feed(f('screen', {'state': 'off'})).single.type, 'SCREEN_OFF');
+      expect(c.feed(f('screen', {'state': 'unlock'})).single.type, 'SCREEN_UNLOCKED');
+      expect(c.feed(f('screen', {'state': 'x'})), isEmpty);
+    });
+    test('blocked internet and Data Saver are reported when they start, and closed later', () {
+      final c = DeviceFactClassifier();
+      final s1 = c.feed(f('net_blocked', {'blocked': true})).single;
+      expect(s1.type, 'APP_NETWORK_BLOCKED');
+      expect(s1.data['phase'], 'start');
+      final e1 = c.feed(f('net_blocked', {'blocked': false}, at: '2026-10-17T06:10:00.000Z')).single;
+      expect(e1.data['durationMs'], 600000);
+      expect(c.feed(f('restrict_bg', {'status': 'on', 'initial': true}, source: 'poll')).single.type, 'APP_BACKGROUND_DATA_RESTRICTED');
+      expect(c.feed(f('restrict_bg', {'status': 'exempt'}, source: 'poll')).single.confidence, 'estimated');
+    });
+    test('data used per network is an estimate with its method', () {
+      final e = DeviceFactClassifier().feed(f('data_usage',
+          {'mobileRx': 100, 'mobileTx': 20, 'wifiRx': 1000, 'wifiTx': 50, 'sinceMs': 1792210000000, 'method': 'uid_counters_sampled'},
+          source: 'poll')).single;
+      expect(e.type, 'DATA_USAGE');
+      expect(e.data['mobileBytes'], 120);
+      expect(e.data['wifiBytes'], 1050);
+      expect(e.confidence, 'estimated');
+    });
+    test('swipe-away, dropped facts and standby bucket names', () {
+      final c = DeviceFactClassifier();
+      expect(c.feed(f('task_removed', {'clockedIn': true})).single.type, 'APP_SWIPED_AWAY');
+      expect(c.feed(f('facts_dropped', {'count': 7}, source: 'inferred')).single.data['count'], 7);
+      expect(standbyBucketName(45), 'restricted');
+      expect(standbyBucketName(99), isNull);
+      for (final t in kDeviceEventTypes) {
+        expect(RegExp(r'^[A-Z][A-Z0-9_]{1,40}$').hasMatch(t), isTrue, reason: t);   // Work-Force A6
+      }
     });
   });
 }
