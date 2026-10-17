@@ -1057,19 +1057,34 @@ class AppInfoBanner extends StatelessWidget {
       case InfoTone.danger:
         bg = AppColors.errorBg; fg = AppColors.error; break;
     }
+    final action = actionLabel == null
+        ? null
+        : GestureDetector(
+            onTap: onAction,
+            child: Text(actionLabel!, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: fg)),
+          );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
-      child: Row(children: [
-        Icon(icon, size: 17, color: fg),
-        const SizedBox(width: 10),
-        Expanded(child: Text(message, style: TextStyle(fontSize: 12.5, color: fg))),
-        if (actionLabel != null)
-          GestureDetector(
-            onTap: onAction,
-            child: Text(actionLabel!, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: fg)),
+      // owner (17 Oct): a long action beside the message squeezed it to one word per line on a
+      // narrow phone — then the action goes under the message
+      child: LayoutBuilder(builder: (context, box) {
+        final below = action != null && (actionLabel!.length > 10 || box.maxWidth < 340);
+        return Row(crossAxisAlignment: below ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
+          Icon(icon, size: 17, color: fg),
+          const SizedBox(width: 10),
+          Expanded(
+            child: below
+                ? Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Text(message, style: TextStyle(fontSize: 12.5, color: fg)),
+                    const SizedBox(height: 6),
+                    action,
+                  ])
+                : Text(message, style: TextStyle(fontSize: 12.5, color: fg)),
           ),
-      ]),
+          if (action != null && !below) ...[const SizedBox(width: 8), action],
+        ]);
+      }),
     );
   }
 }

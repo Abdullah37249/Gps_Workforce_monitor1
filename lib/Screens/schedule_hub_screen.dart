@@ -1182,6 +1182,7 @@ class _LocationCard extends StatelessWidget {
         children: [
           // v9.2: date and status share the row without overflowing at 360 dp
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Flexible(child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -1204,8 +1205,8 @@ class _LocationCard extends StatelessWidget {
                   ),
                 ),
               )),
+              // owner (17 Oct): no Spacer — it took half the free room and cut the date ("Fri 16 …")
               const SizedBox(width: 8),
-              const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(

@@ -576,17 +576,22 @@ class _CompanyHelpTabState extends State<CompanyHelpTab> {
               child: Icon(category.icon, color: AppColors.textOnDark, size: 26),
             ),
             const SizedBox(height: 12),
-            Text(
-              category.title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  fontSize: 15.5, fontWeight: FontWeight.w800, color: _textDark),
+            // owner (17 Oct): one word never breaks ("Attendanc / e") — it shrinks to fit
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                category.title,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                style: TextStyle(
+                    fontSize: 15.5, fontWeight: FontWeight.w800, color: _textDark),
+              ),
             ),
             const SizedBox(height: 6),
             Text(
               category.description,
               textAlign: TextAlign.center,
-              maxLines: 2,
+              maxLines: 4,   // owner (17 Oct): the tile grows (AppGrid) — never cut on a narrow phone
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 12, color: _textGray, height: 1.3),
             ),

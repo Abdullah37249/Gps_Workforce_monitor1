@@ -240,7 +240,8 @@ class _TaskCommentsTabState extends State<TaskCommentsTab> {
     return Column(children: [
       // v10.11 (run 1 TK8): comments and the task chat are separate (comments are not copied
       // into the chat) — say so, and link to the chat for quick back-and-forth.
-      if (widget.onOpenChat != null)
+      // owner (17 Oct): hidden while typing — on a small phone it left no room for the comments
+      if (widget.onOpenChat != null && MediaQuery.viewInsetsOf(context).bottom == 0)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
           child: AppInfoBanner(

@@ -268,6 +268,11 @@ void _installFirebaseHooks() {
 
   // ✅ Crashlytics + Oracle error handlers
   FlutterError.onError = (errorDetails) {
+    // 17 Oct (owner: screens must fit every phone): test builds print EVERY layout error in full —
+    // Flutter abbreviates repeats to one line, which hid the file:line of the overflowing widget
+    if (kDebugMode && errorDetails.exceptionAsString().contains('overflowed')) {
+      debugPrint('🟥 [OVERFLOW] ${Get.currentRoute}\n${_errorDetailsText(errorDetails)}', wrapWidth: 1024);
+    }
     FirebaseCrashlytics.instance.recordFlutterFatalError(errorDetails);
     CrashLogService.postCrashToServer(
       error: errorDetails.exception.toString(),

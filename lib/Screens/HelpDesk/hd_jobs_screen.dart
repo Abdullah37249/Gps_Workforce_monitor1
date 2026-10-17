@@ -164,12 +164,16 @@ class _HdJobsScreenState extends State<HdJobsScreen> {
     return AppCard(
       onTap: () => _open(j),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        // owner (17 Oct): code + Late wrap and the status chip shrinks — never clipped
         Row(children: [
-          Text('${j['code'] ?? ''}', style: AppUi.caption.copyWith(fontWeight: FontWeight.w800, color: AppColors.tealLight)),
-          const SizedBox(width: 8),
-          if (j['is_late'] == true) const StatusChip(label: 'Late', tone: ChipTone.danger, icon: Icons.alarm_rounded),
-          const Spacer(),
-          hdJobStatusChip(j),
+          Expanded(
+            child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text('${j['code'] ?? ''}', style: AppUi.caption.copyWith(fontWeight: FontWeight.w800, color: AppColors.tealLight)),
+              if (j['is_late'] == true) const StatusChip(label: 'Late', tone: ChipTone.danger, icon: Icons.alarm_rounded),
+            ]),
+          ),
+          const SizedBox(width: 6),
+          Flexible(child: Align(alignment: Alignment.centerRight, child: FittedBox(fit: BoxFit.scaleDown, child: hdJobStatusChip(j)))),
         ]),
         const SizedBox(height: 4),
         Text('${j['customer_name'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis,

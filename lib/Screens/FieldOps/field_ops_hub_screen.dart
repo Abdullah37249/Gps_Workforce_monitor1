@@ -168,17 +168,27 @@ class _HubCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           IconTile(icon: icon, size: 50),
-          const Spacer(),
-          if (badgeText != null || badge > 0)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-              decoration: BoxDecoration(color: warn ? AppColors.warningBg : AppColors.tealDarkLt, borderRadius: BorderRadius.circular(999)),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Container(width: 6, height: 6, decoration: BoxDecoration(color: warn ? AppColors.warning : AppColors.tealLight, shape: BoxShape.circle)),
-                const SizedBox(width: 5),
-                Text(badgeText ?? '$badge', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: warn ? AppColors.warning : AppColors.mintText)),
-              ]),
+          const SizedBox(width: 6),
+          // owner (17 Oct): the badge shrinks on a narrow tile instead of overflowing
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: badgeText != null || badge > 0
+                  ? FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(color: warn ? AppColors.warningBg : AppColors.tealDarkLt, borderRadius: BorderRadius.circular(999)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Container(width: 6, height: 6, decoration: BoxDecoration(color: warn ? AppColors.warning : AppColors.tealLight, shape: BoxShape.circle)),
+                      const SizedBox(width: 5),
+                      Text(badgeText ?? '$badge', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: warn ? AppColors.warning : AppColors.mintText)),
+                    ]),
+                  ),
+                    )
+                  : const SizedBox.shrink(),
             ),
+          ),
         ]),
         const Spacer(),
         Text(title, style: AppUi.title.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.2)),

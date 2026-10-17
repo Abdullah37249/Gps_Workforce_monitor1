@@ -650,7 +650,9 @@ class _RouteCard extends StatelessWidget {
         children: [
 
           // ── Date badge + status badge ───────────────────────────────
+          // owner (17 Oct): no Spacer — it took half the free room and cut the date ("Fri 16 …")
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Flexible(child: Container(
                 padding: const EdgeInsets.symmetric(
@@ -674,7 +676,6 @@ class _RouteCard extends StatelessWidget {
                   ),
                 ),
               )),
-              const Spacer(),
               const SizedBox(width: 8),
               _StatusBadge(status: status),
             ],

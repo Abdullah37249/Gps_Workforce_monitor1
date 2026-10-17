@@ -193,13 +193,16 @@ class _NavbarState extends State<Navbar> {
                   ),
                 ),
                 const SizedBox(width: 8),
+                // owner (17 Oct): shrinks on a narrow phone — never "Verified 6:31 …"
                 Flexible(
-                  child: Text(
-                    _isSyncing ? 'Syncing…' : (!netOnline(_online) ? netOfflineLabel() : (lv.isEmpty ? 'Sync now' : 'Verified $lv')),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    softWrap: false,
-                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      _isSyncing ? 'Syncing…' : (!netOnline(_online) ? netOfflineLabel() : (lv.isEmpty ? 'Sync now' : 'Verified $lv')),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),

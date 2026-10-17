@@ -184,13 +184,23 @@ class _HubCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           IconTile(icon: icon, size: 42),
-          const Spacer(),
-          if (badgeText != null || badge > 0)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(color: warn ? AppColors.warningBg : AppColors.tealSurface, borderRadius: BorderRadius.circular(999)),
-              child: Text(badgeText ?? '$badge', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: warn ? AppColors.warning : AppColors.tealLight)),
+          const SizedBox(width: 6),
+          // owner (17 Oct): the badge shrinks on a narrow tile instead of overflowing
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: badgeText != null || badge > 0
+                  ? FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(color: warn ? AppColors.warningBg : AppColors.tealSurface, borderRadius: BorderRadius.circular(999)),
+                        child: Text(badgeText ?? '$badge', maxLines: 1, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: warn ? AppColors.warning : AppColors.tealLight)),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
             ),
+          ),
         ]),
         const Spacer(),
         Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppUi.title),

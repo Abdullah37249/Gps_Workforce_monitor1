@@ -176,7 +176,8 @@ class SyncController extends GetxController {
         attPending.value  = attTotal.value - attVerified.value;
         attFailed.value   = sessions.where((x) => x.status == RecordSync.failed).length;
         final lv = await AttendanceSyncService.lastVerifiedAt();
-        lastVerifiedAt.value = lv == null ? '' : AppDateFmt.dateTime(lv);
+        // owner (17 Oct): the Home pill must fit a narrow phone — today only the time ("3:42 PM")
+        lastVerifiedAt.value = lv == null ? '' : (DateUtils.isSameDay(lv.toLocal(), DateTime.now()) ? AppDateFmt.time(lv) : AppDateFmt.shortDay(lv));
         final ls = await AttendanceSyncService.lastSyncAt();
         if (ls != null) lastSyncAt.value = AppDateFmt.dateTime(ls);
         statsLoaded.value = true;

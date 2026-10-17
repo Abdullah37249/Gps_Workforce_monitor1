@@ -147,7 +147,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       banner: const AppBanner(
         eyebrow: 'My account',
         title: 'Settings',
-        subtitle: 'Appearance, permissions and app info',
+        subtitle: 'Look, permissions, app info',   // owner (17 Oct): fits a narrow phone
         leading: BannerBackButton(),
       ),
       children: [
@@ -431,12 +431,19 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             Icon(selected ? Icons.check_circle_rounded : Icons.circle_outlined,
                 size: 15, color: selected ? AppColors.tealLight : AppColors.textMuted),
             const SizedBox(width: 5),
-            Text(ThemeController.label(v),
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: selected ? AppColors.textPrimary : AppColors.textSecondary,
-                )),
+            // owner (17 Oct): fits any width / text size — shrinks instead of overflowing
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(ThemeController.label(v),
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? AppColors.textPrimary : AppColors.textSecondary,
+                    )),
+              ),
+            ),
           ]),
           const SizedBox(height: 2),
         ]),

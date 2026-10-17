@@ -449,7 +449,11 @@ class _TabButton extends StatelessWidget {
             ]
                 : [],
           ),
-          child: Row(
+          // owner (17 Oct): the label shrinks on a narrow phone instead of being cut
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+            mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
@@ -468,6 +472,7 @@ class _TabButton extends StatelessWidget {
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),

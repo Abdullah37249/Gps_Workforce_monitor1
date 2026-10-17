@@ -105,7 +105,7 @@ class _HdHubScreenState extends State<HdHubScreen> {
             columns: 2,
             children: [
               _HubCard(icon: Icons.support_agent_rounded, title: 'My tickets',
-                  caption: '${_n('mine_new')} not started · ${_n('mine_in_progress')} in progress · ${_n('mine_on_hold')} on hold',
+                  caption: '${_n('mine_new')} new · ${_n('mine_in_progress')} doing · ${_n('mine_on_hold')} on hold',   // owner (17 Oct): short enough for 2 lines on a narrow tile
                   badge: _n('mine_open'), warn: _n('mine_new') > 0, onTap: () => _open(const HdTicketsScreen())),
               _HubCard(icon: Icons.groups_rounded, title: 'Team queue', caption: 'Not taken yet',
                   badge: _n('queue'), warn: _n('queue') > 0, onTap: () => _open(const HdTicketsScreen(initialTab: 1))),
@@ -145,18 +145,28 @@ class _HubCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             IconTile(icon: icon, size: 42),
-            const Spacer(),
-            if (badge > 0)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(color: warn ? AppColors.warningBg : AppColors.tealSurface, borderRadius: BorderRadius.circular(999)),
-                child: Text('$badge', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: warn ? AppColors.warning : AppColors.tealLight)),
+            const SizedBox(width: 6),
+            // owner (17 Oct): the badge shrinks on a narrow tile instead of overflowing
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: badge > 0
+                    ? FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(color: warn ? AppColors.warningBg : AppColors.tealSurface, borderRadius: BorderRadius.circular(999)),
+                          child: Text('$badge', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: warn ? AppColors.warning : AppColors.tealLight)),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
               ),
+            ),
           ]),
           const Spacer(),
           Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppUi.title),
           const SizedBox(height: 2),
-          Text(caption, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppUi.caption.copyWith(fontSize: 11.5)),
+          Text(caption, maxLines: 3, overflow: TextOverflow.ellipsis, style: AppUi.caption.copyWith(fontSize: 11.5)),
         ]),
       ),
     );

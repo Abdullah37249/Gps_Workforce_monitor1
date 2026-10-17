@@ -286,8 +286,9 @@ class _TaskPerformanceScreenState extends State<TaskPerformanceScreen> {
     final w = r['weights'] is Map ? Map<String, dynamic>.from(r['weights'] as Map) : const <String, dynamic>{};
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,   // owner (17 Oct): scrolls on a small phone / larger text (was 62 px cut)
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('How the score works', style: AppUi.title.copyWith(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2)),

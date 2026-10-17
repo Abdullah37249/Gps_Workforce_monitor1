@@ -452,7 +452,12 @@ class _LeaveScreenState extends State<LeaveScreen> {
         borderRadius: BorderRadius.circular(AppUi.rInput),
         child: InputDecorator(
           decoration: fieldDecoration(label, suffix: const Icon(Icons.calendar_month_rounded)),
-          child: Text(d == null ? 'Choose' : DateFormat('EEE, d MMM yyyy').format(d)),
+          // owner (17 Oct): one line that shrinks — never "Choo / se" on a narrow phone
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(d == null ? 'Choose' : DateFormat('EEE, d MMM yyyy').format(d), maxLines: 1),
+          ),
         ),
       );
 

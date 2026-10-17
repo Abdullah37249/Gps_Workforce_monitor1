@@ -442,8 +442,12 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${t['title'] ?? ''}', style: AppUi.title.copyWith(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
           const SizedBox(height: 10),
-          Row(children: [statusChip(t), const Spacer(),
-            Text(kTaskPriority['${t['priority']}'] ?? '', style: TextStyle(fontWeight: FontWeight.w700, color: priorityColor('${t['priority']}')))]),
+          // owner (17 Oct): both shrink on a narrow phone instead of overflowing
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: statusChip(t))),
+            const SizedBox(width: 8),
+            Flexible(child: Text(kTaskPriority['${t['priority']}'] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.w700, color: priorityColor('${t['priority']}'))))]),
           const SizedBox(height: 10),
           Text('${t['description'] ?? ''}', style: AppUi.body),
           const SizedBox(height: 10),

@@ -90,12 +90,10 @@ class _TkHubScreenState extends State<TkHubScreen> {
           _heading('QUICK ACTIONS'),
           // round 5: one Attendance tile (Employees first), 2 × 2; padding zero — a GridView in a
           // list otherwise adds the status-bar inset on top (the ~70 px gap seen on the Pixel)
-          GridView(
-            shrinkWrap: true,
-            padding: EdgeInsets.zero,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: 92),
+          // owner (17 Oct): rows as tall as their content — never a fixed 92 px cell (1 px bottom overflow at larger text)
+          AppGrid(
+            columns: 2,
+            spacing: 12,
             children: [
               for (final a in kTkQuickActions)
                 _action(a.$1, a.$2, switch (a.$2) {
@@ -154,13 +152,13 @@ class _TkHubScreenState extends State<TkHubScreen> {
         child: Text(t, style: AppUi.caption.copyWith(fontWeight: FontWeight.w800, letterSpacing: 1.2)),
       );
 
-  // round 5: compact — icon over a one-line label, centred in the 92 px cell
+  // round 5: compact — icon over a one-line label (the row grows with the text size)
   Widget _action(IconData icon, String label, VoidCallback onTap) => AppCard(
         onTap: onTap,
         child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           IconTile(icon: icon, size: 32),
           const SizedBox(height: 6),
-          Text(label, style: AppUi.title.copyWith(fontSize: 14), maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(label, style: AppUi.title.copyWith(fontSize: 14), maxLines: 2, overflow: TextOverflow.ellipsis),
         ]),
       );
 

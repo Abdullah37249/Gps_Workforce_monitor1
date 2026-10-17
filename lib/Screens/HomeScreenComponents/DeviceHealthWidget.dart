@@ -270,14 +270,23 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
                 child: const Icon(Icons.phone_android_rounded, size: 16, color: Colors.white),
               ),
               const SizedBox(width: 10),
-              Text('Device health',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: AppColors.textPrimary)),
-              const SizedBox(width: 6),
-              GestureDetector(
-                onTap: _showBatteryInfoDialog,
-                child: Icon(Icons.info_outline_rounded, size: 15, color: AppColors.tealLight),
+              // owner (17 Oct): the title gives way, never the links (no Spacer — it squeezed "Details ›")
+              Expanded(
+                child: Row(children: [
+                  Flexible(
+                    child: Text('Device health',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: AppColors.textPrimary)),
+                  ),
+                  const SizedBox(width: 6),
+                  GestureDetector(
+                    onTap: _showBatteryInfoDialog,
+                    child: Icon(Icons.info_outline_rounded, size: 15, color: AppColors.tealLight),
+                  ),
+                ]),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               // v10.12 (P3): the full Device Health Check screen
               GestureDetector(
                 onTap: _openScreen,
@@ -285,13 +294,12 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
                     style: TextStyle(fontSize: 12, color: AppColors.tealLight, fontWeight: FontWeight.w800)),
               ),
               const SizedBox(width: 12),
-              Flexible(
-                child: GestureDetector(
-                  onTap: _showDetails,
-                  child: Text('Details ›',
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: AppColors.tealLight, fontWeight: FontWeight.w700)),
-                ),
+              GestureDetector(
+                onTap: _showDetails,
+                child: Text('Details ›',
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(fontSize: 12, color: AppColors.tealLight, fontWeight: FontWeight.w700)),
               ),
             ],
           ),
@@ -477,19 +485,28 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
                     decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(12)),
                     child: Icon(icon, size: 19, color: iconFg),
                   ),
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: isGood ? AppColors.successBg : AppColors.errorBg,
-                      borderRadius: BorderRadius.circular(999),
+                  const SizedBox(width: 6),
+                  // owner (17 Oct): the pill shrinks on a narrow card instead of overflowing
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: isGood ? AppColors.successBg : AppColors.errorBg,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Container(width: 6, height: 6, decoration: BoxDecoration(color: statusFg, shape: BoxShape.circle)),
+                            const SizedBox(width: 5),
+                            Text(isGood ? 'Good' : 'Fix',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: statusFg)),
+                          ]),
+                        ),
+                      ),
                     ),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Container(width: 6, height: 6, decoration: BoxDecoration(color: statusFg, shape: BoxShape.circle)),
-                      const SizedBox(width: 5),
-                      Text(isGood ? 'Good' : 'Fix',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: statusFg)),
-                    ]),
                   ),
                 ],
               ),

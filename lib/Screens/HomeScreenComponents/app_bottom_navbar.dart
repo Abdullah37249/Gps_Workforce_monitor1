@@ -613,8 +613,6 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     );
   }
 
-  /// Pure: a More tile's height — icon square, gap, one label line at [labelPx] (scaled), padding.
-  static double moreTileHeight(double labelPx) => 58 + 8 + labelPx * 1.4 + 16;
 
   /// 17 Oct (owner's design): a mint rounded icon square with the name under it; the open one is filled.
   Widget _moreTile(_NavTab tab, VoidCallback onTap, {int badge = 0}) {
@@ -637,10 +635,13 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
             if (badge > 0) Positioned(top: -4, right: -6, child: _ChatBadge(count: badge)),
           ]),
           const SizedBox(height: 8),
-          Text(tab.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+          // owner (17 Oct): never "TimeKeep…" — the label shrinks to fit the tile
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(tab.label,
+                maxLines: 1,
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+          ),
         ],
       ),
     );

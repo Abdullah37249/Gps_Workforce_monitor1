@@ -198,23 +198,31 @@ class _BreaksScreenState extends State<BreaksScreen>
           overlayColor: MaterialStateProperty.all(Colors.transparent),
           tabs: const [
             Tab(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.restaurant_rounded, size: 16),
-                  SizedBox(width: 6),
-                  Text('Lunch Break'),
-                ],
+              // owner (17 Oct): shrinks on a narrow phone instead of overflowing
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.restaurant_rounded, size: 16),
+                    SizedBox(width: 6),
+                    Text('Lunch Break'),
+                  ],
+                ),
               ),
             ),
             Tab(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.coffee_rounded, size: 16),
-                  SizedBox(width: 6),
-                  Text('Short Breaks'),
-                ],
+              // owner (17 Oct): shrinks on a narrow phone instead of overflowing
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.coffee_rounded, size: 16),
+                    SizedBox(width: 6),
+                    Text('Short Breaks'),
+                  ],
+                ),
               ),
             ),
           ],
@@ -1053,6 +1061,8 @@ class _ShortBreakCard extends StatelessWidget {
                     children: [
                       Text(
                         breakModel.breakType,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
@@ -1062,14 +1072,14 @@ class _ShortBreakCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Row(children: [
+                      // owner (17 Oct): the chips wrap on a narrow card (were 35 px under the Start button)
+                      Wrap(spacing: 8, runSpacing: 6, children: [
                         _InfoChip(
                           icon: Icons.timer_outlined,
                           label: breakModel.durationLabel,
                           color: color,
                           dim: exhausted,
                         ),
-                        const SizedBox(width: 8),
                         _InfoChip(
                           icon: Icons.repeat_rounded,
                           label: breakModel.displayCount,

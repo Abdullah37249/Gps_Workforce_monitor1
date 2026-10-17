@@ -208,12 +208,16 @@ class _HdTicketsScreenState extends State<HdTicketsScreen> {
     return AppCard(
       onTap: () => _open(HdTicketScreen(id: '${t['id']}')),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        // owner (17 Oct): code + priority wrap and the status chip shrinks — never clipped
         Row(children: [
-          Text('${t['code'] ?? ''}', style: AppUi.caption.copyWith(fontWeight: FontWeight.w800, color: AppColors.tealLight)),
-          const SizedBox(width: 8),
-          hdPriority(t),
-          const Spacer(),
-          hdStatusChip(t),
+          Expanded(
+            child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text('${t['code'] ?? ''}', style: AppUi.caption.copyWith(fontWeight: FontWeight.w800, color: AppColors.tealLight)),
+              hdPriority(t),
+            ]),
+          ),
+          const SizedBox(width: 6),
+          Flexible(child: Align(alignment: Alignment.centerRight, child: FittedBox(fit: BoxFit.scaleDown, child: hdStatusChip(t)))),
         ]),
         if (_sla) ...[
           const SizedBox(height: 4),
@@ -231,7 +235,7 @@ class _HdTicketsScreenState extends State<HdTicketsScreen> {
           Icon(Icons.person_outline_rounded, size: 14, color: AppColors.textMuted),
           const SizedBox(width: 4),
           Expanded(child: Text(hdJoin([t['assignee_name'] ?? (t['team_name'] != null ? 'Team ${t['team_name']}' : 'Not assigned'),
-              hdCardWhen(t)]), style: AppUi.caption, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              hdCardWhen(t)]), style: AppUi.caption, maxLines: 2, overflow: TextOverflow.ellipsis)),   // owner (17 Oct): not "Updated 16 O…"
           if (_tabs[_tab] == 'queue' && canTake)
             SizedBox(width: 96, child: AppButton(label: 'Take', icon: Icons.pan_tool_alt_rounded, height: 36,
                 loading: _taking == '${t['id']}', onPressed: _taking != null ? null : () => _take(t))),

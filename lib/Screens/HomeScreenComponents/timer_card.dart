@@ -4075,7 +4075,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                     ? const SizedBox.shrink()
                                     : Padding(
                                         padding: const EdgeInsets.only(top: 4),
-                                        child: Text(_todayRx.value, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                        child: Text(_todayRx.value, maxLines: 2, overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
                                       )),
                               // Contract (15 Oct): phone and server disagree about clock-in — a notice, never a change
@@ -4098,7 +4098,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                 const SizedBox(height: 4),
                                 Text(
                                   todaySummary,
-                                  maxLines: 2,
+                                  maxLines: 3,   // owner (17 Oct): never "34 min …" beside the ring on a narrow phone
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 12.5,
@@ -4262,6 +4262,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                           color: Colors.white.withOpacity(0.6))
                                     else ...[
                                       const SizedBox(width: 8),
+                                      // owner (17 Oct): on a narrow phone only the arrow — the site name needs the room
+                                      if (MediaQuery.sizeOf(context).width >= 360)
                                       Text(
                                         hasLocation ? 'Change' : 'Select',
                                         style: const TextStyle(
@@ -4372,11 +4374,15 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           children: [
             Icon(icon, size: 18, color: Colors.white.withOpacity(0.9)),
             const SizedBox(height: 8),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.8)),
+            // owner (17 Oct): never "Shift en…" on a narrow phone — shrink instead of cutting
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.8)),
+              ),
             ),
             const SizedBox(height: 2),
             FittedBox(
