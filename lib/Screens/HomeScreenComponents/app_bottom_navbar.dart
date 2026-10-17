@@ -17,6 +17,7 @@ import '../FieldOps/field_ops_hub_screen.dart';
 import '../Fleet/fleet_hub_screen.dart';
 import '../../ui/nav_guard.dart';
 import '../../ui/app_feedback.dart';
+import '../../AppColors.dart';
 
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -539,7 +540,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     AppFeedback.play(FeedbackKind.selection);
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF083C32),
+      backgroundColor: AppColors.cardBg,   // 17 Oct (owner's design): light card, 3 columns
       // Run 1 (G9): built inside Obx so the Chats tile's badge is the live number — the one
       // on "More" — and not the value of the moment the sheet opened.
       builder: (sheetCtx) => Obx(() {
@@ -556,21 +557,21 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
                 child: Row(children: [
-                  const Text(moreLabel, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white)),
+                  Text(moreLabel, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
                   if (chatsInSheet && unread > 0) ...[
                     const Spacer(),
                     Text('$unread unread chat${unread == 1 ? '' : 's'}',
-                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFFFFB4AB))),
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.error)),
                   ],
                 ]),
               ),
               GridView.count(
-                crossAxisCount: 4,
+                crossAxisCount: 3,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 0.9,
+                mainAxisSpacing: 6,
+                crossAxisSpacing: 6,
+                childAspectRatio: 1.25,
                 children: [
                   for (var i = 4; i < tabs.length; i++)
                     _moreTile(tabs[i], () {
@@ -588,7 +589,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
                       NavGuard.push(context, (_) => const FleetHubScreen());
                     }),
                   if (_helpDeskOn)
-                    _moreTile(const _NavTab(icon: Icons.support_agent_outlined, activeIcon: Icons.support_agent_rounded, label: 'Help Desk'), () {
+                    _moreTile(const _NavTab(icon: Icons.support_agent_outlined, activeIcon: Icons.support_agent_rounded, label: 'Help desk'), () {
                       Navigator.of(sheetCtx).pop();
                       NavGuard.push(context, (_) => const HdHubScreen());
                     }),
@@ -602,28 +603,32 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     );
   }
 
+  /// 17 Oct (owner's design): a mint rounded icon square with the name under it; the open one is filled.
   Widget _moreTile(_NavTab tab, VoidCallback onTap, {int badge = 0}) {
     final active = _allTabs.indexOf(tab) == widget.currentIndex;
-    return Material(
-      color: active ? _activeBg : Colors.white.withOpacity(0.08),
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Stack(clipBehavior: Clip.none, children: [
-              Icon(active ? tab.activeIcon : tab.icon, size: 24, color: active ? _activeIcon : Colors.white),
-              if (badge > 0) Positioned(top: -4, right: -8, child: _ChatBadge(count: badge)),
-            ]),
-            const SizedBox(height: 6),
-            Text(tab.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: active ? _activeIcon : Colors.white)),
-          ],
-        ),
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Stack(clipBehavior: Clip.none, children: [
+            Container(
+              width: 58, height: 58,
+              decoration: BoxDecoration(
+                color: active ? AppColors.tealLight : AppColors.tealDarkLt,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Icon(active ? tab.activeIcon : tab.icon, size: 26, color: active ? Colors.white : AppColors.tealLight),
+            ),
+            if (badge > 0) Positioned(top: -4, right: -6, child: _ChatBadge(count: badge)),
+          ]),
+          const SizedBox(height: 8),
+          Text(tab.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+        ],
       ),
     );
   }
