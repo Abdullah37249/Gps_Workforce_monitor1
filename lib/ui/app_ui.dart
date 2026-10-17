@@ -247,6 +247,9 @@ class BannerBackButton extends StatelessWidget {
           // while it is already closing.
           final own = ModalRoute.of(context);
           if (own != null && !own.isCurrent) return;
+          // Phase 1 (A32 test): the second tap also landed on the screen underneath (its menu
+          // button sits in the same corner) — taps are held for a moment while this one closes
+          blockTapsBriefly(context);
           (onTap ?? () => Navigator.of(context).maybePop())();
         },
       );
@@ -1252,4 +1255,16 @@ class StatusBarScrim extends StatelessWidget {
         ),
     ]);
   }
+}
+
+/// Phase 1 (A32 test, 17 Oct): swallows every tap on the app for [d] — while a screen closes, a
+/// fast second tap must not land on the screen underneath (Back and the menu share a corner).
+void blockTapsBriefly(BuildContext context, [Duration d = const Duration(milliseconds: 450)]) {
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) return;
+  final entry = OverlayEntry(builder: (_) => const Positioned.fill(child: AbsorbPointer(child: SizedBox.expand())));
+  overlay.insert(entry);
+  Future.delayed(d, () {
+    if (entry.mounted) entry.remove();
+  });
 }
