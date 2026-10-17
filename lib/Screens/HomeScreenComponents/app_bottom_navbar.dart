@@ -575,13 +575,17 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
                   ],
                 ]),
               ),
-              GridView.count(
-                crossAxisCount: 3,
+              GridView(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 6,
-                crossAxisSpacing: 6,
-                childAspectRatio: 1.25,
+                // 17 Oct (Tecno, 360 dp wide): the height follows the tile's content (icon + label at
+                // the phone's text size), not the width — a width-based ratio cut the label off
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisSpacing: 6,
+                  crossAxisSpacing: 6,
+                  mainAxisExtent: moreTileHeight(MediaQuery.textScalerOf(sheetCtx).scale(13)),
+                ),
                 // 17 Oct (owner's design): the owner's order; Company is not here — "News and
                 // policies" in the side menu opens the same screen
                 children: AppBottomNavBarLabels.moreOrder([
@@ -615,6 +619,9 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
       }),
     );
   }
+
+  /// Pure: a More tile's height — icon square, gap, one label line at [labelPx] (scaled), padding.
+  static double moreTileHeight(double labelPx) => 58 + 8 + labelPx * 1.4 + 16;
 
   /// 17 Oct (owner's design): a mint rounded icon square with the name under it; the open one is filled.
   Widget _moreTile(_NavTab tab, VoidCallback onTap, {int badge = 0}) {
