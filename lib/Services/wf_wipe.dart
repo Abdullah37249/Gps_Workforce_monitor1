@@ -93,6 +93,13 @@ class WfWipe {
       if (tellServer) _progress('Sending your data…');
       await _quiet(() => WfOutbox.syncAll());
       var pending = await WfOutbox.pendingCounts();
+      // Owner (17 Oct): a sign-out from the company sends ALL unsent data first — two more tries
+      // a few seconds apart before anything is left for the send-only pass
+      for (var i = 0; tellServer && !askUnsent && i < 2 && WfOutbox.total(pending) > 0; i++) {
+        await Future.delayed(const Duration(seconds: 4));
+        await _quiet(() => WfOutbox.syncAll());
+        pending = await WfOutbox.pendingCounts();
+      }
       if (tellServer) _closeProgress();
       while (tellServer && askUnsent && WfOutbox.total(pending) > 0) {
         final choice = await _askUnsent(WfOutbox.total(pending), await WfOutbox.notKeptAtSignOut());

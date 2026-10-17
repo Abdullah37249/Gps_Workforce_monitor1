@@ -11,12 +11,10 @@ import '../../Models/LoginModels/login_models.dart';
 import '../../Services/remote_config_service.dart';
 import '../../Services/wf_company_check.dart';
 import '../../Services/wf_auth.dart';
-import '../../ViewModels/attendance_out_view_model.dart';
 import '../../constants.dart';
 
 import '../../Services/wf_wipe.dart';
 
-import '../../Services/background_tracker.dart';
 import '../../Services/wf_server.dart';
 
 class LoginRepository extends GetxService {
@@ -642,7 +640,7 @@ class LoginRepository extends GetxService {
         debugPrint('🔒 [LOGOUT CHECK] Latest STATUS=Requested — logging out emp=$empId');
         await prefs.setString(prefHandledLogoutTs, tsKey);
         await _updateLogoutRecord(latestRecord);
-        await _autoClockOutForAdminLogout();
+        // Owner (17 Oct) + Work-Force: NO clock-out from this phone — send everything unsent, then sign out
         await _performForcedLogout();
       } else {
         debugPrint('📡 [LOGOUT CHECK] Latest STATUS is not Requested — no logout');
@@ -695,51 +693,11 @@ class LoginRepository extends GetxService {
     }
   }
 
-  Future<void> _autoClockOutForAdminLogout() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final bool isClockedIn = prefs.getBool('isClockedIn') ?? false;
-
-      if (!isClockedIn) {
-        debugPrint('🔒 [ADMIN LOGOUT] User not clocked in — skipping auto clock-out');
-        return;
-      }
-
-      debugPrint('🔒 [ADMIN LOGOUT] User is clocked in — performing auto clock-out before forced logout');
-
-      final String empId = prefs.get('emp_id')?.toString() ?? '';
-      final DateTime clockOutTime = DateTime.now();
-      const String reason = 'auto clockout admin logout';
-
-      await markClockedOut(prefs);   // v9.5: all flags + native service
-      await prefs.setString('fastClockOutTime', clockOutTime.toIso8601String());
-      await prefs.setDouble('fastClockOutDistance', 0.0);
-      await prefs.setString('fastClockOutReason', reason);
-      await prefs.setBool('hasFastClockOutData', true);
-      await prefs.setBool('clockOutPending', true);
-
-      try {
-        final attendanceOutVM = Get.find<AttendanceOutViewModel>();
-        await attendanceOutVM.fastSaveAttendanceOut(
-          empId: empId,
-          clockOutTime: clockOutTime,
-          totalDistance: 0.0,
-          isAuto: true,
-          reason: reason,
-        );
-        debugPrint('✅ [ADMIN LOGOUT] Auto clock-out posted successfully for emp=$empId');
-      } catch (e) {
-        debugPrint('⚠️ [ADMIN LOGOUT] Could not post clock-out via ViewModel: $e');
-      }
-    } catch (e) {
-      debugPrint('⚠️ [ADMIN LOGOUT] Auto clock-out exception: $e');
-    }
-  }
-
   static const String prefHandledLogoutTs = 'handled_logout_request_ts';
 
-  /// §9.3 SIGN_OUT: clock out (admin_signout) — done before this — upload, then end the token on
-  /// the server with what is still on the phone (v10.5, audit 10: before, /auth/sign-out was never sent).
+  /// §9.3 SIGN_OUT / SIGNED_IN_ELSEWHERE (owner, 17 Oct): no clock-out — send everything unsent
+  /// first (retried), then end the token on the server with what is still on the phone; anything
+  /// that still could not go is kept for the send-only pass.
   Future<void> _performForcedLogout() => WfWipe.signOutAndWipe(
       message: 'Your administrator signed you out on this phone.', tellServer: true, askUnsent: false);
 
