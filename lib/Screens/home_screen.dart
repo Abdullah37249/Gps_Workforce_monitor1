@@ -56,6 +56,8 @@ import '../Services/background_location_permission.dart';
 
 import '../ui/app_toast.dart';
 import '../ui/owned_dialog.dart';
+import '../Services/wf_background_sync.dart';
+import '../Services/wf_outbox.dart';
 import '../ui/app_date_fmt.dart';
 import 'HomeScreenComponents/app_usage_card.dart';
 // ── Responsive helper ────────────────────────────────────────────────────────
@@ -1069,6 +1071,7 @@ void startCallback() {
 class MyTaskHandler extends TaskHandler {
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
+    WfBackgroundSync.inBackground = true;   // Phase 0: no screen, no GetX, no MainActivity channels here
     await WfIds.load();   // client refs / seq owner for this isolate
     await WfNetwork.load();   // v10.3: API address, pacing and live feed for this isolate
   }
@@ -1083,6 +1086,9 @@ class MyTaskHandler extends TaskHandler {
     unawaited(_flushAndStopIfClockedOut());
     unawaited(WfNativeClockOut.sendLocationOnIfBack());
     unawaited(WfUnsentWarning.update());   // owner 16 Oct: records waiting → "do not uninstall"
+    // Phase 0 (17 Oct audit, blocker 5): the app was swiped away → the heartbeat (server commands)
+    // and every queue go from here, about once a minute
+    unawaited(WfBackgroundSync.tick());
     // v10.10 (server test): native events (POWER_ON, LOCATION_OFF, AIRPLANE …) and the power-off
     // record were sent only when the app was opened — the service now sends them about once a minute
     if (timestamp.difference(_lastDrain).inSeconds >= 60) {
@@ -1096,6 +1102,17 @@ class MyTaskHandler extends TaskHandler {
 
   Future<void> _flushAndStopIfClockedOut() async {
     try {
+      // Phase 0 (17 Oct audit): the server ended recording (sign-out / wipe / closed session) — the
+      // service stays only to send what is saved (at most 15 min), then stops
+      final p0 = await SharedPreferences.getInstance();
+      await p0.reload();
+      if (WfBackgroundSync.stopped(p0.getString(WfBackgroundSync.kServerStop))) {
+        if (WfBackgroundSync.serviceMayStop(pending: WfOutbox.total(await WfOutbox.pendingCounts()),
+            stoppedAtMs: p0.getInt(WfBackgroundSync.kServerStopAt), nowMs: DateTime.now().millisecondsSinceEpoch)) {
+          await FlutterForegroundTask.stopService();
+        }
+        return;
+      }
       final sent = await WfNativeClockOut.flushInBackground();
       if (!sent) return;
       final p = await SharedPreferences.getInstance();

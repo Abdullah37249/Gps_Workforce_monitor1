@@ -483,6 +483,16 @@ class LocationMonitorService : Service() {
         val clockedIn = prefs.getBoolean(KEY_IS_CLOCKED_IN, false)
         val isFrozen  = prefs.getBoolean(KEY_IS_TIMER_FROZEN, false)
 
+        // Phase 0 (17 Oct audit): the server ended recording (sign-out / wipe / closed session that
+        // the shift service heard while the app was closed) — never restart tracking for it
+        if (serverStopped(prefs)) {
+            android.util.Log.d("LocationMonitor", "🛑 Recording stopped by the server — service not started")
+            cleanupAfterClockOut(applicationContext)
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         // ✅ FIX: clocked-out (and not on a break) → nothing to monitor.
         // Previously the service stayed alive as a sticky foreground service
         // showing "Not clocked in" forever after clock-out / after a restart.
@@ -567,9 +577,24 @@ class LocationMonitorService : Service() {
     // CRITICAL EVENT / CLOCKOUT DETECTION (unchanged)
     // ══════════════════════════════════════════════════════════════════════════
 
+    /** Phase 0 (17 Oct audit): set by Dart (flutter.wf_server_stop) when the server ended recording. */
+    private fun serverStopped(prefs: android.content.SharedPreferences): Boolean =
+        try { !prefs.getString("flutter.wf_server_stop", null).isNullOrEmpty() } catch (_: Exception) { false }
+
     private fun checkLocationAndPermission() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         isClockedIn = prefs.getBoolean(KEY_IS_CLOCKED_IN, false)
+
+        // Phase 0 (17 Oct audit): the server ended recording while the app was closed — stop like
+        // after a clock-out (no clock-out is made here; the app finishes when it is opened)
+        if (serverStopped(prefs)) {
+            android.util.Log.d("LocationMonitor", "🛑 Recording stopped by the server — stopping LocationMonitorService")
+            cleanupAfterClockOut(applicationContext)
+            handler.removeCallbacks(checkRunnable)
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+            stopSelf()
+            return
+        }
 
         // ✅ Break end check — isClockedIn se PEHLE karo
         // Wajah: break start hone pe user clock-out ho jata hai (isClockedIn=false)

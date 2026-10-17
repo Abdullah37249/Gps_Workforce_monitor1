@@ -33,6 +33,7 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:uuid/uuid.dart';
@@ -70,6 +71,7 @@ import 'wf_device_logs.dart';
 import 'wf_wipe.dart';
 import 'wf_recovery.dart';
 import 'wf_privacy.dart';
+import 'wf_background_sync.dart';
 
 class WfApi {
   /// v10.3 (D-101, §22.1): the server's apiUrl after sign-in (built-in address as fallback).
@@ -1699,6 +1701,12 @@ class WfApi {
     if (j is! Map) return null;
     final beat = Map<String, dynamic>.from(j);
     _lastBeat = beat;
+    // Phase 0 (17 Oct audit B2): sendOnly = this token is in its flush pass — the employee was
+    // signed out on the server (sign-out, wipe, reset, app switched off) while the phone did not
+    // hear it. Before, the reply was read as normal and notePhone('') cleared the signed-out
+    // state. Now: only what is already saved is sent; the phone signs out like after SIGN_OUT.
+    final sendOnly = beat['sendOnly'] == true;
+    if (sendOnly) await handleCommand('SIGN_OUT', const {'source': 'sendOnly'});
     // Stage 2 (D-87): unread count of the employee's inbox → the bell badge.
     WfInbox.setUnread(beat['unreadNotifications']);
     // v8 (D-90): Task Manager on/off and the Chats badge follow each heartbeat.
@@ -1708,7 +1716,7 @@ class WfApi {
 
     // Contract (15 Oct): stateMismatch → log + home notice only; attendance is never changed here.
     await WfSync.noteServer(beat['sync']);   // §30.2: the server's side of the sync state
-    unawaited(WfSync.notePhone(''));
+    if (!sendOnly) unawaited(WfSync.notePhone(''));
     unawaited(WfRecovery.applyStateMismatch(beat['stateMismatch'], phoneClockedIn: clockedIn));
     if (beat['overtime'] is Map) {
       await WfOvertimeRules.noteServer(beat['overtime'], remaining: !clockedIn);
@@ -1718,8 +1726,11 @@ class WfApi {
       await handleCommand((c is Map ? c['type'] : c)?.toString() ?? '', c is Map ? Map<String, dynamic>.from(c) : null);
     }
     // Contract (15 Oct): SEND_LOGS requests that waited for the network; ROOT / EMULATOR / CLONE on change
-    unawaited(WfDeviceLogs.drain());
-    unawaited(WfIntegrity.reportChanges());
+    // Phase 0: from the screen side only (their native checks and the log ring live there)
+    if (!WfBackgroundSync.inBackground) {
+      unawaited(WfDeviceLogs.drain());
+      unawaited(WfIntegrity.reportChanges());
+    }
     // Events the native (Kotlin) services queued while the app was closed.
     unawaited(drainNativeOutbox());
     // Run 2 (F48): the server answers again — send any record still waiting (clock-out first)
@@ -1727,12 +1738,13 @@ class WfApi {
     // v10.12 (P1 send): NET_STATE / STORAGE_LOW / time events and /device/health (switch off = nothing)
     if (WfPolicy.reliabilityV1) {
       unawaited(WfReliability.drain());
-      unawaited(WfHealth.sendIfDue());
+      if (!WfBackgroundSync.inBackground) unawaited(WfHealth.sendIfDue());   // reads MainActivity's channels
     }
     unawaited(WfLateSelfie.drain());   // v10.10 (§7.6)
     // Clocked in: the tracker must run (also after the app was closed and reopened)
     // and every queued point — also the ones the native service queued — is uploaded.
-    if (clockedIn) unawaited(LocationBulkTracker.instance.start());   // also starts the live feed (v10.3)
+    // (the shift service's tracker is driven by its own tick — never a second loop there)
+    if (clockedIn && !sendOnly && !WfBackgroundSync.inBackground) unawaited(LocationBulkTracker.instance.start());   // also starts the live feed (v10.3)
     unawaited(LocationBulkTracker.instance.syncPendingRecords());
     // v10.0 (D-98): shops, visits and location fixes made offline in Field Operations
     unawaited(WfFieldOps.syncQueue());
@@ -1899,20 +1911,36 @@ class WfApi {
   }
 
   /// Heartbeat command or push data.type (§9.3, §13).
+  /// Phase 0 (17 Oct audit): from the shift service (no screen) a sign-out / wipe / closed session
+  /// stops RECORDING at once; the screen finishes it the next time the app is opened.
   static Future<void> handleCommand(String type, [Map<String, dynamic>? cmd]) async {
     final prefs = await SharedPreferences.getInstance();
     switch (type.toUpperCase()) {
       case 'RELOAD_CONFIG':
         unawaited(WfConfig.load(force: true));
         break;
+      case 'SYNC_NOW':   // Phase 0 (Work-Force A7): reserved by the server — send everything waiting
+        unawaited(WfOutbox.syncAll());
+        break;
       case 'SIGN_OUT':
+      case 'SIGNED_IN_ELSEWHERE':   // Phase 0 (A7): the same — this phone is no longer the employee's
         await prefs.setBool(kPendingSignOut, true);
         await prefs.setString(kPendingSignOutAt, DateTime.now().toUtc().toIso8601String());
+        if (WfBackgroundSync.inBackground) await WfBackgroundSync.stopRecording('signed_out');
         break;
       case 'UPDATE_APP':
+        // Phase 0: remembered for THIS build only — after the update the reminder stops by itself
         await prefs.setBool('wf_update_prompt', true);
+        try { await prefs.setString('wf_update_prompt_build', (await PackageInfo.fromPlatform()).buildNumber); } catch (_) {}
         break;
       case 'WIPE':   // Contract (15 Oct): like SIGN_OUT, with the wipe (unsent records are kept and sent)
+        if (WfBackgroundSync.inBackground) {
+          // no screen here: the wipe runs when the app is opened (the sign-out check sees the flag)
+          await prefs.setBool(kPendingSignOut, true);
+          await prefs.setString(kPendingSignOutAt, DateTime.now().toUtc().toIso8601String());
+          await WfBackgroundSync.stopRecording('wipe');
+          break;
+        }
         if (_wiping) break;
         _wiping = true;
         Timer(const Duration(milliseconds: 300), () async {
@@ -1925,6 +1953,8 @@ class WfApi {
         break;
       case 'SESSION_CLOSED':   // 16 Oct (§9.3): closed by the server at shift end — no clock-out is sent
         await WfOvertimeRules.noteServerClosed(cmd);
+        // Phase 0: no screen here — the phone stops recording for the closed session now
+        if (WfBackgroundSync.inBackground) await WfBackgroundSync.stopRecording('session_closed');
         break;
       case 'SEND_LOGS':   // Contract (15 Oct)
         await WfDeviceLogs.onCommand(cmd?['requestId']?.toString());

@@ -28,6 +28,7 @@ import '../Services/background_tracker.dart';
 import '../ui/app_toast.dart';
 import '../Services/wf_sync_scheduler.dart';
 import '../Services/wf_policy.dart';
+import '../Services/wf_background_sync.dart';
 import '../Services/wf_today.dart';
 class AttendanceViewModel extends GetxController {
   final AttendanceRepository _repo = AttendanceRepository();
@@ -375,6 +376,8 @@ class AttendanceViewModel extends GetxController {
     }
     _clockInBusy = true;
     lastClockInRefusalCode = '';
+    // Phase 0: a new session — an earlier "recording stopped by the server" no longer applies
+    try { await WfBackgroundSync.clearStop(await SharedPreferences.getInstance()); } catch (_) {}
     try {
       return await _clockInInner(
         empId: empId, empName: empName, job: job, city: city, photoBytes: photoBytes,

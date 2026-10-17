@@ -4,6 +4,7 @@ import 'wf_auth_state.dart';
 import 'wf_api.dart';
 import 'dart:io';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 
 class UpdateCheckService {
@@ -19,6 +20,16 @@ class UpdateCheckService {
   /// v10.5: a newer build exists (reminder only, can be closed — never blocks clock-out).
   static Future<bool> isUpdateAvailable() async {
     if (!Platform.isAndroid) return false;
+    // Phase 0 (17 Oct audit B3): the heartbeat's UPDATE_APP (build < the server's latest) set a
+    // flag that nothing read — it now shows the same closable reminder
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('wf_update_prompt') ?? false) {
+        final told = prefs.getString('wf_update_prompt_build');
+        if (told == null || told == (await PackageInfo.fromPlatform()).buildNumber) return true;
+        await prefs.remove('wf_update_prompt');   // updated since: the reminder is done
+      }
+    } catch (_) {}
     try {
       final info = await PackageInfo.fromPlatform();
       return await WfAppVersion.updateAvailable(int.tryParse(info.buildNumber) ?? 0);

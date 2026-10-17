@@ -2,6 +2,7 @@
 ///gps interval
 ///23-06-2026
 import '../Services/live_distance.dart';   // v10.12 (P2 distance)
+import '../Services/wf_background_sync.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_device_events.dart';
 import 'dart:convert';
@@ -229,6 +230,9 @@ class LocationBulkTracker {
         return;
       }
       _wasClockedIn = true;
+      // Phase 0 (17 Oct audit): the server ended recording (sign-out / wipe / closed session heard
+      // by the shift service) — nothing new is recorded; what is saved is still sent
+      if (WfBackgroundSync.stopped(prefs.getString(WfBackgroundSync.kServerStop))) return;
       // v10.5 (§7.3): no points during a break (attendance stays open; the heartbeat says onBreak)
       if (prefs.getBool('isOnBreak') ?? false) return;
       // v10.10 (D-86): nothing is recorded while the consent notice is not accepted

@@ -16,6 +16,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_background_sync.dart';
 import 'wf_auth.dart';
 import 'wf_consent.dart';
 import 'wf_refused.dart';
@@ -109,7 +110,8 @@ class WfDeviceLogs {
     final prefs = await SharedPreferences.getInstance();
     final l = prefs.getStringList(kPending) ?? <String>[];
     if (!l.contains(requestId)) await prefs.setStringList(kPending, [...l, requestId].take(20).toList());
-    unawaited(drain());
+    // Phase 0: from the shift service the request waits for the screen side (its log ring)
+    if (!WfBackgroundSync.inBackground) unawaited(drain());
   }
 
   /// Sends every waiting request; stops at the first network error (tried again at the next heartbeat).

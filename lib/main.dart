@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'app_bindings.dart';
 import 'Services/wf_outbox.dart';
+import 'Services/wf_background_sync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
@@ -231,6 +232,7 @@ void main() {
     debugPrint("Running the app...");
     runApp(const MyApp());
     _bootMark('runApp(MyApp)');
+    WfBackgroundSync.startUiMark();   // Phase 0: the shift service takes over sending when this goes
     unawaited(WfAppSession.init());   // v10.10 (§9.2): APP_SESSION — "Time on app"
 
     // v10.10 (audit M12): network posts that used to hold the splash — run once the UI is up
@@ -489,6 +491,7 @@ class AppLifecycleObserver extends NavigatorObserver {}
 Future<void> nativeEventsEntry() async {
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
+  WfBackgroundSync.inBackground = true;   // Phase 0: headless — no screen
   try {
     await WfIds.load();
     await WfNetwork.load();
@@ -504,6 +507,7 @@ Future<void> nativeEventsEntry() async {
 Future<void> nativeClockOutEntry() async {
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
+  WfBackgroundSync.inBackground = true;   // Phase 0: headless — no screen
   try {
     await WfIds.load();
     await WfNetwork.load();

@@ -11,6 +11,7 @@ import 'package:GPS_Workforce_Monitor/Services/live_distance.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_policy.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_api.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_privacy.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_background_sync.dart';
 
 void main() {
   group('C1: old native location buffer is imported by Dart (never by plain native SQLite)', () {
@@ -195,6 +196,30 @@ void main() {
       expect(WfPrivacy.pick('https://a.example/p', 'https://b.example/p'), 'https://a.example/p');
       expect(WfPrivacy.pick(null, 'https://b.example/p'), 'https://b.example/p');
       expect(WfPrivacy.pick(null, ''), isNull);
+    });
+  });
+
+  group('Blocker 5: the shift service sends when the app is swiped away', () {
+    const now = 10000000;
+    test('the screen side counts as there while its mark is at most 150 s old', () {
+      expect(WfBackgroundSync.uiAlive(now - 30000, now), isTrue);
+      expect(WfBackgroundSync.uiAlive(now - 150000, now), isTrue);
+      expect(WfBackgroundSync.uiAlive(now - 151000, now), isFalse);
+      expect(WfBackgroundSync.uiAlive(null, now), isFalse);
+    });
+    test('a heartbeat from the service: only with the screen side gone, about once a minute', () {
+      expect(WfBackgroundSync.beatDue(uiAliveMs: now - 10000, nowMs: now, lastBeatMs: 0), isFalse);
+      expect(WfBackgroundSync.beatDue(uiAliveMs: now - 200000, nowMs: now, lastBeatMs: 0), isTrue);
+      expect(WfBackgroundSync.beatDue(uiAliveMs: null, nowMs: now, lastBeatMs: now - 30000), isFalse);
+      expect(WfBackgroundSync.beatDue(uiAliveMs: null, nowMs: now, lastBeatMs: now - 60000), isTrue);
+    });
+    test('after the server ended recording the service stays only to send what is saved (≤ 15 min)', () {
+      expect(WfBackgroundSync.stopped('signed_out'), isTrue);
+      expect(WfBackgroundSync.stopped(''), isFalse);
+      expect(WfBackgroundSync.stopped(null), isFalse);
+      expect(WfBackgroundSync.serviceMayStop(pending: 0, stoppedAtMs: now, nowMs: now), isTrue);
+      expect(WfBackgroundSync.serviceMayStop(pending: 4, stoppedAtMs: now - 60000, nowMs: now), isFalse);
+      expect(WfBackgroundSync.serviceMayStop(pending: 4, stoppedAtMs: now - 15 * 60000, nowMs: now), isTrue);
     });
   });
 }
