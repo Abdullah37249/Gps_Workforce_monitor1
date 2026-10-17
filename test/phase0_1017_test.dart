@@ -290,5 +290,18 @@ void main() {
       }
     });
   });
+
+  group('D-127: the server\'s official distance', () {
+    test('shown as km · accuracy · estimated; the formula in plain words', () {
+      final d = ServerDistance.fromJson({'distanceKm': 42.3, 'measuredKm': 39.2, 'estimatedKm': 3.1, 'driftRemovedKm': 0.8,
+          'gpsMinutes': 422, 'dutyMinutes': 480, 'accuracyPct': 88, 'band': 'amber', 'method': 'measured+estimated'})!;
+      expect(d.line(), '42.3 km · 88% accurate · 3.1 km estimated');
+      expect(d.explain(), contains('GPS working 422 of 480 min'));
+      expect(ServerDistance.fromJson({'distanceKm': 0, 'method': 'none'})!.line(), 'No distance: no GPS points');
+      expect(ServerDistance.fromJson(null), isNull);
+      expect(ServerDistance.fromJson({'distanceKm': 5.04, 'measuredKm': 5.04, 'estimatedKm': 0, 'accuracyPct': 97})!.line(),
+          '5.0 km · 97% accurate');
+    });
+  });
 }
 

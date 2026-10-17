@@ -65,7 +65,7 @@ import '../../ui/owned_dialog.dart';
 import '../../Services/session_recovery_dialog.dart';
 import '../../ui/app_strings.dart';
 import '../../Services/wf_fresh_fix.dart';
-import '../../Services/live_distance.dart' show distanceReliabilityLine;   // v10.12 (P2 distance)
+import '../../Services/live_distance.dart' show distanceReliabilityLine, ServerDistance;   // v10.12 (P2 distance); D-127
 import 'clock_out_progress.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart' show FlutterForegroundTask;
 import '../../Repositories/attendance_out_repository.dart';
@@ -198,7 +198,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     if (attendanceViewModel.isClockedIn.value) {
       final r = await LocationBulkTracker.sessionDistanceReport();
       if (r != null) {
-        km = '${(r.countedM / 1000).toStringAsFixed(1)} km estimated';
+        km = '${(r.countedM / 1000).toStringAsFixed(1)} km · phone estimate';   // D-127: the official figure comes from the server
         note = distanceReliabilityLine(jumpsExcluded: r.jumpsExcluded, uncertainM: r.uncertainM);
       }
     }
@@ -3566,9 +3566,17 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final stillTracking = (await FlutterForegroundTask.isRunningService) || (prefs.getBool('isClockedIn') ?? false);
       stillTracking ? progress.fail(ClockOutStep.finalCheck) : progress.done(ClockOutStep.finalCheck);
       AppFeedback.play(confirmed ? FeedbackKind.success : FeedbackKind.warning);   // v10.10 (feel)
+      // D-127 (17 Oct): the server's official distance for this session, when it answered
+      String dist = '';
+      try {
+        final raw = prefs.getString(WfApi.kServerDistancePrefix + outId);
+        final sd = raw == null ? null : ServerDistance.fromJson(jsonDecode(raw));
+        if (sd != null) dist = '\nDistance: ${sd.line()}';
+      } catch (_) {}
       await progress.finish(confirmed
-          ? 'Clocked out — confirmed by the server'
-          : 'Clocked out — saved on this phone. It will be sent by itself.');
+          ? 'Clocked out — confirmed by the server$dist'
+          : 'Clocked out — saved on this phone. It will be sent by itself.',
+          hold: Duration(milliseconds: dist.isEmpty ? 1600 : 3200));
 
       // ✅ Manual clock-out pe bhi selfie grace window activate karo
       debugPrint('📸 [CLOCK-OUT] Triggering selfie init after manual clock-out');

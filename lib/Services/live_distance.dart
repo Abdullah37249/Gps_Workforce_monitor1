@@ -165,6 +165,48 @@ LiveDistanceState addFix(LiveDistanceState s, DistanceFix p) {
   return s;
 }
 
+/// D-127 (17 Oct, live): Work-Force's OFFICIAL distance of a session (clock-out reply) or a day
+/// (/me/day). The phone's own figure is only a "phone estimate" until this arrives.
+class ServerDistance {
+  final double distanceKm, measuredKm, estimatedKm, driftRemovedKm;
+  final int? gpsMinutes, dutyMinutes, accuracyPct;
+  final String band, method;   // green|amber|red · measured|measured+estimated|none
+  const ServerDistance({required this.distanceKm, required this.measuredKm, required this.estimatedKm,
+      required this.driftRemovedKm, this.gpsMinutes, this.dutyMinutes, this.accuracyPct, this.band = '', this.method = ''});
+
+  /// Pure: from the server's `distance` block (null when absent / not worked out yet).
+  static ServerDistance? fromJson(Object? j) {
+    if (j is! Map) return null;
+    double d(Object? v) => v is num ? v.toDouble() : 0;
+    int? i(Object? v) => v is num ? v.round() : null;
+    return ServerDistance(distanceKm: d(j['distanceKm']), measuredKm: d(j['measuredKm']), estimatedKm: d(j['estimatedKm']),
+        driftRemovedKm: d(j['driftRemovedKm']), gpsMinutes: i(j['gpsMinutes']), dutyMinutes: i(j['dutyMinutes']),
+        accuracyPct: i(j['accuracyPct']), band: '${j['band'] ?? ''}', method: '${j['method'] ?? ''}');
+  }
+
+  Map<String, dynamic> toJson() => {'distanceKm': distanceKm, 'measuredKm': measuredKm, 'estimatedKm': estimatedKm,
+        'driftRemovedKm': driftRemovedKm, 'gpsMinutes': gpsMinutes, 'dutyMinutes': dutyMinutes, 'accuracyPct': accuracyPct,
+        'band': band, 'method': method};
+
+  /// Pure: "42.3 km · 88% accurate · 3.1 km estimated" (no GPS → "No distance: no GPS points").
+  String line() {
+    if (method == 'none') return 'No distance: no GPS points';
+    final parts = <String>['${distanceKm.toStringAsFixed(1)} km'];
+    if (accuracyPct != null) parts.add('$accuracyPct% accurate');
+    if (estimatedKm >= 0.05) parts.add('${estimatedKm.toStringAsFixed(1)} km estimated');
+    return parts.join(' · ');
+  }
+
+  /// Pure: how the accuracy is worked out, in plain words.
+  String explain() {
+    final parts = <String>['Measured ${measuredKm.toStringAsFixed(1)} km'];
+    if (estimatedKm >= 0.05) parts.add('estimated across gaps ${estimatedKm.toStringAsFixed(1)} km');
+    if (driftRemovedKm >= 0.05) parts.add('GPS drift removed ${driftRemovedKm.toStringAsFixed(1)} km');
+    if (gpsMinutes != null && dutyMinutes != null) parts.add('GPS working $gpsMinutes of $dutyMinutes min');
+    return '${parts.join(' · ')}. Accuracy = the lower of (measured ÷ distance) and (GPS-working minutes ÷ duty minutes).';
+  }
+}
+
 /// Plain-English reliability line, e.g. "Estimated from GPS · 2 jumps excluded · 0.4 km uncertain".
 String distanceReliabilityLine({required int jumpsExcluded, required double uncertainM}) {
   final parts = <String>['Estimated from GPS'];

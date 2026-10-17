@@ -72,6 +72,7 @@ import 'wf_wipe.dart';
 import 'wf_recovery.dart';
 import 'wf_privacy.dart';
 import 'wf_background_sync.dart';
+import 'live_distance.dart' show ServerDistance;
 import 'wf_dropped.dart';
 
 class WfApi {
@@ -86,6 +87,8 @@ class WfApi {
   static const String kFrozen         = 'wf_account_frozen';
   static const String kUpdateRequired = 'wf_update_required';
   static const String kPendingSignOut = 'wf_pending_sign_out';
+  /// D-127: + clock-out id → the server's distance block of that session (JSON).
+  static const String kServerDistancePrefix = 'wf_server_distance_';
   static const String kPendingSignOutAt = 'wf_pending_sign_out_at';
   static const String kLastHeartbeat  = 'wf_last_heartbeat_at';
   static const String kLastServerTime = 'wf_last_server_time';
@@ -1546,6 +1549,14 @@ class WfApi {
         await WfRefused.add(stream: 'Attendance', what: 'Clock-out', status: 200, code: rc.code,
             message: rm ?? 'The server did not accept this clock-out (${rc.code}).', at: when);
       }
+    }
+    // D-127 (17 Oct): the server's official distance of this session (shown by the clock-out)
+    if (r.statusCode == 200) {
+      try {
+        final j = jsonDecode(r.body);
+        final sd = ServerDistance.fromJson(j is Map ? j['distance'] : null);
+        if (sd != null) await prefs.setString(kServerDistancePrefix + id, jsonEncode(sd.toJson()));
+      } catch (_) {}
     }
     if (r.statusCode == 200 || const {'NOT_CLOCKED_IN', 'ALREADY_CLOCKED_OUT'}.contains(errorCode(r))) {
       if (sessionId != null) await prefs.setString(kLastSessionId, sessionId);   // v10.5: for POST_SHIFT_SELFIE

@@ -10,6 +10,7 @@ import '../SelfService/self_service_ui.dart' show errorText;
 import '../../ui/app_date_fmt.dart';
 import 'attendance_report_rules.dart';
 import '../../Services/wf_day_sessions.dart';
+import '../../Services/live_distance.dart' show ServerDistance;
 
 // Navigate simply:  Get.to(() => const AttendanceReportScreen());
 
@@ -878,8 +879,12 @@ class _DaySessions extends StatefulWidget {
 }
 
 class _DaySessionsState extends State<_DaySessions> {
-  late final Future<List<ClockSession>> _f =
-      WfSelf.attendanceDay(widget.date).then(ClockSession.listFrom);
+  // D-127 (17 Oct): the day's official distance comes with the sessions (null until worked out)
+  ServerDistance? _distance;
+  late final Future<List<ClockSession>> _f = WfSelf.attendanceDay(widget.date).then((d) {
+    _distance = ServerDistance.fromJson(d['distance']);
+    return ClockSession.listFrom(d);
+  });
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<ClockSession>>(
@@ -901,10 +906,28 @@ class _DaySessionsState extends State<_DaySessions> {
             const SizedBox(height: 16),
             Text('${list.length} session${list.length == 1 ? '' : 's'}',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+            _distanceRow(),
             for (final x in list) _row(x, now),
           ]);
         },
       );
+
+  /// D-127: "Distance 42.3 km · 88% accurate · 3.1 km estimated", coloured by its band; how it is
+  /// worked out underneath. Not worked out yet → said so (never the phone's figure as fact).
+  Widget _distanceRow() {
+    final d = _distance;
+    final color = d == null ? AppColors.textMuted
+        : d.band == 'green' ? AppColors.success : d.band == 'amber' ? AppColors.warning : d.band == 'red' ? AppColors.error : AppColors.textSecondary;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(d == null ? 'Distance: not worked out by the server yet' : 'Distance ${d.line()}',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color)),
+        if (d != null && d.method != 'none')
+          Text(d.explain(), style: TextStyle(fontSize: 11.5, height: 1.35, color: AppColors.textMuted)),
+      ]),
+    );
+  }
 
   Widget _row(ClockSession x, DateTime now) {
     final later = [x.inP?.sentLater == null ? null : 'In ${x.inP!.sentLater}', x.outP?.sentLater == null ? null : 'Out ${x.outP!.sentLater}']
