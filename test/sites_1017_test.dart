@@ -59,4 +59,28 @@ void main() {
     expect(distanceText(340.4), '340 m');
     expect(Site.from({'name': 'x', 'shape': {'type': 'nonsense'}}), isNull);
   });
+
+  group('timekeeper: a crew person judged with the timekeeper\'s position', () {
+    final fence = {'type': 'circle', 'center': {'lat': 31.5, 'lng': 74.3}, 'radiusM': 100};
+    test('geofenced: only fences holding clock_in; inside any one is enough', () {
+      final row = {'geofencing': true, 'fences': [
+        {'locationId': 'x', 'name': 'Yard', 'events': ['clock_out'], 'shape': {'type': 'circle', 'center': {'lat': 1, 'lng': 1}, 'radiusM': 50}},
+        {'locationId': 'y', 'name': 'Site B', 'events': ['clock_in', 'clock_out'], 'shape': fence},
+      ]};
+      expect(WfSites.personSites(row).map((s) => s.name), ['Site B']);
+      expect(WfSites.personCheck(row, 31.5, 74.3, accuracyM: 10)!.state, SiteState.inside);
+      final away = WfSites.personCheck(row, 31.5045, 74.3, accuracyM: 10)!;   // ~400 m north
+      expect(away.state, SiteState.outside);
+      expect(away.outsideM, closeTo(400, 10));
+    });
+    test('site check: within min(accuracy, 100) m, never "GPS too weak"', () {
+      final row = {'site_check': true, 'site_fence': {'locationId': 's', 'name': 'Main gate', 'shape': fence}};
+      // ~60 m outside with accuracy 150: min(150, 100) = 100 → allowed
+      expect(WfSites.personCheck(row, 31.50144, 74.3, accuracyM: 150)!.state, SiteState.atEdge);
+      expect(WfSites.personCheck(row, 31.5045, 74.3, accuracyM: 150)!.state, SiteState.outside);
+    });
+    test('a person without geofencing or site check has nothing to show', () {
+      expect(WfSites.personCheck({'geofencing': false}, 31.5, 74.3), isNull);
+    });
+  });
 }

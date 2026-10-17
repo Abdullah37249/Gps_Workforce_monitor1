@@ -25,6 +25,10 @@ import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
 import 'tk_crew_screen.dart' show TkAvatar, tkStateLabel, tkStateTone;
 import 'tk_person_screen.dart';
+import 'package:geolocator/geolocator.dart';
+import '../../Services/wf_sites.dart';
+import '../../ui/nav_guard.dart';
+import '../site_map_screen.dart';
 
 class TkAttendanceScreen extends StatefulWidget {
   final bool wagers;   // the tab it opens on; round 5: Employees first
@@ -46,6 +50,10 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
   final _search = TextEditingController();
   Timer? _tick;                       // round 3: one timer for every live badge
   bool _selfIn = true;                // round 7: am I clocked in myself (rules.requireOwnClockIn)
+  // Owner (17 Oct): my position — each geofenced person shows how far I am from their site
+  Position? _me;
+  Timer? _geo;
+  bool _locating = false;
 
   TkRules get _rules => WfTimekeeper.rulesOf(_home);
   List<Map> get _sites => _home?['timekeeper'] is Map ? [for (final s in ((_home!['timekeeper'] as Map)['sites'] as List? ?? const [])) if (s is Map) s] : const [];
@@ -61,6 +69,34 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && _shown.any((r) => r['state'] == 'in')) setState(() {});
     });
+    _locate();
+    _geo = Timer.periodic(const Duration(seconds: 15), (_) => _locate());
+  }
+
+  /// My position every 15 s while this screen is in front (never in the background).
+  Future<void> _locate() async {
+    if (_locating || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    _locating = true;
+    try {
+      final p = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 12)));
+      if (mounted) setState(() => _me = p);
+    } catch (_) {
+    } finally {
+      _locating = false;
+    }
+  }
+
+  SiteCheck? _siteOf(Map r) => WfSites.personCheck(r, _me?.latitude, _me?.longitude, accuracyM: _me?.accuracy);
+
+  /// The sites of the people on screen, once each (the crew map).
+  List<Site> get _crewSites {
+    final seen = <String>{};
+    return [
+      for (final r in _shown)
+        for (final s in WfSites.personSites(r))
+          if (seen.add(s.id.isEmpty ? s.name : s.id)) s,
+    ];
   }
 
   // round 7: re-read my own clock-in when the app comes back (e.g. after clocking in on Home)
@@ -80,6 +116,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _tick?.cancel();
+    _geo?.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -209,9 +246,14 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
     final rows = WfTimekeeper.notMarked(_shown).where((r) => !WfTimekeeper.clockInBlockedByShift(r, now)).toList();
     if (rows.isEmpty) return;
     final rules = _rules;
+    // Owner (17 Oct): before sending — who can be marked from where I stand
+    final checks = [for (final r in rows) _siteOf(r)];
+    final here = checks.where((c) => c != null && WfSites.allowed(c)).length;
+    final away = checks.where((c) => c != null && c.state == SiteState.outside).length;
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('Mark all present'),
       content: Text('Mark ${rows.length} ${rows.length == 1 ? 'person' : 'people'} in now?'
+          '${away > 0 ? '\n\n$here can be marked here · $away ${away == 1 ? 'is' : 'are'} outside their site — those may not be counted.' : ''}'
           '${rules.photoAtIn ? rules.groupPhoto ? '\n\nTake one group photo of everyone.' : '\n\nYou take a photo of each person.' : ''}'),
       actions: [
         AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
@@ -358,7 +400,10 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
     final notMarked = WfTimekeeper.notMarked(rows).length;
     final searching = _search.text.trim().isNotEmpty;
     return BannerScaffold(
-      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Attendance', subtitle: foDay(DateTime.now())),
+      banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Attendance', subtitle: foDay(DateTime.now()),
+          // Owner (17 Oct): the crew's sites on a map, with my position
+          action: _crewSites.isEmpty ? null : BannerIconButton(icon: Icons.map_outlined, tooltip: 'Crew sites on map',
+              onTap: () => NavGuard.to(() => SiteMapScreen(sites: _crewSites, title: 'Crew sites')))),
       onRefresh: () async { await WfFieldOps.syncQueue(); await _load(); },
       bottomBar: _rules.markAllPresent && notMarked > 0 && _crew != null
           ? AppBottomBar(child: AppButton(label: 'Mark all present ($notMarked)', icon: Icons.how_to_reg_rounded,
@@ -398,6 +443,32 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
     );
   }
 
+  /// Owner (17 Oct): "Site B · you're 450 m away" from my position; tap → the map.
+  Widget _siteLine(Map<String, dynamic> r) {
+    final c = _siteOf(r);
+    if (c == null) return const SizedBox.shrink();
+    final (Color tone, String text) = switch (c.state) {
+      SiteState.inside => (AppColors.success, 'you’re here'),
+      SiteState.atEdge => (AppColors.success, 'you’re at the edge — allowed'),
+      SiteState.outside => (AppColors.warning, 'you’re ${distanceText(c.outsideM ?? 0)} away'),
+      SiteState.notPrecise => (AppColors.textMuted, 'your GPS is too weak (±${(c.accuracyM ?? 0).round()} m)'),
+      SiteState.unknown => (AppColors.textMuted, 'finding your position…'),
+    };
+    return InkWell(
+      onTap: () => NavGuard.to(() => SiteMapScreen(sites: WfSites.personSites(r), title: '${r['full_name'] ?? 'Site'}')),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(children: [
+          Icon(Icons.place_outlined, size: 15, color: tone),
+          const SizedBox(width: 4),
+          Expanded(child: Text('${c.site.name} · $text', maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: AppUi.caption.copyWith(color: tone, fontWeight: FontWeight.w700))),
+          Icon(Icons.map_outlined, size: 15, color: AppColors.tealLight),
+        ]),
+      ),
+    );
+  }
+
   Widget _row(Map<String, dynamic> r) {
     final state = '${r['state'] ?? ''}';
     final action = WfTimekeeper.attendanceAction(r);
@@ -429,6 +500,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
             if (otLabel != null && action == 'in')
               Text(otLabel, style: AppUi.caption.copyWith(color: otBlocked ? AppColors.error : AppColors.warning, fontWeight: FontWeight.w700),
                   maxLines: 2, overflow: TextOverflow.ellipsis),
+            _siteLine(r),
           ])),
           const SizedBox(width: 8),
           if (r['_waiting'] == true)

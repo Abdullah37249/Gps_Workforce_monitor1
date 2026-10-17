@@ -152,6 +152,37 @@ abstract final class WfSites {
     return outside.isNotEmpty ? outside.first : checks.first;
   }
 
+  // ── Timekeeper (Work-Force 17 Oct): a crew person is judged with the TIMEKEEPER's position ──
+
+  /// Pure: the sites a crew [row] person is judged against for [event] — geofencing: true → the
+  /// fences[] holding the event (inside any one is enough); else site_check → the site fence.
+  static List<Site> personSites(Map row, {String event = 'clock_in'}) {
+    if (row['geofencing'] == true) {
+      return [
+        for (final f in (row['fences'] as List? ?? const []))
+          if (f is Map) if (Site.from(f) case final s?) if (s.forToday(event)) s,
+      ];
+    }
+    final f = row['site_fence'];
+    if (row['site_check'] != true || f is! Map) return const [];
+    final s = Site.from(f['shape'] is Map ? f : {...f, 'shape': {'type': 'circle', 'center': f, 'radiusM': f['radiusM'] ?? f['radius_m'] ?? f['radius']}});
+    return s == null ? const [] : [s];
+  }
+
+  /// Pure: where the timekeeper stands for this person — geofenced: the employee rule; site
+  /// check: within min(accuracy, 100) m of the shape, never "GPS too weak".
+  static SiteCheck? personCheck(Map row, double? lat, double? lng, {double? accuracyM, String event = 'clock_in'}) {
+    final sites = personSites(row, event: event);
+    if (sites.isEmpty) return null;
+    final geo = row['geofencing'] == true;
+    return best([
+      for (final s in sites)
+        geo
+            ? check(s, lat, lng, accuracyM: accuracyM)
+            : check(s, lat, lng, accuracyM: accuracyM, maxAccuracy: double.infinity, edgeTolerance: 100),
+    ]);
+  }
+
   /// The employee's own sites from the cached /config (Work-Force: /config.locations holds only
   /// the employee's allocated / planned-visit sites); also reads gpsRules.
   static Future<List<Site>> mine() async {
