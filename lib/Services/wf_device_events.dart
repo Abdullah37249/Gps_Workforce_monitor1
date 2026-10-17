@@ -294,7 +294,9 @@ class DeviceFactClassifier {
           _point(f, 'DATA_USAGE', {
             'mobileBytes': n('mobileRx') + n('mobileTx'), 'wifiBytes': n('wifiRx') + n('wifiTx'), 'otherBytes': n('otherRx') + n('otherTx'),
             'mobileRx': n('mobileRx'), 'mobileTx': n('mobileTx'), 'wifiRx': n('wifiRx'), 'wifiTx': n('wifiTx'),
-            'since': f['sinceMs'] is num ? DateTime.fromMillisecondsSinceEpoch(n('sinceMs'), isUtc: true).toIso8601String() : null,
+            // D-128: Work-Force groups a shift's data by `since` — the clock-in time (stable all shift)
+            'since': DateTime.tryParse('${f['clockIn'] ?? ''}')?.toUtc().toIso8601String() ??
+                (f['sinceMs'] is num ? DateTime.fromMillisecondsSinceEpoch(n('sinceMs'), isUtc: true).toIso8601String() : null),
             'shiftEnded': _b(f['shiftEnded']), 'method': f['method'],
             'summary': 'Data used by the app this shift (sampled by network in use)',
           }, confidence: 'estimated'),

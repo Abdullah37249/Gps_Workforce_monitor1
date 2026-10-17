@@ -393,6 +393,7 @@ object WfDeviceEvents {
                 put("${k}Rx", p.getLong("du_${k}_rx", 0L)); put("${k}Tx", p.getLong("du_${k}_tx", 0L))
             }
             put("sinceMs", p.getLong("du_since", System.currentTimeMillis()))
+            put("clockIn", p.getString("du_ci", null) ?: JSONObject.NULL)   // D-128: the shift's key
             put("shiftEnded", ended)
             put("method", "uid_counters_sampled")
         }
