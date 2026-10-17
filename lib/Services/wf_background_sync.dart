@@ -49,6 +49,7 @@ class WfBackgroundSync {
 
   static Timer? _uiMark;
   static DateTime _lastBeat = DateTime.fromMillisecondsSinceEpoch(0);
+  static DateTime _lastCheck = DateTime.fromMillisecondsSinceEpoch(0);
   static bool _running = false;
 
   /// Pure: is the screen isolate still there (its mark at most [uiGoneAfter] old)?
@@ -70,9 +71,11 @@ class WfBackgroundSync {
     _uiMark = Timer.periodic(const Duration(seconds: 30), (_) => mark());
   }
 
-  /// The shift service, every 10 s.
+  /// The shift service, every 10 s (looks at most every 30 s — battery).
   static Future<void> tick() async {
     if (_running) return;
+    if (DateTime.now().difference(_lastCheck) < const Duration(seconds: 30)) return;
+    _lastCheck = DateTime.now();
     _running = true;
     try {
       final prefs = await SharedPreferences.getInstance();
