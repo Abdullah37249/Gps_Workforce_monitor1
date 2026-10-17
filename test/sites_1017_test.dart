@@ -12,7 +12,7 @@ void main() {
     final out = WfSites.check(circle, 31.5027, 74.3, accuracyM: 10);   // ~300 m north
     expect(out.state, SiteState.outside);
     expect(out.outsideM, closeTo(200, 5));
-    expect(out.line(), '200 m outside');
+    expect(out.line(), '200 m away');
   });
 
   test('polygon: inside, and distance to the nearest edge', () {
@@ -25,7 +25,7 @@ void main() {
   test('the server rule: weak GPS above maxAccuracyM, allowed within min(edgeTolerance, accuracy)', () {
     final weak = WfSites.check(circle, 31.5, 74.3, accuracyM: 120);   // default maxAccuracyM 100
     expect(weak.state, SiteState.notPrecise);
-    expect(weak.line(), 'GPS too weak (±120 m)');
+    expect(weak.line(), 'Waiting for better GPS (±120 m)');
     // ~20 m outside the 100 m circle: allowed with accuracy 25 (min(30, 25) = 25), not with 10
     final edge = WfSites.check(circle, 31.50108, 74.3, accuracyM: 25);
     expect(edge.state, SiteState.atEdge);

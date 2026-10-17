@@ -172,16 +172,14 @@ class _SiteMapScreenState extends State<SiteMapScreen> {
   Widget _statusBanner(SiteCheck c) {
     final tone = _tone(c.state);
     final p = widget.personName;
+    // owner (17 Oct): plain words
     final text = switch (c.state) {
-      SiteState.inside => p == null ? 'You’re inside ${c.site.name}' : 'You’re at $p’s site ${c.site.name} — $p can be marked here',
-      SiteState.atEdge => p == null
-          ? 'You’re at the edge of ${c.site.name} (${distanceText(c.outsideM ?? 0)}) — clock-in allowed'
-          : 'You’re at the edge of $p’s site ${c.site.name} — $p can be marked here',
+      SiteState.inside || SiteState.atEdge => p == null ? 'You’re at ${c.site.name}' : 'You’re at ${c.site.name} — $p can be marked here',
       SiteState.outside => p == null
-          ? 'You’re ${distanceText(c.outsideM ?? 0)} outside ${c.site.name}'
-          : 'You’re ${distanceText(c.outsideM ?? 0)} from $p’s nearest site ${c.site.name} — move closer to mark $p',
-      SiteState.notPrecise => 'GPS too weak (±${(c.accuracyM ?? 0).round()} m) — step outside or wait a moment',
-      SiteState.unknown => 'Finding your position…',
+          ? 'You’re ${distanceText(c.outsideM ?? 0)} away from ${c.site.name}'
+          : 'You’re ${distanceText(c.outsideM ?? 0)} away from ${c.site.name} — go closer to mark $p',
+      SiteState.notPrecise => 'Waiting for better GPS — step outside or wait a moment',
+      SiteState.unknown => 'Finding your location…',
     };
     return Container(
       width: double.infinity,

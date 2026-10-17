@@ -423,7 +423,6 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
               ? IconButton(tooltip: 'Clear', icon: const Icon(Icons.close_rounded), onPressed: () => setState(_search.clear))
               : const Icon(Icons.search_rounded)),
         ),
-        if (_crew != null) _ruleCounts(rows),
         if (_crew?['_cached'] == true)
           const AppInfoBanner(icon: Icons.cloud_off_rounded, message: 'Saved copy — you are offline. Marks are kept on this phone and sent when you are online.', tone: InfoTone.warning),
         if (_crew == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
@@ -444,63 +443,34 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
     );
   }
 
-  /// Owner (17 Oct): the person's location rule ("Geofence on · 2 allowed sites" / "Site check ·
-  /// MetaXperts" / "No geofence") and, with a rule, where I stand for them (they are marked from
-  /// MY position): "You're at Afzaal … — can mark here" / "432 m from MetaXperts (nearest allowed
-  /// site)". Tap → their sites on the map.
+  /// Owner (17 Oct, "keep it simple"): one short line, only for people with a location rule —
+  /// "At Afzaal Awais Farooq & Co." (green) or "428 m away · MetaXperts" (amber), measured from MY
+  /// position (they are marked from where I stand). Tap → their sites on the map.
   Widget _siteLine(Map<String, dynamic> r) {
-    final rule = WfSites.personRule(r);
     final c = _siteOf(r);
+    if (c == null) return const SizedBox.shrink();
     final name = '${r['full_name'] ?? ''}'.trim();
-    final (Color tone, String text) = c == null
-        ? (AppColors.textMuted, '')
-        : switch (c.state) {
-            SiteState.inside => (AppColors.success, 'You’re at ${c.site.name} — can mark here'),
-            SiteState.atEdge => (AppColors.success, 'You’re at the edge of ${c.site.name} — can mark here'),
-            SiteState.outside => (AppColors.warning, '${distanceText(c.outsideM ?? 0)} from ${c.site.name} (nearest allowed site)'),
-            SiteState.notPrecise => (AppColors.textMuted, 'Your GPS is too weak (±${(c.accuracyM ?? 0).round()} m)'),
-            SiteState.unknown => (AppColors.textMuted, 'Finding your position…'),
-          };
-    final ruleTone = c == null ? AppColors.textMuted : AppColors.tealLight;
+    final (IconData icon, Color tone, String text) = switch (c.state) {
+      SiteState.inside || SiteState.atEdge => (Icons.check_circle_rounded, AppColors.success, 'At ${c.site.name}'),
+      SiteState.outside => (Icons.near_me_rounded, AppColors.warning, '${distanceText(c.outsideM ?? 0)} away · ${c.site.name}'),
+      SiteState.notPrecise => (Icons.gps_not_fixed_rounded, AppColors.textMuted, 'Waiting for better GPS'),
+      SiteState.unknown => (Icons.gps_not_fixed_rounded, AppColors.textMuted, 'Finding your location…'),
+    };
     return InkWell(
-      onTap: c == null ? null : () => NavGuard.to(() => SiteMapScreen(sites: WfSites.personSites(r),
+      onTap: () => NavGuard.to(() => SiteMapScreen(sites: WfSites.personSites(r),
           title: name.isEmpty ? 'Sites' : '$name’s sites', personName: name.isEmpty ? null : name)),
       child: Padding(
         padding: const EdgeInsets.only(top: 6),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Icon(c == null ? Icons.location_off_outlined : Icons.fence_rounded, size: 14, color: ruleTone),
-            const SizedBox(width: 4),
-            Expanded(child: Text(rule, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: AppUi.caption.copyWith(color: ruleTone, fontWeight: FontWeight.w700))),
-            if (c != null) ...[
-              Icon(Icons.map_outlined, size: 15, color: AppColors.tealLight),
-              const SizedBox(width: 2),
-              Text('Map', style: AppUi.caption.copyWith(color: AppColors.tealLight, fontWeight: FontWeight.w700)),
-            ],
-          ]),
-          if (c != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: AppUi.caption.copyWith(color: tone, fontWeight: FontWeight.w700)),
-            ),
+        child: Row(children: [
+          Icon(icon, size: 15, color: tone),
+          const SizedBox(width: 5),
+          Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: AppUi.caption.copyWith(color: tone, fontWeight: FontWeight.w700))),
+          const SizedBox(width: 6),
+          Icon(Icons.map_outlined, size: 17, color: AppColors.tealLight),
         ]),
       ),
     );
-  }
-
-  /// Owner (17 Oct): who has a location rule — "Geofence on: 1 · Site check: 2 · None: 5".
-  Widget _ruleCounts(List<Map<String, dynamic>> rows) {
-    if (rows.isEmpty) return const SizedBox.shrink();
-    final kinds = [for (final r in rows) WfSites.personKind(r)];
-    int n(String k) => kinds.where((x) => x == k).length;
-    return Row(children: [
-      Icon(Icons.fence_rounded, size: 15, color: AppColors.textMuted),
-      const SizedBox(width: 6),
-      Expanded(child: Text('Geofence on: ${n('geofence')} · Site check: ${n('site')} · None: ${n('none')}',
-          style: AppUi.caption.copyWith(fontWeight: FontWeight.w600))),
-    ]);
   }
 
   Widget _row(Map<String, dynamic> r) {

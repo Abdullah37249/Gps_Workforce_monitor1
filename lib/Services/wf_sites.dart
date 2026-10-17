@@ -80,11 +80,11 @@ class SiteCheck {
 
   /// "You're inside" · "120 m outside" · "Position not precise yet (±80 m)" · "Finding your position…"
   String line({String who = 'You'}) => switch (state) {
-        SiteState.inside => who == 'You' ? 'You’re inside' : '$who inside',
-        SiteState.atEdge => 'At the edge (${distanceText(outsideM ?? 0)}) — allowed',
-        SiteState.outside => '${distanceText(outsideM ?? 0)} outside',
-        SiteState.notPrecise => 'GPS too weak (±${(accuracyM ?? 0).round()} m)',
-        SiteState.unknown => 'Finding your position…',
+        // owner (17 Oct): plain words — the edge allowance is simply "here"
+        SiteState.inside || SiteState.atEdge => who == 'You' ? 'You’re here' : '$who here',
+        SiteState.outside => '${distanceText(outsideM ?? 0)} away',
+        SiteState.notPrecise => 'Waiting for better GPS (±${(accuracyM ?? 0).round()} m)',
+        SiteState.unknown => 'Finding your location…',
       };
 }
 
@@ -165,7 +165,9 @@ abstract final class WfSites {
     }
     final f = row['site_fence'];
     if (!WfGeoFence.siteCheckOn(row['site_check']) || f is! Map) return const [];
-    final s = Site.from(f['shape'] is Map ? f : {...f, 'shape': {'type': 'circle', 'center': f, 'radiusM': f['radiusM'] ?? f['radius_m'] ?? f['radius']}});
+    // the site's real name (the fence itself carries none): check_site_name / site_name
+    final named = {...f, 'name': f['name'] ?? row['check_site_name'] ?? row['site_name'] ?? 'Work site'};
+    final s = Site.from(f['shape'] is Map ? named : {...named, 'shape': {'type': 'circle', 'center': f, 'radiusM': f['radiusM'] ?? f['radius_m'] ?? f['radius']}});
     return s == null ? const [] : [s];
   }
 

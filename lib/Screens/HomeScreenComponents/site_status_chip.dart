@@ -100,9 +100,9 @@ class _SiteStatusChipState extends State<SiteStatusChip> with WidgetsBindingObse
     if (c == null) return const SizedBox.shrink();
     final (Color dot, String text) = switch (c.state) {
       SiteState.inside => (const Color(0xFF6EE7B7), 'You’re inside ${c.site.name}'),
-      SiteState.atEdge => (const Color(0xFF6EE7B7), 'At the edge of ${c.site.name} — allowed'),
-      SiteState.outside => (const Color(0xFFFFC46B), '${distanceText(c.outsideM ?? 0)} outside ${c.site.name}'),
-      SiteState.notPrecise => (Colors.white70, 'GPS too weak (±${(c.accuracyM ?? 0).round()} m) — wait a moment'),
+      SiteState.atEdge => (const Color(0xFF6EE7B7), 'You’re inside ${c.site.name}'),   // owner: plain words
+      SiteState.outside => (const Color(0xFFFFC46B), '${distanceText(c.outsideM ?? 0)} away from ${c.site.name}'),
+      SiteState.notPrecise => (Colors.white70, 'Waiting for better GPS…'),
       SiteState.unknown => (Colors.white54, 'Finding your position…'),
     };
     return Padding(
