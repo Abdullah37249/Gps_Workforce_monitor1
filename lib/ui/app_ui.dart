@@ -21,6 +21,8 @@ import 'offline_banner.dart';
 class AppUi {
   AppUi._();
   static const double bannerHeight = 176; // close to the home header (168)
+  /// 17 Oct (owner's design): back · title · action on one row.
+  static const double bannerCompactHeight = 84;
   static const double overlap = 36;
   static const double gutter = 16;
   static const double rCard = 24;
@@ -62,6 +64,8 @@ class AppBanner extends StatelessWidget {
   final Widget? leading;
   final Widget? action;
   final double? width;
+  /// 17 Oct (owner's design): one row — back, title, action (no eyebrow / subtitle).
+  final bool compact;
 
   const AppBanner({
     super.key,
@@ -71,6 +75,7 @@ class AppBanner extends StatelessWidget {
     this.leading,
     this.action,
     this.width,
+    this.compact = false,
   });
 
   @override
@@ -78,7 +83,7 @@ class AppBanner extends StatelessWidget {
     final top = MediaQuery.of(context).padding.top;
     return Container(
       width: width ?? double.infinity,
-      height: AppUi.bannerHeight + top,
+      height: (compact ? AppUi.bannerCompactHeight : AppUi.bannerHeight) + top,
       decoration: BoxDecoration(
         gradient: AppColors.brandGradient,
         borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
@@ -128,6 +133,21 @@ class AppBanner extends StatelessWidget {
               left: 0, right: 0, top: 0,
               child: Container(height: 1, color: Colors.white.withValues(alpha: 0.10)),
             ),
+            if (compact)
+              Padding(
+                padding: EdgeInsets.fromLTRB(18, top + 14, 18, 18),
+                child: Row(children: [
+                  leading ?? const SizedBox.shrink(),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(title,
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: AppUi.bannerTitle.copyWith(fontSize: 24)),
+                  ),
+                  if (action != null) action!,
+                ]),
+              )
+            else
             Padding(
               padding: EdgeInsets.fromLTRB(18, top + 10, 18, 22),   // no longer room for an overlapping list (16 Oct)
               child: Column(

@@ -423,6 +423,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     return AppBanner(
         eyebrow: 'My account',
         title: 'Attendance',
+        compact: true,   // 17 Oct (owner's design); the date range shows on the chip above the list
         subtitle: _resolvedId.isEmpty
             ? ''
             : (_isFiltered ? 'ID: $_resolvedId  •  ${_fmt(_fromDate)} – ${_fmt(_toDate)}' : 'ID: $_resolvedId  •  last 2 months'),
