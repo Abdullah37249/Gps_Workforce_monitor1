@@ -7,6 +7,7 @@ import '../Services/wf_today.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:intl/intl.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
@@ -249,16 +250,23 @@ class BreakViewModel extends GetxController {
         interruptionLevel: InterruptionLevel.timeSensitive,
       );
 
-      await _notifPlugin.zonedSchedule(
+      // Phase 0 (17 Oct audit M1): with exact alarms off (the default on Android 14+) the exact
+      // schedule throws and there was NO reminder at all — an inexact one is set instead.
+      Future<void> at(AndroidScheduleMode mode) => _notifPlugin.zonedSchedule(
         _breakEndNotifId,
-        '⏰ Break Time Ended',
-        'Aapki break khatam ho gayi — kaam par wapis aa jayein!',
+        '⏰ Break time ended',
+        'Your break has ended — please get back to work.',
         tzScheduled,
         const NotificationDetails(android: androidDetails, iOS: iosDetails),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        androidScheduleMode: mode,
         uiLocalNotificationDateInterpretation:
         UILocalNotificationDateInterpretation.absoluteTime,
       );
+      try {
+        await at(AndroidScheduleMode.exactAllowWhileIdle);
+      } on PlatformException {
+        await at(AndroidScheduleMode.inexactAllowWhileIdle);   // exact alarms not allowed on this phone
+      }
 
       debugPrint('[BreakNotif] 🔔 Alarm set for ${_formatTimeOfDay(end)}');
     } catch (e) {

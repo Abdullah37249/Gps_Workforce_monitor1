@@ -23,7 +23,17 @@ class LiveDistanceRules {
   static const int gapMs = 5 * 60 * 1000;    // gaps over 5 min = uncertain distance
 }
 
-/// Running totals plus the anchor (last good point) and a pending jump candidate.
+/// Phase 0 (17 Oct audit B3): geolocator reports an UNKNOWN speed as 0.0 (and its accuracy as
+/// 0.0). A speed counts only with a speed accuracy; otherwise it is unknown (−1). Before, the
+/// unknown 0.0 made the jump limit 15 m/s and real driving above 54 km/h was thrown away.
+double knownSpeedMps(double speed, double speedAccuracy) => (speedAccuracy > 0 && speed >= 0) ? speed : -1;
+
+/// Same for the bearing: null (unknown) unless the phone gave its accuracy.
+double? knownBearing(double heading, double headingAccuracy) =>
+    (headingAccuracy > 0 && heading >= 0) ? heading : null;
+
+/// Running totals plus the anchor (last counted point), the last good fix seen and a pending
+/// jump candidate.
 class LiveDistanceState {
   double countedM;
   double uncertainM;
@@ -31,8 +41,13 @@ class LiveDistanceState {
   int driftSkipped;
   DistanceFix? anchor;
   DistanceFix? pending;
+  /// Phase 0 (17 Oct audit B2): the last GOOD fix seen (counted or drift). Gaps and speeds are
+  /// measured from it, not from the anchor — standing still never moves the anchor, so every
+  /// 5 min of standing still counted as a "gap" and its GPS jitter went into uncertain km (and a
+  /// real departure step could land there instead of in the total).
+  DistanceFix? lastSeen;
   LiveDistanceState({this.countedM = 0, this.uncertainM = 0, this.jumpsExcluded = 0, this.driftSkipped = 0,
-    this.anchor, this.pending});
+    this.anchor, this.pending, this.lastSeen});
 
   static Map<String, dynamic>? _fix(DistanceFix? f) => f == null ? null
       : {'lat': f.lat, 'lng': f.lng, 'acc': f.accuracyM, 'spd': f.speedMps, 'atMs': f.atMs};
@@ -46,7 +61,7 @@ class LiveDistanceState {
 
   /// `m` stays the counted metres (read by sessionDistanceKm and the clock-out value).
   Map<String, dynamic> toJson() => {'m': countedM, 'uncertainM': uncertainM, 'jumps': jumpsExcluded,
-    'drift': driftSkipped, 'anchor': _fix(anchor), 'pending': _fix(pending)};
+    'drift': driftSkipped, 'anchor': _fix(anchor), 'pending': _fix(pending), 'seen': _fix(lastSeen)};
 
   factory LiveDistanceState.fromJson(Map<String, dynamic> j) {
     // the pre-P2 shape kept the anchor as top-level lat/lng/atMs
@@ -58,8 +73,20 @@ class LiveDistanceState {
       driftSkipped: (j['drift'] as num?)?.toInt() ?? 0,
       anchor: _readFix(j['anchor']) ?? legacy,
       pending: _readFix(j['pending']),
+      lastSeen: _readFix(j['seen']),
     );
   }
+}
+
+/// Phase 0 (17 Oct audit B4): when the employee last moved (the anchor = last counted fix) in a
+/// saved `wf_session_distance` [j] of the session that started at [clockIn]; null = unknown /
+/// another session. The "no movement" presence check read a top-level `atMs` that no longer
+/// exists, so it always counted from clock-in.
+int? lastMovementAtMs(Map j, {required String clockIn}) {
+  if (clockIn.isNotEmpty && j['clockIn'] != null && '${j['clockIn']}' != clockIn) return null;
+  final a = j['anchor'];
+  final v = a is Map ? a['atMs'] : j['atMs'];
+  return v is num ? v.toInt() : null;
 }
 
 double haversineM(double lat1, double lng1, double lat2, double lng2) {
@@ -70,8 +97,9 @@ double haversineM(double lat1, double lng1, double lat2, double lng2) {
   return 2 * r * math.asin(math.min(1.0, math.sqrt(a)));
 }
 
-bool _impossible(DistanceFix from, DistanceFix to, double d) {
-  final secs = (to.atMs - from.atMs) / 1000;
+/// [sinceMs]: the time the step is measured from (default: [from]'s time).
+bool _impossible(DistanceFix from, DistanceFix to, double d, {int? sinceMs}) {
+  final secs = (to.atMs - (sinceMs ?? from.atMs)) / 1000;
   if (secs <= 0) return true;
   final v = d / secs;
   if (v > LiveDistanceRules.maxSpeedMps) return true;
@@ -82,11 +110,13 @@ bool _impossible(DistanceFix from, DistanceFix to, double d) {
 /// Adds [p] to [s] (mutates and returns it). Rules, in order:
 /// 1. mock fixes and fixes with accuracy over 50 m (or 0) are not counted;
 /// 2. the first good fix becomes the anchor;
-/// 3. a gap over 5 min: straight line goes to uncertain, re-anchor;
+/// 3. no good fix for over 5 min (a real gap — not standing still): straight line goes to
+///    uncertain, re-anchor;
 /// 4. a step not longer than max(both accuracies, 10 m) is drift: skipped, anchor stays;
-/// 5. an impossible speed (> 70 m/s, or > 3 × reported speed + 15 m/s) is a jump: not added,
-///    anchor stays, the fix is kept as a candidate. If the next fix confirms the candidate
-///    (a possible step from it), the app re-anchors there and the anchor→fix line goes to uncertain;
+/// 5. an impossible speed (> 70 m/s, or > 3 × reported speed + 15 m/s), timed from the last good
+///    fix seen, is a jump: not added, anchor stays, the fix is kept as a candidate. If the next fix
+///    confirms the candidate (a possible step from it), the app re-anchors there and the
+///    anchor→fix line goes to uncertain;
 /// 6. otherwise the step is counted and the fix becomes the anchor.
 LiveDistanceState addFix(LiveDistanceState s, DistanceFix p) {
   if (p.mock) return s;
@@ -94,27 +124,32 @@ LiveDistanceState addFix(LiveDistanceState s, DistanceFix p) {
   final a = s.anchor;
   if (a == null) {
     s.anchor = p;
+    s.lastSeen = p;
     return s;
   }
-  if (p.atMs <= a.atMs) return s; // out of order / duplicate
+  final seen = s.lastSeen != null && s.lastSeen!.atMs > a.atMs ? s.lastSeen! : a;
+  if (p.atMs <= seen.atMs) return s; // out of order / duplicate
   final d = haversineM(a.lat, a.lng, p.lat, p.lng);
-  if (p.atMs - a.atMs > LiveDistanceRules.gapMs) {
+  if (p.atMs - seen.atMs > LiveDistanceRules.gapMs) {
     s.uncertainM += d;
     s.anchor = p;
+    s.lastSeen = p;
     s.pending = null;
     return s;
   }
   if (d <= math.max(math.max(a.accuracyM, p.accuracyM), LiveDistanceRules.minStepM)) {
     s.driftSkipped++;
+    s.lastSeen = p;
     return s;
   }
-  if (_impossible(a, p, d)) {
+  if (_impossible(a, p, d, sinceMs: seen.atMs)) {
     final c = s.pending;
     if (c != null && p.atMs > c.atMs) {
       final dc = haversineM(c.lat, c.lng, p.lat, p.lng);
       if (!_impossible(c, p, dc)) {
         s.uncertainM += d; // re-anchor across the gap
         s.anchor = p;
+        s.lastSeen = p;
         s.pending = null;
         return s;
       }
@@ -126,6 +161,7 @@ LiveDistanceState addFix(LiveDistanceState s, DistanceFix p) {
   s.pending = null;
   s.countedM += d;
   s.anchor = p;
+  s.lastSeen = p;
   return s;
 }
 

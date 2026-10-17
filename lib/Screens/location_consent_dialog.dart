@@ -16,6 +16,7 @@ import '../Services/wf_sync_scheduler.dart';
 
 import '../ui/app_toast.dart';
 import '../ui/app_ui.dart';
+import '../ui/privacy_link.dart';
 /// The ONE consent of the app (owner ruling D-86, Mobile API §10), asked right
 /// after sign-in, before the employee enters the app.
 ///
@@ -167,6 +168,8 @@ class LocationConsentDialog {
               content: SingleChildScrollView(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                   Text(_text(notice), style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary)),
+                  // Phase 0 (17 Oct audit, Play policy): the privacy policy, when its address is known
+                  const PrivacyPolicyLink(),
                   // v10.10 (owner point 11): shown while the company has the "UI stuck" report on
                   if (WfUiStuck.enabled && !_text(notice).toLowerCase().contains('seems stuck')) ...[   // §28: the server's notice says it from 2026-10-09
                     const SizedBox(height: 12),

@@ -296,7 +296,7 @@ class LocationBulkTracker {
       // §21.2: saved on the phone BEFORE any sending
       final int seq = await _dbHelper.insertPoint(record);
       await prefs.setString(_prefLastPoint, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
-        'bearing': position.heading >= 0 ? position.heading : null, 'atMs': DateTime.now().millisecondsSinceEpoch}));
+        'bearing': knownBearing(position.heading, position.headingAccuracy), 'atMs': DateTime.now().millisecondsSinceEpoch}));
       debugPrint('💾 [BULK] point seq=$seq $kind acc=${position.accuracy.toStringAsFixed(1)}m at=${record['at_utc']}');
 
       // …then sent with the next history upload (every network.historyUploadSeconds, v10.3 §22.1;
@@ -357,8 +357,9 @@ class LocationBulkTracker {
     Map<String, dynamic> j = <String, dynamic>{};
     try { j = Map<String, dynamic>.from(jsonDecode(prefs.getString(_prefDistance) ?? '{}') as Map); } catch (_) {}
     final s = j['clockIn'] == ci ? LiveDistanceState.fromJson(j) : LiveDistanceState();
-    addFix(s, DistanceFix(lat: p.latitude, lng: p.longitude, accuracyM: p.accuracy, speedMps: p.speed,
-        atMs: p.timestamp.millisecondsSinceEpoch, mock: p.isMocked));
+    // Phase 0 (audit B3): an unknown speed (0.0 with no speed accuracy) is unknown, never 0
+    addFix(s, DistanceFix(lat: p.latitude, lng: p.longitude, accuracyM: p.accuracy,
+        speedMps: knownSpeedMps(p.speed, p.speedAccuracy), atMs: p.timestamp.millisecondsSinceEpoch, mock: p.isMocked));
     await prefs.setString(_prefDistance, jsonEncode(<String, dynamic>{'clockIn': ci, ...s.toJson()}));
   }
 
@@ -702,8 +703,10 @@ class LocationBulkTracker {
       'company_code':          companyCode,
       'posted':                0,
       'accuracy':              position.accuracy,
-      'speed':                 position.speed >= 0 ? position.speed : null,
-      'bearing':               position.heading >= 0 ? position.heading : null,
+      // Phase 0 (17 Oct audit B3): unknown speed / bearing are sent as null — geolocator gives 0.0
+      // for "unknown", which was sent as a real 0 (standing still, heading north)
+      'speed':                 knownSpeedMps(position.speed, position.speedAccuracy) >= 0 ? position.speed : null,
+      'bearing':               knownBearing(position.heading, position.headingAccuracy),
       'altitude':              position.altitude,
       'is_mock':               position.isMocked ? 1 : 0,
       'battery':               await _batteryLevel(),

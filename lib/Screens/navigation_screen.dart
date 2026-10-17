@@ -532,8 +532,10 @@ class _NavigationScreenState extends State<NavigationScreen>
         'off_route_time':  _formatDuration(_offRouteDuration),
         'on_route_seconds':  _onRouteDuration.inSeconds,
         'off_route_seconds': _offRouteDuration.inSeconds,
-        'total_distance':  _totalDistance,
-        'total_duration':  _totalDuration,
+        // Phase 0 (17 Oct audit B5): the PLANNED route's length and time — sent as total_distance it
+        // read as distance travelled
+        'planned_distance': _totalDistance,
+        'planned_duration': _totalDuration,
         'travel_mode':     _travelMode,
         'stops_reached':     stopsVisited,
         'total_stops':       totalStops,

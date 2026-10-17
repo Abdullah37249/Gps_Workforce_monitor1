@@ -7,6 +7,10 @@ import 'package:GPS_Workforce_Monitor/Services/wf_outbox.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_wipe.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_overtime_rules.dart';
 import 'package:GPS_Workforce_Monitor/ViewModels/attendance_view_model.dart';
+import 'package:GPS_Workforce_Monitor/Services/live_distance.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_policy.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_api.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_privacy.dart';
 
 void main() {
   group('C1: old native location buffer is imported by Dart (never by plain native SQLite)', () {
@@ -100,6 +104,97 @@ void main() {
       expect(t, contains('2 records stay on this phone'));
       expect(t, contains('1 record (visit results or vehicle forms) can be sent only while you are signed in'));
       expect(WfWipe.unsentText(1, 1), isNot(contains('stay on this phone')));
+    });
+  });
+
+  group('B1–B5: distance travelled is honest', () {
+    // ~111.2 m per 0.001 degree of latitude
+    DistanceFix f(double dLat, int sec, {double acc = 5, double spd = -1}) =>
+        DistanceFix(lat: 31.0 + dLat, lng: 74.0, accuracyM: acc, atMs: sec * 1000, speedMps: spd);
+
+    test('B2: standing still for 20 min adds no "uncertain" km, and the departure step is counted', () {
+      final s = LiveDistanceState();
+      addFix(s, f(0, 0, acc: 8));
+      // 40 fixes every 30 s wandering a few metres (GPS jitter)
+      for (var i = 1; i <= 40; i++) {
+        addFix(s, f((i % 2 == 0 ? 0.00004 : -0.00004), i * 30, acc: 8));
+      }
+      expect(s.uncertainM, 0);
+      expect(s.countedM, 0);
+      // walks away: 30 s later 120 m north
+      addFix(s, f(0.00108, 41 * 30, acc: 6, spd: 4));
+      expect(s.countedM, closeTo(120, 2));
+      expect(s.uncertainM, 0);
+    });
+    test('B2: a real gap (no fixes for 6 min) still goes to uncertain', () {
+      final s = LiveDistanceState();
+      addFix(s, f(0, 0));
+      addFix(s, f(0.01, 360));   // 1.1 km after 6 min with no fixes in between
+      expect(s.countedM, 0);
+      expect(s.uncertainM, closeTo(1112, 5));
+    });
+    test('B2: after standing still, a 5 km spike 30 s later is a jump, not distance', () {
+      final s = LiveDistanceState();
+      addFix(s, f(0, 0));
+      for (var i = 1; i <= 20; i++) { addFix(s, f(0, i * 30)); }   // 10 min still
+      addFix(s, f(0.045, 21 * 30));   // 5 km in 30 s
+      expect(s.countedM, 0);
+      expect(s.jumpsExcluded, 1);
+    });
+    test('B3: unknown speed (0.0 without speed accuracy) is unknown, so fast driving is counted', () {
+      expect(knownSpeedMps(0.0, 0.0), -1);
+      expect(knownSpeedMps(0.0, 0.4), 0.0);
+      expect(knownSpeedMps(22.0, 0.8), 22.0);
+      expect(knownBearing(0.0, 0.0), isNull);
+      expect(knownBearing(90.0, 5.0), 90.0);
+      final s = LiveDistanceState();
+      addFix(s, f(0, 0));
+      addFix(s, f(0.0054, 30, spd: knownSpeedMps(0.0, 0.0)));   // 600 m in 30 s = 72 km/h, speed unknown
+      expect(s.jumpsExcluded, 0);
+      expect(s.countedM, closeTo(600, 5));
+    });
+    test('B4: the last movement is the anchor time of the same session', () {
+      expect(lastMovementAtMs({'clockIn': 'A', 'm': 10, 'anchor': {'lat': 1, 'lng': 2, 'atMs': 1234}}, clockIn: 'A'), 1234);
+      expect(lastMovementAtMs({'clockIn': 'B', 'anchor': {'atMs': 1234}}, clockIn: 'A'), isNull);
+      expect(lastMovementAtMs({'clockIn': 'A', 'atMs': 99}, clockIn: 'A'), 99);   // the old shape
+      expect(lastMovementAtMs({'clockIn': 'A'}, clockIn: 'A'), isNull);
+    });
+    test('the saved state keeps the last fix seen across restarts', () {
+      final s = LiveDistanceState();
+      addFix(s, f(0, 0)); addFix(s, f(0.00003, 30));
+      final back = LiveDistanceState.fromJson(s.toJson());
+      expect(back.lastSeen!.atMs, 30000);
+      expect(back.anchor!.atMs, 0);
+    });
+  });
+
+  group('Fake GPS (owner 17 Oct): refused at clock-in, ends the shift after 2 minutes', () {
+    test('refused for every company, whatever the setting', () {
+      expect(WfPolicy.mockRefusal({'gpsRules': {'mockLocation': 'flag'}}, mocked: true, clockIn: true), isNotNull);
+      expect(WfPolicy.mockRefusal(null, mocked: true, clockIn: true), contains('Fake location detected'));
+      expect(WfPolicy.mockRefusal(null, mocked: false, clockIn: true), isNull);
+    });
+    test('a fake location is "on" while the last fake fix is at most 60 s old', () {
+      expect(WfPolicy.fakeLocationOnAt(0, 1000000), isFalse);
+      expect(WfPolicy.fakeLocationOnAt(1000000 - 59000, 1000000), isTrue);
+      expect(WfPolicy.fakeLocationOnAt(1000000 - 61000, 1000000), isFalse);
+    });
+    test('the automatic fake-GPS clock-out is sent as location_off (until the server has its own reason)', () {
+      expect(WfApi.mapReason('System Clockout - Fake GPS'), 'location_off');
+      expect(WfApi.mapReason('System Clockout - Location Off'), 'location_off');
+      expect(WfApi.mapReason('Shift End - Auto Clockout'), 'shift_end');
+    });
+  });
+
+  group('Play policy: the privacy link is never made up', () {
+    test('only an https address is used; the server one wins over the build one', () {
+      expect(WfPrivacy.clean('https://example.com/privacy'), 'https://example.com/privacy');
+      expect(WfPrivacy.clean('http://example.com/privacy'), isNull);
+      expect(WfPrivacy.clean(''), isNull);
+      expect(WfPrivacy.clean(null), isNull);
+      expect(WfPrivacy.pick('https://a.example/p', 'https://b.example/p'), 'https://a.example/p');
+      expect(WfPrivacy.pick(null, 'https://b.example/p'), 'https://b.example/p');
+      expect(WfPrivacy.pick(null, ''), isNull);
     });
   });
 }

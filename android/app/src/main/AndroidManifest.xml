@@ -134,6 +134,13 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
+        <!-- Phase 0 (17 Oct audit, Play policy): an employer's monitoring app must say so in the
+             manifest on every version (Google Play "isMonitoringTool"); without it Play may reject
+             or remove the app under the stalkerware policy. -->
+        <meta-data
+            android:name="isMonitoringTool"
+            android:value="enterprise_management" />
+
         <!-- Run 2 retest (F69): flutter_local_notifications delivers scheduled notifications
              (zonedSchedule: short-break reminders, lunch break end, CRM reminders, selfie
              reminders) through these receivers. Without them the alarm fired and nothing showed. -->

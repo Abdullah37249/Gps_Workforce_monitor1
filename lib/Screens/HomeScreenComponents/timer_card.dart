@@ -2497,12 +2497,15 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             final st = await ph.Permission.scheduleExactAlarm.request();
             if (!(st.isGranted || st.isLimited)) await _openAppSettings();
           },
-          mandatory: false, timeout: const Duration(seconds: 5),
+          // Phase 0 (17 Oct audit M1): required. Off by default on Android 14+ installs; without it
+          // the automatic clock-out at shift end fires late (an inexact alarm) — or only when the
+          // app is opened — and the hours are wrong. Android 11 and older have no such setting.
+          mandatory: true, timeout: const Duration(seconds: 5),
           run: () async {
             final st = await ph.Permission.scheduleExactAlarm.status;
             return st.isGranted || st.isLimited
                 ? const CheckOutcome.pass('Allowed')
-                : const CheckOutcome.warn('Off — the automatic clock-out may come late. Allow "Alarms & reminders"');
+                : const CheckOutcome.fail('Off', 'Allow "Alarms & reminders" — without it the automatic clock-out at the end of your shift can come late.');
           },
         ),
       PreCheck(
@@ -2546,8 +2549,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             // Same table as during tracking (FakeGpsLog → fake-GPS endpoint).
             unawaited(FakeGpsLog.checkAndReport(fix!));
             // v10.10 (week 3): the company's rule /config.gpsRules.mockLocation — refuse (no
-            // clock-in) or flag (allowed; the punch carries the mock flag and the server flags it)
-            if (WfPolicy.mockLocationOf(WfPolicy.snapshot) == 'refuse') {
+            // clock-in) or flag (allowed; the punch carries the mock flag and the server flags it).
+            // Phase 0 (17 Oct, owner's ruling): refused for every company.
+            if (WfPolicy.kMockAlwaysRefused || WfPolicy.mockLocationOf(WfPolicy.snapshot) == 'refuse') {
               return const CheckOutcome.fail('Mock location detected',
                   'Disable "Mock location app" in Developer Options / uninstall the fake-GPS app.');
             }
@@ -3325,6 +3329,25 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
   Future<void> _handleClockOut(BuildContext context) async {
     debugPrint('🎯 [TIMERCARD] ===== CLOCK-OUT STARTED =====');
+    // Phase 0 (17 Oct, owner's ruling): no clock-out by hand while a fake location app is on. If it
+    // stays on, the shift service clocks out from the moment it was first seen (after 2 minutes).
+    if (await WfPolicy.fakeLocationOn()) {
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AppDialog(
+          icon: Icons.gps_off_rounded,
+          tone: ChipTone.danger,
+          title: 'Fake location is on',
+          message: 'Turn off the fake location app to clock out '
+              '(Developer options → Select mock location app → None).\n\n'
+              'If it stays on for 2 minutes, you are clocked out automatically from the moment it was '
+              'detected, and your company is told.',
+          actions: [AppButton(label: 'OK', height: 48, onPressed: () => closeOwnRoute<void>(ctx))],
+        ),
+      );
+      return;
+    }
     // v10.5 (audit 11): clock-out is always allowed (§7.2) — the clock-in "after shift end" rule
     // used to run here too and blocked it.
 
@@ -3617,6 +3640,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // ══════════════════════════════════════════════════════════════════════════
 
   String _getReasonMessage(String reason) {
+    // Phase 0 (17 Oct): sent as location_off until the server has a fake-GPS reason
+    if (reason.toLowerCase().contains('fake gps')) {
+      return 'Clocked out automatically: a fake location app stayed on for 2 minutes';
+    }
     // v10.5: by the reason sent to the server (WfApi.mapReason); breaks never clock out (§7.3)
     switch (WfApi.mapReason(reason)) {
       case 'shift_end':

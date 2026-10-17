@@ -60,6 +60,8 @@ object WfNative {
         // v10.10 (D-86, privacy): nothing is recorded while the consent notice is not accepted
         // (Dart's WfConsent sets flutter.wf_consent_required)
         if (!consentAllowed(ctx)) { Log.d(TAG, "⏸ $type not recorded — consent outstanding"); return }
+        // Phase 0 (audit H3): nothing is recorded while nobody is signed in
+        if (!signedIn(ctx)) { Log.d(TAG, "⏸ $type not recorded — signed out"); return }
         // v10.6 (audit 6): Kotlin's OWN queue — one JSON line appended to
         // <filesDir>/wf_native_outbox/pending.jsonl. Only Kotlin appends; Dart renames the file
         // (atomic) before reading it, so nobody reads-modifies-writes a value the other side writes.
@@ -134,6 +136,19 @@ object WfNative {
             Log.e(TAG, "trimQueue failed: ${e.message}")
         }
     }
+
+    /**
+     * Phase 0 (17 Oct audit H3): true while an employee is signed in on this phone. The sign-out
+     * wipe removes these keys (the company code stays), so after a sign-out nothing is recorded —
+     * before, time changes and settings checks went on and were later sent under whoever signed
+     * in next.
+     */
+    fun signedIn(ctx: Context): Boolean = try {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        p.getBoolean("flutter.isClockedIn", false) ||
+            listOf("flutter.userId", "flutter.emp_id", "flutter.wf_employee_code", "flutter.wf_employee_id")
+                .any { (p.all[it]?.toString() ?: "").isNotBlank() }
+    } catch (_: Exception) { true }
 
     /** D-86: false while the employee has not accepted the consent notice (unknown = allowed). */
     fun consentAllowed(ctx: Context): Boolean = try {
@@ -229,7 +244,7 @@ object WfNative {
      */
     fun checkAutoTimeSettings(ctx: Context) {
         try {
-            if (!consentAllowed(ctx)) return
+            if (!consentAllowed(ctx) || !signedIn(ctx)) return
             val cr = ctx.contentResolver
             val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             fun check(setting: String, key: String, kind: String) {
@@ -259,7 +274,7 @@ object WfNative {
      */
     fun checkPermissionStates(ctx: Context) {
         try {
-            if (!consentAllowed(ctx)) return
+            if (!consentAllowed(ctx) || !signedIn(ctx)) return
             val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val s = permissionStates(ctx)
             fun record(key: String, value: Boolean, send: () -> Unit) {

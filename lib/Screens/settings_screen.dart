@@ -20,6 +20,7 @@ import '../constants.dart';
 import '../ui/app_feedback.dart';
 import '../ui/app_toast.dart';
 import '../ui/app_ui.dart';
+import '../ui/privacy_link.dart';
 import '../ui/keep_running_guide.dart'; // v10.10 (spec X2)
 import 'sync_details_screen.dart'; // v10.10 (spec V1)
 import '../Services/attendance_sync_service.dart';
@@ -304,6 +305,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           _divider(),
           _info('Employee code', emp_id.isEmpty ? '—' : emp_id),
         ]),
+        // Phase 0 (17 Oct audit, Play policy): the privacy policy, when its address is known
+        const Center(child: PrivacyPolicyLink()),
         Padding(
           padding: const EdgeInsets.only(top: 4, bottom: 8),
           child: Text('GPS Workforce Monitor${_version.isEmpty ? '' : ' · v$_version'}',

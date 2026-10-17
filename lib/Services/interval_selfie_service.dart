@@ -29,6 +29,7 @@
 
 import '../ui/notification_tap.dart';
 import 'wf_api.dart';
+import 'live_distance.dart' show lastMovementAtMs;
 import 'wf_refused.dart';
 import 'wf_vault.dart';
 import 'wf_shift_clock.dart';
@@ -536,7 +537,12 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
         final clockIn = _clockInTime;
         if (clockIn == null) return;
         int? movedMs;
-        try { movedMs = ((jsonDecode(prefs.getString('wf_session_distance') ?? '{}') as Map)['atMs'] as num?)?.toInt(); } catch (_) {}
+        // Phase 0 (17 Oct audit B4): the last movement is the distance anchor's time (`anchor.atMs`);
+        // the top-level `atMs` read before no longer exists, so this always counted from clock-in
+        try {
+          movedMs = lastMovementAtMs(jsonDecode(prefs.getString('wf_session_distance') ?? '{}') as Map,
+              clockIn: prefs.getString('clockInTime') ?? '');
+        } catch (_) {}
         final lastMove = movedMs == null ? clockIn : DateTime.fromMillisecondsSinceEpoch(movedMs);
         final lastCheck = DateTime.tryParse(prefs.getString(_kScheduledAt) ?? '') ?? clockIn;
         final since = lastMove.isAfter(lastCheck) ? lastMove : lastCheck;

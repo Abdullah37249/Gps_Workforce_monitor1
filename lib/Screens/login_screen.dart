@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../Services/wf_company_logo.dart';
 import '../ui/app_ui.dart';
 import '../ui/online_gate.dart';
+import '../ui/privacy_link.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -110,17 +111,14 @@ class _LoginScreenState extends State<LoginScreen>
     setState(() {
       _hasSaved = saved != null;
       isChecked = saved != null;
-      if (saved != null) _passwordController.text = saved;   // shown masked
+      // Phase 0 (17 Oct audit H2): the remembered password is NEVER put in the field — the eye icon
+      // showed it to anyone holding the phone. An empty field + Sign In uses it (with the
+      // fingerprint / face prompt when that is turned on); a typed password always wins.
     });
     _codeFocus.addListener(() {
       if (!_codeFocus.hasFocus) {
         final n = EmployeeCodeFormatter.normalize(_userIdController.text, _policy.prefix, _policy.digits);
         if (n != _userIdController.text) _userIdController.value = TextEditingValue(text: n, selection: TextSelection.collapsed(offset: n.length));
-      }
-    });
-    _passwordController.addListener(() {
-      if (_hasSaved && mounted && !isLoading) {
-        WfSavedLogin.passwordFor(_userIdController.text).then((v) { if (mounted && v != _passwordController.text) setState(() => _hasSaved = false); });
       }
     });
   }
@@ -167,6 +165,12 @@ class _LoginScreenState extends State<LoginScreen>
 
   Future<void> _login() async {
     if (isLoading) return;   // v10.12 (P1 feedback): duplicate-tap guard
+    if (_isBiometricLoading) return;   // Phase 0: one sign-in at a time (two tokens, Home twice)
+    // Phase 0 (audit H2): empty field + fingerprint / face on → the saved password only after it
+    if (_passwordController.text.isEmpty && _biometricEnabled) {
+      await _loginWithBiometric();
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
 
     if (companyCode.isEmpty) {
@@ -184,7 +188,14 @@ class _LoginScreenState extends State<LoginScreen>
     try {
       final code = EmployeeCodeFormatter.normalize(_userIdController.text, _policy.prefix, _policy.digits);
       _userIdController.text = code;
-      final password = _passwordController.text;   // v10.5: the server does not trim passwords
+      // v10.5: the server does not trim passwords. Phase 0 (audit H2): an empty field uses the
+      // password remembered for THIS code (never shown); none remembered → it is required.
+      final typed = _passwordController.text;
+      final password = typed.isNotEmpty ? typed : (_policy.rememberPassword ? await WfSavedLogin.passwordFor(code) ?? '' : '');
+      if (password.isEmpty) {
+        _showSnackbar(title: 'Password required', message: 'Please type your password.', isError: true);
+        return;
+      }
       if (!mounted) return;
       final success = await WfWait.run(context, () => loginViewModel.login(code, password), what: WfWait.connecting);
 
@@ -287,6 +298,7 @@ class _LoginScreenState extends State<LoginScreen>
   /// Triggers the biometric prompt (face or fingerprint) and navigates home
   /// on success.
   Future<void> _loginWithBiometric() async {
+    if (isLoading) return;   // Phase 0: the password sign-in is running (one sign-in at a time)
     // v10.12 (P1 feedback): busy guard before any await + online-only gate.
     if (!await OnlineGate.begin(context, _isBiometricLoading, (v) => setState(() => _isBiometricLoading = v))) return;
 
@@ -456,7 +468,7 @@ class _LoginScreenState extends State<LoginScreen>
           const SizedBox(height: 8),
           _buildTextField(
             controller: _passwordController,
-            hint:       'Enter password',
+            hint:       _hasSaved ? 'Saved password — just tap Sign In' : 'Enter password',
             icon:       Icons.lock_outline_rounded,
             obscure:    !isPasswordVisible,
             suffix: IconButton(
@@ -469,8 +481,9 @@ class _LoginScreenState extends State<LoginScreen>
               onPressed: () =>
                   setState(() => isPasswordVisible = !isPasswordVisible),
             ),
+            // Phase 0 (audit H2): with a remembered password the field may stay empty
             validator: (v) =>
-            (v == null || v.isEmpty) ? 'Password is required' : null,
+            (v == null || v.isEmpty) && !_hasSaved ? 'Password is required' : null,
           ),
 
           const SizedBox(height: 16),
@@ -532,6 +545,9 @@ class _LoginScreenState extends State<LoginScreen>
               onPressed: () => Get.offAllNamed(routeCodeScreen),
             ),
           ),
+
+          // Phase 0 (17 Oct audit, Play policy): the privacy policy, when its address is known
+          const Center(child: PrivacyPolicyLink()),
 
           const SizedBox(height: 12),
 

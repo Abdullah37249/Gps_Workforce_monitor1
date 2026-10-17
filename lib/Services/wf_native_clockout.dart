@@ -23,6 +23,7 @@ import '../Models/attendanceOut_model.dart';
 import '../Repositories/attendance_out_repository.dart';
 import 'wf_api.dart';
 import 'wf_breaks.dart';
+import '../ViewModels/location_tracker_bulk_viewmodel.dart' show LocationBulkTracker;
 
 class WfNativeClockOut {
   WfNativeClockOut._();
@@ -70,7 +71,10 @@ class WfNativeClockOut {
           attendance_out_id: id,
           emp_id: '${prefs.get('emp_id') ?? fd['fast_empId'] ?? ''}',
           total_time: totalTime,
-          total_distance: '0.000',
+          // Phase 0 (17 Oct audit B1): the session's on-phone distance estimate — an automatic
+          // clock-out (shift end, location off, permission removed, auto time off) sent 0.000 km,
+          // shown as "0 km travelled (phone)" in the HR day log
+          total_distance: (await LocationBulkTracker.sessionDistanceKm()).toStringAsFixed(3),
           lat_out: (lat ?? 0.0).toString(),   // 0,0 = no position → sent as location null
           lng_out: (lng ?? 0.0).toString(),
           address: '',

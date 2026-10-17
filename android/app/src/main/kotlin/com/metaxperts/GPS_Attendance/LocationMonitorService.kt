@@ -632,6 +632,9 @@ class LocationMonitorService : Service() {
         // Run 2 (F38, owner's ruling): location off → warn and wait LOC_OFF_GRACE_MS. Back on in
         // time → nothing happens; still off → clocked out AT THE MOMENT it went off (no padding).
         if (isClockedIn && locationOffGrace(prefs, currentLocationEnabled)) return
+        // Phase 0 (17 Oct, owner's ruling): fake GPS left on for 2 minutes → clocked out from the
+        // moment it was first seen
+        if (isClockedIn && fakeGpsGrace(prefs)) return
 
         // ✅ NEW: Auto Time Off → Auto Clockout (same pattern as Location Off)
         val currentAutoTimeEnabled = isAutoTimeEnabled()
@@ -669,6 +672,93 @@ class LocationMonitorService : Service() {
             "Issue detected - Processing..."
         }
         updateNotification(status, false)
+    }
+
+    // ── Phase 0 (17 Oct audit, owner's ruling): fake GPS during a shift ──────────────────────────
+    // A fake location app left on for 2 minutes → automatic clock-out AT THE MOMENT it was first
+    // seen (like location off), plus FAKE_GPS_CLOCK_OUT for the company. Such an app may mock only
+    // the GPS provider while the network provider still gives real fixes, so the episode ends only
+    // after 60 s with no fake fix at all. The reason sent is location_off until the server has a
+    // mock_location reason (Work-Force, 17 Oct).
+    private val MOCK_GRACE_MS = 120_000L
+    private val MOCK_END_MS = 60_000L
+    private val KEY_MOCK_SINCE = "flutter.wf_mock_since"      // ms; first fake fix of the episode
+    private val KEY_MOCK_LAST = "flutter.wf_mock_last"        // ms; latest fake fix (Dart reads it)
+    private val KEY_MOCK_FIRST = "flutter.wf_mock_first_fix"  // JSON of the first fake fix
+    private val MOCK_WARN_ID = 9996
+
+    private fun noteMockFix(loc: Location) {
+        try {
+            val p = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (!p.getBoolean(KEY_IS_CLOCKED_IN, false)) return
+            val now = System.currentTimeMillis()
+            val since = (p.all[KEY_MOCK_SINCE] as? Number)?.toLong() ?: 0L
+            val e = p.edit().putLong(KEY_MOCK_LAST, now)
+            if (since <= 0L) {
+                e.putLong(KEY_MOCK_SINCE, now)
+                e.putString(KEY_MOCK_FIRST, JSONObject().apply {
+                    put("lat", loc.latitude); put("lng", loc.longitude)
+                    if (loc.hasAccuracy()) put("accuracyM", loc.accuracy.toDouble())
+                    put("provider", loc.provider ?: "")
+                    put("at", WfNative.utc(Date(now)))
+                }.toString())
+                showFakeGpsWarning(now)
+            }
+            e.apply()
+        } catch (e: Exception) {
+            android.util.Log.w("LocationMonitor", "fake-gps note: ${e.message}")
+        }
+    }
+
+    /** Returns true when the clock-out ran (caller stops this check). */
+    private fun fakeGpsGrace(prefs: android.content.SharedPreferences): Boolean {
+        val since = try { (prefs.all[KEY_MOCK_SINCE] as? Number)?.toLong() ?: 0L } catch (_: Exception) { 0L }
+        if (since <= 0L) return false
+        val last = try { (prefs.all[KEY_MOCK_LAST] as? Number)?.toLong() ?: 0L } catch (_: Exception) { 0L }
+        val now = System.currentTimeMillis()
+        val nm = getSystemService(NotificationManager::class.java)
+        fun endEpisode() {
+            prefs.edit().remove(KEY_MOCK_SINCE).remove(KEY_MOCK_LAST).remove(KEY_MOCK_FIRST).apply()
+            try { nm.cancel(MOCK_WARN_ID) } catch (_: Exception) {}
+        }
+        if (now - last > MOCK_END_MS) {   // turned off in time: nothing happens
+            endEpisode()
+            return false
+        }
+        if (now - since < MOCK_GRACE_MS) return false
+        val first = prefs.getString(KEY_MOCK_FIRST, null)
+        endEpisode()
+        try {
+            WfNative.enqueueEvent(applicationContext, "FAKE_GPS_CLOCK_OUT", JSONObject().apply {
+                put("firstSeenAt", WfNative.utc(Date(since)))
+                put("secondsOn", (now - since) / 1000)
+                if (first != null) put("fix", JSONObject(first))
+                put("reasonSent", "location_off")
+            })
+        } catch (_: Exception) {}
+        handleCriticalEvent("System Clockout - Fake GPS", since)
+        return true
+    }
+
+    private fun showFakeGpsWarning(sinceMs: Long) {
+        try {
+            val launch = packageManager.getLaunchIntentForPackage(packageName)
+            val pi = PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val n = NotificationCompat.Builder(this, URGENT_CHANNEL_ID)
+                .setContentTitle("⚠️ Fake location detected")
+                .setContentText("Turn off the fake location app within 2 minutes, or you will be clocked out.")
+                .setStyle(NotificationCompat.BigTextStyle().bigText(
+                    "Turn off the fake location app within 2 minutes, or you will be clocked out from the time it was detected. Your company is told."))
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setPriority(NotificationCompat.PRIORITY_MAX).setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setWhen(sinceMs + MOCK_GRACE_MS).setUsesChronometer(true)
+                .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) setChronometerCountDown(true) }
+                .setTimeoutAfter(MOCK_GRACE_MS)
+                .setVibrate(longArrayOf(0, 800, 400, 800)).setContentIntent(pi).build()
+            getSystemService(NotificationManager::class.java).notify(MOCK_WARN_ID, n)
+        } catch (e: Exception) {
+            android.util.Log.w("LocationMonitor", "fake-gps warning: ${e.message}")
+        }
     }
 
     private val LOC_OFF_GRACE_MS = 120_000L
@@ -1058,7 +1148,10 @@ class LocationMonitorService : Service() {
                             .removePrefix("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu").toFloatOrNull() ?: 100f
                     } catch (_: Exception) { 100f }
                     if (loc.accuracy > 0f && loc.accuracy <= maxOf(MIN_ACCURACY_METERS, limit)) lastGoodFixTime = lastHeartbeatTime
-                    if (loc.isFromMockProvider) checkAndReportFakeGps(loc)
+                    if (loc.isFromMockProvider) {
+                        checkAndReportFakeGps(loc)
+                        noteMockFix(loc)   // Phase 0: the 2-minute fake-GPS rule
+                    }
                 }
                 @Deprecated("Deprecated")
                 override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}

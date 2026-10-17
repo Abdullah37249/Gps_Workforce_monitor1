@@ -46,6 +46,7 @@ import 'wf_saved_login.dart';
 import 'wf_tasks.dart';
 import 'wf_health_trigger.dart';
 import 'wf_event_chain.dart';
+import 'wf_privacy.dart';
 
 import '../ui/app_ui.dart';
 import '../ui/owned_dialog.dart';
@@ -58,7 +59,7 @@ class WfWipe {
     WfSavedLogin.kLastCode, WfSavedLogin.kLastCodeCompany, WfSignInPolicy.kPolicy,
     'login_api_url', 'company_api_url', WfCompanyLogo.kUrl, WfCompanyLogo.kBytes, WfCompanyLogo.kAt,   // owner 16 Oct: sign-out → sign-in screen of the same company
     DBHelper.pointSeqLastPref,
-    WfEventChain.kHead, WfEventChain.kLinks};   // v10.12 (§9.7): the event chain is per install   // v10.2: point seq numbers continue on this install (never reused)   // v9.6: the last employee code + the company's sign-in choices
+    WfEventChain.kHead, WfEventChain.kLinks, WfPrivacy.kUrl};   // v10.12 (§9.7): the event chain is per install   // v10.2: point seq numbers continue on this install (never reused)   // v9.6: the last employee code + the company's sign-in choices
 
   /// The local databases of the app (every table, unsent records included).
   static const databases = ['employee_portal.db', 'attendance_app.db', 'offline_queue.db'];

@@ -265,9 +265,11 @@ class DateTimeChangeReceiver : BroadcastReceiver() {
         ))
         android.util.Log.d(TAG, "🏬 [$changeType] dep_id='$depId'")
 
-        // Skip if we have no employee identity at all (user never logged in)
-        if (empId.isEmpty() && companyCode.isEmpty()) {
-            android.util.Log.w(TAG, "⚠️ [$changeType] emp_id and company_code both empty — user not logged in — skipping API post")
+        // Skip when nobody is signed in. Phase 0 (17 Oct audit H3): the company code survives a
+        // sign-out, so the old "both empty" test went on recording after a sign-out and the event
+        // was later sent under whoever signed in next.
+        if (!WfNative.signedIn(context)) {
+            android.util.Log.w(TAG, "⚠️ [$changeType] nobody signed in — not recorded")
             return
         }
 

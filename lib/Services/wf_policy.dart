@@ -16,6 +16,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_fresh_fix.dart';
 
 class WfPolicy {
   WfPolicy._();
@@ -71,11 +72,32 @@ class WfPolicy {
     return v == 'refuse' ? 'refuse' : 'flag';
   }
 
+  /// Owner's ruling (17 Oct audit): a fake / mock location is refused at clock-in for EVERY
+  /// company, whatever /config gpsRules.mockLocation says (Work-Force aligns the server), and a
+  /// fake location left on during a shift ends it (LocationMonitorService, 2 minutes).
+  static const bool kMockAlwaysRefused = true;
+
   /// Pure: the message when a mocked fix must be refused, else null.
   static String? mockRefusal(Map<String, dynamic>? cfg, {required bool mocked, required bool clockIn}) {
-    if (!mocked || mockLocationOf(cfg) != 'refuse') return null;
-    return 'Fake location detected. Your company does not allow clock-${clockIn ? 'in' : 'out'} with a mock '
-        'location app. Turn it off in Developer options and try again.';
+    if (!mocked) return null;
+    if (!kMockAlwaysRefused && mockLocationOf(cfg) != 'refuse') return null;
+    return 'Fake location detected. Clock-${clockIn ? 'in' : 'out'} is not allowed with a fake location app. '
+        'Turn it off (Developer options → Select mock location app → None) and try again.';
+  }
+
+  /// Pure (Phase 0): is a fake location on now? [lastMockMs] = the native service's latest fake fix
+  /// (flutter.wf_mock_last, 0 = none); on while it is at most 60 s old.
+  static bool fakeLocationOnAt(int lastMockMs, int nowMs) => lastMockMs > 0 && nowMs - lastMockMs <= 60000;
+
+  /// Phase 0: true while the native service sees fake fixes, or the last fresh fix was mocked.
+  static Future<bool> fakeLocationOn() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final last = prefs.get('wf_mock_last');
+      if (fakeLocationOnAt(last is num ? last.toInt() : 0, DateTime.now().millisecondsSinceEpoch)) return true;
+    } catch (_) {}
+    return WfFreshFix.recent()?.isMocked == true;
   }
 
   static int get shortBreakRadiusM => intAt(snapshot, const ['shortBreak', 'radiusM'], 100, min: 10, max: 5000);

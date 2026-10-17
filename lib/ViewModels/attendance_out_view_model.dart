@@ -14,6 +14,7 @@ import '../Repositories/attendance_out_repository.dart';
 import '../Repositories/attendance_repository.dart';
 import 'attendance_view_model.dart';
 import 'location_view_model.dart';
+import 'location_tracker_bulk_viewmodel.dart' show LocationBulkTracker;
 import '../Services/battery_consumption_service.dart'; // ✅ NEW
 import '../Services/attendance_sync_service.dart';
 import '../Services/wf_api.dart';
@@ -723,6 +724,11 @@ class AttendanceOutViewModel extends GetxController {
           final blob = prefs.getString(_keyFastData) ?? '{}';
           dist = ((jsonDecode(blob) as Map<String, dynamic>)['fast_totalDistance'] as num?)?.toDouble() ?? 0.0;
         } catch (_) {}
+      }
+      // Phase 0 (17 Oct audit B1): the native service writes 0.0 — the session's on-phone estimate
+      // is the honest figure (an automatic clock-out sent 0.000 km)
+      if (dist == 0.0) {
+        try { dist = await LocationBulkTracker.sessionDistanceKm(); } catch (_) {}
       }
 
       final String reason = _getStringFromPrefs(prefs, _keyFastClockOutReason).isNotEmpty

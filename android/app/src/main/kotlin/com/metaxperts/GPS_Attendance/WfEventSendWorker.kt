@@ -30,6 +30,8 @@ class WfEventSendWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, pa
 
     override fun doWork(): Result {
         val ctx = applicationContext
+        // Phase 0 (17 Oct audit H3): signed out → nothing runs in the background (as the notice says)
+        if (!WfNative.signedIn(ctx)) { cancel(ctx); return Result.success() }
         WfNative.checkAutoTimeSettings(ctx)   // v10.10: a settings change with no broadcast is still recorded
         WfNative.checkPermissionStates(ctx)   // v10.10 (week 2): permissions / notifications / exact alarms
         if (!WfNative.hasQueuedEvents(ctx) && !hasDartQueue(ctx)) return Result.success()
@@ -48,6 +50,17 @@ class WfEventSendWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, pa
         private const val TAG = "WfEventSend"
         private const val ONE_OFF = "wf_native_events_now"
         private const val PERIODIC = "wf_native_events_periodic"
+
+        /** Phase 0 (audit H3): at sign-out — the periodic job stopped being cancelled ever. */
+        fun cancel(ctx: Context) {
+            try {
+                val wm = WorkManager.getInstance(ctx.applicationContext)
+                wm.cancelUniqueWork(ONE_OFF)
+                wm.cancelUniqueWork(PERIODIC)
+            } catch (e: Exception) {
+                Log.w(TAG, "cancel: ${e.message}")
+            }
+        }
 
         fun schedule(ctx: Context) {
             val net = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()

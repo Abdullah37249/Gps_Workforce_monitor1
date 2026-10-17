@@ -289,6 +289,8 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
                         val ctx = applicationContext
                         try { LocationMonitorService.stop(ctx) } catch (_: Exception) {}
                         try { IntervalSelfieAlarmReceiver.cancelAll(ctx) } catch (_: Exception) {}
+                        // Phase 0 (17 Oct audit H3): the 15-min native send job is stopped too
+                        try { WfEventSendWorker.cancel(ctx) } catch (_: Exception) {}
                         result.success(true)
                     }
 

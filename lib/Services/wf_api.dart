@@ -69,6 +69,7 @@ import 'wf_integrity.dart';
 import 'wf_device_logs.dart';
 import 'wf_wipe.dart';
 import 'wf_recovery.dart';
+import 'wf_privacy.dart';
 
 class WfApi {
   /// v10.3 (D-101, §22.1): the server's apiUrl after sign-in (built-in address as fallback).
@@ -1448,6 +1449,9 @@ class WfApi {
     if (r.contains('admin')) return 'admin_signout';
     if (r.contains('overtime')) return 'overtime_end';
     if (r.contains('shift end')) return 'shift_end';
+    // Phase 0 (17 Oct, owner's ruling): the 2-minute fake-GPS clock-out — location_off until the
+    // server has a mock_location reason (its FAKE_GPS_CLOCK_OUT event tells the two apart)
+    if (r.contains('fake gps')) return 'location_off';
     if (r.contains('location')) return 'location_off';
     if (r.contains('midnight') || r.contains('11:58')) return 'midnight';
     if (r.contains('stale')) return 'stale_session';
@@ -1748,6 +1752,7 @@ class WfApi {
       final r = await get('/consent');
       if (r.statusCode != 200) return null;
       final j = jsonDecode(r.body);
+      if (j is Map) unawaited(WfPrivacy.note(j));   // Phase 0: the privacy-policy link
       return j is Map ? Map<String, dynamic>.from(j) : null;
     } on SocketException {
       return null;

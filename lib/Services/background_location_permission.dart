@@ -36,7 +36,10 @@ class BackgroundLocationPermission {
         'Your company tracks visits and routes while you are clocked in. To keep recording when the '
         'screen is off, choose "Allow all the time" on the next screen.\n\n'
         '• Locations are recorded ONLY between Clock in and Clock out (and on breaks).\n'
-        '• When you are clocked out, nothing runs in the background.\n'
+        // Phase 0 (17 Oct audit H3): what really runs — the notice said "nothing runs"
+        '• When you are clocked out, your location is not recorded. While you are signed in, the app '
+        'still sends records waiting on this phone and notes changes to the phone\'s date, time and '
+        'permissions. After you sign out, nothing runs.\n'
         '• Android may later show "Review app with background location access" — that is a normal '
         'Android reminder for every app with this permission.',
       ),

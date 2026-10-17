@@ -24,7 +24,8 @@ void main() {
       expect(WfPolicy.mockLocationOf(null), 'flag');
       expect(WfPolicy.mockRefusal(refuse, mocked: true, clockIn: true), isNotNull);
       expect(WfPolicy.mockRefusal(refuse, mocked: false, clockIn: true), isNull);
-      expect(WfPolicy.mockRefusal({'gpsRules': {'mockLocation': 'flag'}}, mocked: true, clockIn: true), isNull);
+      // Phase 0 (17 Oct, owner's ruling): refused for every company, whatever the setting says
+      expect(WfPolicy.mockRefusal({'gpsRules': {'mockLocation': 'flag'}}, mocked: true, clockIn: true), isNotNull);
     });
   });
 
