@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'wf_api.dart';
 import 'wf_background_sync.dart';
 import 'wf_outbox.dart';
+import 'wf_refresh.dart';
 
 /// Commands already run (push and heartbeat share the id) — the last 100.
 class WfCommandSeen {
@@ -52,6 +53,7 @@ class WfPush {
 
   static const Set<String> commands = {
     'SIGN_OUT', 'WIPE', 'SESSION_CLOSED', 'SYNC_NOW', 'RELOAD_CONFIG', 'SEND_LOGS', 'UPDATE_APP', 'SIGNED_IN_ELSEWHERE',
+    'REFRESH',   // owner (17 Oct): HR changed something — {topics:[…]}
   };
   static const String _channel = 'wf_inbox';
   static const String payloadPrefix = 'inbox:';
@@ -99,6 +101,9 @@ class WfPush {
     }
     if (m.type == 'NOTIFY') {
       await _show(m.id, m.payload);
+      // owner (17 Oct): a decision / payslip / correction notice also refreshes what it is about
+      final topic = WfRefresh.topicOfNotice(m.payload['event']?.toString(), m.payload['refType']?.toString());
+      if (topic != null) await WfRefresh.apply({topic}, source: 'NOTIFY');
       return true;
     }
     return true;   // a newer type this build does not know: ignored (the heartbeat / inbox has it)

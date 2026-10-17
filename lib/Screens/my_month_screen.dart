@@ -1,6 +1,7 @@
 // MOBILE_API §18.12 GET /me/month + §18.15 GET /me/record: the server's own month for the
 // employee — every day with its status, times and worked minutes, the month totals, and the
 // month's warnings (late, missing punch, tracking gaps …). Read-only.
+import '../Services/wf_refresh.dart';
 import 'package:flutter/material.dart';
 
 import '../AppColors.dart';
@@ -15,7 +16,13 @@ class MyMonthScreen extends StatefulWidget {
   State<MyMonthScreen> createState() => _MyMonthScreenState();
 }
 
-class _MyMonthScreenState extends State<MyMonthScreen> {
+class _MyMonthScreenState extends State<MyMonthScreen> with WfRefreshOnChange<MyMonthScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'attendance', 'leave'};
+  @override
+  void onServerChange() => _load();
+
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   int _tab = 0;   // 0 days, 1 warnings
   MonthView? _days, _record;

@@ -6,6 +6,7 @@
 //   v10.10 (HD 2, §26.6): ADVANCED companies (home.features.sla) — compact SLA pill and a red
 //   "Late" flag (is_late) on each tile; the countdown text refreshes once a minute.
 // ═══════════════════════════════════════════════════════════════════════════
+import '../../Services/wf_refresh.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -95,7 +96,13 @@ class HdTicketsScreen extends StatefulWidget {
   State<HdTicketsScreen> createState() => _HdTicketsScreenState();
 }
 
-class _HdTicketsScreenState extends State<HdTicketsScreen> {
+class _HdTicketsScreenState extends State<HdTicketsScreen> with WfRefreshOnChange<HdTicketsScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'helpdesk'};
+  @override
+  void onServerChange() => _load();
+
   static const _tabs = ['mine', 'queue', 'resolved', 'all'];
   late int _tab = widget.initialTab.clamp(0, _tabs.length - 1);
   String _q = '';

@@ -1,4 +1,5 @@
 import '../../Services/wf_sites.dart';
+import '../../Services/wf_refresh.dart';
 import '../site_map_screen.dart';
 import '../../ui/nav_guard.dart';
 import 'site_status_chip.dart';
@@ -137,6 +138,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   Timer? _localBackupTimer;
   Timer? _distanceUpdateTimer;
   Worker? _fcmRefreshWorker; // ✅ FCM: reacts to backend-data-changed refreshes
+  StreamSubscription<Set<String>>? _wfRefreshSub;   // owner (17 Oct): site / shift changed by HR
   Timer? _autoLogoutTimer;
 
   // ── ✅ OVERTIME Auto Clock-Out Service ─────────────────────────────────────
@@ -241,6 +243,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _refreshCardShiftInfo(force: true);
     _refreshLiveDistance();   // v10.12 (P2 distance)
     _refreshServerToday();    // Contract (15 Oct)
+    // Owner (17 Oct): a site or shift changed by HR shows at once (push / heartbeat / refresh)
+    _wfRefreshSub = WfRefresh.changes.listen((t) {
+      if (mounted && WfRefresh.matches(t, const {'sites', 'shift', 'config'})) unawaited(_onSitesChanged());
+    });
+    unawaited(_onSitesChanged());
     _serverDayTimer = Timer.periodic(const Duration(minutes: 5), (_) { if (mounted) _refreshServerToday(); });
     _wallClockTimer = Timer.periodic(const Duration(seconds: 20), (_) async {
       if (!mounted) return;
@@ -298,6 +305,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _shiftEndClockOutTimer?.cancel(); // ✅ NEW: Shift end auto clock-out
     _permissionCheckTimer?.cancel();
     _fcmRefreshWorker?.dispose(); // ✅ FCM listener
+    _wfRefreshSub?.cancel();
     _autoLogoutTimer?.cancel();
     // ✅ Stop auto location tracker
     // ✅ Stop battery monitoring
@@ -1462,6 +1470,25 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   //   • re-apply today's day-wise schedule (cached_shift_schedule was refreshed).
   //   • rebuild so overtime/shift/geofence-dependent UI reflects new values.
   // ══════════════════════════════════════════════════════════════════════════
+  /// Owner (17 Oct): the card follows a changed / removed site; a removed picked site is said once.
+  Future<void> _onSitesChanged() async {
+    _refreshCardShiftInfo(force: true);
+    final prefs = await SharedPreferences.getInstance();
+    final gone = prefs.getString(WfRefresh.kSiteRemovedNotice);
+    if (gone == null || !mounted) return;
+    await prefs.remove(WfRefresh.kSiteRemovedNotice);
+    AppToast.getSnackbar(
+      'Your work site changed',
+      gone.isEmpty ? 'Your company changed your work sites. Pick your site again.'
+          : '“$gone” is no longer one of your sites. Pick your site again.',
+      snackPosition: SnackPosition.TOP,
+      backgroundColor: AppColors.tealLight,
+      colorText: Colors.white,
+      duration: const Duration(seconds: 6),
+      icon: const Icon(Icons.location_on_outlined, color: Colors.white),
+    );
+  }
+
   void _listenForFcmRefresh() {
     if (!FcmService.isRegistered) return;
     _fcmRefreshWorker?.dispose();

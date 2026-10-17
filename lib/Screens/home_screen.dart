@@ -1,4 +1,5 @@
 import '../Services/wf_unsent_warning.dart';
+import '../Services/wf_refresh.dart';
 import '../Services/power_off_service.dart';
 import '../main.dart' show bootClock, bootLine;
 import '../Services/wf_native_clockout.dart';
@@ -365,6 +366,8 @@ class _HomeScreenState extends State<HomeScreen>
     // v10.5: the employee data the hidden ProfileSection used to load (that widget is gone)
     unawaited(loadEmployeeData());
     super.initState();
+    // Owner (17 Oct): name / designation changed in the portal show at once (no new sign-in)
+    WfRefresh.profile.addListener(_onProfileChanged);
     _fadeCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 500));
     _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
@@ -451,6 +454,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    WfRefresh.profile.removeListener(_onProfileChanged);
     _fadeCtrl.dispose();
     super.dispose();
   }
@@ -528,6 +532,10 @@ class _HomeScreenState extends State<HomeScreen>
         });
       }
     });
+  }
+
+  void _onProfileChanged() {
+    unawaited(loadEmployeeData().then((_) => _loadUserData()));
   }
 
   Future<void> _loadUserData() async {

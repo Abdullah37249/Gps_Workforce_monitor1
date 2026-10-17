@@ -17,14 +17,15 @@ class WfMyPhoto {
   /// Home listens; null = no photo (show initials).
   static final ValueNotifier<Uint8List?> photo = ValueNotifier(null);
 
-  static Future<void> load() async {
+  /// [force] (owner 17 Oct): HR changed the profile — download now, not after 6 h.
+  static Future<void> load({bool force = false}) async {
     final prefs = await SharedPreferences.getInstance();
     final b64 = prefs.getString(kBytes);
     if (b64 != null && photo.value == null) {
       try { photo.value = base64Decode(b64); } catch (_) {}
     }
     final at = DateTime.tryParse(prefs.getString(kAt) ?? '');
-    if (at != null && DateTime.now().difference(at) < const Duration(hours: 6)) return;
+    if (!force && at != null && DateTime.now().difference(at) < const Duration(hours: 6)) return;
     try {
       final (bytes, type) = await WfSelf.download('/me/photo');
       if (bytes.isNotEmpty && type.startsWith('image/')) {

@@ -7,6 +7,8 @@
 //   My shops · My summary
 // Badges from GET /field-ops/home (counts); items made offline are sent from here too.
 // ═══════════════════════════════════════════════════════════════════════════
+import '../../Services/wf_api.dart';
+import '../../Services/wf_refresh.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -33,7 +35,19 @@ class FieldOpsHubScreen extends StatefulWidget {
   State<FieldOpsHubScreen> createState() => _FieldOpsHubScreenState();
 }
 
-class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> {
+class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> with WfRefreshOnChange<FieldOpsHubScreen> {
+  // Owner (17 Oct): reloads when HR changes this; closes when the company switches Field operations off
+  @override
+  Set<String> get refreshTopics => const {'fieldops', 'features'};
+  @override
+  void onServerChange() async {
+    if (!(await WfFeatures.on('fieldOps'))) {
+      if (mounted) WfRefresh.closeTurnedOff(context, 'Field operations');
+      return;
+    }
+    if (mounted) _load();
+  }
+
   Map<String, dynamic>? _home;
   Object? _error;
   List<String> _refused = const [];

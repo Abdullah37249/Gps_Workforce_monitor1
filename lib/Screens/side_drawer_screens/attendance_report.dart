@@ -1,4 +1,5 @@
 import '../../AppColors.dart';
+import '../../Services/wf_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../ui/app_ui.dart';
@@ -27,7 +28,13 @@ class AttendanceReportScreen extends StatefulWidget {
 }
 
 class _AttendanceReportScreenState extends State<AttendanceReportScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WfRefreshOnChange<AttendanceReportScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'attendance', 'shift'};
+  @override
+  void onServerChange() => _initAndFetch();
+
 
   List<Map<String, dynamic>> records   = [];
   List<Map<String, dynamic>> _filtered = [];

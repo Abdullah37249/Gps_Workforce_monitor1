@@ -8,6 +8,7 @@
 //   • GET /expenses/:id → items, receipts, approval history
 //   • POST /expenses/:id/withdraw only while pending (canWithdraw)
 // ═══════════════════════════════════════════════════════════════════════════
+import '../Services/wf_refresh.dart';
 import 'package:flutter/material.dart';
 
 import '../AppColors.dart';
@@ -35,7 +36,13 @@ class ExpenseHistoryScreen extends StatefulWidget {
   State<ExpenseHistoryScreen> createState() => _ExpenseHistoryScreenState();
 }
 
-class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
+class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> with WfRefreshOnChange<ExpenseHistoryScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'expenses'};
+  @override
+  void onServerChange() => _load();
+
   bool _loading = true;
   Object? _error;
   Map<String, dynamic> _summary = const {};
@@ -172,7 +179,13 @@ class ExpenseDetailScreen extends StatefulWidget {
   State<ExpenseDetailScreen> createState() => _ExpenseDetailScreenState();
 }
 
-class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
+class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> with WfRefreshOnChange<ExpenseDetailScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'expenses'};
+  @override
+  void onServerChange() => _load();
+
   Map<String, dynamic>? _r;
   Object? _error;
   bool _busy = false;

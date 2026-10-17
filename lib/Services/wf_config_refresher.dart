@@ -17,6 +17,7 @@ import 'package:get/get.dart';
 import '../ViewModels/login_view_model.dart';
 import 'wf_api.dart';
 import 'wf_policy.dart';
+import 'wf_refresh.dart';
 import 'wf_state_check.dart';
 import 'wf_ui_stuck.dart';
 
@@ -32,6 +33,7 @@ class WfConfigRefresher {
     _listener = AppLifecycleListener(onStateChange: (s) {
       if (s == AppLifecycleState.resumed) {
         unawaited(WfStateCheck.run());   // v10.10 (week 2): a permission changed while away
+        unawaited(WfRefresh.followSavedProfile());   // owner (17 Oct): a push handled while closed
         unawaited(refresh(maxAge: const Duration(seconds: 60)));
         _schedule();
       } else if (s == AppLifecycleState.paused || s == AppLifecycleState.hidden || s == AppLifecycleState.detached) {

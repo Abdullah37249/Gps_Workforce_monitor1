@@ -4,6 +4,7 @@
 //   Attendance, Attendance report, Wager pay, Terminate, Add wager and My requests. Round 3:
 //   quick actions in a grid, reports one per row, Wager leave via a person picker. Offline: the saved copy with a banner.
 // ═══════════════════════════════════════════════════════════════════════════
+import '../../Services/wf_refresh.dart';
 import '../../ui/nav_guard.dart';
 import 'package:flutter/material.dart';
 
@@ -26,7 +27,13 @@ class TkHubScreen extends StatefulWidget {
   State<TkHubScreen> createState() => _TkHubScreenState();
 }
 
-class _TkHubScreenState extends State<TkHubScreen> {
+class _TkHubScreenState extends State<TkHubScreen> with WfRefreshOnChange<TkHubScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'timekeeper'};
+  @override
+  void onServerChange() => _load();
+
   Map<String, dynamic>? _home;
   Object? _error;
 

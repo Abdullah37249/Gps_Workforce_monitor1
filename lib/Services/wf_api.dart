@@ -40,6 +40,7 @@ import 'package:uuid/uuid.dart';
 
 import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'fcm_service.dart';
+import 'wf_refresh.dart';
 import 'wf_today.dart';
 import 'wf_auth.dart';
 import 'wf_evidence.dart';
@@ -2007,8 +2008,11 @@ class WfApi {
   static Future<void> handleCommand(String type, [Map<String, dynamic>? cmd]) async {
     final prefs = await SharedPreferences.getInstance();
     switch (type.toUpperCase()) {
-      case 'RELOAD_CONFIG':
-        unawaited(WfConfig.load(force: true));
+      case 'RELOAD_CONFIG':   // owner (17 Oct): open screens follow too
+        unawaited(WfRefresh.apply(WfRefresh.configTopics, source: 'RELOAD_CONFIG'));
+        break;
+      case 'REFRESH':   // owner (17 Oct): HR changed something — reload only what changed
+        unawaited(WfRefresh.apply(WfRefresh.topicsOf(cmd), source: '${cmd?['source'] ?? 'heartbeat'}'));
         break;
       case 'SYNC_NOW':   // Phase 0 (Work-Force A7): reserved by the server — send everything waiting
         unawaited(WfOutbox.syncAll());
@@ -2228,6 +2232,7 @@ class WfConfig {
         final oldEnd = prefs.getString('cached_end_time') ?? '';
         final oldEntry = prefs.getString('cached_entry_time') ?? '';
         await applyToLegacyPrefs(cfg);
+        WfRefresh.configChanged();   // owner (17 Oct): open screens that show config data follow it
         // The shift changed on the server (e.g. while the employee is clocked in): tell the
         // clock-in screen the same way a push refresh does, so it re-schedules the automatic
         // clock-out at the new shift end (TimerCard._onFcmRefresh).
@@ -2562,7 +2567,12 @@ class WfConfig {
         if (maxAcc is num && maxAcc > 0) await prefs.setDouble('wf_max_accuracy_m', maxAcc.toDouble());
       }
 
-      await prefs.setString('cached_locations', jsonEncode(legacyItems('geofence', cfg)));
+      final sites = legacyItems('geofence', cfg);
+      await prefs.setString('cached_locations', jsonEncode(sites));
+      // Owner (17 Oct): a removed site is removed from the phone too; a changed one follows
+      if (cfg['locations'] is List) await WfRefresh.reconcileSite(prefs, sites);
+      // Owner (17 Oct): name / designation follow the portal without a new sign-in
+      if (cfg['employee'] is Map) await WfRefresh.applyProfile(prefs, cfg['employee'] as Map);
 
       final schedule = <String, dynamic>{};
       for (final r in legacyItems('shift', cfg)) {
@@ -2578,6 +2588,8 @@ class WfConfig {
         };
       }
       if (schedule.isNotEmpty) await prefs.setString('cached_shift_schedule', jsonEncode(schedule));
+      // Owner (17 Oct): no shift any more → the old saved times go too (before the clock is re-armed)
+      await WfRefresh.reconcileShift(prefs, cfg);
 
       // v10.5 (audit 11): the open session's automatic clock-out follows the new shift times
       unawaited(WfShiftClock.arm());

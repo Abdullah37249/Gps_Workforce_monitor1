@@ -1,4 +1,5 @@
 import 'package:get/get.dart';
+import '../../Services/wf_refresh.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -23,7 +24,13 @@ class EmployeeProfileScreen extends StatefulWidget {
 }
 
 class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WfRefreshOnChange<EmployeeProfileScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'profile'};
+  @override
+  void onServerChange() => _fetchEmployee();
+
 
   Map<String, dynamic>? employee;
   bool isLoading = true;

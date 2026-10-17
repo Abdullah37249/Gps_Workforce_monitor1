@@ -6,6 +6,7 @@
 // is on duty now. Replaces the old attendanceanalytics / gpsattendancereport
 // calls; task stats are a next-phase module and are not shown.
 // ═══════════════════════════════════════════════════════════════════════════
+import '../../Services/wf_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -52,7 +53,13 @@ class TeamTodayView extends StatefulWidget {
   State<TeamTodayView> createState() => _TeamTodayViewState();
 }
 
-class _TeamTodayViewState extends State<TeamTodayView> {
+class _TeamTodayViewState extends State<TeamTodayView> with WfRefreshOnChange<TeamTodayView> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'team', 'attendance'};
+  @override
+  void onServerChange() => _load();
+
   DateTime _date = DateTime.now();
   DateTime? _companyToday;   // v10.5: the company's date, not the phone's
   Map<String, dynamic>? _data;

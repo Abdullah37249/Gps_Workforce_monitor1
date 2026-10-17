@@ -5,6 +5,7 @@
 //   at the place when the task needs it (POST /files kind task_proof + GPS),
 //   timer, checklist, files, "post an update", and the task's chat.
 // ═══════════════════════════════════════════════════════════════════════════
+import '../../Services/wf_refresh.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -41,7 +42,13 @@ class TaskDetailScreen extends StatefulWidget {
   State<TaskDetailScreen> createState() => _TaskDetailScreenState();
 }
 
-class _TaskDetailScreenState extends State<TaskDetailScreen> {
+class _TaskDetailScreenState extends State<TaskDetailScreen> with WfRefreshOnChange<TaskDetailScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'tasks'};
+  @override
+  void onServerChange() => _load();
+
   Map<String, dynamic>? _t;
   Object? _error;
   bool _busy = false;

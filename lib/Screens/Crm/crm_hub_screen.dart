@@ -9,6 +9,8 @@
 // Badges from GET /crm/home (counts); items made offline are sent from here too.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import '../../Services/wf_modules.dart';
+import '../../Services/wf_refresh.dart';
 import 'package:flutter/material.dart';
 
 import '../../AppColors.dart';
@@ -35,7 +37,19 @@ class CrmHubScreen extends StatefulWidget {
   State<CrmHubScreen> createState() => _CrmHubScreenState();
 }
 
-class _CrmHubScreenState extends State<CrmHubScreen> {
+class _CrmHubScreenState extends State<CrmHubScreen> with WfRefreshOnChange<CrmHubScreen> {
+  // Owner (17 Oct): reloads when HR changes this; closes when the company switches CRM off
+  @override
+  Set<String> get refreshTopics => const {'crm', 'features'};
+  @override
+  void onServerChange() async {
+    if (!(WfModules.crmOn)) {
+      if (mounted) WfRefresh.closeTurnedOff(context, 'CRM');
+      return;
+    }
+    if (mounted) _load();
+  }
+
   Map<String, dynamic>? _home;
   Map<String, dynamic>? _openVisit, _perf;
   CrmParts _parts = const CrmParts();

@@ -8,6 +8,7 @@
 //   • POST /leave/:id/withdraw only while pending (canWithdraw)
 // An approved leave can only be cancelled by HR in the company portal.
 // ═══════════════════════════════════════════════════════════════════════════
+import '../Services/wf_refresh.dart';
 import 'package:flutter/material.dart';
 
 import '../AppColors.dart';
@@ -50,7 +51,13 @@ class LeaveHistoryScreen extends StatefulWidget {
   State<LeaveHistoryScreen> createState() => _LeaveHistoryScreenState();
 }
 
-class _LeaveHistoryScreenState extends State<LeaveHistoryScreen> {
+class _LeaveHistoryScreenState extends State<LeaveHistoryScreen> with WfRefreshOnChange<LeaveHistoryScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'leave'};
+  @override
+  void onServerChange() => _load();
+
   bool _loading = true;
   Object? _error;
   Map<String, dynamic> _summary = const {};
@@ -187,7 +194,13 @@ class LeaveDetailScreen extends StatefulWidget {
   State<LeaveDetailScreen> createState() => _LeaveDetailScreenState();
 }
 
-class _LeaveDetailScreenState extends State<LeaveDetailScreen> {
+class _LeaveDetailScreenState extends State<LeaveDetailScreen> with WfRefreshOnChange<LeaveDetailScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'leave'};
+  @override
+  void onServerChange() => _load();
+
   Map<String, dynamic>? _r;
   Object? _error;
   bool _busy = false;

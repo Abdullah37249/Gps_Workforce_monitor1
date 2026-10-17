@@ -1,4 +1,5 @@
 import 'HomeScreenComponents/sidebar_drawer.dart';
+import '../Services/wf_refresh.dart';
 import 'dart:async';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
@@ -52,7 +53,13 @@ class ScheduleHubScreen extends StatefulWidget {
   State<ScheduleHubScreen> createState() => _ScheduleHubScreenState();
 }
 
-class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
+class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnChange<ScheduleHubScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'schedule', 'sites'};
+  @override
+  void onServerChange() => _refreshList();
+
   static Color get _teal => AppColors.tealLight;
   // Phase 1 (17 Oct audit): _tealDark went with the 2-s "Verifying" toast it coloured.
 

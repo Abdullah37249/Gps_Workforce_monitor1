@@ -11,6 +11,7 @@
 // The request goes to HR in the company portal; the decision comes back to
 // the Leave history screen and the inbox.
 // ═══════════════════════════════════════════════════════════════════════════
+import '../Services/wf_refresh.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -54,7 +55,13 @@ class LeaveScreen extends StatefulWidget {
   State<LeaveScreen> createState() => _LeaveScreenState();
 }
 
-class _LeaveScreenState extends State<LeaveScreen> {
+class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'leave'};
+  @override
+  void onServerChange() => _load();
+
   final _reason = TextEditingController();
   final WfDraft _draft = WfDraft();   // v10.5: a new ref when the request changed after a failure
 
@@ -98,7 +105,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
 
   Future<void> _load() async {
     setState(() {
-      _loading = true;
+      _loading = _types.isEmpty;   // owner (17 Oct): a refresh by HR keeps the form on screen
       _loadError = null;
     });
     try {
@@ -108,6 +115,11 @@ class _LeaveScreenState extends State<LeaveScreen> {
       if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
         _types = widget.isHalfDayMode ? all.where((t) => t['allowHalfDay'] == true).toList() : all;
+        // the picked type follows the new balance (or is dropped when it is no longer offered)
+        if (_type != null) {
+          final again = _types.where((t) => '${t['id']}' == '${_type!['id']}');
+          _type = again.isEmpty ? null : again.first;
+        }
         _unavailable = un;
         _emptyMessage = (j['message'] is String && (j['message'] as String).trim().isNotEmpty) ? j['message'] as String : null;
         _loading = false;
@@ -115,7 +127,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
     } catch (e) {
       if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
-        _loadError = e;
+        if (_types.isEmpty) _loadError = e;   // a failed refresh keeps what is shown
         _loading = false;
       });
     }

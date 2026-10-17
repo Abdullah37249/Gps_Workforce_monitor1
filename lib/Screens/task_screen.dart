@@ -5,6 +5,7 @@
 //   GET /tasks/summary · GET /tasks (Open / Overdue / Today / Done, My tasks)
 //   → task detail, New task, Timesheet, Chats.
 // ═══════════════════════════════════════════════════════════════════════════
+import '../Services/wf_refresh.dart';
 import 'package:flutter/material.dart';
 
 import '../AppColors.dart';
@@ -76,7 +77,13 @@ class TaskScreen extends StatefulWidget {
   State<TaskScreen> createState() => _TaskScreenState();
 }
 
-class _TaskScreenState extends State<TaskScreen> {
+class _TaskScreenState extends State<TaskScreen> with WfRefreshOnChange<TaskScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'tasks'};
+  @override
+  void onServerChange() => _load();
+
   // v9.1 (D-92): "Current" = open + finished in the last 30 days (status=board), so a task
   // you just finished stays on screen; "Done" lists every done task; Search finds all.
   static const _tabs = ['Current', 'Overdue', 'Today', 'Done'];

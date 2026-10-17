@@ -8,6 +8,7 @@
 //   • GET /loans/:id → instalment schedule, deductions, approval history
 //   • POST /loans/:id/withdraw only while pending (canWithdraw)
 // ═══════════════════════════════════════════════════════════════════════════
+import '../Services/wf_refresh.dart';
 import 'package:flutter/material.dart';
 
 import '../AppColors.dart';
@@ -37,7 +38,13 @@ class LoanHistoryScreen extends StatefulWidget {
   State<LoanHistoryScreen> createState() => _LoanHistoryScreenState();
 }
 
-class _LoanHistoryScreenState extends State<LoanHistoryScreen> {
+class _LoanHistoryScreenState extends State<LoanHistoryScreen> with WfRefreshOnChange<LoanHistoryScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'loans'};
+  @override
+  void onServerChange() => _load();
+
   bool _loading = true;
   Object? _error;
   Map<String, dynamic> _summary = const {};
@@ -187,7 +194,13 @@ class LoanDetailScreen extends StatefulWidget {
   State<LoanDetailScreen> createState() => _LoanDetailScreenState();
 }
 
-class _LoanDetailScreenState extends State<LoanDetailScreen> {
+class _LoanDetailScreenState extends State<LoanDetailScreen> with WfRefreshOnChange<LoanDetailScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'loans'};
+  @override
+  void onServerChange() => _load();
+
   Map<String, dynamic>? _r;
   Object? _error;
   bool _busy = false;

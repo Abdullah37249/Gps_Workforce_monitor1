@@ -8,6 +8,7 @@
 //   • GET /mobile/payslips/:runId/pdf — the same payslip as the portal prints
 // Shown only when /config features.payslip is true (company plan).
 // ═══════════════════════════════════════════════════════════════════════════
+import '../Services/wf_refresh.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -34,7 +35,13 @@ class SalarySlipScreen extends StatefulWidget {
   State<SalarySlipScreen> createState() => _SalarySlipScreenState();
 }
 
-class _SalarySlipScreenState extends State<SalarySlipScreen> {
+class _SalarySlipScreenState extends State<SalarySlipScreen> with WfRefreshOnChange<SalarySlipScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'payslip'};
+  @override
+  void onServerChange() => _load();
+
   bool _loading = true;
   Object? _error;
   List<Map<String, dynamic>> _items = [];
@@ -107,7 +114,13 @@ class SalarySlipDetailScreen extends StatefulWidget {
   State<SalarySlipDetailScreen> createState() => _SalarySlipDetailScreenState();
 }
 
-class _SalarySlipDetailScreenState extends State<SalarySlipDetailScreen> {
+class _SalarySlipDetailScreenState extends State<SalarySlipDetailScreen> with WfRefreshOnChange<SalarySlipDetailScreen> {
+  // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
+  @override
+  Set<String> get refreshTopics => const {'payslip'};
+  @override
+  void onServerChange() => _load();
+
   Map<String, dynamic>? _p;
   Object? _error;
   bool _pdfBusy = false;

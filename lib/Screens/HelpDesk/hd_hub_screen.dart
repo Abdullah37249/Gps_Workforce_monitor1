@@ -7,6 +7,7 @@
 // Badges from GET /helpdesk/home (counts); items made offline are sent from here first.
 // A 403 means Help Desk is not in the company's package.
 // ═══════════════════════════════════════════════════════════════════════════
+import '../../Services/wf_refresh.dart';
 import '../../ui/nav_guard.dart';
 
 import 'package:flutter/material.dart';
@@ -27,7 +28,19 @@ class HdHubScreen extends StatefulWidget {
   State<HdHubScreen> createState() => _HdHubScreenState();
 }
 
-class _HdHubScreenState extends State<HdHubScreen> {
+class _HdHubScreenState extends State<HdHubScreen> with WfRefreshOnChange<HdHubScreen> {
+  // Owner (17 Oct): reloads when HR changes this; closes when the company switches Help desk off
+  @override
+  Set<String> get refreshTopics => const {'helpdesk', 'features'};
+  @override
+  void onServerChange() async {
+    if (!(await WfHelpDesk.enabled())) {
+      if (mounted) WfRefresh.closeTurnedOff(context, 'Help desk');
+      return;
+    }
+    if (mounted) _load();
+  }
+
   Map<String, dynamic>? _home;
   Object? _error;
   List<String> _refused = const [];
