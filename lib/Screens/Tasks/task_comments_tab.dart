@@ -222,7 +222,7 @@ class _TaskCommentsTabState extends State<TaskCommentsTab> {
       if (!await OnlineGate.require(context) || !mounted) return;
       final (bytes, _) = await WfWait.run(context, () => WfTasks.commentFile(widget.taskId, '${c['id']}', '${f['id']}'), what: WfWait.downloading);
       final dir = await getTemporaryDirectory();
-      final path = '${dir.path}/${f['name'] ?? 'file'}';
+      final path = '${dir.path}/${WfTasks.safeFileName(f['name'])}';   // Phase 0 (audit M4)
       await File(path).writeAsBytes(bytes);
       await OpenFile.open(path);
     } catch (e) {

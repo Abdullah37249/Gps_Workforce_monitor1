@@ -672,7 +672,7 @@ class _FileChip extends StatelessWidget {
           if (!await OnlineGate.require(context) || !context.mounted) return;   // v10.12 (P1 feedback)
           final (bytes, _) = await WfWait.run(context, () => WfTasks.messageFile(chatId, '${m['id']}'), what: WfWait.downloading);
           final dir = await getTemporaryDirectory();
-          final path = '${dir.path}/${m['file_name'] ?? 'file'}';
+          final path = '${dir.path}/${WfTasks.safeFileName(m['file_name'])}';   // Phase 0 (audit M4)
           await File(path).writeAsBytes(bytes);
           await OpenFile.open(path);
         } catch (e) {
@@ -768,7 +768,7 @@ class _VoiceNoteState extends State<_VoiceNote> {
         final (bytes, _) = await WfTasks.messageFile(widget.chatId, widget.messageId);
         final dir = await getTemporaryDirectory();
         // Contract (15 Oct): play the downloaded bytes; the extension comes from the bytes / message
-        final f = File('${dir.path}/vn_${widget.messageId}${voiceNoteExtension(bytes, mime: widget.mime, fileName: widget.fileName)}');
+        final f = File('${dir.path}/${WfTasks.safeFileName('vn_${widget.messageId}${voiceNoteExtension(bytes, mime: widget.mime, fileName: widget.fileName)}')}');   // Phase 0 (audit M4)
         await f.writeAsBytes(bytes);
         _path = f.path;
         if (mounted) setState(() => _loading = false);

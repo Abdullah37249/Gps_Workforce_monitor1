@@ -149,6 +149,24 @@ class WfTasks {
     return l is List ? [for (final e in l) if (e is Map) Map<String, dynamic>.from(e)] : <Map<String, dynamic>>[];
   }
 
+  /// Phase 0 (17 Oct audit M4): a downloaded file's name (from the server or another user) is
+  /// reduced to a plain file name — no folders, no "..", no control characters — so it can never
+  /// be written outside the temporary folder (for example over the app's settings file).
+  static String safeFileName(Object? raw, {String fallback = 'file'}) {
+    var n = '${raw ?? ''}'.replaceAll('\\', '/').split('/').last;
+    n = n.replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '').trim();
+    while (n.startsWith('.')) {
+      n = n.substring(1);
+    }
+    if (n.isEmpty) return fallback;
+    if (n.length > 120) {
+      final dot = n.lastIndexOf('.');
+      final ext = dot > 0 && n.length - dot <= 10 ? n.substring(dot) : '';
+      n = n.substring(0, 120 - ext.length) + ext;
+    }
+    return n;
+  }
+
   /// Company-local "YYYY-MM-DDTHH:mm" (what the server expects for dueAt).
   static String localDue(DateTime d) => DateFormat("yyyy-MM-dd'T'HH:mm").format(d);
   static String day(DateTime d) => DateFormat('yyyy-MM-dd').format(d);

@@ -301,7 +301,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     await _run(() async {
       final (bytes, _) = await WfTasks.file(widget.id, '${f['id']}');
       final dir = await getTemporaryDirectory();
-      final path = '${dir.path}/${f['file_name']}';
+      final path = '${dir.path}/${WfTasks.safeFileName(f['file_name'])}';   // Phase 0 (audit M4)
       await File(path).writeAsBytes(bytes);
       await OpenFile.open(path);
     });

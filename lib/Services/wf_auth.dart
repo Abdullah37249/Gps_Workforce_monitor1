@@ -105,6 +105,26 @@ class WfAuth {
     }
   }
 
+  /// Phase 0 (17 Oct audit M2, Work-Force A10): the sign-in token goes only to this app's own
+  /// server — the sign-in address or the API address in use ([ownBases]). A full URL taken from
+  /// server data (a Help Desk photo, a broker address) on any other host, or not https, never
+  /// gets it.
+  static bool tokenAllowedFor(String url, {required List<String> ownBases}) {
+    final u = Uri.tryParse(url);
+    if (u == null || u.scheme != 'https' || u.host.isEmpty) return false;
+    for (final b in ownBases) {
+      final o = Uri.tryParse(b);
+      if (o != null && o.host.isNotEmpty && o.host.toLowerCase() == u.host.toLowerCase() && o.port == u.port) return true;
+    }
+    return false;
+  }
+
+  /// [headers] for [url] — without Authorization unless [tokenAllowedFor] (the app's own server).
+  static Map<String, String> headersForUrl(Map<String, String> headers, String url, {required List<String> ownBases}) {
+    if (tokenAllowedFor(url, ownBases: ownBases)) return headers;
+    return Map<String, String>.from(headers)..remove('Authorization');
+  }
+
   /// Headers for every request: X-App-Build (real versionCode), X-App-Version,
   /// X-Install-Id, Accept, Content-Type, and Authorization: Bearer when signed in.
   static Future<Map<String, String>> headers() async {

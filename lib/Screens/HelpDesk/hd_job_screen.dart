@@ -19,6 +19,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_auth.dart';
+import '../../Services/wf_api.dart' show WfApi;
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../ui/app_ui.dart';
@@ -55,6 +56,10 @@ class _HdJobScreenState extends State<HdJobScreen> {
   Object? _error;
   bool _busy = false;
   Map<String, String>? _headers;
+
+  /// Phase 0 (17 Oct audit M2): a photo / signature link on another host never gets the token.
+  Map<String, String> _headersFor(String url) =>
+      WfAuth.headersForUrl(_headers ?? const {}, url, ownBases: [WfAuth.baseUrl, WfApi.base]);
   String? _checkInNote;          // what the server said at check-in (distance + flags)
   final List<String> _refused = [];   // steps the server refused for good (e.g. 400 recordedAt)
   List<String> _checkInFlags = const [];
@@ -434,7 +439,7 @@ class _HdJobScreenState extends State<HdJobScreen> {
           if (sigUrl != null && _headers != null)
             Container(
               height: 120, color: Colors.white,
-              child: Image.network(sigUrl, headers: _headers, fit: BoxFit.contain,
+              child: Image.network(sigUrl, headers: _headersFor(sigUrl), fit: BoxFit.contain,
                   errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.draw_rounded, color: Colors.black38))),
             ),
           InfoRow('Signed by', hdJoin([j['signer_name'], foWhen(j['checked_out_at'])])),
@@ -492,10 +497,10 @@ class _HdJobScreenState extends State<HdJobScreen> {
     if (url == null || _headers == null) return const SizedBox(width: 76, height: 76);
     return GestureDetector(
       onTap: () => showDialog(context: context, builder: (_) => Dialog(
-          child: InteractiveViewer(child: Image.network(url, headers: _headers, fit: BoxFit.contain)))),
+          child: InteractiveViewer(child: Image.network(url, headers: _headersFor(url), fit: BoxFit.contain)))),
       child: Stack(children: [
         ClipRRect(borderRadius: BorderRadius.circular(10),
-            child: Image.network(url, headers: _headers, width: 76, height: 76, fit: BoxFit.cover,
+            child: Image.network(url, headers: _headersFor(url), width: 76, height: 76, fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => Container(width: 76, height: 76, color: AppColors.tealSurface, child: const Icon(Icons.broken_image_rounded)))),
         if (reused)
           Positioned(left: 2, bottom: 2, child: Container(

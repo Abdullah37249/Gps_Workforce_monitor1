@@ -12,6 +12,8 @@ import 'package:GPS_Workforce_Monitor/Services/wf_policy.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_api.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_privacy.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_background_sync.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_auth.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_tasks.dart';
 
 void main() {
   group('C1: old native location buffer is imported by Dart (never by plain native SQLite)', () {
@@ -220,6 +222,30 @@ void main() {
       expect(WfBackgroundSync.serviceMayStop(pending: 0, stoppedAtMs: now, nowMs: now), isTrue);
       expect(WfBackgroundSync.serviceMayStop(pending: 4, stoppedAtMs: now - 60000, nowMs: now), isFalse);
       expect(WfBackgroundSync.serviceMayStop(pending: 4, stoppedAtMs: now - 15 * 60000, nowMs: now), isTrue);
+    });
+  });
+
+  group('Security quick fixes', () {
+    const own = ['https://workforce.metaxperts.net/api/v1/mobile'];
+    test('M2: the token goes only to this app\'s own server, https only', () {
+      expect(WfAuth.tokenAllowedFor('https://workforce.metaxperts.net/api/v1/mobile/helpdesk/jobs/1/files/2', ownBases: own), isTrue);
+      expect(WfAuth.tokenAllowedFor('https://evil.example.com/x.png', ownBases: own), isFalse);
+      expect(WfAuth.tokenAllowedFor('http://workforce.metaxperts.net/x.png', ownBases: own), isFalse);
+      expect(WfAuth.tokenAllowedFor('https://workforce.metaxperts.net:8443/x.png', ownBases: own), isFalse);
+      final h = WfAuth.headersForUrl({'Authorization': 'Bearer t', 'Accept': 'image/*'}, 'https://cdn.example.com/a.jpg', ownBases: own);
+      expect(h.containsKey('Authorization'), isFalse);
+      expect(h['Accept'], 'image/*');
+    });
+    test('M4: a downloaded file name can never leave the temporary folder', () {
+      expect(WfTasks.safeFileName('../shared_prefs/FlutterSharedPreferences.xml'), 'FlutterSharedPreferences.xml');
+      expect(WfTasks.safeFileName('..\\..\\a.txt'), 'a.txt');
+      expect(WfTasks.safeFileName('.hidden'), 'hidden');
+      expect(WfTasks.safeFileName('..'), 'file');
+      expect(WfTasks.safeFileName(null), 'file');
+      expect(WfTasks.safeFileName('report\u0000.pdf'), 'report.pdf');
+      final long = WfTasks.safeFileName('${'a' * 200}.pdf');
+      expect(long.length, 120);
+      expect(long.endsWith('.pdf'), isTrue);
     });
   });
 }

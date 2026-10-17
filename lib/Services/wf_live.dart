@@ -205,7 +205,11 @@ class WfLive {
     final m = live['mqtt'] is Map ? Map<String, dynamic>.from(live['mqtt'] as Map) : const <String, dynamic>{};
     final url = Uri.tryParse('${m['url'] ?? ''}');
     final token = await WfAuth.token();
-    if (url == null || !(url.scheme == 'wss' || url.scheme == 'mqtts') || token == null) {
+    // Phase 0 (17 Oct audit M2, Work-Force A10): the sign-in token is the broker password, so the
+    // broker must be on this app's own server host (a broker elsewhere needs its own credential)
+    final ownHost = url != null &&
+        [WfAuth.baseUrl, WfNetwork.base].any((b) => Uri.tryParse(b)?.host.toLowerCase() == url.host.toLowerCase());
+    if (url == null || !(url.scheme == 'wss' || url.scheme == 'mqtts') || token == null || !ownHost) {
       _nextMqttTry = now.add(WfNetwork.backoff(_mqttAttempt++));
       return;
     }
