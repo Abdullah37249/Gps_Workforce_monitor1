@@ -1675,6 +1675,10 @@ class LocationMonitorService : Service() {
         val clocked = prefs.getBoolean(KEY_IS_CLOCKED_IN, false)
         // Phase 1 (17 Oct audit): the swipe-away is recorded when it happens (APP_SWIPED_AWAY)
         try { WfDeviceEvents.onTaskRemoved(applicationContext, clocked) } catch (_: Exception) {}
+        // Phase 1 (A32 test): the screen side is gone NOW — the shift service takes over sending at
+        // its next look (≤ 30 s) instead of after the 150 s "still here" timeout (APP_SWIPED_AWAY
+        // reached the server 2 min 55 s late)
+        try { prefs.edit().putLong("flutter.wf_ui_alive_ms", 0L).apply() } catch (_: Exception) {}
         val frozen  = prefs.getBoolean(KEY_IS_TIMER_FROZEN, false)
 
         if (clocked && !frozen) {
