@@ -20,6 +20,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'wf_dropped.dart';
 
 import 'wf_api.dart';
 import 'wf_consent.dart';
@@ -289,6 +290,7 @@ class WfTimeCheck {
       List<dynamic> list;
       try { list = jsonDecode(prefs.getString(kEvents) ?? '[]') as List<dynamic>; } catch (_) { list = []; }
       list.add(e);
+      await WfDropped.note('time_checks', WfDropped.over(list.length, _eventCap));   // Phase 1 (E6)
       while (list.length > _eventCap) {
         list.removeAt(0);
       }

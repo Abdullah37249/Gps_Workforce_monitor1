@@ -22,7 +22,10 @@ void main() {
     test('real refusals are final', () {
       expect(WfApi.isHold(400, 'VALIDATION_FAILED'), isFalse);
       expect(WfApi.isHold(409, 'AFTER_SIGN_OUT'), isFalse);
-      expect(WfApi.isHold(403, 'EMPLOYEE_INACTIVE'), isFalse);
+      // Phase 1 (Work-Force A9, 17 Oct): an ACCOUNT stop keeps the records (the phone signs out)
+      expect(WfApi.isHold(403, 'EMPLOYEE_INACTIVE'), isTrue);
+      expect(WfApi.isHold(403, 'TENANT_DEACTIVATED'), isTrue);
+      expect(WfApi.isHold(403, 'FORBIDDEN'), isFalse);
       expect(WfApi.isHold(404), isFalse);
     });
     test('code and message are read from the body', () {

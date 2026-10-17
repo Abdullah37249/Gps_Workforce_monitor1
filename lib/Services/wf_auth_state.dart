@@ -22,10 +22,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Screens/location_consent_dialog.dart';
 import '../ViewModels/location_tracker_bulk_viewmodel.dart';
-import 'background_tracker.dart';
-import 'wf_live.dart';
 import 'wf_auth.dart';
 import 'wf_wipe.dart';
+import 'wf_api.dart' show WfApi;
+import 'wf_background_sync.dart';
 
 import '../ui/app_toast.dart';
 class WfAuthState {
@@ -61,7 +61,7 @@ class WfAuthState {
       }
     });
   }
-  static DateTime? _frozenShown, _blockedShown;
+  static DateTime? _frozenShown;
   static const blocked = {'EMPLOYEE_INACTIVE', 'APP_ACCESS_OFF', 'TENANT_DEACTIVATED'};
 
   static String _message(http.Response r, String fallback) {
@@ -99,15 +99,25 @@ class WfAuthState {
       return;
     }
     if (r.statusCode == 403 && blocked.contains(code)) {
-      // §3.2: show the message and stop tracking (the shift on the server is not touched)
-      final now = DateTime.now();
-      if (_blockedShown != null && now.difference(_blockedShown!).inMinutes < 10) return;
-      _blockedShown = now;
-      try { await BackgroundTracker().clockOut(); } catch (_) {}
+      // Phase 1 (17 Oct audit B5/M5, Work-Force A9): 403 EMPLOYEE_INACTIVE / APP_ACCESS_OFF /
+      // TENANT_DEACTIVATED is about the ACCOUNT — stop and sign out (what is unsent is kept for the
+      // send-only pass, as for DEVICE_REVOKED). Before, a toast every 10 min while the phone kept
+      // the sign-in and the company's cached data.
+      if (_signingOut || await WfAuth.token() == null) return;
+      final msg = _message(r, 'Your access was stopped. Please contact your administrator.');
+      if (WfBackgroundSync.inBackground) {
+        // no screen here: recording stops now; the sign-out runs when the app is opened
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool(WfApi.kPendingSignOut, true);
+        await prefs.setString(WfApi.kPendingSignOutAt, DateTime.now().toUtc().toIso8601String());
+        await WfBackgroundSync.stopRecording('access_stopped');
+        return;
+      }
+      _signingOut = true;
       try { await LocationBulkTracker.instance.stopWithoutSending(); } catch (_) {}
-      try { await WfLive.instance.stop(); } catch (_) {}
-      AppToast.getSnackbar('Access stopped', _message(r, 'Your access was stopped. Please contact your administrator.'),
-          snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 8));
+      Timer(const Duration(milliseconds: 300), () async {
+        try { await WfWipe.signOutAndWipe(message: msg); } finally { _signingOut = false; }
+      });
       return;
     }
     if (r.statusCode == 423) {

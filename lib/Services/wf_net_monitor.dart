@@ -15,6 +15,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'wf_dropped.dart';
 
 import 'wf_device_events.dart';
 import 'wf_net_state.dart';
@@ -180,6 +181,7 @@ class WfNetMonitor {
       );
       final q = prefs.getStringList(kQueue) ?? <String>[];
       q.add(jsonEncode(env));
+      await WfDropped.note('network_states', WfDropped.over(q.length, maxQueued));   // Phase 1 (E6)
       await prefs.setStringList(kQueue, q.length > maxQueued ? q.sublist(q.length - maxQueued) : q);
     } catch (_) {}
   }

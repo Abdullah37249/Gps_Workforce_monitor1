@@ -1129,9 +1129,17 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
       // v10.5 (audit 4): a 4xx other than auth / frozen / update / rate-limit is a permanent refusal —
       // counted as done so it never blocks the queue (it is logged), not retried for ever.
       final int sc = response.statusCode;
-      final bool permanent = sc >= 400 && sc < 500 && !const {401, 408, 423, 426, 429}.contains(sc);
-      if (permanent) debugPrint('🛑 [SELFIE POST] refused for good ($sc) — dropped from the queue');
-      final bool isSuccess = (sc >= 200 && sc < 300) || permanent;
+      // Phase 1 (17 Oct audit E5): one rule for every queue (WfApi.outcomeOf). Consent not yet
+      // accepted and the other hold codes wait; a real refusal is LISTED as not accepted (it was
+      // only logged, so an answered presence check looked missed with no trace why).
+      final outcome = WfApi.outcomeOf(sc, response.body);
+      final bool permanent = outcome == 'refused';
+      if (permanent) {
+        debugPrint('🛑 [SELFIE POST] refused for good ($sc) — listed, dropped from the queue');
+        await WfRefused.add(stream: 'Presence checks', what: 'Presence selfie', status: sc,
+            code: WfApi.codeOf(response.body), message: WfApi.messageOf(response.body));
+      }
+      final bool isSuccess = outcome == 'sent' || permanent;
       debugPrint('');
       debugPrint('══════════════════════════════════════════════════════');
       debugPrint('📥 [SELFIE POST] ← RESPONSE');

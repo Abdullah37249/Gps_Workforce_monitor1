@@ -496,6 +496,7 @@ Future<void> nativeEventsEntry() async {
     await WfIds.load();
     await WfNetwork.load();
     await WfApi.drainNativeOutbox();
+    await WfBackgroundSync.headlessRun();   // Phase 1: heartbeat + every queue when nothing else sends
   } catch (e) {
     debugPrint('⚠️ [NativeEvents] headless send: $e');
   }

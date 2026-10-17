@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'wf_dropped.dart';
 
 import '../Database/db_helper.dart';
 import 'wf_outbox.dart';
@@ -167,6 +168,7 @@ class TimezoneCheckService {
       final raw = prefs.getString(_kPendingQueueKey);
       final List<dynamic> queue = raw != null ? jsonDecode(raw) as List<dynamic> : [];
       queue.add(body);
+      await WfDropped.note('timezone_checks', WfDropped.over(queue.length, 200));   // Phase 1 (E6)
       if (queue.length > 200) queue.removeRange(0, queue.length - 200);
       await prefs.setString(_kPendingQueueKey, jsonEncode(queue));
     } catch (e) {

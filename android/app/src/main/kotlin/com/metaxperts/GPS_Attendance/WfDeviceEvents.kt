@@ -112,6 +112,8 @@ object WfDeviceEvents {
         try { registerGnss() } catch (_: Exception) {}
         try { poll() } catch (_: Exception) {}
         try { main.postDelayed(noticeTick, 5_000L) } catch (_: Exception) {}   // v10.12 (P1 notices)
+        // Phase 1 (17 Oct audit): signed in → the 15-min send job always exists (sends after clock-out too)
+        try { if (WfNative.signedIn(app)) WfEventSendWorker.schedule(app) } catch (_: Exception) {}
     }
 
     private fun prefs() = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

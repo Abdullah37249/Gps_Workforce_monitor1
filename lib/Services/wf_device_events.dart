@@ -30,6 +30,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'wf_net_monitor.dart';
 import 'wf_point_rules.dart';
 import 'wf_policy.dart';
+import 'wf_dropped.dart';
 
 /// One classified event (before the wire envelope).
 class DevEvent {
@@ -534,6 +535,7 @@ class WfDeviceEvents {
       q.add(jsonEncode(deviceEnvelope(
           clientRef: 'dev-${e.type.toLowerCase()}-${e.bootId ?? 'x'}-$seq-${DateTime.now().microsecondsSinceEpoch}', e: e, seq: seq)));
     }
+    await WfDropped.note('device_events', WfDropped.over(q.length, maxQueued));   // Phase 1 (E6)
     await prefs.setStringList(kQueue, q.length > maxQueued ? q.sublist(q.length - maxQueued) : q);
   }
 

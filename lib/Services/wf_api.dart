@@ -72,6 +72,7 @@ import 'wf_wipe.dart';
 import 'wf_recovery.dart';
 import 'wf_privacy.dart';
 import 'wf_background_sync.dart';
+import 'wf_dropped.dart';
 
 class WfApi {
   /// v10.3 (D-101, §22.1): the server's apiUrl after sign-in (built-in address as fallback).
@@ -371,10 +372,15 @@ class WfApi {
   /// 16 Oct (server): an upload over the size limit (413 FILE_TOO_LARGE, also a bare proxy 413).
   static bool isTooLarge(int status, [String code = '']) => status == 413 || code == 'FILE_TOO_LARGE';
 
+  /// Phase 1 (Work-Force A9, 17 Oct): a 403 with one of these codes stops the whole ACCOUNT (the
+  /// employee is inactive, app access is off, the company is deactivated) — it is not a refusal of
+  /// the record. Records are kept (never "Not accepted"); the phone signs out (WfAuthState).
+  static const Set<String> accountStopCodes = {'EMPLOYEE_INACTIVE', 'APP_ACCESS_OFF', 'TENANT_DEACTIVATED'};
+
   static bool isHold(int status, [String code = '']) =>
       code != 'AFTER_SIGN_OUT' &&
-      status != 403 &&
-      (isLater(status) || (status == 409 && holdCodes.contains(code)));
+      (status != 403 || accountStopCodes.contains(code)) &&
+      (isLater(status) || (status == 403 && accountStopCodes.contains(code)) || (status == 409 && holdCodes.contains(code)));
 
   /// v10.10 (run 1 S7): one rule for a queue's answer — 'sent' (any 2xx), 'keep' (hold / try
   /// later, see [isHold]) or 'refused' (any other answer: list it in WfRefused and drop it).
@@ -722,6 +728,7 @@ class WfApi {
     final prefs = await SharedPreferences.getInstance();
     final l = prefs.getStringList(kEventQueue) ?? <String>[];
     l.add(jsonEncode({'type': type, 'body': b}));
+    await WfDropped.note('events', WfDropped.over(l.length, _eventQueueCap));   // Phase 1 (E6): never silent
     await prefs.setStringList(kEventQueue, l.length > _eventQueueCap ? l.sublist(l.length - _eventQueueCap) : l);
   }
 
@@ -1741,6 +1748,7 @@ class WfApi {
       if (!WfBackgroundSync.inBackground) unawaited(WfHealth.sendIfDue());   // reads MainActivity's channels
     }
     unawaited(WfLateSelfie.drain());   // v10.10 (§7.6)
+    unawaited(WfDropped.report());   // Phase 1 (E6): records a full queue dropped are reported
     // Clocked in: the tracker must run (also after the app was closed and reopened)
     // and every queued point — also the ones the native service queued — is uploaded.
     // (the shift service's tracker is driven by its own tick — never a second loop there)
@@ -1819,6 +1827,24 @@ class WfApi {
   /// (before 10.6) is read and cleared once.
   static Future<Directory> nativeQueueDir() async => Directory('${(await getApplicationSupportDirectory()).path}/wf_native_outbox');
 
+  /// Phase 1 (E7): sends [events]; a refusal for good of a batch is split in halves until each
+  /// refused event is listed on its own. true = a "later" answer (keep everything for later).
+  static Future<bool> _sendNativeSplitting(List<Map<String, dynamic>> events) async {
+    if (events.isEmpty) return false;
+    final r = await sendEvents(events);
+    if (r.statusCode == 200) return false;
+    if (isHold(r.statusCode, codeOf(r.body))) return true;
+    if (events.length == 1) {
+      debugPrint('⚠️ [WfApi] native event refused for good (${r.statusCode}): ${events.first['type']}');
+      await WfRefused.add(stream: 'Phone events', what: '${events.first['type']}',
+          status: r.statusCode, code: codeOf(r.body), message: messageOf(r.body));
+      return false;
+    }
+    final half = events.length ~/ 2;
+    if (await _sendNativeSplitting(events.sublist(0, half))) return true;
+    return _sendNativeSplitting(events.sublist(half));
+  }
+
   static Future<void> drainNativeOutbox() async {
     if (await WfAuth.token() == null) return;
     await drainEventQueue();   // v10.10 (audit week 1): the kept GPS_FRAUD / APP_UPDATE / TIME_DIFF
@@ -1865,7 +1891,9 @@ class WfApi {
         // v10.10: ≤ 200 events and ≤ ~80 KB per POST (the server's body limit is ~100 KB; crash
         // events alone can be 12 KB each)
         for (final batch in splitBySize(all)) {
-          final r = await sendEvents(batch.map((e) => <String, dynamic>{
+          // Phase 1 (17 Oct audit E7): a refused batch is split until the refused event is found —
+          // one bad event no longer takes up to 200 good ones with it
+          final held = await _sendNativeSplitting(batch.map((e) => <String, dynamic>{
                 'type': e['type'],
                 'at': DateTime.tryParse(e['at']?.toString() ?? '') ?? DateTime.now(),
                 'lat': e['lat'],
@@ -1873,14 +1901,7 @@ class WfApi {
                 'seed': 'native|${e['id']}',
                 'data': e['data'] is Map ? Map<String, dynamic>.from(e['data'] as Map) : <String, dynamic>{},
               }).toList());
-          if (r.statusCode != 200) {
-            // v10.10 (audit P6): only a "later" answer keeps the file. A refusal for good (400/422 on
-            // a malformed native event) kept it — and every file after it — stuck for ever.
-            if (isHold(r.statusCode, codeOf(r.body))) { ok = false; break; }
-            debugPrint('⚠️ [WfApi] native queue: batch refused for good (${r.statusCode}) — dropped');
-            await WfRefused.add(stream: 'Phone events', what: '${batch.length} phone event(s)',
-                status: r.statusCode, code: codeOf(r.body), message: messageOf(r.body));
-          }
+          if (held) { ok = false; break; }
         }
         if (!ok) break;
         await f.delete();

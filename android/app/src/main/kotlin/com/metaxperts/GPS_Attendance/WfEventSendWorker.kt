@@ -34,11 +34,23 @@ class WfEventSendWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, pa
         if (!WfNative.signedIn(ctx)) { cancel(ctx); return Result.success() }
         WfNative.checkAutoTimeSettings(ctx)   // v10.10: a settings change with no broadcast is still recorded
         WfNative.checkPermissionStates(ctx)   // v10.10 (week 2): permissions / notifications / exact alarms
-        if (!WfNative.hasQueuedEvents(ctx) && !hasDartQueue(ctx)) return Result.success()
+        // Phase 1 (17 Oct audit): signed in → Dart runs every time (heartbeat: server commands and
+        // every queue) when neither the app nor the shift service is sending — after clock-out a
+        // closed app sent nothing until it was opened. Dart decides (WfBackgroundSync.headlessRun).
+        if (!WfNative.signedIn(ctx)) return Result.success()
+        if (!WfNative.hasQueuedEvents(ctx) && !hasDartQueue(ctx) && someoneElseSends(ctx)) return Result.success()
         WfNative.runHeadless(ctx, "nativeEventsEntry")
         Log.d(TAG, "send job ran")
         return Result.success()
     }
+
+    /** Phase 1: the app's screen (≤ 150 s) or the shift service (≤ 10 min) is sending already. */
+    private fun someoneElseSends(ctx: Context): Boolean = try {
+        val p = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        fun ms(k: String): Long = (p.all[k] as? Number)?.toLong() ?: 0L
+        val now = System.currentTimeMillis()
+        now - ms("flutter.wf_ui_alive_ms") <= 150_000L || now - ms("flutter.wf_bg_beat_ms") <= 600_000L
+    } catch (_: Exception) { false }
 
     /** Events kept by Dart while offline (flutter.wf_event_queue). */
     private fun hasDartQueue(ctx: Context): Boolean = try {

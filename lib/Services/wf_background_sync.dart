@@ -45,6 +45,10 @@ class WfBackgroundSync {
   /// After a server stop the shift service stays only to send what is saved, at most this long.
   static const Duration drainAfterStopMax = Duration(minutes: 15);
 
+  /// Any background sender (shift service or the 15-min job) → "beat sent" (ms), so two never
+  /// beat within a minute of each other.
+  static const String kBgBeatMs = 'wf_bg_beat_ms';
+
   static const Duration uiGoneAfter = Duration(seconds: 150);
   static const Duration beatEvery = Duration(seconds: 60);
 
@@ -82,8 +86,10 @@ class WfBackgroundSync {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       final now = DateTime.now().millisecondsSinceEpoch;
-      if (!beatDue(uiAliveMs: prefs.getInt(kUiAliveMs), nowMs: now, lastBeatMs: _lastBeat.millisecondsSinceEpoch)) return;
+      final lastAny = [_lastBeat.millisecondsSinceEpoch, prefs.getInt(kBgBeatMs) ?? 0].reduce((a, b) => a > b ? a : b);
+      if (!beatDue(uiAliveMs: prefs.getInt(kUiAliveMs), nowMs: now, lastBeatMs: lastAny)) return;
       _lastBeat = DateTime.now();
+      await prefs.setInt(kBgBeatMs, now);
       if (await WfAuth.token() == null) return;
       await WfPolicy.reload();   // Phase 1: this isolate reads the latest /config switches too
       debugPrint('💓 [BG] screen side gone — heartbeat + queues from the shift service');
@@ -93,6 +99,15 @@ class WfBackgroundSync {
     } finally {
       _running = false;
     }
+  }
+
+  /// Phase 1 (17 Oct audit): the 15-min job's headless engine. When neither the screen nor the
+  /// shift service has sent for a minute, it sends the heartbeat (server commands) and with it
+  /// every queue — also after clock-out, with the app closed.
+  static Future<void> headlessRun() async {
+    inBackground = true;
+    _lastCheck = DateTime.fromMillisecondsSinceEpoch(0);
+    await tick();
   }
 
   /// No screen here: the server ended recording ([reason]: signed_out | wipe | session_closed).
