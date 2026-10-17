@@ -1339,3 +1339,29 @@ class AppNoDataYet extends StatelessWidget {
         onAction: onRefresh,
       );
 }
+
+/// Owner (17 Oct): "UI should auto fit in all types of phones". A grid whose rows are as tall as
+/// their tallest tile's CONTENT — never sized from the screen width (a width-based aspect ratio cut
+/// labels off on a 360 dp Tecno). Tiles in a row share one height. For small grids (hubs, menus).
+class AppGrid extends StatelessWidget {
+  final int columns;
+  final double spacing, runSpacing;
+  final List<Widget> children;
+  const AppGrid({super.key, this.columns = 2, this.spacing = 12, double? runSpacing, required this.children})
+      : runSpacing = runSpacing ?? spacing;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    for (var i = 0; i < children.length; i += columns) {
+      final cells = <Widget>[];
+      for (var j = 0; j < columns; j++) {
+        if (j > 0) cells.add(SizedBox(width: spacing));
+        cells.add(Expanded(child: i + j < children.length ? children[i + j] : const SizedBox.shrink()));
+      }
+      if (rows.isNotEmpty) rows.add(SizedBox(height: runSpacing));
+      rows.add(IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: cells)));
+    }
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
+  }
+}

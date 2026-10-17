@@ -148,15 +148,8 @@ class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> {
     );
   }
 
-  Widget _grid(List<Widget> cards) => GridView.count(
-        crossAxisCount: 2,
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 1.08,
-        children: cards,
-      );
+  // Owner (17 Oct): tiles as tall as their content on every phone, never width-sized
+  Widget _grid(List<Widget> cards) => AppGrid(columns: 2, children: cards);
 }
 
 class _HubCard extends StatelessWidget {

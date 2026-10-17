@@ -531,18 +531,8 @@ class _CompanyHelpTabState extends State<CompanyHelpTab> {
 
   // ── Category grid ───────────────────────────────────────────────────
   Widget _buildCategoryGrid() {
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: _categories.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 14,
-        crossAxisSpacing: 14,
-        childAspectRatio: 0.92,
-      ),
-      itemBuilder: (context, index) => _buildCategoryCard(_categories[index]),
-    );
+    // Owner (17 Oct): cards as tall as their content on every phone, never width-sized
+    return AppGrid(columns: 2, spacing: 14, children: [for (final c in _categories) _buildCategoryCard(c)]);
   }
 
   Widget _buildCategoryCard(_HelpCategory category) {

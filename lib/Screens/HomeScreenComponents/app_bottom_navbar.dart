@@ -18,6 +18,7 @@ import '../Fleet/fleet_hub_screen.dart';
 import '../../ui/nav_guard.dart';
 import '../../ui/app_feedback.dart';
 import '../../AppColors.dart';
+import '../../ui/app_ui.dart' show AppGrid;
 
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -575,19 +576,11 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
                   ],
                 ]),
               ),
-              GridView(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                // 17 Oct (Tecno, 360 dp wide): the height follows the tile's content (icon + label at
-                // the phone's text size), not the width — a width-based ratio cut the label off
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
-                  mainAxisSpacing: 6,
-                  crossAxisSpacing: 6,
-                  mainAxisExtent: moreTileHeight(MediaQuery.textScalerOf(sheetCtx).scale(13)),
-                ),
-                // 17 Oct (owner's design): the owner's order; Company is not here — "News and
-                // policies" in the side menu opens the same screen
+              // Owner (17 Oct): rows as tall as their tiles' content on every phone (AppGrid)
+              AppGrid(
+                columns: 3,
+                spacing: 6,
+                runSpacing: 14,
                 children: AppBottomNavBarLabels.moreOrder([
                   for (var i = 4; i < tabs.length; i++)
                     if (tabs[i].label != 'Company')

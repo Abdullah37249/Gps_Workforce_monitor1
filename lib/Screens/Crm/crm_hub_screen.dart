@@ -124,11 +124,9 @@ class _CrmHubScreenState extends State<CrmHubScreen> {
             AppInfoBanner(icon: Icons.timelapse_rounded, tone: InfoTone.info,
                 message: 'Visit in progress: ${_openVisit!['customer'] ?? _openVisit!['subject'] ?? ''} (since ${foWhen(_openVisit!['at'])})',
                 actionLabel: 'Check out', onAction: () => _open(CrmVisitScreen(resume: _openVisit))),
-          GridView.count(
-            crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.15,
-            // v10.10 (run 1, CR12): no padding of its own — without this the grid added the status-bar
-            // height above the tiles (the big empty gap under the numbers)
-            padding: EdgeInsets.zero,
+          // Owner (17 Oct): tiles as tall as their content on every phone (AppGrid), never width-sized
+          AppGrid(
+            columns: 2,
             children: [
               // v10.10 (run 1, CR2): the badge is the number of open leads (what the list shows);
               // the ones still waiting for a first answer are counted under "My numbers"

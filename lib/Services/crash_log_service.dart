@@ -55,6 +55,12 @@ class CrashLogService {
         // v10.10: the screen the employee was on (Work-Force could not tell where an overflow was)
         'screen_name'  : screenName.isNotEmpty ? screenName : _currentScreen(),
         'crash_time'   : crashTime,
+        // 17 Oct (Work-Force): the server stores `message`, `stack` and `screen` — the fields above
+        // were dropped, so 80 overflow reports said only "A RenderFlex overflowed by 3.0 pixels"
+        // with no widget, no stack and no screen. The full text names the error-causing widget.
+        'message'      : clip(details.isNotEmpty ? '$error\n$details' : error, maxMessage + maxDetails),
+        'stack'        : shortStack,
+        'screen'       : screenName.isNotEmpty ? screenName : _currentScreen(),
       };
 
       debugPrint('📡 [CrashLog] Posting crash report: $errorType');

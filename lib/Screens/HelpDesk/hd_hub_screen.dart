@@ -100,8 +100,9 @@ class _HdHubScreenState extends State<HdHubScreen> {
                     message: n == 1 ? '1 item is waiting to be sent.' : '$n items are waiting to be sent.', actionLabel: 'Send now', onAction: _load),
           ),
           for (final m in _refused) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: 'Not accepted: $m'),
-          GridView.count(
-            crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.15,
+          // Owner (17 Oct): tiles as tall as their content on every phone (AppGrid), never width-sized
+          AppGrid(
+            columns: 2,
             children: [
               _HubCard(icon: Icons.support_agent_rounded, title: 'My tickets',
                   caption: '${_n('mine_new')} not started · ${_n('mine_in_progress')} in progress · ${_n('mine_on_hold')} on hold',
