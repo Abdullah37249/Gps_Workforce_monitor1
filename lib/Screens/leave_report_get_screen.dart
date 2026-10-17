@@ -19,6 +19,12 @@ import 'SelfService/self_service_ui.dart';
 import 'leave_screen.dart';
 import 'requests_common.dart';
 
+/// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
+/// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
+Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiError && !isPassingProblem(e)
+    ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
+    : AppNoDataYet(what: what, onRefresh: retry);
+
 String leaveSpan(Map<String, dynamic> r) {
   final from = '${r['from'] ?? ''}', to = '${r['to'] ?? ''}';
   final part = switch ('${r['dayPart'] ?? 'full'}') { 'first_half' => ' · first half', 'second_half' => ' · second half', _ => '' };
@@ -135,8 +141,9 @@ class _LeaveHistoryScreenState extends State<LeaveHistoryScreen> {
         ),
         if (_loading)
           const AppLoadingList()
-        else if (_error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet; rows on screen stay on a failed refresh
+        else if (_error != null && _items.isEmpty)
+          _loadProblem(_error!, widget.halfDayOnly ? 'your half-day requests' : 'your leave requests', _load)
         else if (shown.isEmpty)
           AppEmptyState(
             icon: Icons.beach_access_rounded,
@@ -245,8 +252,9 @@ class _LeaveDetailScreenState extends State<LeaveDetailScreen> {
             ? AppBottomBar(child: AppButton(label: 'Withdraw request', icon: Icons.undo_rounded, kind: AppButtonKind.danger, loading: _busy, onPressed: _busy ? null : _withdraw))
             : null,
         onRefresh: _load,
-        children: _error != null
-            ? [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)]
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet; a shown request stays on a failed refresh
+        children: _error != null && r == null
+            ? [_loadProblem(_error!, 'this leave request', _load)]
             : r == null
                 ? const [AppLoadingList(count: 2)]
                 : [

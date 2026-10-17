@@ -7,11 +7,13 @@ import 'HomeScreenComponents/navbar.dart';
 import 'HomeScreenComponents/sidebar_drawer.dart';
 import 'SelfService/announcement_screen.dart';
 import 'SelfService/team_screen.dart';
+import 'SelfService/self_service_ui.dart' show errorText, isPassingProblem;
 
 import 'company_help_screen.dart';
 import 'news_screen.dart';
 import '../Services/wf_api.dart';
 import '../AppColors.dart';
+import '../ui/app_ui.dart' show AppEmptyState, AppNoDataYet;
 import '../constants.dart' show routeHome;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -124,12 +126,12 @@ class _CompanyScreenState extends State<CompanyScreen> {
   // ── News / Policy — GET /announcements?kind=news|policy (our server) ────
   List<_CompanyItem> _newsItems = [];
   bool _newsLoading = true;
-  String? _newsError;
+  Object? _newsError;
   bool _newsCached = false;   // Audit (15 Oct): offline copy kept on the phone
 
   List<_CompanyItem> _policyItems = [];
   bool _policyLoading = true;
-  String? _policyError;
+  Object? _policyError;
   bool _policyCached = false;
 
 
@@ -237,8 +239,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        // Audit (15 Oct): the server's own reason (e.g. 403 not enabled) instead of a generic line
-        _newsError = e is WfApiError ? e.message : 'Could not load news. Check your internet and pull down to retry.';
+        _newsError = e;   // Owner (17 Oct): shown by _errorView — never as an error
         _newsLoading = false;
       });
     }
@@ -274,8 +275,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        // Audit (15 Oct): the server's own reason (e.g. 403 not enabled) instead of a generic line
-        _policyError = e is WfApiError ? e.message : 'Could not load policies. Check your internet and pull down to retry.';
+        _policyError = e;   // Owner (17 Oct): shown by _errorView — never as an error
         _policyLoading = false;
       });
     }
@@ -603,16 +603,21 @@ class _CompanyScreenState extends State<CompanyScreen> {
             width: double.infinity,
             margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(color: _orangeBg, borderRadius: BorderRadius.circular(12)),
-            child: Text('Offline copy — the last list saved on this phone. Pull down to update.',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _orangeTx)),
+            // Owner (17 Oct): a quiet note for the saved copy, not a warning
+            child: Row(children: [
+              Icon(Icons.history_rounded, size: 14, color: AppColors.textMuted),
+              const SizedBox(width: 6),
+              Expanded(child: Text('Showing the last list saved on this phone.', style: TextStyle(fontSize: 12, color: AppColors.textMuted))),
+            ]),
           ),
         Expanded(child: _buildListBody()),
       ]),
     );
   }
 
-  Widget _errorView(String msg) => LayoutBuilder(
+  // Owner (17 Oct): never an error — nothing saved yet shows AppNoDataYet; a refusal (e.g. 403 not
+  // enabled) keeps the server's own reason, said neutrally
+  Widget _errorView(Object e, String what, VoidCallback retry) => LayoutBuilder(
         builder: (_, c) => ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
@@ -621,11 +626,9 @@ class _CompanyScreenState extends State<CompanyScreen> {
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.cloud_off_rounded, size: 46, color: _textGray.withOpacity(0.5)),
-                    const SizedBox(height: 10),
-                    Text(msg, textAlign: TextAlign.center, style: TextStyle(color: _textGray, fontSize: 14)),
-                  ]),
+                  child: e is WfApiError && !isPassingProblem(e)
+                      ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
+                      : AppNoDataYet(what: what, onRefresh: retry),
                 ),
               ),
             ),
@@ -639,13 +642,14 @@ class _CompanyScreenState extends State<CompanyScreen> {
         child: CircularProgressIndicator(strokeWidth: 2, color: _teal),
       );
     }
-    if (_selectedTab == _CompanyTab.news && _newsError != null) return _errorView(_newsError!);
+    // Owner (17 Oct): a list on screen stays on a failed refresh
+    if (_selectedTab == _CompanyTab.news && _newsError != null && _newsItems.isEmpty) return _errorView(_newsError!, 'company news', _loadNews);
     if (_selectedTab == _CompanyTab.policy && _policyLoading) {
       return Center(
         child: CircularProgressIndicator(strokeWidth: 2, color: _teal),
       );
     }
-    if (_selectedTab == _CompanyTab.policy && _policyError != null) return _errorView(_policyError!);
+    if (_selectedTab == _CompanyTab.policy && _policyError != null && _policyItems.isEmpty) return _errorView(_policyError!, 'company policies', _loadPolicy);
     final items = _currentItems;
     if (items.isEmpty) {
       // Polished empty state: mint icon tile, title and one line, in a white card.

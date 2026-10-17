@@ -405,10 +405,14 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
         if (_olderFailed && _error == null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: InkWell(onTap: () { setState(() => _olderFailed = false); _loadOlder(); }, child: loadFailedNote('older messages — tap to try again')),
+            child: InkWell(onTap: () { setState(() => _olderFailed = false); _loadOlder(); }, child: Padding(   // Owner (17 Oct): never an error — a quiet note
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text('Older messages show when the phone is connected — tap to load them.', style: AppUi.caption.copyWith(color: AppColors.textMuted)),
+            )),
           ),
-        Expanded(child: _error != null
-              ? AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — a failed refresh keeps the messages; nothing saved yet: AppNoDataYet
+        Expanded(child: _error != null && _page == null
+              ? AppNoDataYet(what: 'the messages', onRefresh: _load)
               : _loading
                   ? const Center(child: CircularProgressIndicator())
                   : list.isEmpty

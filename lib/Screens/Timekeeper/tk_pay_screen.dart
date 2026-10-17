@@ -99,8 +99,9 @@ class _TkPayScreenState extends State<TkPayScreen> {
       onRefresh: () async { await WfFieldOps.syncQueue(); await _load(); },
       children: [
         if (_lines == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+        // Owner (17 Oct): never an error — nothing saved yet: AppNoDataYet
         if (_lines == null && _error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load),
+          AppNoDataYet(what: 'the pay lines', onRefresh: _load),
         if (_lines != null && runs.isEmpty)
           const AppEmptyState(icon: Icons.payments_outlined, title: 'Nothing to pay', message: 'Approved pay for your wagers shows here.'),
         for (final (run, lines) in runs)

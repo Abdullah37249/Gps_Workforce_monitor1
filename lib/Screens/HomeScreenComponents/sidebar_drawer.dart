@@ -39,6 +39,7 @@ import '../HelpDesk/hd_hub_screen.dart';
 import '../Fleet/fleet_hub_screen.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../Services/wf_modules.dart';
+import '../../Services/wf_tasks.dart';
 
 import '../../ui/app_toast.dart';
 import '../settings_screen.dart';
@@ -205,6 +206,7 @@ class _AppDrawerState extends State<AppDrawer>
         _NavItem(icon: Icons.schedule_outlined, label: 'My timesheet', onTap: () => NavGuard.to(() => const TimesheetScreen())),
       if (_fTasks)
         _NavItem(icon: Icons.notifications_none_rounded, label: 'Task notifications',
+            count: WfTasks.unreadTaskNotifications,   // 17 Oct (owner's design): heartbeat unreadTaskNotifications
             onTap: () => NavGuard.to(() => const TaskNotificationSettingsScreen())),
       if (_fTeam)
         _NavItem(icon: Icons.groups_outlined, label: 'My team', onTap: () => NavGuard.to(() => const TeamScreen())),
@@ -460,6 +462,17 @@ class _AppDrawerState extends State<AppDrawer>
                         color: current ? AppColors.tealLight : AppColors.textPrimary)),
               ),
               if (item.pill != null) _pill(item.pill!),
+              if (item.count != null)
+                Obx(() {
+                  final n = item.count!.value;
+                  if (n <= 0) return const SizedBox.shrink();
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                    decoration: BoxDecoration(color: AppColors.errorBg, borderRadius: BorderRadius.circular(999)),
+                    child: Text(n > 99 ? '99+' : '$n',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.error)),
+                  );
+                }),
             ]),
           ),
         ),
@@ -848,10 +861,13 @@ class _NavItem {
   final VoidCallback onTap;
   /// A small note on the right ("2 new").
   final String?      pill;
+  /// A live unread count on the right (red pill; hidden at 0).
+  final RxInt?       count;
   const _NavItem({
     required this.icon,
     required this.label,
     required this.onTap,
     this.pill,
+    this.count,
   });
 }

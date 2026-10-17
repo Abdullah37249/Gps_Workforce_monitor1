@@ -103,8 +103,9 @@ class _FoPlanScreenState extends State<FoPlanScreen> {
               message: '${foCount(r!['unplanned'], 'visit')} to shops outside the plan on this day.',
               actionLabel: 'See them',
               onAction: () => Get.to(() => FoMyVisitsScreen(from: _date, to: _date), preventDuplicates: false)),
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet
         if (_error != null && r == null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load the plan', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+          FoNoData(error: _error, what: 'your plan', onRefresh: _load)
         else if (_loading && r == null)
           const AppLoadingList(count: 4)
         else if (off != null && off.isNotEmpty)

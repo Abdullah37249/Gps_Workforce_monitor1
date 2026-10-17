@@ -17,6 +17,12 @@ import '../../ui/online_gate.dart';
 import '../../ui/owned_dialog.dart';
 import 'self_service_ui.dart';
 
+/// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
+/// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
+Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiError && !isPassingProblem(e)
+    ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
+    : AppNoDataYet(what: what, onRefresh: retry);
+
 const _offline = 'Connect to the internet to answer';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
@@ -88,9 +94,10 @@ class _SurveysScreenState extends State<SurveysScreen> {
         if (_loading)
           const AppLoadingList()
         else if (err is WfApiError && err.code == WfSurveys.notEntitled)
-          const AppEmptyState(icon: Icons.block_rounded, title: 'Not available', message: 'Not available for your company')
-        else if (err != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(err), actionLabel: 'Try again', onAction: _load)
+          const AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: 'Not available for your company')
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet; rows on screen stay on a failed refresh
+        else if (err != null && _items.isEmpty)
+          _loadProblem(err, 'your surveys', _load)
         else if (_items.isEmpty)
           const AppEmptyState(icon: Icons.poll_outlined, title: 'No surveys', message: 'Open surveys for you will show here.')
         else

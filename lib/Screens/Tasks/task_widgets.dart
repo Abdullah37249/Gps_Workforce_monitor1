@@ -220,8 +220,10 @@ class OfflineCopyNote extends StatelessWidget {
   }
 }
 
-// Audit (15 Oct): a small inline "Could not load …" instead of a silently empty section.
+// Audit (15 Oct): a small inline note instead of a silently empty section.
+// Owner (17 Oct): never an error — a quiet "shows when connected" note, not "Could not load".
 Widget loadFailedNote(String what) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Text('Could not load $what', style: AppUi.caption.copyWith(color: AppColors.error)),
+      child: Text('${what.isEmpty ? '' : what[0].toUpperCase()}${what.length > 1 ? what.substring(1) : ''} will show here as soon as the phone is connected.',
+          style: AppUi.caption.copyWith(color: AppColors.textMuted)),
     );

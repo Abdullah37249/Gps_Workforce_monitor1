@@ -2,14 +2,13 @@
 // fleet_fuel_history_screen.dart — my fuel fills (Fleet §29, GET /fleet/fuel?days=7|30|90)
 // Offline: the saved list for that period with a banner.
 // ═══════════════════════════════════════════════════════════════════════════
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../../Services/wf_fleet.dart';
 import '../../ui/app_date_fmt.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
+import '../FieldOps/fo_widgets.dart' show FoNoData;
 import 'fleet_widgets.dart';
 
 class FleetFuelHistoryScreen extends StatefulWidget {
@@ -53,12 +52,11 @@ class _FleetFuelHistoryScreenState extends State<FleetFuelHistoryScreen> {
           for (final n in const [7, 30, 90])
             ChoiceChip(label: Text('$n days'), selected: _days == n, onSelected: (_) { if (_days != n) { _days = n; _load(); } }),
         ]),
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet; outside the plan said neutrally
         if (_error != null)
-          AppEmptyState(
-            icon: _error is SocketException ? Icons.cloud_off_rounded : Icons.lock_outline_rounded,
-            title: WfFleet.disabled(_error!) ? 'Not in your plan' : 'Could not load',
-            message: WfFleet.disabled(_error!) ? 'Fuel is not in your company’s plan.' : errorText(_error!),
-            actionLabel: 'Try again', onAction: _load)
+          WfFleet.disabled(_error!)
+              ? const AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not in your plan', message: 'Fuel is not in your company’s plan.')
+              : FoNoData(error: _error, what: 'your fuel fills', onRefresh: _load)
         else if (d == null)
           const AppLoadingList(count: 4)
         else ...[

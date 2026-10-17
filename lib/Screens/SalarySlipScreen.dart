@@ -21,6 +21,12 @@ import '../ui/app_ui.dart';
 import '../ui/online_gate.dart';
 import 'SelfService/self_service_ui.dart';
 
+/// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
+/// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
+Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiError && !isPassingProblem(e)
+    ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
+    : AppNoDataYet(what: what, onRefresh: retry);
+
 class SalarySlipScreen extends StatefulWidget {
   const SalarySlipScreen({super.key});
 
@@ -63,8 +69,9 @@ class _SalarySlipScreenState extends State<SalarySlipScreen> {
       children: [
         if (_loading)
           const AppLoadingList()
-        else if (_error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet; rows on screen stay on a failed refresh
+        else if (_error != null && _items.isEmpty)
+          _loadProblem(_error!, 'your payslips', _load)
         else if (_items.isEmpty)
           const AppCard(child: AppEmptyState(icon: Icons.receipt_long_rounded, title: 'No payslips yet', message: 'Your payslip shows here once the month\'s payroll is final.'))
         else
@@ -163,8 +170,9 @@ class _SalarySlipDetailScreenState extends State<SalarySlipDetailScreen> {
       ),
       bottomBar: AppBottomBar(child: AppButton(label: 'Download PDF', icon: Icons.picture_as_pdf_rounded, loading: _pdfBusy, onPressed: _pdfBusy ? null : _pdf)),
       onRefresh: _load,
-      children: _error != null
-          ? [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)]
+      // Owner (17 Oct): never an error — saved copy or AppNoDataYet; a shown payslip stays on a failed refresh
+      children: _error != null && p == null
+          ? [_loadProblem(_error!, 'this payslip', _load)]
           : p == null
               ? const [AppLoadingList(count: 2)]
               : [

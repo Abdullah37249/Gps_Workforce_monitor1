@@ -263,14 +263,8 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
     padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
     child: AppCard(
       child: Column(children: [
-        AppEmptyState(
-          icon: Icons.error_outline_rounded,
-          title: 'Couldn’t load your profile',
-          message: errorMessage,
-          actionLabel: 'Try Again',
-          actionIcon: Icons.refresh_rounded,
-          onAction: _initAndFetch,
-        ),
+        // Owner (17 Oct): never an error — nothing saved yet and nothing loads now
+        AppNoDataYet(what: 'your profile', onRefresh: _initAndFetch),
         AppButton(label: 'Logout', icon: Icons.logout_rounded, kind: AppButtonKind.danger, onPressed: _logout),
       ]),
     ),

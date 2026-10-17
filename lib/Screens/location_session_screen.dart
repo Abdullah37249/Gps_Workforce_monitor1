@@ -85,7 +85,8 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
     with SingleTickerProviderStateMixin {
 
   bool               _isLoading  = true;
-  String?            _error;
+  String?            _error;        // only "no work sites assigned" (a fact, not a failure)
+  bool               _notLoaded  = false;   // Owner (17 Oct): nothing loads and nothing saved — AppNoDataYet
   List<LocationItem> _locations  = [];
   geo.Position? _here;   // run 2 (F10): to show how far each site is
 
@@ -143,7 +144,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
 
   Future<void> _fetchLocations() async {
     if (!mounted) return;   // Audit (15 Oct): mounted checks after every await
-    setState(() { _isLoading = true; _error = null; _isOffline = false; });
+    setState(() { _isLoading = true; _error = null; _notLoaded = false; _isOffline = false; });
 
     try {
       final geofenceUrl = RemoteConfigService.getGeofenceUrl(_empId, _companyCode);
@@ -202,7 +203,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
       if (cachedJson == null || cachedJson.isEmpty) {
         setState(() {
           _isLoading = false;
-          _error = 'Work sites not loaded yet — check internet and try again.';
+          _notLoaded = true;   // Owner (17 Oct): sites on screen stay; none → AppNoDataYet
         });
         return;
       }
@@ -227,7 +228,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
       if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
         _isLoading = false;
-        _error = 'Connection failed and cache is unavailable.\nPlease try again.';
+        _notLoaded = true;   // Owner (17 Oct): sites on screen stay; none → AppNoDataYet
       });
     }
   }
@@ -341,6 +342,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
   Widget _buildBody() {
     if (_isLoading)  return _buildLoader();
     if (_error != null) return _buildError();
+    if (_notLoaded && _locations.isEmpty) return _buildNotLoaded();
     return _buildLocationList();
   }
 
@@ -354,13 +356,23 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 18),
         child: AppCard(child: AppEmptyState(
-          icon: _isOffline ? Icons.wifi_off_rounded : Icons.location_off_rounded,
-          title: 'Could not load work sites',
+          icon: Icons.location_off_rounded,
+          title: 'No work sites',
           message: _error ?? '',
-          actionLabel: 'Try Again',
+          actionLabel: 'Refresh',
           actionIcon: Icons.refresh_rounded,
           onAction: _fetchLocations,
         )),
+      ),
+    );
+  }
+
+  // Owner (17 Oct): never an error — nothing saved on this phone yet and nothing loads now
+  Widget _buildNotLoaded() {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        child: AppCard(child: AppNoDataYet(what: 'your work sites', onRefresh: _fetchLocations)),
       ),
     );
   }

@@ -98,9 +98,12 @@ class _FoShopPickerScreenState extends State<FoShopPickerScreen> {
           },
           decoration: fieldDecoration('Search shop, owner, phone…', suffix: const Icon(Icons.search_rounded)),
         ),
-        if (_error != null && rows == null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load the shops', message: _error is FoFixError ? '$_error' : errorText(_error!),
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet (a GPS problem stays an instruction)
+        if (_error is FoFixError && rows == null)
+          AppEmptyState(icon: Icons.location_off_rounded, title: 'Location needed', message: '$_error',
               actionLabel: 'Try again', onAction: _start)
+        else if (_error != null && rows == null)
+          FoNoData(error: _error, what: 'the shops', onRefresh: _start)
         else if (rows == null)
           const AppLoadingList(count: 4)
         else if (rows.isEmpty)

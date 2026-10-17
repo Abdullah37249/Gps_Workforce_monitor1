@@ -11,9 +11,11 @@ import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/app_date_fmt.dart';
+import '../SelfService/self_service_ui.dart' show errorText, isPassingProblem;
 
 /// The name of a list item / shop in the app's language (Arabic name when there is one).
 String foName(Map? m) {
@@ -72,6 +74,26 @@ class FoFixError implements Exception {
   const FoFixError(this.message);
   @override
   String toString() => message;
+}
+
+/// Owner (17 Oct): a view with nothing on screen whose load failed — never an error.
+/// A passing problem (offline, timeout, server down / busy) → [AppNoDataYet]; a refusal
+/// (not in the plan, not available) → a neutral note with the server's words.
+/// Used by the Field Ops, Fleet and Help Desk screens.
+class FoNoData extends StatelessWidget {
+  final Object? error;
+  final String what;
+  final VoidCallback? onRefresh;
+  const FoNoData({super.key, this.error, required this.what, this.onRefresh});
+
+  @override
+  Widget build(BuildContext context) {
+    final e = error;
+    if (e is WfApiError && !isPassingProblem(e)) {
+      return AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e));
+    }
+    return AppNoDataYet(what: what, onRefresh: onRefresh);
+  }
 }
 
 /// Coloured chips for the server's flagLabels (outside radius, mock GPS, photo used before, …).

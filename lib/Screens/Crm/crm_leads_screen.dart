@@ -82,8 +82,9 @@ class _CrmLeadsScreenState extends State<CrmLeadsScreen> {
         // Audit (15 Oct): the last copy kept on the phone is marked, like Products / Contacts
         if (_data?['offline'] == true)
           const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning, message: 'You are offline: leads from your last visit to this page.'),
-        if (_error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — a failed refresh keeps the data on screen; nothing saved yet: AppNoDataYet
+        if (_error != null && _data == null)
+          AppNoDataYet(what: 'your leads', onRefresh: _load)
         else if (_data == null)
           const AppLoadingList(count: 4)
         else if (rows.isEmpty)

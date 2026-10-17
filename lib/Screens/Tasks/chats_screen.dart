@@ -15,7 +15,6 @@ import '../../Services/wf_api.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
 import '../HomeScreenComponents/app_bottom_navbar.dart';
-import '../SelfService/self_service_ui.dart';
 import 'chat_thread_screen.dart';
 import 'task_widgets.dart';
 
@@ -151,7 +150,7 @@ class _ChatsScreenState extends State<ChatsScreen>
           ? null
           : AppBottomNavBar(currentIndex: widget.currentIndex, onTap: widget.onNavTap!),
       children: disabled
-          ? [const AppEmptyState(icon: Icons.lock_outline_rounded, title: 'Not part of your plan', message: 'Task Manager is not enabled for your company.')]
+          ? [const AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not part of your plan', message: 'Task Manager is not enabled for your company.')]
           : [
               AppCard(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -178,8 +177,9 @@ class _ChatsScreenState extends State<ChatsScreen>
                 _load();
               }),
               if (_error == null) OfflineCopyNote(_page),
-              if (_error != null)
-                AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+              // Owner (17 Oct): never an error — a failed refresh keeps the list; nothing saved yet: AppNoDataYet
+              if (_error != null && _page == null)
+                AppNoDataYet(what: 'your chats', onRefresh: _load)
               else if (_loading && _chats.isEmpty)
                 const AppLoadingList(count: 5)
               else if (_chats.isEmpty)

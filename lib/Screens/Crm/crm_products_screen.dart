@@ -65,10 +65,12 @@ class _CrmProductsScreenState extends State<CrmProductsScreen> {
         const SizedBox(height: 10),
         if (_data?['offline'] == true)
           const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning, message: 'You are offline: prices from your last visit to this page.'),
-        if (_error != null)
-          AppEmptyState(
-            icon: WfCrm.notEntitled(_error!) ? Icons.lock_outline_rounded : Icons.cloud_off_rounded,
-            title: WfCrm.notEntitled(_error!) ? 'Not enabled' : 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — a failed refresh keeps the data on screen; with nothing
+        // saved yet, AppNoDataYet (a feature outside the plan is explained neutrally)
+        if (_error != null && _data == null)
+          WfCrm.notEntitled(_error!)
+              ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not enabled', message: errorText(_error!))
+              : AppNoDataYet(what: 'the products', onRefresh: _load)
         else if (_data == null)
           const AppLoadingList(count: 4)
         else if (rows.isEmpty)

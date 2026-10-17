@@ -126,7 +126,8 @@ class _TkProfileScreenState extends State<TkProfileScreen> {
         ]),
         SectionCard(title: 'Last 14 days', children: [
           if (_days == null && _error == null) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
-          if (_days == null && _error != null) Text('Could not load: ${errorText(_error!)}', style: AppUi.caption),
+          // Owner (17 Oct): never an error — a quiet note until the days can be read
+          if (_days == null && _error != null) Text('The last 14 days show here as soon as the phone is connected.', style: AppUi.caption),
           if (_days != null && _days!.isEmpty) Text('No attendance in these days.', style: AppUi.caption),
           for (final d in _days ?? const <Map<String, dynamic>>[]) _day(d),
         ]),

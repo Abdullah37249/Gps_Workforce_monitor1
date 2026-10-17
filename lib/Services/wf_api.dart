@@ -1785,6 +1785,7 @@ class WfApi {
     WfInbox.setUnread(beat['unreadNotifications']);
     // v8 (D-90): Task Manager on/off and the Chats badge follow each heartbeat.
     WfTasks.fromHeartbeat(beat['unreadChats']);   // v8.1: badge from the heartbeat (null = no Task Manager)
+    WfTasks.taskNotificationsFromHeartbeat(beat['unreadTaskNotifications']);   // 17 Oct: side-menu badge
     await prefs.setString(kLastHeartbeat, DateTime.now().toIso8601String());
     if (beat['serverTime'] != null) await prefs.setString(kLastServerTime, beat['serverTime'].toString());
 

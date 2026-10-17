@@ -16,7 +16,6 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../ui/app_ui.dart';
-import '../SelfService/self_service_ui.dart';
 import 'fo_shop_detail_screen.dart';
 import 'fo_visit_form_screen.dart';
 import 'fo_widgets.dart';
@@ -224,8 +223,9 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
                 if (_noFix && _shops != null)
                   const Padding(padding: EdgeInsets.only(bottom: 10), child: AppInfoBanner(icon: Icons.location_off_rounded, tone: InfoTone.warning,
                       message: 'Location unavailable — shops not sorted by distance')),
+                // Owner (17 Oct): never an error — saved copy or AppNoDataYet
                 if (_error != null && _shops == null)
-                  AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+                  FoNoData(error: _error, what: 'the shops near you', onRefresh: _load)
                 else if (_shops == null)
                   const AppLoadingList(count: 4)
                 else

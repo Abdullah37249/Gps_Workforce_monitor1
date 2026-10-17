@@ -13,6 +13,12 @@ import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
 import 'self_service_ui.dart';
 
+/// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
+/// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
+Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiError && !isPassingProblem(e)
+    ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
+    : AppNoDataYet(what: what, onRefresh: retry);
+
 class AnnouncementScreen extends StatefulWidget {
   final String id;
   const AnnouncementScreen({super.key, required this.id});
@@ -71,8 +77,9 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
           ? AppBottomBar(child: AppButton(label: 'I have read and understood', icon: Icons.verified_rounded, loading: _busy, onPressed: _busy ? null : _ack))
           : null,
       onRefresh: _load,
-      children: _error != null
-          ? [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)]
+      // Owner (17 Oct): never an error — saved copy or AppNoDataYet; a shown item stays on a failed refresh
+      children: _error != null && a == null
+          ? [_loadProblem(_error!, policy ? 'this policy' : 'this news item', _load)]
           : a == null
               ? const [AppLoadingList(count: 2)]
               : [

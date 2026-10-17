@@ -72,8 +72,9 @@ class _TkReportScreenState extends State<TkReportScreen> {
         ),
         if (_rangeError != null) AppInfoBanner(icon: Icons.error_outline_rounded, message: _rangeError!, tone: InfoTone.danger),
         if (_data == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+        // Owner (17 Oct): never an error — nothing saved yet: AppNoDataYet
         if (_data == null && _error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load),
+          AppNoDataYet(what: 'the report', onRefresh: _load),
         if (_data != null && people.isEmpty)
           const AppEmptyState(icon: Icons.groups_rounded, title: 'Nobody here', message: 'No one was in your crew in these days.'),
         for (final p in people) _person(p),

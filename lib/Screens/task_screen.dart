@@ -23,6 +23,12 @@ import 'Tasks/chats_screen.dart';
 import 'Tasks/task_search_screen.dart';
 import 'Tasks/task_performance_screen.dart';
 
+/// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
+/// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
+Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiError && !isPassingProblem(e)
+    ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
+    : AppNoDataYet(what: what, onRefresh: retry);
+
 /// Open / overdue / due-today counts of the rows the Current list shows (pure).
 ///
 /// v10.10 (run 1, TK9): the tiles came from /tasks/summary, which counts a different set (only
@@ -310,8 +316,10 @@ class _TaskScreenState extends State<TaskScreen> {
                 _chip('Main tasks only', _topLevel, (v) => _topLevel = v),
                 if (_tab == 3) _chip('This week', _doneWeek, (v) => _doneWeek = v),   // v10.11 (run 1 TK4)
               ]),
+              // Owner (17 Oct): never an error — saved copy (WfApi) or AppNoDataYet. The rows may be for
+              // another tab / filter, so they are not kept here.
               if (_error != null)
-                AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+                _loadProblem(_error!, 'your tasks', _load)
               else if (_loading && _rows.isEmpty)
                 const AppLoadingList(count: 4)
               else if (_rows.isEmpty)

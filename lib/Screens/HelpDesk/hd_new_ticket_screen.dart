@@ -13,6 +13,7 @@ import 'package:get/get.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_helpdesk.dart';
+import '../../ui/app_toast.dart';
 import '../../ui/app_ui.dart';
 import '../Crm/crm_widgets.dart' show CrmPickField;
 import '../FieldOps/fo_widgets.dart' show foName;
@@ -97,7 +98,10 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
     try {
       list = await WfHelpDesk.assets(contactId: '${c['id']}');
     } catch (e) {
-      if (mounted) showError(context, e);
+      // Owner (17 Oct): never an error — a plain note (a refusal in the server's words)
+      if (mounted) {
+        AppToast.show(isPassingProblem(e) ? 'The equipment list shows here once the phone is connected.' : errorText(e), tone: ToastTone.info);
+      }
       return;
     }
     if (!mounted) return;

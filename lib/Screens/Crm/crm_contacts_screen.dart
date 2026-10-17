@@ -77,8 +77,9 @@ class _CrmContactsScreenState extends State<CrmContactsScreen> {
         const SizedBox(height: 10),
         if (_data?['offline'] == true)
           AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning, message: '${netOfflineLabel()}: the last list you saw.'),
-        if (_error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — a failed refresh keeps the data on screen; nothing saved yet: AppNoDataYet
+        if (_error != null && _data == null)
+          AppNoDataYet(what: 'your contacts', onRefresh: _load)
         else if (_data == null)
           const AppLoadingList(count: 4)
         else if (rows.isEmpty)
@@ -139,8 +140,12 @@ class _CrmContactScreenState extends State<CrmContactScreen> {
       banner: selfBanner(context, eyebrow: 'CONTACT ${c?['code'] ?? ''}', title: name.isEmpty ? 'Contact' : name, subtitle: c?['company_name']?.toString()),
       onRefresh: _load,
       children: [
-        if (_error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — a failed refresh keeps the data on screen; nothing saved yet: AppNoDataYet
+        // (a refusal such as "not found" is explained neutrally)
+        if (_error != null && c == null)
+          _error is WfApiError && !isPassingProblem(_error!)
+              ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(_error!))
+              : AppNoDataYet(what: 'this contact', onRefresh: _load)
         else if (c == null)
           const AppLoadingList(count: 3)
         else ...[

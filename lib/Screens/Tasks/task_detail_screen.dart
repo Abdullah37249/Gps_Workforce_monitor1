@@ -104,12 +104,11 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     try {
       t = await WfTasks.get(widget.id);
     } catch (e) {
-      // a copy is already on screen: keep it and say so; otherwise the error page
+      // Owner (17 Oct): never an error — a copy already on screen is kept quietly; otherwise AppNoDataYet
       if (!mounted || gen != _loadGen) return;
       _loading = false;
       if (_t != null) {
         setState(() {});
-        showError(context, e);
       } else {
         setState(() => _error = e);
       }
@@ -396,8 +395,13 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       onRefresh: _tab == 0 ? _load : null,
       // the buttons wait for the server's copy (a cached copy may be out of date), and a group's for my part
       bottomBar: t == null || _tab != 0 || !_fresh || (t['is_group'] == true && !_extras) ? null : _actions(t),
+      // Owner (17 Oct): never an error — nothing saved yet: AppNoDataYet (a refusal such as "not found" is explained neutrally)
       body: _error != null
-          ? ListView(children: [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)])
+          ? ListView(children: [
+              _error is WfApiError && !isPassingProblem(_error!)
+                  ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(_error!))
+                  : AppNoDataYet(what: 'this task', onRefresh: _load),
+            ])
           : t == null
               ? ListView(children: const [AppLoadingList(count: 3)])
               : Column(children: [

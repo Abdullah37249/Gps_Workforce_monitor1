@@ -45,6 +45,10 @@ class _MyMonthScreenState extends State<MyMonthScreen> {
     _load();
   }
 
+  /// Owner (17 Oct): a passing problem (server down / busy) or no reason at all (offline) is not a refusal.
+  static bool _isRefusal(String? problem) =>
+      problem != null && problem != WfMyViews.plainHttpReason(500) && problem != WfMyViews.plainHttpReason(429);
+
   ChipTone _tone(String t) => switch (t) {
         'success' => ChipTone.success,
         'warning' => ChipTone.warning,
@@ -86,19 +90,23 @@ class _MyMonthScreenState extends State<MyMonthScreen> {
           onSelectionChanged: (s) => setState(() => _tab = s.first),
         ),
         const SizedBox(height: 12),
-        if (view?.fromCache == true && view?.data != null)
+        // Owner (17 Oct): never an error — the saved copy shows with a quiet "Last updated …" line
+        if (view?.fromCache == true && view?.data != null && view?.fetchedAt != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-                '${view!.problem == null ? 'Offline' : "Couldn't refresh (${view.problem})"} — saved copy from ${view.fetchedAt == null ? 'earlier' : AppDateFmt.dateTime(view.fetchedAt!)}',
-                style: TextStyle(fontSize: 12, color: AppColors.warning)),
+            child: Row(children: [
+              Icon(Icons.history_rounded, size: 14, color: AppColors.textMuted),
+              const SizedBox(width: 6),
+              Expanded(child: Text(LastUpdatedNote.text(view!.fetchedAt!, DateTime.now()), style: TextStyle(fontSize: 12, color: AppColors.textMuted))),
+            ]),
           ),
         if (_loading && view?.data == null)
           const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
         else if (view?.data == null)
-          AppCard(child: Text(view?.problem != null
-              ? 'Could not load this month: ${view!.problem}'
-              : 'Could not load this month. Check the internet connection and pull to refresh.'))
+          // Owner (17 Oct): nothing saved yet — AppNoDataYet; a refusal (no access, not available) is said neutrally
+          AppCard(child: _isRefusal(view?.problem)
+              ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: view!.problem!, actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: _load)
+              : AppNoDataYet(what: 'this month', onRefresh: _load))
         else if (_tab == 0)
           ..._daysView(view!.data!)
         else

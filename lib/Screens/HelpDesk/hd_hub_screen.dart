@@ -8,7 +8,6 @@
 // A 403 means Help Desk is not in the company's package.
 // ═══════════════════════════════════════════════════════════════════════════
 import '../../ui/nav_guard.dart';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -16,8 +15,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../ui/app_ui.dart';
-import '../FieldOps/fo_widgets.dart' show foDay;
-import '../SelfService/self_service_ui.dart';
+import '../FieldOps/fo_widgets.dart' show FoNoData, foDay;
 import 'hd_customers_screen.dart';
 import 'hd_jobs_screen.dart';
 import 'hd_new_ticket_screen.dart';
@@ -77,12 +75,11 @@ class _HdHubScreenState extends State<HdHubScreen> {
           leading: const BannerBackButton()),
       onRefresh: _load,
       children: [
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet; not enabled said neutrally
         if (_error != null)
-          AppEmptyState(
-            icon: _error is SocketException ? Icons.cloud_off_rounded : Icons.lock_outline_rounded,
-            title: off ? 'Not enabled' : 'Could not load',
-            message: off ? 'Help Desk is not enabled for your company' : errorText(_error!),
-            actionLabel: 'Try again', onAction: _load)
+          off
+              ? const AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not enabled', message: 'Help Desk is not enabled for your company')
+              : FoNoData(error: _error, what: 'your tickets and jobs', onRefresh: _load)
         else if (h == null)
           const AppLoadingList(count: 3)
         else ...[

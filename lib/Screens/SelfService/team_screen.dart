@@ -15,6 +15,12 @@ import '../../Services/wf_today.dart';
 import '../../ui/app_ui.dart';
 import 'self_service_ui.dart';
 
+/// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
+/// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
+Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiError && !isPassingProblem(e)
+    ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
+    : AppNoDataYet(what: what, onRefresh: retry);
+
 const Map<String, String> _stateLabel = {
   'present': 'Present', 'late': 'Late', 'absent': 'Absent', 'leave': 'On leave', 'not_in': 'Not in yet', 'off': 'Off',
 };
@@ -50,6 +56,7 @@ class _TeamTodayViewState extends State<TeamTodayView> {
   DateTime _date = DateTime.now();
   DateTime? _companyToday;   // v10.5: the company's date, not the phone's
   Map<String, dynamic>? _data;
+  DateTime? _dataDate;   // Owner (17 Oct): the day _data is for — kept on screen when a refresh of that day fails
   Object? _error;
   bool _loading = true;
   int _filter = 0;
@@ -67,8 +74,9 @@ class _TeamTodayViewState extends State<TeamTodayView> {
         _companyToday = await WfConfig.companyToday();
         _date = _companyToday!;
       }
-      final d = await WfSelf.team(date: _date);
-      if (mounted) setState(() { _data = d; _loading = false; });
+      final date = _date;
+      final d = await WfSelf.team(date: date);
+      if (mounted) setState(() { _data = d; _dataDate = date; _loading = false; });
     } catch (e) {
       if (mounted) setState(() { _error = e; _loading = false; });
     }
@@ -86,11 +94,13 @@ class _TeamTodayViewState extends State<TeamTodayView> {
 
   @override
   Widget build(BuildContext context) {
-    final s = Map<String, dynamic>.from(_data?['summary'] as Map? ?? const {});
-    final items = [for (final i in (_data?['items'] as List? ?? const [])) Map<String, dynamic>.from(i as Map)];
+    // Owner (17 Oct): never an error — the shown day stays on a failed refresh; another day's rows are not shown
+    final have = _data != null && _dataDate == _date;
+    final s = Map<String, dynamic>.from((have ? _data!['summary'] : null) as Map? ?? const {});
+    final items = [for (final i in ((have ? _data!['items'] : null) as List? ?? const [])) Map<String, dynamic>.from(i as Map)];
     final f = _filters[_filter];
     final shown = f == null ? items : items.where((i) => i['state'] == f).toList();
-    String n(String k) => _loading ? '–' : '${s[k] ?? 0}';
+    String n(String k) => _loading || !have ? '–' : '${s[k] ?? 0}';
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
@@ -117,10 +127,10 @@ class _TeamTodayViewState extends State<TeamTodayView> {
         AppFilterChips(labels: [for (final x in _filters) x == null ? 'All' : _stateLabel[x]!], index: _filter, onChanged: (i) => setState(() => _filter = i)),
         if (_loading)
           const AppLoadingList()
-        else if (_error != null)
+        else if (_error != null && !have)
           (_error is WfApiError && (_error as WfApiError).code == 'NOT_A_LEADER')
               ? const AppEmptyState(icon: Icons.groups_rounded, title: 'No team', message: 'You do not lead a team or a department.')
-              : AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+              : _loadProblem(_error!, 'your team for this day', _load)
         else if (shown.isEmpty)
           const AppEmptyState(icon: Icons.groups_rounded, title: 'Nobody here', message: 'No team member in this list.')
         else

@@ -5,8 +5,6 @@
 // card, actions: Check out / Check in, Fuel (features.fuel), Report defect (features.defects),
 // My trips, Fuel history. Offline: the saved home with a banner. A plan 403 → "not in your plan".
 // ═══════════════════════════════════════════════════════════════════════════
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../../Services/wf_field_ops.dart';
@@ -14,12 +12,12 @@ import '../../Services/wf_fleet.dart';
 import '../../ui/app_date_fmt.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/nav_guard.dart';
-import '../SelfService/self_service_ui.dart';
 import 'fleet_defect_screen.dart';
 import 'fleet_fuel_history_screen.dart';
 import 'fleet_fuel_screen.dart';
 import 'fleet_trips_screen.dart';
 import 'fleet_vehicle_form_screen.dart';
+import '../FieldOps/fo_widgets.dart' show FoNoData;
 import 'fleet_widgets.dart';
 
 class FleetHubScreen extends StatefulWidget {
@@ -75,12 +73,11 @@ class _FleetHubScreenState extends State<FleetHubScreen> {
           subtitle: h == null ? null : 'Today · ${AppDateFmt.calendarDate(h['today'])}', leading: const BannerBackButton()),
       onRefresh: _load,
       children: [
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet; outside the plan said neutrally
         if (_error != null)
-          AppEmptyState(
-            icon: _error is SocketException ? Icons.cloud_off_rounded : Icons.lock_outline_rounded,
-            title: off ? 'Not in your plan' : 'Could not load',
-            message: off ? 'Fleet is not in your company’s plan.' : errorText(_error!),
-            actionLabel: off ? null : 'Try again', onAction: off ? null : _load)
+          off
+              ? const AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not in your plan', message: 'Fleet is not in your company’s plan.')
+              : FoNoData(error: _error, what: 'your vehicle', onRefresh: _load)
         else if (h == null)
           const AppLoadingList(count: 3)
         else ...[

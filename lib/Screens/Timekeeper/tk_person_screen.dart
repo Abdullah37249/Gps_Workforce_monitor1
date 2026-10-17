@@ -122,8 +122,9 @@ class _TkLeaveScreenState extends State<TkLeaveScreen> {
       children: [
         tkPersonHeader(widget.person),
         if (_info == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+        // Owner (17 Oct): never an error — nothing saved yet: AppNoDataYet
         if (_info == null && _error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: '${errorText(_error!)}\nOpen this once online; after that it works offline.', actionLabel: 'Try again', onAction: _load),
+          AppNoDataYet(what: 'the leave types and balances', onRefresh: _load),
         if (_info != null) ...[
           if (_fieldError != null) AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: _fieldError!),
           if (_info!['_cached'] == true)
@@ -296,8 +297,9 @@ class _TkTerminateScreenState extends State<TkTerminateScreen> {
         AppTabs(labels: const ['Wagers', 'Employees'], index: _wagers ? 0 : 1,
             onChanged: (i) => setState(() { _wagers = i == 0; _person = null; })),
         if (_crew == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+        // Owner (17 Oct): never an error — nothing saved yet: AppNoDataYet
         if (_crew == null && _error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load),
+          AppNoDataYet(what: 'your crew', onRefresh: _load),
         if (_crew != null)
           SectionCard(number: 1, title: 'Request', children: [
             OutlinedButton.icon(

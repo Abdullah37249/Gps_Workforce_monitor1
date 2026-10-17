@@ -303,7 +303,10 @@ class _CustomerPickerState extends State<_CustomerPicker> {
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : rows.isEmpty
-                      ? Center(child: Text(_failed ? 'Could not load customers (offline?). Try again when online.' : 'Nothing found. Add the contact first.', style: AppUi.caption))
+                      ? Center(child: Text(_failed
+                          // Owner (17 Oct): never an error — nothing saved on this phone yet
+                          ? 'Nothing to show yet. We’ll show your customers here as soon as the phone is connected.'
+                          : 'Nothing found. Add the contact first.', style: AppUi.caption, textAlign: TextAlign.center))
                       : ListView.builder(
                           itemCount: rows.length,
                           itemBuilder: (_, i) => ListTile(

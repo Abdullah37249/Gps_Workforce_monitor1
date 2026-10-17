@@ -84,8 +84,9 @@ class _FoSummaryScreenState extends State<FoSummaryScreen> {
       onRefresh: _load,
       children: [
         AppFilterChips(labels: const ['Today', 'This month', 'Last 30 days'], index: _period, onChanged: (i) { setState(() { _period = i; _r = null; _error = null; }); _load(); }),
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet
         if (_error != null && _r == null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+          FoNoData(error: _error, what: 'your summary', onRefresh: _load)
         else if (_r == null)
           const AppLoadingList(count: 3)
         else ...[

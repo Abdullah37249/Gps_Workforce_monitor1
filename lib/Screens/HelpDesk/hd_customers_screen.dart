@@ -19,6 +19,7 @@ import '../../Services/wf_identity.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/unsaved_guard.dart';
 import '../SelfService/self_service_ui.dart';
+import '../FieldOps/fo_widgets.dart' show FoNoData;
 import 'hd_tickets_screen.dart' show hdCustomerName, hdJoin;
 
 /// 409 POSSIBLE_DUPLICATE: shows the candidates (top level of the error body). Returns 'anyway' (send again with
@@ -110,8 +111,9 @@ class _HdCustomersScreenState extends State<HdCustomersScreen> {
               message: 'Saved copy — you are offline. Customers added since the last sync are not listed.'),
           const SizedBox(height: 10),
         ],
-        if (_error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — customers on screen stay; saved copy or AppNoDataYet
+        if (_error != null && _data == null)
+          FoNoData(error: _error, what: 'your company’s customers', onRefresh: _load)
         else if (_data == null)
           const AppLoadingList(count: 4)
         else if (rows.isEmpty)
@@ -170,7 +172,8 @@ class _HdCustomersScreenState extends State<HdCustomersScreen> {
               builder: (_, snap) => snap.connectionState != ConnectionState.done
                   ? const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator())
                   : snap.hasError
-                      ? Text('Could not load the equipment.', style: AppUi.caption)
+                      // Owner (17 Oct): never an error
+                      ? Text('The equipment shows here once the phone is connected.', style: AppUi.caption)
                       : (snap.data ?? const []).isEmpty
                           ? Text('No equipment on record.', style: AppUi.caption)
                           : Column(children: [
@@ -187,7 +190,8 @@ class _HdCustomersScreenState extends State<HdCustomersScreen> {
               future: WfHelpDesk.tickets(tab: 'all', q: '${c['code'] ?? c['phone']}'),
               builder: (_, snap) {
                 if (snap.connectionState != ConnectionState.done) return const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator());
-                if (snap.hasError) return Text('Could not load the tickets.', style: AppUi.caption);
+                // Owner (17 Oct): never an error
+                if (snap.hasError) return Text('The tickets show here once the phone is connected.', style: AppUi.caption);
                 final l = WfHelpDesk.items(snap.data ?? const {});
                 if (l.isEmpty) return Text('No tickets you can see.', style: AppUi.caption);
                 return Column(children: [

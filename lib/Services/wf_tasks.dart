@@ -34,6 +34,13 @@ class WfTasks {
   /// Unread chat messages → the Chats tab badge.
   static final RxInt unreadChats = 0.obs;
 
+  /// 17 Oct (owner's design): unread task notifications (heartbeat unreadTaskNotifications; null
+  /// = no Task Manager → 0) — the badge on "Task notifications" in the side menu.
+  static final RxInt unreadTaskNotifications = 0.obs;
+
+  static void taskNotificationsFromHeartbeat(dynamic v) =>
+      unreadTaskNotifications.value = v is int ? v : (int.tryParse('${v ?? ''}') ?? 0);
+
   /// When a task / chat screen opens: module on/off from /config.features.tasks.
   /// v8.1: no network call — the unread count comes from /heartbeat (fromHeartbeat)
   /// and from the chat list while it is open (20 s poll).

@@ -64,8 +64,9 @@ class _CrmActivitiesScreenState extends State<CrmActivitiesScreen> {
           onChanged: (i) { setState(() { _tab = i; _data = null; }); _load(); },
         ),
         const SizedBox(height: 10),
-        if (_error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — a failed refresh keeps the list; nothing saved yet: AppNoDataYet
+        if (_error != null && _data == null)
+          AppNoDataYet(what: 'your activities', onRefresh: _load)
         else if (_data == null)
           const AppLoadingList(count: 4)
         else if (rows.isEmpty)

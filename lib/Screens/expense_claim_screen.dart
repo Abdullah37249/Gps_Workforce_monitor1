@@ -21,6 +21,12 @@ import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
 import 'requests_common.dart';
 
+/// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
+/// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
+Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiError && !isPassingProblem(e)
+    ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
+    : AppNoDataYet(what: what, onRefresh: retry);
+
 class _Line {
   String? categoryId;
   DateTime date = DateTime.now();
@@ -182,7 +188,7 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ready = !(_loading || _error != null || _cats.isEmpty);
+    final ready = !(_loading || _cats.isEmpty);   // Owner (17 Oct): loaded categories stay usable on a failed refresh
     return UnsavedGuard(
       isDirty: () => !_sending && _dirty,
       child: BannerScaffold(
@@ -203,8 +209,9 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
 
   List<Widget> _body() {
     if (_loading) return const [AppLoadingList(message: 'Loading categories…')];
-    if (_error != null) {
-      return [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)];
+    // Owner (17 Oct): never an error — saved copy or AppNoDataYet
+    if (_error != null && _cats.isEmpty) {
+      return [_loadProblem(_error!, 'the expense categories', _load)];
     }
     if (_cats.isEmpty) {
       return [const AppEmptyState(icon: Icons.receipt_long_rounded, title: 'No expense categories', message: 'HR has not set up expense categories yet.')];

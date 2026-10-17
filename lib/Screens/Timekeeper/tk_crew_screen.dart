@@ -145,8 +145,9 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
               actionLabel: 'Back to today', onAction: () { setState(() { _day = DateTime.now(); _crew = null; _error = null; }); _load(); }),
         if (_crew == null && _error != null && WfTimekeeper.isRoleEnded(_error!) && _isToday)
           const AppEmptyState(icon: Icons.group_off_rounded, title: 'No longer a timekeeper', message: 'Your company ended your timekeeper role. Marks already on this phone are still sent.'),
+        // Owner (17 Oct): never an error — nothing saved yet: AppNoDataYet
         if (_crew == null && _error != null && !WfTimekeeper.isRoleEnded(_error!))
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load),
+          AppNoDataYet(what: 'your crew', onRefresh: _load),
         if (_crew != null && rows.isEmpty && searching)
           AppEmptyState(icon: Icons.search_off_rounded, title: 'No match', message: 'Nobody in your crew matches "${_search.text.trim()}".',
               actionLabel: 'Clear search', onAction: () { _search.clear(); setState(() {}); _load(); }),

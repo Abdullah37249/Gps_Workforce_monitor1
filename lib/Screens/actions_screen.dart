@@ -197,11 +197,16 @@ class _ActionsScreenState extends State<ActionsScreen> {
       sum(_fExpenses, () => WfSelf.expenseList()),
     ]);
     if (!mounted) return;
+    // Owner (17 Oct): a list that fails on a refresh keeps its last summary on screen
+    Map<String, dynamic>? keep(Map<String, dynamic>? now, Map<String, dynamic>? old) =>
+        now?['_failed'] == true && old != null && old['_failed'] != true ? old : now;
     setState(() {
-      _leaveSum = r[0];
-      _loanSum = r[1];
-      _expenseSum = r[2];
-      final parts = [for (final m in r) if (m?['_counts'] is RequestCounts) m!['_counts'] as RequestCounts];   // failed lists are left out (noted under the tiles)
+      _leaveSum = keep(r[0], _leaveSum);
+      _loanSum = keep(r[1], _loanSum);
+      _expenseSum = keep(r[2], _expenseSum);
+      final parts = [
+        for (final m in [_leaveSum, _loanSum, _expenseSum]) if (m?['_counts'] is RequestCounts) m!['_counts'] as RequestCounts,
+      ];   // failed lists are left out (noted under the tiles)
       _counts = parts.isEmpty ? null : parts.fold<RequestCounts>(RequestCounts.empty, (a, b) => a + b);
       _sumLoading = false;
     });
@@ -285,8 +290,9 @@ class _ActionsScreenState extends State<ActionsScreen> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                  child: Text('Could not load ${_failedLists.join(', ')} — totals leave them out. Pull down to retry.',
-                      style: TextStyle(fontSize: 12, color: AppColors.error)),
+                  // Owner (17 Oct): a quiet note, never an error
+                  child: Text('Totals do not include ${_failedLists.join(', ')} yet — they are added as soon as the phone is connected.',
+                      style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                 ),
               ),
 
@@ -608,8 +614,9 @@ class _ActionCardWidgetState extends State<_ActionCardWidget> {
                   ],
                 ),
               ),
+              // Owner (17 Oct): not loaded yet — a quiet sync mark, never "Could not load"
               if (card.loadFailed)
-                Text('Could not load', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.error))
+                Icon(Icons.cloud_sync_outlined, size: 16, color: AppColors.textMuted)
               else if (card.pendingCount > 0) ...[
                 Container(
                   padding:

@@ -228,8 +228,9 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
       banner: AppBanner(eyebrow: widget.parentId == null ? 'Task Manager' : 'Subtask of ${widget.parentLabel ?? ''}',
           title: widget.parentId == null ? 'New task' : 'New subtask', leading: const BannerBackButton()),
       bottomBar: AppBottomBar(child: AppButton(label: 'Create task', icon: Icons.check_rounded, loading: _busy, onPressed: _busy || _opts == null ? null : _save)),
-      children: _error != null
-          ? [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)]
+      // Owner (17 Oct): never an error — nothing saved yet for the form's lists: AppNoDataYet
+      children: _error != null && _opts == null
+          ? [AppNoDataYet(what: 'the task form', onRefresh: _load)]
           : _opts == null
               ? const [AppLoadingList(count: 2)]
               : [

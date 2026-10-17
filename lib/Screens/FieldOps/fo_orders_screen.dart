@@ -254,9 +254,10 @@ class _FoMyOrdersScreenState extends State<FoMyOrdersScreen> {
       banner: selfBanner(context, eyebrow: 'FIELD OPERATIONS', title: 'My orders', subtitle: 'Last 30 days'),
       onRefresh: _load,
       children: [
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet
         if (o == null)
           _error != null
-              ? AppEmptyState(icon: Icons.receipt_long_outlined, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+              ? FoNoData(error: _error, what: 'your orders', onRefresh: _load)
               : const AppLoadingList(count: 3)
         else if (o.isEmpty)
           const AppEmptyState(icon: Icons.receipt_long_outlined, title: 'No orders', message: 'Orders you book during visits show here.')
@@ -354,9 +355,10 @@ class _FoOrderScreenState extends State<FoOrderScreen> {
             ? AppBottomBar(child: AppButton(label: 'Withdraw order', icon: Icons.undo_rounded, kind: AppButtonKind.danger, loading: _busy, onPressed: _withdraw))
             : null,
         children: [
+          // Owner (17 Oct): never an error — saved copy or AppNoDataYet
           if (o == null)
             _error != null
-                ? AppEmptyState(icon: Icons.receipt_long_outlined, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+                ? FoNoData(error: _error, what: 'this order', onRefresh: _load)
                 : const AppLoadingList(count: 2)
           else ...[
             AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

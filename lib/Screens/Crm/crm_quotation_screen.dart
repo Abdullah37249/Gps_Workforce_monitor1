@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 
 import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
 import '../../Services/wf_crm.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
@@ -87,8 +88,12 @@ class _CrmQuotationScreenState extends State<CrmQuotationScreen> {
         ],
       ])),
       children: [
-        if (_error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — a failed refresh keeps the data on screen; nothing saved yet: AppNoDataYet
+        // (a refusal such as "not found" is explained neutrally)
+        if (_error != null && q == null)
+          _error is WfApiError && !isPassingProblem(_error!)
+              ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(_error!))
+              : AppNoDataYet(what: 'this quotation', onRefresh: _load)
         else if (q == null)
           const AppLoadingList(count: 3)
         else ...[

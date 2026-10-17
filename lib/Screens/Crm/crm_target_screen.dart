@@ -46,10 +46,12 @@ class _CrmTargetScreenState extends State<CrmTargetScreen> {
       banner: selfBanner(context, eyebrow: 'CRM', title: 'My target', subtitle: 'This month'),
       onRefresh: _load,
       children: [
-        if (_error != null)
-          AppEmptyState(
-            icon: WfCrm.notEntitled(_error!) ? Icons.lock_outline_rounded : Icons.cloud_off_rounded,
-            title: WfCrm.notEntitled(_error!) ? 'Not enabled' : 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — a failed refresh keeps the data on screen; with nothing
+        // saved yet, AppNoDataYet (a feature outside the plan is explained neutrally)
+        if (_error != null && p == null && !_none)
+          WfCrm.notEntitled(_error!)
+              ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not enabled', message: errorText(_error!))
+              : AppNoDataYet(what: 'your target', onRefresh: _load)
         else if (_none)
           const AppEmptyState(icon: Icons.flag_outlined, title: 'No target', message: 'No target is set for you this month.')
         else if (p == null)

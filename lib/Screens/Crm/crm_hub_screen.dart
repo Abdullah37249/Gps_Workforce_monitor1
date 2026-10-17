@@ -8,12 +8,10 @@
 //   (this month's target progress is also shown under My numbers).
 // Badges from GET /crm/home (counts); items made offline are sent from here too.
 // ═══════════════════════════════════════════════════════════════════════════
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 
 import '../../AppColors.dart';
-import '../../Services/wf_api.dart';
 import '../../Services/wf_crm.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../ui/app_ui.dart';
@@ -97,11 +95,12 @@ class _CrmHubScreenState extends State<CrmHubScreen> {
         onTap: (_) => Navigator.of(context).popUntil((r) => r.isFirst),
       ),
       children: [
-        if (_error != null)
-          AppEmptyState(
-            icon: _error is SocketException ? Icons.cloud_off_rounded : Icons.lock_outline_rounded,
-            title: _error is WfApiError && (_error as WfApiError).status == 403 ? 'Not enabled' : 'Could not load',
-            message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — the last copy is shown when there is one; with nothing saved
+        // yet, AppNoDataYet (a CRM outside the plan is explained neutrally)
+        if (_error != null && h == null)
+          WfCrm.notEntitled(_error!)
+              ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not enabled', message: errorText(_error!))
+              : AppNoDataYet(what: 'your leads and customers', onRefresh: _load)
         else if (h == null)
           const AppLoadingList(count: 3)
         else ...[

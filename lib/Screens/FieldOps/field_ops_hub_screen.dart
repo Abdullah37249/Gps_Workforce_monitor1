@@ -8,16 +8,13 @@
 // Badges from GET /field-ops/home (counts); items made offline are sent from here too.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 
 import '../../AppColors.dart';
-import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_fo_stock.dart';
 import '../../ui/app_ui.dart';
-import '../SelfService/self_service_ui.dart';
 import 'fo_add_shop_screen.dart';
 import 'fo_my_shops_screen.dart';
 import 'fo_my_visits_screen.dart';
@@ -94,11 +91,9 @@ class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> {
       ),
       onRefresh: _load,
       children: [
+        // Owner (17 Oct): never an error — saved copy, AppNoDataYet, or a neutral "Not available"
         if (_error != null)
-          AppEmptyState(
-            icon: _error is SocketException ? Icons.cloud_off_rounded : Icons.lock_outline_rounded,
-            title: _error is WfApiError && (_error as WfApiError).status == 403 ? 'Not enabled' : 'Could not load',
-            message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+          FoNoData(error: _error, what: 'your shops and visits', onRefresh: _load)
         else if (h == null)
           const AppLoadingList(count: 3)
         else ...[

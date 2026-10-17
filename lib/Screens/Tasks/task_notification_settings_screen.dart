@@ -78,8 +78,9 @@ class _TaskNotificationSettingsScreenState extends State<TaskNotificationSetting
     return BannerScaffold(
       banner: const AppBanner(eyebrow: 'Task Manager', title: 'Task notifications', subtitle: 'Choose what the app tells you about', leading: BannerBackButton()),
       onRefresh: _load,
-      children: _error != null
-          ? [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)]
+      // Owner (17 Oct): never an error — a failed refresh keeps the switches; nothing saved yet: AppNoDataYet
+      children: _error != null && prefs == null
+          ? [AppNoDataYet(what: 'your notification choices', onRefresh: _load)]
           : prefs == null
               ? const [AppLoadingList(count: 4)]
               : [

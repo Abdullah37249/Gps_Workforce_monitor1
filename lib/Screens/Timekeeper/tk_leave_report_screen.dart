@@ -67,8 +67,9 @@ class _TkLeaveReportScreenState extends State<TkLeaveReportScreen> {
         AppCard(child: OutlinedButton.icon(onPressed: _pickRange, icon: const Icon(Icons.date_range_rounded), label: Text('${foDay(_from)} – ${foDay(_to)}'))),
         AppTabs(labels: const ['All', 'Wagers', 'Employees'], index: _tab, onChanged: (i) => setState(() => _tab = i)),
         if (_items == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+        // Owner (17 Oct): never an error — nothing saved yet: AppNoDataYet
         if (_items == null && _error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load),
+          AppNoDataYet(what: 'the leave report', onRefresh: _load),
         if (_items != null && shown.isEmpty)
           const AppEmptyState(icon: Icons.beach_access_rounded, title: 'No leave', message: 'No leave in these days.'),
         for (final r in shown) tkRequestCard(r, 'leave'),

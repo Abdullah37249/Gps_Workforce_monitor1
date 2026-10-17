@@ -19,6 +19,12 @@ import 'SelfService/self_service_ui.dart';
 import 'loan_advance_screen.dart';
 import 'requests_common.dart';
 
+/// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
+/// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
+Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiError && !isPassingProblem(e)
+    ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
+    : AppNoDataYet(what: what, onRefresh: retry);
+
 const List<String?> _loanFilters = [null, 'pending', 'approved', 'repaid', 'rejected', 'withdrawn'];
 
 String loanKind(dynamic k) => k == 'advance' ? 'Salary advance' : 'Loan';
@@ -111,7 +117,7 @@ class _LoanHistoryScreenState extends State<LoanHistoryScreen> {
           pending: _loading ? '–' : '${counts.pending}',
         ),
         if (note != null) RequestTotalsNote(note),
-        if (!_loading && _error == null && _items.isNotEmpty)
+        if (!_loading && _items.isNotEmpty)   // Owner (17 Oct): rows kept on a failed refresh keep their amounts
           AppCard(
             child: Column(children: [
               InfoRow('Approved amount', money(_summary['approvedAmount'], cur), color: AppColors.success),
@@ -131,8 +137,9 @@ class _LoanHistoryScreenState extends State<LoanHistoryScreen> {
         ),
         if (_loading)
           const AppLoadingList()
-        else if (_error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet; rows on screen stay on a failed refresh
+        else if (_error != null && _items.isEmpty)
+          _loadProblem(_error!, 'your loans and advances', _load)
         else if (shown.isEmpty)
           AppEmptyState(
             icon: Icons.account_balance_rounded,
@@ -246,8 +253,9 @@ class _LoanDetailScreenState extends State<LoanDetailScreen> {
             ? AppBottomBar(child: AppButton(label: 'Withdraw request', icon: Icons.undo_rounded, kind: AppButtonKind.danger, loading: _busy, onPressed: _busy ? null : _withdraw))
             : null,
         onRefresh: _load,
-        children: _error != null
-            ? [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)]
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet; a shown request stays on a failed refresh
+        children: _error != null && r == null
+            ? [_loadProblem(_error!, 'this request', _load)]
             : r == null
                 ? const [AppLoadingList(count: 2)]
                 : [

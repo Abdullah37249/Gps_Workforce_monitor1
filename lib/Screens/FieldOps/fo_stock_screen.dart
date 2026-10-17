@@ -31,7 +31,7 @@ class _FoStockScreenState extends State<FoStockScreen> {
   List<Map<String, dynamic>>? _docs;
   Map<String, List<FoUnit>> _units = const {};
   Map<String, double> _offline = const {};
-  Object? _error;
+  Object? _error, _docsError;
   final Set<String> _receiving = {};
 
   @override
@@ -59,10 +59,10 @@ class _FoStockScreenState extends State<FoStockScreen> {
     try {
       final now = DateTime.now();
       final d = await WfFoStock.docs(now.subtract(const Duration(days: 30)), now);
-      if (mounted) setState(() => _docs = d);
+      if (mounted) setState(() { _docs = d; _docsError = null; });
     } catch (e) {
-      if (mounted) setState(() => _docs = const []);
-      if (mounted) showError(context, e);
+      // Owner (17 Oct): never an error — documents on screen stay; none yet → AppNoDataYet
+      if (mounted) setState(() => _docsError = e);
     }
   }
 
@@ -128,8 +128,9 @@ class _FoStockScreenState extends State<FoStockScreen> {
   List<Widget> _stockTab(Map<String, dynamic>? s) {
     if (s == null) {
       return [
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet
         if (_error != null)
-          AppEmptyState(icon: Icons.inventory_2_outlined, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+          FoNoData(error: _error, what: 'your stock', onRefresh: _load)
         else
           const AppLoadingList(count: 3),
       ];
@@ -219,7 +220,9 @@ class _FoStockScreenState extends State<FoStockScreen> {
 
   List<Widget> _docsTab() {
     final d = _docs;
-    if (d == null) return [const AppLoadingList(count: 3)];
+    if (d == null) {
+      return [_docsError != null ? FoNoData(error: _docsError, what: 'your stock documents', onRefresh: _loadDocs) : const AppLoadingList(count: 3)];
+    }
     if (d.isEmpty) return [const AppEmptyState(icon: Icons.description_outlined, title: 'No documents', message: 'Stock issued to you, returns and transfers of the last 30 days show here.')];
     return [
       for (final x in d)
@@ -350,8 +353,9 @@ class _FoStockDocScreenState extends State<FoStockDocScreen> {
         bottomBar: bar,
         children: [
           if (d == null)
+            // Owner (17 Oct): never an error — saved copy or AppNoDataYet
             _error != null
-                ? AppEmptyState(icon: Icons.description_outlined, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+                ? FoNoData(error: _error, what: 'this document', onRefresh: _load)
                 : const AppLoadingList(count: 2)
           else ...[
             AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

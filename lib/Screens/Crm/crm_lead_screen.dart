@@ -147,8 +147,12 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
           subtitle: l == null ? null : [l['company_name'], l['source_name']].where((x) => x != null && '$x'.isNotEmpty).join(' · ')),
       onRefresh: _load,
       children: [
-        if (_error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — a failed refresh keeps the data on screen; nothing saved yet: AppNoDataYet
+        // (a refusal such as "not found" is explained neutrally)
+        if (_error != null && l == null)
+          _error is WfApiError && !isPassingProblem(_error!)
+              ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(_error!))
+              : AppNoDataYet(what: 'this lead', onRefresh: _load)
         else if (l == null)
           const AppLoadingList(count: 3)
         else ...[

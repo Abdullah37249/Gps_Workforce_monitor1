@@ -11,6 +11,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_fo_stock.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
+import 'fo_widgets.dart' show FoNoData;
 
 /// "58 Piece (2 Carton + 10)".
 String foQty(dynamic base, String baseUnit, List<FoUnit> units) => FoQty.packs(base, baseUnit, units);
@@ -156,7 +157,8 @@ class _CatalogSheetState extends State<_CatalogSheet> {
         Expanded(child: _loading && c == null
             ? const Center(child: CircularProgressIndicator())
             : _error != null && c == null
-                ? AppEmptyState(icon: Icons.inventory_2_outlined, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+                // Owner (17 Oct): never an error — saved copy or AppNoDataYet
+                ? FoNoData(error: _error, what: 'the products', onRefresh: _load)
                 : items.isEmpty
                     ? const AppEmptyState(icon: Icons.inventory_2_outlined, title: 'No products', message: 'No product matches.')
                     : ListView.separated(

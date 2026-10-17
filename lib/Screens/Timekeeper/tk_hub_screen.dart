@@ -66,8 +66,9 @@ class _TkHubScreenState extends State<TkHubScreen> {
         if (h == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
         if (h == null && _error != null && WfTimekeeper.isRoleEnded(_error!))
           AppEmptyState(icon: Icons.group_off_rounded, title: 'No longer a timekeeper', message: 'Your company ended your timekeeper role. Marks already on this phone are still sent.'),
+        // Owner (17 Oct): never an error — nothing saved yet: AppNoDataYet
         if (h == null && _error != null && !WfTimekeeper.isRoleEnded(_error!))
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load),
+          AppNoDataYet(what: 'your crew summary', onRefresh: _load),
         if (h != null) ...[
           if (h['_cached'] == true)
             const AppInfoBanner(icon: Icons.cloud_off_rounded, message: 'Saved copy — you are offline. Marks you make are kept on this phone and sent when you are online.', tone: InfoTone.warning),

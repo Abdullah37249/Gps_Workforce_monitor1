@@ -8,7 +8,6 @@
 // shows where the job stands until the server has it.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -19,11 +18,11 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_auth.dart';
-import '../../Services/wf_api.dart' show WfApi;
+import '../../Services/wf_api.dart' show WfApi, WfApiError;
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../ui/app_ui.dart';
-import '../FieldOps/fo_widgets.dart' show FoFix, foToday, foWhen;
+import '../FieldOps/fo_widgets.dart' show FoFix, FoNoData, foToday, foWhen;
 import '../SelfService/self_service_ui.dart';
 import 'hd_customers_screen.dart' show HdContactButtons;
 import 'hd_jobs_screen.dart' show hdJobStatusChip;
@@ -315,9 +314,9 @@ class _HdJobScreenState extends State<HdJobScreen> {
       onRefresh: _load,
       bottomBar: j == null ? null : _bottom(),
       children: [
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet
         if (_error != null && j == null)
-          AppEmptyState(icon: _error is SocketException ? Icons.cloud_off_rounded : Icons.error_outline_rounded,
-              title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+          FoNoData(error: _error, what: 'this job', onRefresh: _load)
         else if (j == null)
           const AppLoadingList(count: 3)
         else ..._body(j),
@@ -679,9 +678,11 @@ class _ProductPickerState extends State<_ProductPicker> {
           child: TextField(decoration: fieldDecoration('Search products', suffix: const Icon(Icons.search_rounded)),
               onChanged: (v) { _q = v.trim(); _load(); }),
         ),
-        Expanded(child: _error != null
+        // Owner (17 Oct): never an error — products on screen stay; none yet → a plain note (a refusal in its words)
+        Expanded(child: _error != null && _rows == null
             ? Center(child: Padding(padding: const EdgeInsets.all(16), child: Text(
-                _error is SocketException ? 'The product list is not on this phone yet (open it once online). Close this and type the part.' : errorText(_error!),
+                _error is WfApiError && !isPassingProblem(_error!) ? errorText(_error!)
+                    : 'The product list is not on this phone yet (open it once online). Close this and type the part.',
                 style: AppUi.caption, textAlign: TextAlign.center)))
             : _rows == null
                 ? const Center(child: CircularProgressIndicator())

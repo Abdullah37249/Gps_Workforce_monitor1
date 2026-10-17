@@ -1,5 +1,6 @@
 import '../../AppColors.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../../ui/app_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,6 +18,9 @@ import '../../Services/live_distance.dart' show ServerDistance;
 class AttendanceReportScreen extends StatefulWidget {
   final String? empId;
   const AttendanceReportScreen({Key? key, this.empId}) : super(key: key);
+
+  @visibleForTesting
+  static String? isoDayForTest(dynamic v) => _AttendanceReportScreenState.isoDay(v);
 
   @override
   State<AttendanceReportScreen> createState() => _AttendanceReportScreenState();
@@ -145,6 +149,8 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
             'attendance_out_time': d['clockOut'],
             'is_today': isToday,
             'has_punches': hasIn || hasOut,   // 17 Oct (owner's design): its sessions are listed
+            // 17 Oct (Work-Force): the day's sessions come with the history (else /me/day per day)
+            if (d['sessions'] is List || d['clockSessions'] is List) 'sessions': d['sessions'] ?? d['clockSessions'],
             'total_time': worked > 0 ? '${worked ~/ 60}:${(worked % 60).toString().padLeft(2, '0')}' : null,
             'address': [
               // v10.10 (run 1, P4): today is not "Absent" while the day is still running
@@ -161,6 +167,9 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
         }
       } catch (e) {
         serverError = e;
+        // Owner (17 Oct): nothing from the server and no saved copy — the clock-ins / clock-outs
+        // this phone made (already sent) are the record as last synced
+        parsed.addAll(await _phoneRows(db, now: DateTime.now()));
       }
       if (parsed.isEmpty && serverError != null) throw serverError;
         debugPrint('=== AttendanceScreen: parsed ${parsed.length} records');
@@ -185,6 +194,49 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
         errorMessage = errorText(e);   // Audit (core): never raw exception text
         isLoading    = false;
       });
+    }
+  }
+
+  /// Pure: a stored clock-in date ("17-Oct-2026", "10/17/2026" or ISO) → "2026-10-17" (null = unknown).
+  static String? isoDay(dynamic v) {
+    final t = '${v ?? ''}'.trim();
+    if (t.isEmpty) return null;
+    for (final f in const ['dd-MMM-yyyy', 'MM/dd/yyyy', 'yyyy-MM-dd']) {
+      try {
+        return DateFormat('yyyy-MM-dd').format(DateFormat(f).parseStrict(t.length > 11 && f == 'yyyy-MM-dd' ? t.substring(0, 10) : t));
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// The sent clock-ins of the last 62 days on this phone, as list rows (no server needed).
+  Future<List<Map<String, dynamic>>> _phoneRows(dynamic db, {required DateTime now}) async {
+    try {
+      final rows = await db.rawQuery(
+        'SELECT i.attendance_in_date, i.attendance_in_time, coalesce(o.address, i.address) AS address, '
+        '       o.attendance_out_time, o.total_time '
+        '  FROM ${DBHelper.attendanceTable} i LEFT JOIN ${DBHelper.attendanceOutTable} o ON o.attendance_out_id = i.attendance_in_id '
+        ' WHERE i.emp_id = ? AND coalesce(i.posted, 0) = 1 '
+        ' ORDER BY i.rowid DESC LIMIT 300',
+        [_resolvedId],
+      ) as List;
+      final cut = now.subtract(const Duration(days: 62));
+      final todayKey = _fmtKey(now);
+      return [
+        for (final e in rows)
+          if (isoDay((e as Map)['attendance_in_date']) case final day?)
+            if (!DateTime.parse(day).isBefore(DateTime(cut.year, cut.month, cut.day)))
+              {
+                'attendance_in_date': day,
+                'attendance_in_time': e['attendance_in_time'],
+                'attendance_out_time': e['attendance_out_time'],
+                'total_time': e['total_time'],
+                'address': '${e['address'] ?? ''}'.trim().isEmpty ? 'Clock-in' : e['address'],
+                'is_today': day == todayKey,
+              },
+      ];
+    } catch (_) {
+      return const [];
     }
   }
 
@@ -505,6 +557,10 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
         : _minutesToLabel(recs.fold<int>(0, (s, r) => s + _toMinutes(_totalTime(r))));
     final row = recs.first;
     final withSessions = dateKey != 'pending' && row['has_punches'] == true && DateTime.tryParse(dateKey) != null;
+    // sessions that came with the history: no extra call
+    if (withSessions && row['sessions'] is List && !_dayCache.containsKey(dateKey)) {
+      _dayCache[dateKey] = Future.value(ClockSession.listFrom({'clockSessions': row['sessions']}));
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -744,7 +800,7 @@ class _DaySessionsState extends State<_DaySessions> {
           if (snap.hasError || list.isEmpty) {
             return Padding(
               padding: const EdgeInsets.only(top: 14),
-              child: Text(snap.hasError ? 'Could not load the sessions of this day.' : 'No clock-ins recorded on this day.',
+              child: Text(snap.hasError ? 'The sessions of this day show here as soon as the phone is connected.' : 'No clock-ins recorded on this day.',
                   style: AppUi.caption),
             );
           }

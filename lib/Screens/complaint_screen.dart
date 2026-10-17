@@ -26,6 +26,12 @@ import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
 import 'requests_common.dart';
 
+/// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
+/// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
+Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiError && !isPassingProblem(e)
+    ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
+    : AppNoDataYet(what: what, onRefresh: retry);
+
 const Map<String, String> kComplaintTypes = {
   'grievance': 'Complaint / grievance',
   'harassment': 'Harassment (confidential)',
@@ -103,8 +109,9 @@ class _ComplaintScreenState extends State<ComplaintScreen> {
         ]),
         if (_loading)
           const AppLoadingList()
-        else if (_error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet; rows on screen stay on a failed refresh
+        else if (_error != null && _items.isEmpty)
+          _loadProblem(_error!, 'your complaints', _load)
         else if (_items.isEmpty)
           // v10.10 (run 1, R1): one "New complaint" button (the floating one), not two
           const AppEmptyState(icon: Icons.support_agent_rounded, title: 'No complaints', message: 'Anything you raise with HR shows here.')
@@ -323,8 +330,9 @@ class _ComplaintDetailScreenState extends State<ComplaintDetailScreen> {
           ? AppBottomBar(child: AppButton(label: 'Withdraw complaint', icon: Icons.undo_rounded, kind: AppButtonKind.danger, loading: _busy, onPressed: _busy ? null : _withdraw))
           : null,
       onRefresh: _load,
-      children: _error != null
-          ? [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)]
+      // Owner (17 Oct): never an error — saved copy or AppNoDataYet; a shown complaint stays on a failed refresh
+      children: _error != null && c == null
+          ? [_loadProblem(_error!, 'this complaint', _load)]
           : c == null
               ? const [AppLoadingList(count: 2)]
               : [

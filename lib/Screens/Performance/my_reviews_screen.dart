@@ -31,15 +31,19 @@ String _period(Map<String, dynamic> r) {
 
 /// Self-review (16 Oct): 403 FEATURE_NOT_ENTITLED gets a plain "not available" state instead of
 /// hiding the menu entry (the owner preferred: the entry shows, the screen explains).
-Widget _errorState(Object e, VoidCallback retry) {
+/// Owner (17 Oct): never an error — a passing problem shows [AppNoDataYet]; a refusal is said neutrally.
+Widget _errorState(Object e, String what, VoidCallback retry) {
   if (e is WfApiError && e.code == WfReviews.notEntitled) {
     return const AppEmptyState(
-      icon: Icons.block_rounded,
+      icon: Icons.info_outline_rounded,
       title: 'Not available',
       message: 'Not available for your company.',
     );
   }
-  return AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(e), actionLabel: 'Try again', onAction: retry);
+  if (e is WfApiError && !isPassingProblem(e)) {
+    return AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry);
+  }
+  return AppNoDataYet(what: what, onRefresh: retry);
 }
 
 class MyReviewsScreen extends StatefulWidget {
@@ -94,8 +98,9 @@ class _MyReviewsScreenState extends State<MyReviewsScreen> {
       children: [
         if (_loading)
           const AppLoadingList()
-        else if (_error != null)
-          _errorState(_error!, _load)
+        // Owner (17 Oct): rows on screen stay on a failed refresh
+        else if (_error != null && _items.isEmpty)
+          _errorState(_error!, 'your reviews', _load)
         else if (_items.isEmpty)
           const AppEmptyState(icon: Icons.rate_review_outlined, title: 'No reviews yet', message: 'Your performance reviews will show here.')
         else
@@ -293,8 +298,9 @@ class _ReviewDetailScreenState extends State<ReviewDetailScreen> {
         children: [
           if (_loading)
             const AppLoadingList()
-          else if (_error != null)
-            _errorState(_error!, _load)
+          // Owner (17 Oct): a review on screen stays on a failed refresh (read only until a reload works)
+          else if (_error != null && _review.isEmpty)
+            _errorState(_error!, 'this review', _load)
           else ...[
             _header(edit),
             if (_goals.isNotEmpty) _sectionTitle('Goals'),

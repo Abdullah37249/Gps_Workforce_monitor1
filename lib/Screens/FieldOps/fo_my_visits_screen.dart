@@ -75,8 +75,9 @@ class _FoMyVisitsScreenState extends State<FoMyVisitsScreen> {
               Expanded(child: Text('Visit made ${foWhen((q['body'] as Map?)?['at'])} · ${foCount((q['photos'] as List?)?.length ?? 0, 'photo')}', style: AppUi.body.copyWith(fontSize: 13))),
             ])),
         ],
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet
         if (_error != null && _r == null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+          FoNoData(error: _error, what: 'your visits', onRefresh: _load)
         else if (_loading && _r == null)
           const AppLoadingList(count: 3)
         else if (rows.isEmpty)
@@ -167,9 +168,7 @@ class _FoVisitDetailScreenState extends State<FoVisitDetailScreen> {
       bottomBar: v['shop_id'] == null ? null : AppBottomBar(child: AppButton(label: 'Open the shop', icon: Icons.storefront_rounded,
           kind: AppButtonKind.secondary, onPressed: () => Get.to(() => FoShopDetailScreen(shopId: '${v['shop_id']}'), preventDuplicates: false))),
       children: [
-        if (_error != null && _full == null)
-          AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning,
-              message: 'Could not load the whole visit (${errorText(_error!)}). Pull down to try again.'),
+        // Owner (17 Oct): never an error — the list row stays on screen when the full visit cannot load
         AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(child: Text('VISIT DETAILS', style: AppUi.overline)),
@@ -215,7 +214,7 @@ class _FoVisitDetailScreenState extends State<FoVisitDetailScreen> {
   }
 
   // Contract (15 Oct): GET /field-ops/visits/:id/photos/:fileId with the bearer token (bytes cached
-  // in memory by WfFieldOps.visitPhoto); a failed load shows a broken image — tap to retry.
+  // in memory by WfFieldOps.visitPhoto); a photo not loaded yet shows a plain tile — tap to load.
   Widget _photo(Map p) {
     const size = 96.0;
     final fileId = '${p['fileId'] ?? p['file_id'] ?? p['id'] ?? ''}';
@@ -265,7 +264,8 @@ class _FoVisitDetailScreenState extends State<FoVisitDetailScreen> {
   }
 }
 
-/// One visit photo's bytes (Contract 15 Oct): loading spinner, broken image with Retry on error.
+/// One visit photo's bytes (Contract 15 Oct): loading spinner; not loaded → a plain tile, tap to load
+/// (Owner 17 Oct: never an error).
 class _FoVisitPhoto extends StatefulWidget {
   final String visitId, fileId;
   final BoxFit fit;
@@ -303,8 +303,8 @@ class _FoVisitPhotoState extends State<_FoVisitPhoto> {
         child: InkWell(
           onTap: () => setState(() => _f = _get()),
           child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(Icons.broken_image_outlined),
-            Text('Retry', style: TextStyle(fontSize: 11)),
+            Icon(Icons.image_outlined),
+            Text('Tap to load', style: TextStyle(fontSize: 11)),
           ]),
         ),
       ));

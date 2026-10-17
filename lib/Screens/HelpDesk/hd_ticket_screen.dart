@@ -25,7 +25,7 @@ import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
-import '../FieldOps/fo_widgets.dart' show foName, foWhen;
+import '../FieldOps/fo_widgets.dart' show FoNoData, foName, foWhen;
 import '../SelfService/self_service_ui.dart';
 import 'hd_customers_screen.dart' show HdContactButtons;
 import 'hd_fields.dart';
@@ -107,7 +107,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
       final t = await WfHelpDesk.ticket(widget.id);
       if (mounted) setState(() { _t = t; _error = null; _queued = queued; });
     } catch (e) {
-      // v10.10: a failed reload keeps the ticket on screen (only the first load shows the error)
+      // v10.10: a failed reload keeps the ticket on screen (only the first load has nothing to show)
       if (mounted) setState(() { if (_t == null) _error = e; _queued = queued; });
     }
     if (mounted) _watchQueue();
@@ -362,8 +362,9 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
           subtitle: t == null ? null : hdJoin([t['category_parent_name'], t['category_name']], ' › ')),
       onRefresh: _load,
       children: [
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet
         if (_error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+          FoNoData(error: _error, what: 'this ticket', onRefresh: _load)
         else if (t == null)
           const AppLoadingList(count: 3)
         else ...[

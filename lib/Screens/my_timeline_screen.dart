@@ -31,8 +31,9 @@ class MyTimelineScreen extends StatefulWidget {
 class _MyTimelineScreenState extends State<MyTimelineScreen> {
   DateTime _date = DateTime.now();
   TimelineDay? _day;
+  String? _dayKey;   // Owner (17 Oct): the day _day is for — kept on screen when a refresh of that day fails
   bool _loading = true;
-  String? _error;
+  bool _failed = false;
 
   @override
   void initState() {
@@ -43,18 +44,31 @@ class _MyTimelineScreenState extends State<MyTimelineScreen> {
   Future<void> _load() async {
     setState(() {
       _loading = true;
-      _error = null;
+      _failed = false;
     });
+    final key = WfTimeline.dayOf(_date);
     try {
       final d = await WfTimeline.load(_date);
       if (!mounted) return;
       setState(() {
-        _day = d;
-        _error = d == null ? 'Could not load this day. Please try again.' : null;
+        // Owner (17 Oct): a failed refresh keeps the day on screen; another day's rows are dropped
+        if (d != null || _dayKey != key) {
+          _day = d;
+          _dayKey = d == null ? null : key;
+        }
+        _failed = d == null;
       });
     } catch (_) {
       // Audit (15 Oct): drop the previous day's rows so they don't show under the new date
-      if (mounted) setState(() { _day = null; _error = 'Can\'t reach Work-Force right now. Check your internet, then pull down to try again.'; });
+      if (mounted) {
+        setState(() {
+          if (_dayKey != key) {
+            _day = null;
+            _dayKey = null;
+          }
+          _failed = true;
+        });
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -118,8 +132,9 @@ class _MyTimelineScreenState extends State<MyTimelineScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: [
-                  if (_error != null)
-                    AppCard(child: AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Couldn\'t load this day', message: _error!, actionLabel: 'Try again', actionIcon: Icons.refresh_rounded, onAction: _load)),
+                  // Owner (17 Oct): never an error — saved copy (WfApi) or AppNoDataYet
+                  if (_failed && _day == null)
+                    AppCard(child: AppNoDataYet(what: 'your timeline for this day', onRefresh: _load)),
                   if (_day != null) ...[
                     _summary(_day!),
                     const SizedBox(height: 12),

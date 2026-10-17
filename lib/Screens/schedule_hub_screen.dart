@@ -73,7 +73,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
 
   List<Map<String, dynamic>> _locations = [];
   bool _isLoadingLocations = true;
-  String? _locationsError;
+  bool _locationsNotLoaded = false;   // Owner (17 Oct): the load failed — rows on screen stay, none → AppNoDataYet
 
   String _empId = '';
   String _companyCode = '';
@@ -171,7 +171,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
   Future<void> _fetchLocations() async {
     setState(() {
       _isLoadingLocations = true;
-      _locationsError = null;
+      _locationsNotLoaded = false;
     });
 
     // v7.1: always a fresh /config when the list loads (screen open, pull-to-refresh,
@@ -213,7 +213,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
       } else {
         if (!mounted) return;
         setState(() {
-          _locationsError = 'Server error: ${response.statusCode}';
+          _locationsNotLoaded = true;   // Owner (17 Oct): never an error
           _isLoadingLocations = false;
         });
       }
@@ -221,7 +221,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
       debugPrint('❌ [ScheduleHubScreen] Fetch error: $e');
       if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
-        _locationsError = 'Failed to load locations.\nCheck your connection and try again.';
+        _locationsNotLoaded = true;   // Owner (17 Oct): never an error
         _isLoadingLocations = false;
       });
     }
@@ -894,15 +894,9 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     }
 
     // UI (15 Oct): shared AppEmptyState for error / empty.
-    if (_locationsError != null) {
-      return _scrollWrap(AppEmptyState(
-        icon: Icons.cloud_off_rounded,
-        title: 'Could not load locations',
-        message: _locationsError!,
-        actionLabel: 'Retry',
-        actionIcon: Icons.refresh_rounded,
-        onAction: _loadEmployeeAndFetchLocations,
-      ));
+    // Owner (17 Oct): never an error — saved copy or AppNoDataYet; rows on screen stay on a failed refresh
+    if (_locationsNotLoaded && _locations.isEmpty) {
+      return _scrollWrap(AppNoDataYet(what: 'your visits', onRefresh: _loadEmployeeAndFetchLocations));
     }
 
     if (_locations.isEmpty) {

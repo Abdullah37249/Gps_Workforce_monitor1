@@ -429,8 +429,9 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
               const StatusChip(label: 'Waiting to send', tone: ChipTone.info, icon: Icons.schedule_send_rounded),
             ])),
         if (_data == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
+        // Owner (17 Oct): never an error — nothing saved yet: AppNoDataYet
         if (_data == null && _error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load),
+          AppNoDataYet(what: 'your requests', onRefresh: _load),
         if (_data != null && shown.isEmpty && waiting.isEmpty)
           const AppEmptyState(icon: Icons.assignment_rounded, title: 'No requests', message: 'Wagers you add show here until HR decides.'),
         for (final r in shown)
@@ -504,7 +505,9 @@ class _TkRequestsScreenState extends State<TkRequestsScreen> {
         for (final w in waiting) tkSentCard(w),
       if (data == null && err == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
       if (data == null && err != null) ...[
-        AppInfoBanner(icon: Icons.cloud_off_rounded, message: 'Could not load the list: ${errorText(err)}', tone: InfoTone.warning),
+        // Owner (17 Oct): never an error — what this phone sent is shown; nothing at all yet: AppNoDataYet
+        if (waiting.isEmpty && !(_sent ?? const <Map<String, dynamic>>[]).any((r) => r['kind'] == kind && r['status'] != 'waiting'))
+          AppNoDataYet(what: 'these requests', onRefresh: _loadCrewRequests),
         for (final r in (_sent ?? const <Map<String, dynamic>>[]))
           if (r['kind'] == kind && r['status'] != 'waiting') tkSentCard(r),
       ],

@@ -251,8 +251,9 @@ class _TaskCommentsTabState extends State<TaskCommentsTab> {
           ),
         ),
       Expanded(
-        child: _error != null
-            ? ListView(children: [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)])
+        // Owner (17 Oct): never an error — a failed refresh keeps the comments; nothing saved yet: AppNoDataYet
+        child: _error != null && _items.isEmpty
+            ? ListView(children: [AppNoDataYet(what: 'the comments', onRefresh: _load)])
             : _loading
                 ? ListView(children: const [AppLoadingList(count: 3)])
                 : RefreshIndicator(
@@ -433,10 +434,11 @@ class _TaskActivityTabState extends State<TaskActivityTab> {
 
   @override
   Widget build(BuildContext context) {
-    if (_error != null) {
-      return ListView(children: [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)]);
-    }
     final rows = _rows;
+    // Owner (17 Oct): never an error — a failed refresh keeps the history; nothing saved yet: AppNoDataYet
+    if (_error != null && rows == null) {
+      return ListView(children: [AppNoDataYet(what: 'the task history', onRefresh: _load)]);
+    }
     if (rows == null) return ListView(children: const [AppLoadingList(count: 4)]);
     return RefreshIndicator(
       color: AppColors.tealLight,

@@ -13,7 +13,6 @@ import 'package:flutter/material.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
-import '../SelfService/self_service_ui.dart';
 import '../task_screen.dart';
 import 'task_detail_screen.dart';
 import 'task_widgets.dart';
@@ -92,7 +91,8 @@ class _TaskSearchScreenState extends State<TaskSearchScreen> {
           ),
         ),
         if (_loading) LinearProgressIndicator(color: AppColors.tealLight),
-        if (_error != null) AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not search', message: errorText(_error!)),
+        // Owner (17 Oct): never an error — earlier results stay; nothing to show yet: AppNoDataYet
+        if (_error != null && r == null) AppNoDataYet(what: 'search results', onRefresh: () => _search(_q.text.trim())),
         if (empty) const AppEmptyState(icon: Icons.search_off_rounded, title: 'Nothing found', message: 'Try other words.'),
         _group('Tasks', g('tasks'), (t) => ListTile(
               contentPadding: EdgeInsets.zero,

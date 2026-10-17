@@ -5,7 +5,6 @@
 // (OpenStreetMap through our server's tile proxy, like the Field Operations map). A saved copy
 // shows offline, with the steps saved on this phone.
 // ═══════════════════════════════════════════════════════════════════════════
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -17,7 +16,7 @@ import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../ui/app_ui.dart';
-import '../FieldOps/fo_widgets.dart' show foDay, foToday;
+import '../FieldOps/fo_widgets.dart' show FoNoData, foDay, foToday;
 import '../SelfService/self_service_ui.dart';
 import 'hd_job_screen.dart';
 import 'hd_tickets_screen.dart' show hdJoin;
@@ -144,9 +143,9 @@ class _HdJobsScreenState extends State<HdJobsScreen> {
               : AppInfoBanner(icon: Icons.schedule_send_rounded, tone: InfoTone.info,
                   message: n == 1 ? '1 item is waiting to be sent.' : '$n items are waiting to be sent.', actionLabel: 'Send now', onAction: _load),
         ),
-        if (_error != null)
-          AppEmptyState(icon: _error is SocketException ? Icons.cloud_off_rounded : Icons.error_outline_rounded,
-              title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — jobs on screen stay; saved copy or AppNoDataYet
+        if (_error != null && _data == null)
+          FoNoData(error: _error, what: 'your jobs', onRefresh: _load)
         else if (_data == null)
           const AppLoadingList(count: 3)
         else if (rows.isEmpty)

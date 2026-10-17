@@ -158,8 +158,9 @@ class _FoShopDetailScreenState extends State<FoShopDetailScreen> {
               if (done == true) _load();
             })),
       children: [
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet
         if (_error != null && s == null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+          FoNoData(error: _error, what: 'this shop', onRefresh: _load)
         else if (s == null)
           const AppLoadingList(count: 3)
         else ...[
@@ -201,9 +202,9 @@ class _FoShopDetailScreenState extends State<FoShopDetailScreen> {
                 onPressed: () async { await foFixLocation(context, s); _load(); }),
           if (_ordersOn) ...[
             Text('OPEN ORDERS OF THIS SHOP', style: AppUi.overline),
-            if (_ordersFailed)
-              AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load orders', message: 'Check your connection and try again.',
-                  actionLabel: 'Try again', onAction: _loadOrders)
+            // Owner (17 Oct): never an error — orders already on screen stay; none yet → AppNoDataYet
+            if (_ordersFailed && _orders == null)
+              AppNoDataYet(what: 'the open orders', onRefresh: _loadOrders)
             else if (_orders == null)
               const AppLoadingList(count: 1)
             else if (_orders!.isEmpty)

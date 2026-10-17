@@ -2,8 +2,6 @@
 // fleet_trips_screen.dart — my trips of a day (Fleet §29, GET /fleet/trips?day=yyyy-MM-dd)
 // Totals header (trips, km, driving minutes) and one card per trip. Offline: saved day + banner.
 // ═══════════════════════════════════════════════════════════════════════════
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../../AppColors.dart';
@@ -12,6 +10,7 @@ import '../../Services/wf_fleet.dart';
 import '../../ui/app_date_fmt.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
+import '../FieldOps/fo_widgets.dart' show FoNoData;
 import 'fleet_widgets.dart';
 
 class FleetTripsScreen extends StatefulWidget {
@@ -58,12 +57,11 @@ class _FleetTripsScreenState extends State<FleetTripsScreen> {
           action: IconButton(icon: const Icon(Icons.calendar_month_rounded, color: AppColors.textOnDark), onPressed: _pickDay)),
       onRefresh: _load,
       children: [
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet; outside the plan said neutrally
         if (_error != null)
-          AppEmptyState(
-            icon: _error is SocketException ? Icons.cloud_off_rounded : Icons.lock_outline_rounded,
-            title: WfFleet.disabled(_error!) ? 'Not in your plan' : 'Could not load',
-            message: WfFleet.disabled(_error!) ? 'Fleet is not in your company’s plan.' : errorText(_error!),
-            actionLabel: 'Try again', onAction: _load)
+          WfFleet.disabled(_error!)
+              ? const AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not in your plan', message: 'Fleet is not in your company’s plan.')
+              : FoNoData(error: _error, what: 'your trips', onRefresh: _load)
         else if (d == null)
           const AppLoadingList(count: 3)
         else ...[

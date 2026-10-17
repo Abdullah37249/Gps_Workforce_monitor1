@@ -135,7 +135,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   // ── State ──────────────────────────────────────────────────────────────
   List<Map<String, dynamic>> _routes = [];
   bool    _isLoading = true;
-  String? _error;
+  String? _error;              // only "employee info not found" (sign in again)
+  bool    _notLoaded = false;  // Owner (17 Oct): the load failed — routes on screen stay, none → AppNoDataYet
 
   // Employee info — loaded from SharedPreferences same as LeaveViewModel
   String _empId       = '';
@@ -174,6 +175,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     setState(() {
       _isLoading = true;
       _error     = null;
+      _notLoaded = false;
     });
 
     if (_empId.isEmpty) {
@@ -222,7 +224,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       } else {
         if (!mounted) return;
         setState(() {
-          _error     = 'Server error: ${response.statusCode}';
+          _notLoaded = true;   // Owner (17 Oct): never an error
           _isLoading = false;
         });
       }
@@ -230,7 +232,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       debugPrint('❌ [ScheduleScreen] Fetch error: $e');
       if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
-        _error     = 'Failed to load schedule.\nCheck your connection and try again.';
+        _notLoaded = true;   // Owner (17 Oct): never an error
         _isLoading = false;
       });
     }
@@ -385,9 +387,11 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     if (widget.header != null && widget.periodFilter != 'Kanban') {
       if (_isLoading) return _withHeader(Padding(padding: const EdgeInsets.all(32), child: Center(child: CircularProgressIndicator(color: AppColors.tealLight, strokeWidth: 3))));
       if (_error != null) {
-        return _withHeader(AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load routes', message: _error!,
-            actionLabel: 'Retry', onAction: _loadEmployeeAndFetch));
+        return _withHeader(AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: _error!,
+            actionLabel: 'Refresh', onAction: _loadEmployeeAndFetch));
       }
+      // Owner (17 Oct): never an error — saved copy or AppNoDataYet
+      if (_notLoaded && _routes.isEmpty) return _withHeader(AppNoDataYet(what: 'your routes', onRefresh: _loadEmployeeAndFetch));
       if (_routes.isEmpty) return _withHeader(const AppEmptyState(icon: Icons.calendar_today_outlined, title: 'No routes scheduled', message: ''));
       if (_applyPeriodFilter(_routes).isEmpty) {
         final label = widget.pickedDay != null && widget.periodFilter != 'Daily'
@@ -410,13 +414,21 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       return Center(
         child: SingleChildScrollView(
           child: AppEmptyState(
-            icon: Icons.cloud_off_rounded,
-            title: 'Could not load routes',
+            icon: Icons.info_outline_rounded,
+            title: 'Not available',
             message: _error!,
-            actionLabel: 'Retry',
+            actionLabel: 'Refresh',
             actionIcon: Icons.refresh_rounded,
             onAction: _loadEmployeeAndFetch,
           ),
+        ),
+      );
+    }
+    // Owner (17 Oct): never an error — saved copy or AppNoDataYet
+    if (_notLoaded && _routes.isEmpty) {
+      return Center(
+        child: SingleChildScrollView(
+          child: AppNoDataYet(what: 'your routes', onRefresh: _loadEmployeeAndFetch),
         ),
       );
     }

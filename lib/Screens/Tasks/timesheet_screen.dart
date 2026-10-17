@@ -155,8 +155,9 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
                 ),
               ]),
             ),
-      children: _error != null
-          ? [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)]
+      // Owner (17 Oct): never an error — a failed refresh keeps the week; nothing saved yet: AppNoDataYet
+      children: _error != null && s == null
+          ? [AppNoDataYet(what: 'your timesheet', onRefresh: _load)]
           : s == null
               ? const [AppLoadingList(count: 3)]
               : noEmployee

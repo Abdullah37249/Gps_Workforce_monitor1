@@ -22,6 +22,12 @@ import 'SelfService/self_service_ui.dart';
 import 'loan_history_screen.dart';
 import 'requests_common.dart';
 
+/// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
+/// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
+Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiError && !isPassingProblem(e)
+    ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
+    : AppNoDataYet(what: what, onRefresh: retry);
+
 class LoanAdvanceScreen extends StatefulWidget {
   /// Opened from the loans list: "See my loans" goes back to it instead of opening another.
   final bool fromHistory;
@@ -153,10 +159,11 @@ class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> {
   }
 
   List<Widget> _body() {
-    if (_error != null) {
-      return [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)];
-    }
     final r = _rules;
+    // Owner (17 Oct): never an error — saved copy or AppNoDataYet; loaded rules stay on a failed refresh
+    if (_error != null && r == null) {
+      return [_loadProblem(_error!, 'your loan and advance limits', _load)];
+    }
     if (r == null) return const [AppLoadingList(count: 2)];
     final blocked = r['blockedReason'] is Map ? '${(r['blockedReason'] as Map)['message']}' : null;
     return [

@@ -81,8 +81,9 @@ class _FoMyShopsScreenState extends State<FoMyShopsScreen> {
             const SizedBox(width: 10),
             Expanded(child: Text('${(q['body'] as Map?)?['name'] ?? 'Shop'} · waiting to be sent', style: AppUi.body.copyWith(fontSize: 13))),
           ])),
+        // Owner (17 Oct): never an error — saved copy or AppNoDataYet
         if (_error != null && _rows == null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+          FoNoData(error: _error, what: 'the shops you added', onRefresh: _load)
         else if (_rows == null)
           const AppLoadingList(count: 3)
         else if (rows.isEmpty)

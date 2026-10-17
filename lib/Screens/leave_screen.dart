@@ -24,6 +24,12 @@ import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
 import 'requests_common.dart';
 
+/// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
+/// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
+Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiError && !isPassingProblem(e)
+    ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
+    : AppNoDataYet(what: what, onRefresh: retry);
+
 /// Contract (16 Oct): plain text for the leave refusals the server sends, or null for any other
 /// error. LEAVE_BALANCE (old name OVER_BALANCE) adds the balance left when the message lacks it.
 String? leaveRefusalText(WfApiError e) {
@@ -227,7 +233,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ready = !(_loading || _loadError != null || _types.isEmpty);
+    final ready = !(_loading || _types.isEmpty);   // Owner (17 Oct): loaded leave types stay usable on a failed refresh
     return UnsavedGuard(
       isDirty: () => !_sending && _dirty,
       child: BannerScaffold(
@@ -289,8 +295,9 @@ class _LeaveScreenState extends State<LeaveScreen> {
 
   List<Widget> _body() {
     if (_loading) return const [AppLoadingList(message: 'Loading leave types…')];
-    if (_loadError != null) {
-      return [AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_loadError!), actionLabel: 'Try again', onAction: _load)];
+    // Owner (17 Oct): never an error — saved copy or AppNoDataYet
+    if (_loadError != null && _types.isEmpty) {
+      return [_loadProblem(_loadError!, 'your leave types', _load)];
     }
     if (_types.isEmpty) {
       return [
@@ -451,6 +458,11 @@ class _LeaveScreenState extends State<LeaveScreen> {
 
   Widget _previewBox() {
     if (_previewing) return const LinearProgressIndicator(minHeight: 2);
+    // Owner (17 Oct): no internet / server down is not an error — a quiet note with Refresh; a refusal
+    // (e.g. not enough balance) is still shown as before
+    if (_previewError != null && isPassingProblem(_previewError!)) {
+      return AppInfoBanner(icon: Icons.cloud_sync_outlined, message: 'The day count shows here as soon as the phone is connected.', actionLabel: 'Refresh', onAction: _runPreview);
+    }
     if (_previewError != null) {
       return AppInfoBanner(icon: Icons.error_outline_rounded, tone: InfoTone.danger, message: errorText(_previewError!));
     }

@@ -117,7 +117,7 @@ class LocationConsentDialog {
     final notice = await WfApi.consentNotice();
     if (notice == null) {
       _closed();
-      AppToast.getSnackbar('No connection', 'Could not load the consent notice. Check the internet and sign in again.',
+      AppToast.getSnackbar('Not connected yet', 'The notice shows as soon as the phone is connected. Then sign in again.',
           snackPosition: SnackPosition.BOTTOM);
       return; // stay on the sign-in screen
     }

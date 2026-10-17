@@ -87,8 +87,9 @@ class _TaskPerformanceScreenState extends State<TaskPerformanceScreen> {
             _load();
           }),
         ),
-        if (_error != null)
-          AppEmptyState(icon: Icons.cloud_off_rounded, title: 'Could not load', message: errorText(_error!), actionLabel: 'Try again', onAction: _load)
+        // Owner (17 Oct): never an error — a failed refresh keeps the numbers; nothing saved yet: AppNoDataYet
+        if (_error != null && r == null)
+          AppNoDataYet(what: 'your performance', onRefresh: _load)
         else if (r == null || _loading && r.isEmpty)
           const AppLoadingList(count: 3)
         else ...[
