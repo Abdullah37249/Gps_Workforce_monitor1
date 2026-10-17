@@ -419,22 +419,54 @@ class WfApi {
   // before 10.5 keep their old ref, so the 7-day re-check never re-sends them.
   static const String kRefV2Since = 'wf_ref_v2_since';
   static DateTime? _refV2Since;
+
+  /// 17 Oct (Work-Force: one punch = one clientRef for ever): the seed a clock-in was FIRST sent
+  /// with, by '<id>|<date>|<time>'. A sign-out wipe removed [kRefV2Since]; made again later than an
+  /// open clock-in, it turned that clock-in's seed into 'in|<id>', the verify missed it and the
+  /// re-send was stored as a second (offline) clock-in.
+  static const String kInSeedPrefix = 'wf_in_seed_';
+  static final Map<String, String> _keptSeeds = {};
+
   static Future<void> loadRefV2() async {
     final prefs = await SharedPreferences.getInstance();
+    try {
+      await prefs.reload();   // the shift service and the screen both send clock-ins
+    } catch (_) {}
     var s = prefs.getString(kRefV2Since);
     if (s == null) {
-      s = DateTime.now().toIso8601String();
+      // never newer than what this isolate already used (records made since then keep their seed)
+      s = (_refV2Since ?? DateTime.now()).toIso8601String();
       await prefs.setString(kRefV2Since, s);
     }
     _refV2Since = DateTime.tryParse(s);
+    _keptSeeds.clear();
+    for (final k in prefs.getKeys()) {
+      if (!k.startsWith(kInSeedPrefix)) continue;
+      final v = prefs.get(k);
+      if (v is String) _keptSeeds[k.substring(kInSeedPrefix.length)] = v;
+    }
   }
 
   /// The seed of a clock-in record (its clientRef = ref(seed); its selfie's = ref('file|selfie_in|seed')).
+  /// The seed it was first sent with wins ([rememberClockInSeed]).
   static String clockInSeed(String id, dynamic date, dynamic time) {
+    final kept = _keptSeeds['$id|$date|$time'];
+    if (kept != null) return kept;
     final at = parseLocal(date?.toString(), time?.toString());
     final since = _refV2Since;
     if (since != null && at != null && !at.isBefore(since)) return 'in|$id|$date|$time';
     return 'in|$id';
+  }
+
+  /// Keeps [seed] as the clock-in's seed for good — before its first send, so every retry and the
+  /// verify use the same clientRef. A seed already kept is never replaced.
+  static Future<void> rememberClockInSeed(String id, dynamic date, dynamic time, String seed) async {
+    final key = '$id|$date|$time';
+    if (_keptSeeds.containsKey(key)) return;
+    _keptSeeds[key] = seed;
+    try {
+      await (await SharedPreferences.getInstance()).setString('$kInSeedPrefix$key', seed);
+    } catch (_) {}
   }
 
   static int? _i(dynamic v) {
@@ -1233,8 +1265,9 @@ class WfApi {
         DateTime.now();
     final lat = _d(p['lat_in']), lng = _d(p['lng_in']);
 
-    if (_refV2Since == null) await loadRefV2();
+    await loadRefV2();
     final seed = clockInSeed(id, p['attendance_in_date'], p['attendance_in_time']);
+    await rememberClockInSeed(id, p['attendance_in_date'], p['attendance_in_time'], seed);
     String? fileId;
     final b64 = (p['profile'] ?? '').toString();
     if (b64.isNotEmpty) {
