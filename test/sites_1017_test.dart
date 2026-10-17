@@ -74,7 +74,7 @@ void main() {
       expect(away.outsideM, closeTo(400, 10));
     });
     test('site check: within min(accuracy, 100) m, never "GPS too weak"', () {
-      final row = {'site_check': true, 'site_fence': {'locationId': 's', 'name': 'Main gate', 'shape': fence}};
+      final row = {'site_check': 'refuse', 'site_fence': {'locationId': 's', 'name': 'Main gate', 'shape': fence}};
       // ~60 m outside with accuracy 150: min(150, 100) = 100 → allowed
       expect(WfSites.personCheck(row, 31.50144, 74.3, accuracyM: 150)!.state, SiteState.atEdge);
       expect(WfSites.personCheck(row, 31.5045, 74.3, accuracyM: 150)!.state, SiteState.outside);
@@ -82,5 +82,18 @@ void main() {
     test('a person without geofencing or site check has nothing to show', () {
       expect(WfSites.personCheck({'geofencing': false}, 31.5, 74.3), isNull);
     });
+  });
+
+  test('the location rule in words, and site_check as the server sends it (a word)', () {
+    final fence = {'type': 'circle', 'center': {'lat': 31.5, 'lng': 74.3}, 'radiusM': 100};
+    expect(WfSites.personRule({'geofencing': true, 'fences': [
+      {'name': 'A', 'events': ['clock_in'], 'shape': fence}, {'name': 'B', 'events': ['clock_in'], 'shape': fence}]}), 'Geofence on · 2 allowed sites');
+    expect(WfSites.personRule({'site_check': 'refuse', 'check_site_name': 'MetaXperts', 'site_fence': {'shape': fence}}), 'Site check · MetaXperts');
+    expect(WfSites.personRule({'site_check': 'flag', 'check_site_name': 'MetaXperts', 'site_fence': {'shape': fence}}), 'Site check (flag only) · MetaXperts');
+    expect(WfSites.personRule({'site_check': 'off', 'site_fence': {'shape': fence}}), 'No geofence');
+    expect(WfSites.personKind({'site_check': 'flag'}), 'site');
+    expect(WfSites.personKind({'geofencing': false}), 'none');
+    expect(WfSites.personSites({'site_check': 'off', 'site_fence': {'shape': fence}}), isEmpty);
+    expect(WfSites.personSites({'site_check': 'refuse', 'site_fence': {'shape': fence}}).length, 1);
   });
 }

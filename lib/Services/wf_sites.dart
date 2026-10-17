@@ -164,10 +164,28 @@ abstract final class WfSites {
       ];
     }
     final f = row['site_fence'];
-    if (row['site_check'] != true || f is! Map) return const [];
+    if (!WfGeoFence.siteCheckOn(row['site_check']) || f is! Map) return const [];
     final s = Site.from(f['shape'] is Map ? f : {...f, 'shape': {'type': 'circle', 'center': f, 'radiusM': f['radiusM'] ?? f['radius_m'] ?? f['radius']}});
     return s == null ? const [] : [s];
   }
+
+  /// Pure: the person's location rule in words — "Geofence on · 2 allowed sites",
+  /// "Site check · MetaXperts" (refuse) / "Site check (flag only) · …", or "No geofence".
+  static String personRule(Map row) {
+    if (row['geofencing'] == true) {
+      final n = personSites(row).length;
+      return 'Geofence on · $n allowed site${n == 1 ? '' : 's'}';
+    }
+    if (WfGeoFence.siteCheckOn(row['site_check'])) {
+      final name = '${row['check_site_name'] ?? row['site_name'] ?? (row['site_fence'] is Map ? (row['site_fence'] as Map)['name'] : null) ?? 'their site'}';
+      return '${'${row['site_check']}'.toLowerCase() == 'flag' ? 'Site check (flag only)' : 'Site check'} · $name';
+    }
+    return 'No geofence';
+  }
+
+  /// Pure: geofence / site check / none — for the counts above the crew list.
+  static String personKind(Map row) =>
+      row['geofencing'] == true ? 'geofence' : (WfGeoFence.siteCheckOn(row['site_check']) ? 'site' : 'none');
 
   /// Pure: where the timekeeper stands for this person — geofenced: the employee rule; site
   /// check: within min(accuracy, 100) m of the shape, never "GPS too weak".

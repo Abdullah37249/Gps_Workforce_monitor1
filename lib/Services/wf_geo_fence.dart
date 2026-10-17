@@ -182,12 +182,16 @@ abstract final class WfGeoFence {
     return null;
   }
 
+  /// Pure: is a crew row's site_check on? ("refuse" / "flag", or true from older servers.)
+  static bool siteCheckOn(dynamic v) => v == true || (v is String && const {'refuse', 'flag'}.contains(v.trim().toLowerCase()));
+
   /// Is ([lat], [lng]) outside a timekeeper crew [row]'s `site_fence`? The fence is
   /// {locationId, versionNo, shape} (shape = a /config location shape) or the flat
   /// {lat, lng, radiusM}. null when the row has no site_check, no position, or a fence the phone
   /// cannot read. A hint only — the server decides.
   static bool? outsideSiteFence(Map row, double? lat, double? lng) {
-    if (row['site_check'] != true || lat == null || lng == null) return null;
+    // 17 Oct (Work-Force): site_check is a word on crew rows — "refuse" | "flag" | "off" (true on older servers)
+    if (!siteCheckOn(row['site_check']) || lat == null || lng == null) return null;
     final f = row['site_fence'];
     if (f is! Map) return null;
     final shape = f['shape'] is Map

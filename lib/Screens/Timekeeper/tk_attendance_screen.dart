@@ -403,7 +403,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
       banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Attendance', subtitle: foDay(DateTime.now()),
           // Owner (17 Oct): the crew's sites on a map, with my position
           action: _crewSites.isEmpty ? null : BannerIconButton(icon: Icons.map_outlined, tooltip: 'Crew sites on map',
-              onTap: () => NavGuard.to(() => SiteMapScreen(sites: _crewSites, title: 'Crew sites')))),
+              onTap: () => NavGuard.to(() => SiteMapScreen(sites: _crewSites, title: 'Crew sites', personName: 'your crew')))),
       onRefresh: () async { await WfFieldOps.syncQueue(); await _load(); },
       bottomBar: _rules.markAllPresent && notMarked > 0 && _crew != null
           ? AppBottomBar(child: AppButton(label: 'Mark all present ($notMarked)', icon: Icons.how_to_reg_rounded,
@@ -423,6 +423,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
               ? IconButton(tooltip: 'Clear', icon: const Icon(Icons.close_rounded), onPressed: () => setState(_search.clear))
               : const Icon(Icons.search_rounded)),
         ),
+        if (_crew != null) _ruleCounts(rows),
         if (_crew?['_cached'] == true)
           const AppInfoBanner(icon: Icons.cloud_off_rounded, message: 'Saved copy — you are offline. Marks are kept on this phone and sent when you are online.', tone: InfoTone.warning),
         if (_crew == null && _error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
@@ -443,30 +444,63 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
     );
   }
 
-  /// Owner (17 Oct): "Site B · you're 450 m away" from my position; tap → the map.
+  /// Owner (17 Oct): the person's location rule ("Geofence on · 2 allowed sites" / "Site check ·
+  /// MetaXperts" / "No geofence") and, with a rule, where I stand for them (they are marked from
+  /// MY position): "You're at Afzaal … — can mark here" / "432 m from MetaXperts (nearest allowed
+  /// site)". Tap → their sites on the map.
   Widget _siteLine(Map<String, dynamic> r) {
+    final rule = WfSites.personRule(r);
     final c = _siteOf(r);
-    if (c == null) return const SizedBox.shrink();
-    final (Color tone, String text) = switch (c.state) {
-      SiteState.inside => (AppColors.success, 'you’re here'),
-      SiteState.atEdge => (AppColors.success, 'you’re at the edge — allowed'),
-      SiteState.outside => (AppColors.warning, 'you’re ${distanceText(c.outsideM ?? 0)} away'),
-      SiteState.notPrecise => (AppColors.textMuted, 'your GPS is too weak (±${(c.accuracyM ?? 0).round()} m)'),
-      SiteState.unknown => (AppColors.textMuted, 'finding your position…'),
-    };
+    final name = '${r['full_name'] ?? ''}'.trim();
+    final (Color tone, String text) = c == null
+        ? (AppColors.textMuted, '')
+        : switch (c.state) {
+            SiteState.inside => (AppColors.success, 'You’re at ${c.site.name} — can mark here'),
+            SiteState.atEdge => (AppColors.success, 'You’re at the edge of ${c.site.name} — can mark here'),
+            SiteState.outside => (AppColors.warning, '${distanceText(c.outsideM ?? 0)} from ${c.site.name} (nearest allowed site)'),
+            SiteState.notPrecise => (AppColors.textMuted, 'Your GPS is too weak (±${(c.accuracyM ?? 0).round()} m)'),
+            SiteState.unknown => (AppColors.textMuted, 'Finding your position…'),
+          };
+    final ruleTone = c == null ? AppColors.textMuted : AppColors.tealLight;
     return InkWell(
-      onTap: () => NavGuard.to(() => SiteMapScreen(sites: WfSites.personSites(r), title: '${r['full_name'] ?? 'Site'}')),
+      onTap: c == null ? null : () => NavGuard.to(() => SiteMapScreen(sites: WfSites.personSites(r),
+          title: name.isEmpty ? 'Sites' : '$name’s sites', personName: name.isEmpty ? null : name)),
       child: Padding(
-        padding: const EdgeInsets.only(top: 4),
-        child: Row(children: [
-          Icon(Icons.place_outlined, size: 15, color: tone),
-          const SizedBox(width: 4),
-          Expanded(child: Text('${c.site.name} · $text', maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: AppUi.caption.copyWith(color: tone, fontWeight: FontWeight.w700))),
-          Icon(Icons.map_outlined, size: 15, color: AppColors.tealLight),
+        padding: const EdgeInsets.only(top: 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(c == null ? Icons.location_off_outlined : Icons.fence_rounded, size: 14, color: ruleTone),
+            const SizedBox(width: 4),
+            Expanded(child: Text(rule, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: AppUi.caption.copyWith(color: ruleTone, fontWeight: FontWeight.w700))),
+            if (c != null) ...[
+              Icon(Icons.map_outlined, size: 15, color: AppColors.tealLight),
+              const SizedBox(width: 2),
+              Text('Map', style: AppUi.caption.copyWith(color: AppColors.tealLight, fontWeight: FontWeight.w700)),
+            ],
+          ]),
+          if (c != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: AppUi.caption.copyWith(color: tone, fontWeight: FontWeight.w700)),
+            ),
         ]),
       ),
     );
+  }
+
+  /// Owner (17 Oct): who has a location rule — "Geofence on: 1 · Site check: 2 · None: 5".
+  Widget _ruleCounts(List<Map<String, dynamic>> rows) {
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final kinds = [for (final r in rows) WfSites.personKind(r)];
+    int n(String k) => kinds.where((x) => x == k).length;
+    return Row(children: [
+      Icon(Icons.fence_rounded, size: 15, color: AppColors.textMuted),
+      const SizedBox(width: 6),
+      Expanded(child: Text('Geofence on: ${n('geofence')} · Site check: ${n('site')} · None: ${n('none')}',
+          style: AppUi.caption.copyWith(fontWeight: FontWeight.w600))),
+    ]);
   }
 
   Widget _row(Map<String, dynamic> r) {

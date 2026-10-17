@@ -26,7 +26,9 @@ class SiteMapScreen extends StatefulWidget {
   final String title;
   /// Whose position the dot is ("You"; a timekeeper sees a wager's sites from their own position).
   final String subtitle;
-  const SiteMapScreen({super.key, required this.sites, this.title = 'My work sites', this.subtitle = 'Your position and your sites'});
+  /// A timekeeper looking at a crew person's sites: the wording names them ("Danny can be marked here").
+  final String? personName;
+  const SiteMapScreen({super.key, required this.sites, this.title = 'My work sites', this.subtitle = 'Your position and your sites', this.personName});
 
   @override
   State<SiteMapScreen> createState() => _SiteMapScreenState();
@@ -169,10 +171,15 @@ class _SiteMapScreenState extends State<SiteMapScreen> {
 
   Widget _statusBanner(SiteCheck c) {
     final tone = _tone(c.state);
+    final p = widget.personName;
     final text = switch (c.state) {
-      SiteState.inside => 'You’re inside ${c.site.name}',
-      SiteState.atEdge => 'You’re at the edge of ${c.site.name} (${distanceText(c.outsideM ?? 0)}) — clock-in allowed',
-      SiteState.outside => 'You’re ${distanceText(c.outsideM ?? 0)} outside ${c.site.name}',
+      SiteState.inside => p == null ? 'You’re inside ${c.site.name}' : 'You’re at $p’s site ${c.site.name} — $p can be marked here',
+      SiteState.atEdge => p == null
+          ? 'You’re at the edge of ${c.site.name} (${distanceText(c.outsideM ?? 0)}) — clock-in allowed'
+          : 'You’re at the edge of $p’s site ${c.site.name} — $p can be marked here',
+      SiteState.outside => p == null
+          ? 'You’re ${distanceText(c.outsideM ?? 0)} outside ${c.site.name}'
+          : 'You’re ${distanceText(c.outsideM ?? 0)} from $p’s nearest site ${c.site.name} — move closer to mark $p',
       SiteState.notPrecise => 'GPS too weak (±${(c.accuracyM ?? 0).round()} m) — step outside or wait a moment',
       SiteState.unknown => 'Finding your position…',
     };
