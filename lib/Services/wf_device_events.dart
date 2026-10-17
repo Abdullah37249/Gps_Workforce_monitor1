@@ -71,6 +71,8 @@ const List<String> kDeviceEventTypes = [
   'SCREEN_ON', 'SCREEN_OFF', 'SCREEN_UNLOCKED', 'CHARGING', 'APP_NETWORK_BLOCKED', 'APP_BACKGROUND_DATA_RESTRICTED',
   'APP_BATTERY_RESTRICTED', 'APP_STANDBY_BUCKET', 'NOTIFICATIONS_BLOCKED', 'DO_NOT_DISTURB', 'USB_DEBUGGING',
   'DATA_USAGE', 'APP_SWIPED_AWAY', 'EVENTS_DROPPED', 'LOCATION_ACCURACY', 'BACKGROUND_LOCATION', 'VPN',
+  // 17 Oct (owner): SIM taken out / put in / replaced; weak internet measured on the app's own requests
+  'SIM_CHANGED', 'NET_WEAK',
 ];
 
 /// Pure (Phase 1): Android's app standby bucket number → its name (null = unknown).
@@ -113,7 +115,8 @@ class DeviceFactClassifier {
   /// Phase 1 (17 Oct audit, real time): the START is sent at once ({phase:'start', episodeId}, no
   /// endedAt); the end comes as the full interval ({phase:'end', same episodeId}). Before, an
   /// interval reached the server only when it ended — airplane mode left on all day showed nothing.
-  List<DevEvent> _interval(Map f, String key, String type, bool on, Map<String, dynamic> data) {
+  List<DevEvent> _interval(Map f, String key, String type, bool on, Map<String, dynamic> data,
+      {Map<String, dynamic> endData = const {}}) {
     if (on) {
       if (open.containsKey(key)) return const [];
       final episode = '${key}_${f['at']}';
@@ -125,8 +128,45 @@ class DeviceFactClassifier {
     return [
       DevEvent(type, '${o['at']}', endedAt: '${f['at']}', source: _src(f), confidence: _src(f) == 'os_callback' ? 'verified' : 'estimated',
           bootId: o['bootId']?.toString(), elapsedMs: _i(o['elapsedMs']),
-          data: {...Map<String, dynamic>.from(o['data'] as Map? ?? const {}), 'durationMs': _durMs(o['at'], f['at']),
+          data: {...Map<String, dynamic>.from(o['data'] as Map? ?? const {}), ...endData, 'durationMs': _durMs(o['at'], f['at']),
             'phase': 'end', if (o['episodeId'] != null) 'episodeId': o['episodeId']}),
+    ];
+  }
+
+  /// 17 Oct (owner): the SIM fact (WfDeviceEvents.kt pollSim) → SIM_CHANGED. The first reading
+  /// after install is the baseline, not a change. The phone cannot see the SIM's serial number
+  /// without a permission the app does not ask for: a swap to another SIM of the same network is
+  /// not seen, and that is said in the event.
+  List<DevEvent> simChanged(Map f) {
+    if (_b(f['initial']) == true || f['prev'] == null) return const [];
+    final prev = '${f['prev']}'.split('|');
+    final prevState = prev.first;
+    final prevOp = prev.length > 1 && prev[1].isNotEmpty ? prev[1] : null;
+    final state = '${f['state'] ?? ''}';
+    final op = f['operator']?.toString();
+    final String change;
+    if (state == 'absent') {
+      change = 'removed';
+    } else if (state == 'ready' && prevState == 'ready') {
+      change = 'replaced';   // the key changed, so the network did
+    } else if (state == 'ready') {
+      change = 'inserted';
+    } else {
+      change = 'state_changed';
+    }
+    const summaries = {
+      'removed': 'SIM card removed', 'inserted': 'SIM card inserted',
+      'replaced': 'SIM card replaced by one of another network', 'state_changed': 'SIM card state changed',
+    };
+    return [
+      _point(f, 'SIM_CHANGED', {
+        'change': change, 'state': state, 'previousState': prevState,
+        'operator': op, 'previousOperator': prevOp,
+        'operatorName': f['operatorName'], 'country': f['country'],
+        'summary': summaries[change],
+        'limits': 'SIM serial not readable without a phone permission the app does not request; '
+            'a swap to another SIM of the same network is not seen; default SIM only',
+      }),
     ];
   }
 
@@ -303,6 +343,13 @@ class DeviceFactClassifier {
         ];
       case 'vpn':
         return _interval(f, 'vpn', 'VPN', _b(f['on']) ?? false, {'summary': 'A VPN was on'});
+      case 'sim':
+        return simChanged(f);
+      case 'net_weak':
+        // 17 Oct (owner): from [NetWeakTracker] — the start carries what made it weak, the end how it ended
+        final on = _b(f['on']) ?? false;
+        final d = Map<String, dynamic>.from(f['data'] as Map? ?? const {});
+        return _interval(f, 'net_weak', 'NET_WEAK', on, on ? d : const {}, endData: on ? const {} : d);
       case 'task_removed':
         return [_point(f, 'APP_SWIPED_AWAY', {'clockedIn': _b(f['clockedIn']), 'summary': 'App swiped away from recent apps'})];
       case 'facts_dropped':
@@ -320,6 +367,103 @@ class DeviceFactClassifier {
         ];
     }
     return const [];
+  }
+}
+
+// ── 2b. weak internet, measured (17 Oct, owner) ──────────────────────────────
+
+/// Pure, serialisable. NET_WEAK = connected, but the app's own small requests to Work-Force are
+/// slow: over the last [minSamples]+ requests within [windowMs] the median round trip is ≥ [slowMs],
+/// or [timeoutsWeak] of them timed out. It ends after [fastInRow] requests in a row under [fastMs],
+/// when the network is lost ('offline'), or after [staleMs] with no request ('no_requests', ended
+/// at the last request). No extra traffic: only the app's real requests are timed.
+class NetWeakTracker {
+  static const int windowMs = 5 * 60000, slowMs = 2000, fastMs = 1000, minSamples = 3, maxSamples = 6,
+      timeoutsWeak = 2, fastInRow = 3, staleMs = 10 * 60000, timeoutRttMs = 30000;
+  static const String rule = 'median round trip >= 2000 ms over the last 3-6 app requests within 5 min, '
+      'or 2 timeouts; ends after 3 requests in a row under 1000 ms';
+
+  List<Map<String, dynamic>> samples;   // {atMs, at, rttMs|null, timedOut}
+  Map<String, dynamic>? episode;        // {count, maxRttMs, timeouts, lastAtMs, lastAt}
+  int fastRun;
+  NetWeakTracker({List<Map<String, dynamic>>? samples, this.episode, this.fastRun = 0}) : samples = samples ?? [];
+
+  bool get weak => episode != null;
+
+  factory NetWeakTracker.fromJson(Map m) => NetWeakTracker(
+        samples: [for (final x in (m['samples'] as List? ?? const [])) Map<String, dynamic>.from(x as Map)],
+        episode: m['episode'] is Map ? Map<String, dynamic>.from(m['episode'] as Map) : null,
+        fastRun: _i(m['fastRun']) ?? 0,
+      );
+  Map<String, dynamic> toJson() => {'samples': samples, 'episode': episode, 'fastRun': fastRun};
+
+  static int _rtt(Map s) => s['timedOut'] == true ? timeoutRttMs : (_i(s['rttMs']) ?? 0);
+
+  static int median(List<int> v) {
+    if (v.isEmpty) return 0;
+    final s = [...v]..sort();
+    return s.length.isOdd ? s[s.length ~/ 2] : ((s[s.length ~/ 2 - 1] + s[s.length ~/ 2]) / 2).round();
+  }
+
+  Map<String, dynamic> _fact(bool on, String at, Map<String, dynamic> data) =>
+      {'kind': 'net_weak', 'on': on, 'at': at, 'source': 'app_measured', 'data': data};
+
+  Map<String, dynamic> _end(String at, String reason) {
+    final e = episode!;
+    final f = _fact(false, at, {
+      'endReason': reason, 'requests': e['count'], 'timeouts': e['timeouts'], 'maxRttMs': e['maxRttMs'],
+    });
+    episode = null;
+    fastRun = 0;
+    return f;
+  }
+
+  /// One timed request ([rttMs] null when it [timedOut]). Returns net_weak facts for the classifier.
+  List<Map<String, dynamic>> feed({required int atMs, required String at, int? rttMs, bool timedOut = false,
+      String? transport, int? cellLevel, int? wifiLevel}) {
+    final out = <Map<String, dynamic>>[];
+    if (weak && atMs - (_i(episode!['lastAtMs']) ?? atMs) > staleMs) {
+      out.add(_end('${episode!['lastAt']}', 'no_requests'));
+      samples.clear();
+    }
+    final s = {'atMs': atMs, 'at': at, 'rttMs': timedOut ? null : rttMs, 'timedOut': timedOut};
+    samples.add(s);
+    samples.removeWhere((x) => atMs - (_i(x['atMs']) ?? 0) > windowMs || (_i(x['atMs']) ?? 0) > atMs);
+    while (samples.length > maxSamples) {
+      samples.removeAt(0);
+    }
+    final rtt = _rtt(s);
+    if (weak) {
+      final e = episode!;
+      e['count'] = (_i(e['count']) ?? 0) + 1;
+      if (timedOut) e['timeouts'] = (_i(e['timeouts']) ?? 0) + 1;
+      if (rtt > (_i(e['maxRttMs']) ?? 0)) e['maxRttMs'] = rtt;
+      e['lastAtMs'] = atMs;
+      e['lastAt'] = at;
+      fastRun = (!timedOut && rtt < fastMs) ? fastRun + 1 : 0;
+      if (fastRun >= fastInRow) out.add(_end(at, 'recovered'));
+      return out;
+    }
+    final timeouts = samples.where((x) => x['timedOut'] == true).length;
+    final med = median([for (final x in samples) _rtt(x)]);
+    if (samples.length >= minSamples && (med >= slowMs || timeouts >= timeoutsWeak)) {
+      episode = {'count': samples.length, 'timeouts': timeouts,
+        'maxRttMs': samples.map(_rtt).reduce((a, b) => a > b ? a : b), 'lastAtMs': atMs, 'lastAt': at};
+      fastRun = 0;
+      out.add(_fact(true, '${samples.first['at']}', {
+        'transport': transport, 'medianRttMs': med, 'timeouts': timeouts, 'sampleCount': samples.length,
+        'samples': [for (final x in samples) {'at': x['at'], 'rttMs': x['rttMs'], 'timedOut': x['timedOut']}],
+        'cellLevel': cellLevel, 'wifiLevel': wifiLevel, 'rule': rule,
+        'summary': 'Internet was weak (slow replies from Work-Force)',
+      }));
+    }
+    return out;
+  }
+
+  /// The network went away: an open weak period ends ('offline'); the next network starts fresh.
+  List<Map<String, dynamic>> networkLost(String at) {
+    samples.clear();
+    return weak ? [_end(at, 'offline')] : const [];
   }
 }
 
@@ -643,6 +787,54 @@ class WfDeviceEvents {
           final pos = st['lastPos'];
           final ev = t.feed(pos is Map ? {...f, 'lat': pos['lat'], 'lng': pos['lng']} : f);
           st['signal'] = t.toJson();
+          // 17 Oct (owner): no network → a weak-internet period ends here ('offline')
+          if ('${f['transport'] ?? ''}' == 'none') {
+            final w = NetWeakTracker.fromJson(st['netWeak'] as Map? ?? const {});
+            final facts = w.networkLost('${f['at'] ?? DateTime.now().toUtc().toIso8601String()}');
+            st['netWeak'] = w.toJson();
+            if (facts.isNotEmpty) {
+              final c = DeviceFactClassifier.fromJson(st['open'] as Map? ?? const {});
+              ev.addAll([for (final x in facts) ...c.feed({...x, 'bootId': f['bootId']})]);
+              st['open'] = c.toJson();
+            }
+          }
+          await prefs.setString(kState, jsonEncode(st));
+          await _enqueue(prefs, ev);
+        } catch (_) {}
+      });
+
+  /// 17 Oct (owner): Work-Force requests NOT timed — their time follows the upload size.
+  static bool timedPath(String path) {
+    final p = path.split('?').first;
+    return !(p.startsWith('/locations') || p.startsWith('/files') || p.startsWith('/device/logs') || p.startsWith('/live'));
+  }
+
+  /// 17 Oct (owner): one Work-Force request's round trip ([rttMs]; null when it [timedOut]) for
+  /// NET_WEAK. A timeout counts only when the phone says a network is connected (else it is
+  /// offline, recorded elsewhere).
+  static Future<void> noteRequestTime(String path, {int? rttMs, bool timedOut = false}) => _serial(() async {
+        if (!WfPolicy.reliabilityV1 || !timedPath(path)) return;
+        try {
+          final facts = WfNetMonitor.view.value.facts;
+          final transport = facts.at == null ? null : facts.effectiveTransport;
+          if (timedOut && (transport == null || transport == 'none')) return;
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.reload();
+          final st = _state(prefs);
+          final w = NetWeakTracker.fromJson(st['netWeak'] as Map? ?? const {});
+          final now = DateTime.now();
+          final out = w.feed(atMs: now.millisecondsSinceEpoch, at: now.toUtc().toIso8601String(), rttMs: rttMs,
+              timedOut: timedOut, transport: transport, cellLevel: facts.cellLevel, wifiLevel: facts.wifiLevel);
+          st['netWeak'] = w.toJson();
+          final ev = <DevEvent>[];
+          if (out.isNotEmpty) {
+            final c = DeviceFactClassifier.fromJson(st['open'] as Map? ?? const {});
+            final boot = prefs.getString('wf_last_boot_id');
+            for (final x in out) {
+              ev.addAll(c.feed({...x, 'bootId': boot}));
+            }
+            st['open'] = c.toJson();
+          }
           await prefs.setString(kState, jsonEncode(st));
           await _enqueue(prefs, ev);
         } catch (_) {}

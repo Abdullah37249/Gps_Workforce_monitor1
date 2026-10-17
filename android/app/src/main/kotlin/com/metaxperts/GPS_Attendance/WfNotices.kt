@@ -12,6 +12,10 @@ package com.metaxperts.GPS_Workforce_Monitor
 //   • clears everything when clocked out, frozen, or switched off by the company
 //     (flutter.wf_tracking_notices = false, written by Dart from /config flags.trackingNotices).
 // Local only — nothing is sent; not behind reliabilityV1. Nothing here touches location capture.
+// 17 Oct (owner: "don't clock out, show an alert"): location access lowered during a shift
+// (precise → approximate, "All the time" removed) never clocks out; it ALERTS once (sound /
+// vibration, its own channel), names exactly what changed, and offers "Open settings". The
+// company is told by the LOCATION_ACCURACY / BACKGROUND_LOCATION events (WfDeviceEvents).
 // The wording and the throttle are plain functions ([wording], [mayRaise]) with no Android types.
 // ═════════════════════════════════════════════════════════════════════════════
 
@@ -34,6 +38,9 @@ import org.json.JSONObject
 object WfNotices {
     const val CHANNEL_ID = "wf_tracking_status"
     private const val CHANNEL_NAME = "Tracking status"
+    /** 17 Oct: the alerting channel (a channel's importance cannot change once created). */
+    const val ALERT_CHANNEL_ID = "wf_tracking_alerts"
+    private const val ALERT_CHANNEL_NAME = "Tracking alerts"
     private const val PREFS = "wf_notices"
     const val THROTTLE_MS = 10 * 60_000L
     const val GPS_STALE_MS = 3 * 60_000L
@@ -46,13 +53,29 @@ object WfNotices {
     data class Text(val title: String, val body: String, val openSettings: String? = null)
 
     // ── pure: wording (plain English, never blaming) ────────────────────────
-    /** [variant] picks the network wording: "wifi_off_data", "no_internet", "mobile_data_off". */
+    /**
+     * [variant] picks the network wording: "wifi_off_data", "no_internet", "mobile_data_off";
+     * and the permission wording ([permissionVariant]): "approximate", "background",
+     * "approximate_background", "none".
+     */
     fun wording(kind: Kind, variant: String? = null): Text = when (kind) {
         Kind.LOCATION_OFF -> Text("Location is off",
             "Your route is not being recorded. Turn it on to continue.", Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-        Kind.PERMISSION -> Text("Location access changed",
-            "The app can no longer see your location all the time, so your route is not being recorded. " +
-                "Open settings and allow location \"All the time\".", Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+        Kind.PERMISSION -> when (variant) {
+            "approximate" -> Text("Precise location turned off",
+                "Your route is recorded less accurately. This is reported to your company. " +
+                    "Open settings → Location and turn on \"Use precise location\".", Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            "background" -> Text("Location \"All the time\" removed",
+                "Your route may stop being recorded if the app is closed or restarted. This is reported to your company. " +
+                    "Open settings → Location and choose \"Allow all the time\".", Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            "approximate_background" -> Text("Location access lowered",
+                "Precise location is off and \"All the time\" was removed, so your route is recorded less accurately " +
+                    "and may stop if the app is closed or restarted. This is reported to your company. Open settings → Location, choose " +
+                    "\"Allow all the time\" and turn on \"Use precise location\".", Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            else -> Text("Location access removed",
+                "The app can no longer see your location, so your route is not being recorded. " +
+                    "Open settings → Location and choose \"Allow all the time\".", Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+        }
         Kind.AIRPLANE -> Text("Airplane mode is on",
             "Records are saved on the phone and will be sent when you're back online.")
         Kind.NETWORK -> when (variant) {
@@ -68,6 +91,18 @@ object WfNotices {
             "The phone reports that location is coming from a mock-location app. " +
                 "If one is running, turn it off so your route is recorded normally.")
     }
+
+    /** Pure: which permission notice (null = location access is as the app needs it). Unknown (null) is never "lowered". */
+    fun permissionVariant(location: Boolean?, precise: Boolean?, background: Boolean?): String? = when {
+        location == false -> "none"
+        precise == false && background == false -> "approximate_background"
+        precise == false -> "approximate"
+        background == false -> "background"
+        else -> null
+    }
+
+    /** Pure: the kinds that alert (sound / vibration once) instead of a silent status line. */
+    fun alerts(kind: Kind): Boolean = kind == Kind.PERMISSION
 
     // ── pure: throttle ──────────────────────────────────────────────────────
     /** A kind that is not showing may be raised when it was last raised ≥ 10 min ago (or never). */
@@ -94,9 +129,9 @@ object WfNotices {
         if (!locOn) out[Kind.LOCATION_OFF] = ""
 
         val perms = try { WfNative.permissionStates(ctx) } catch (_: Exception) { emptyMap() }
-        val permOk = perms["location"] != false && perms["precise_location"] != false &&
-            perms["background_location"] != false
-        if (!permOk) out[Kind.PERMISSION] = ""
+        val permVariant = permissionVariant(perms["location"], perms["precise_location"], perms["background_location"])
+        val permOk = permVariant == null
+        if (permVariant != null) out[Kind.PERMISSION] = permVariant
 
         val airplane = try { Settings.Global.getInt(ctx.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1 } catch (_: Exception) { false }
         if (airplane) out[Kind.AIRPLANE] = ""
@@ -150,7 +185,7 @@ object WfNotices {
                     if (!mayRaise(last, now)) continue
                     e.putLong("at_${k.name}", now)
                 }
-                if (post(app, id, wording(k, want))) e.putString("show_${k.name}", want)
+                if (post(app, id, wording(k, want), alert = alerts(k))) e.putString("show_${k.name}", want)
             }
             e.apply()
         } catch (_: Exception) {}
@@ -159,6 +194,12 @@ object WfNotices {
     private fun ensureChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val m = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (m.getNotificationChannel(ALERT_CHANNEL_ID) == null) {
+            m.createNotificationChannel(NotificationChannel(ALERT_CHANNEL_ID, ALERT_CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Location access lowered during your shift"
+                enableVibration(true)
+            })
+        }
         if (m.getNotificationChannel(CHANNEL_ID) != null) return
         m.createNotificationChannel(NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = "What the app sees about location, network and battery during your shift"
@@ -168,17 +209,18 @@ object WfNotices {
         })
     }
 
-    private fun post(ctx: Context, id: Int, t: Text): Boolean = try {
+    /** [alert]: the alerting channel — sound / vibration once (an update of the same notice stays quiet). */
+    private fun post(ctx: Context, id: Int, t: Text, alert: Boolean = false): Boolean = try {
         ensureChannel(ctx)
-        val b = NotificationCompat.Builder(ctx, CHANNEL_ID)
+        val b = NotificationCompat.Builder(ctx, if (alert) ALERT_CHANNEL_ID else CHANNEL_ID)
             .setSmallIcon(ctx.applicationInfo.icon)
             .setContentTitle(t.title)
             .setContentText(t.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(t.body))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setPriority(if (alert) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(if (alert) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_STATUS)
             .setOnlyAlertOnce(true)
-            .setSilent(true)
+            .setSilent(!alert)
             .setAutoCancel(false)
         ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.let {
             b.setContentIntent(PendingIntent.getActivity(ctx, id, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))

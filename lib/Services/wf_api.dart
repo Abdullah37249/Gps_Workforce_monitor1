@@ -56,6 +56,7 @@ import 'wf_field_ops.dart';
 import 'wf_travel.dart';
 import 'wf_breaks.dart';
 import 'wf_network.dart';
+import 'wf_device_events.dart';
 import 'wf_identity.dart';
 import 'wf_tasks.dart';
 import 'wf_modules.dart';
@@ -118,6 +119,7 @@ class WfApi {
     final zip = method == 'POST' && path == '/locations' && body != null && WfNetwork.gzip;
     if (zip) h['Content-Encoding'] = 'gzip';
     http.Response r;
+    final sw = Stopwatch()..start();   // 17 Oct (owner): NET_WEAK — round trips of the app's own requests
     try {
       if (method == 'GET') {
         r = await http.get(uri, headers: h).timeout(const Duration(seconds: 30));
@@ -133,6 +135,7 @@ class WfApi {
       }
     } on TimeoutException {
       WfNetwork.noteNetworkError('timeout');   // v10.12 (P1 net): the reason feeds the honest state
+      unawaited(WfDeviceEvents.noteRequestTime(path, timedOut: true));
       throw const SocketException('timeout');
     } on HandshakeException catch (e) {
       WfNetwork.noteNetworkError(e);
@@ -145,6 +148,7 @@ class WfApi {
       rethrow;
     }
     WfNetwork.noteOk(r.statusCode);   // v10.12 (P1 net): a 5xx means Work-Force, not the internet
+    unawaited(WfDeviceEvents.noteRequestTime(path, rttMs: sw.elapsedMilliseconds));
     await _afterResponse(r, path);
     return r;
   }

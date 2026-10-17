@@ -930,7 +930,7 @@ class _DaySessionsState extends State<_DaySessions> {
   }
 
   Widget _row(ClockSession x, DateTime now) {
-    final later = [x.inP?.sentLater == null ? null : 'In ${x.inP!.sentLater}', x.outP?.sentLater == null ? null : 'Out ${x.outP!.sentLater}']
+    final later = [x.inP?.sentLater == null ? null : 'Clock-in ${x.inP!.sentLater}', x.outP?.sentLater == null ? null : 'Clock-out ${x.outP!.sentLater}']
         .whereType<String>().join(' · ');
     return Container(
       margin: const EdgeInsets.only(top: 8),
