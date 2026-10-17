@@ -47,6 +47,7 @@ import 'wf_tasks.dart';
 import 'wf_health_trigger.dart';
 import 'wf_event_chain.dart';
 import 'wf_privacy.dart';
+import 'wf_evidence.dart';
 
 import '../ui/app_ui.dart';
 import '../ui/owned_dialog.dart';
@@ -56,11 +57,12 @@ class WfWipe {
 
   /// Kept across a wipe (not the employee's data).
   static const keepKeys = {'install_id', prefCompanyCode, 'company_code', prefCompanyName, prefWorkspaceName,
-    WfSavedLogin.kLastCode, WfSavedLogin.kLastCodeCompany, WfSignInPolicy.kPolicy,
+    WfSavedLogin.kLastCode, WfSavedLogin.kLastCodeCompany, WfSignInPolicy.kPolicy,   // v9.6: the last employee code + the company's sign-in choices
     'login_api_url', 'company_api_url', WfCompanyLogo.kUrl, WfCompanyLogo.kBytes, WfCompanyLogo.kAt,   // owner 16 Oct: sign-out → sign-in screen of the same company
-    DBHelper.pointSeqLastPref,
-    WfEventChain.kHead, WfEventChain.kLinks, WfPrivacy.kUrl,
-    WfApi.kRefV2Since};   // 17 Oct: made again after a sign-out, it moved past an open clock-in (duplicate clock-in)   // v10.12 (§9.7): the event chain is per install   // v10.2: point seq numbers continue on this install (never reused)   // v9.6: the last employee code + the company's sign-in choices
+    DBHelper.pointSeqLastPref,   // v10.2: point seq numbers continue on this install (never reused)
+    WfEventChain.kHead, WfEventChain.kLinks, WfPrivacy.kUrl,   // v10.12 (§9.7): the event chain is per install
+    WfApi.kRefV2Since,   // 17 Oct: made again after a sign-out, it moved past an open clock-in (duplicate clock-in)
+    WfEvidence.kChain};   // 17 Oct (Work-Force): the punch chain is per install — restarted at seq 1 after a sign-out it read seq_reused + prev_mismatch
 
   /// The local databases of the app (every table, unsent records included).
   static const databases = ['employee_portal.db', 'attendance_app.db', 'offline_queue.db'];

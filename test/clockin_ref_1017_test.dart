@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_api.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_wipe.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_evidence.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -12,6 +13,10 @@ void main() {
 
   test('the wipe keeps the ref-v2 date', () {
     expect(WfWipe.keepKeys, contains(WfApi.kRefV2Since));
+  });
+
+  test('the wipe keeps the punch chain (seq and last hash continue on this install)', () {
+    expect(WfWipe.keepKeys, contains(WfEvidence.kChain));
   });
 
   test('a seed first sent is used again after the ref-v2 date moves past the clock-in', () async {
