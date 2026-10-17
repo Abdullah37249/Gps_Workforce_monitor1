@@ -1,3 +1,7 @@
+import '../../Services/wf_sites.dart';
+import '../site_map_screen.dart';
+import '../../ui/nav_guard.dart';
+import 'site_status_chip.dart';
 import 'dart:async';
 import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
 import '../../Services/timezone_check_service.dart';
@@ -2586,6 +2590,25 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           if (!await Geolocator.isLocationServiceEnabled()) {
             return const CheckOutcome.fail('Location is off', 'Turn on Location, then re-check.');
           }
+          // 17 Oct (Work-Force rule): the server's own check — weak GPS, inside, or within
+          // min(edgeToleranceM, accuracy) of the edge — so the phone never blocks a clock-in the
+          // server would accept (or passes one it would refuse)
+          final sites = await WfSites.mine();
+          final id = prefs.getString(WfConfig.kSelectedLocationId);
+          final site = sites.where((x) => x.id == id).firstOrNull ?? sites.where((x) => x.name == name).firstOrNull;
+          if (site != null) {
+            final fix = await WfFreshFix.get(wait: const Duration(seconds: 15));
+            final c = WfSites.check(site, fix?.latitude, fix?.longitude, accuracyM: fix?.accuracy);
+            return switch (c.state) {
+              SiteState.inside => CheckOutcome.pass('Inside "$name"'),
+              SiteState.atEdge => CheckOutcome.pass('At the edge of "$name" — allowed'),
+              SiteState.outside => CheckOutcome.fail('${distanceText(c.outsideM ?? 0)} outside "$name"',
+                  'Move closer and re-check — "View on map" on the Home screen shows the way.'),
+              SiteState.notPrecise => CheckOutcome.fail('GPS too weak (±${(c.accuracyM ?? 0).round()} m)',
+                  'Step outside or wait a moment, then re-check.'),
+              SiteState.unknown => const CheckOutcome.fail('No GPS position yet', 'Wait a moment, then re-check.'),
+            };
+          }
           final ok = await _isWithinGeofence(
             allowedLat: lat, allowedLng: lng, radiusMeters: radius,
             shapeCoords: prefs.getString('selected_shape_coords'),
@@ -4223,6 +4246,17 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
+                                    // Owner (17 Oct): the work sites on a map — also during the shift
+                                    if (hasLocation)
+                                      IconButton(
+                                        tooltip: 'View on map',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(Icons.map_outlined, size: 20, color: Colors.white),
+                                        onPressed: () async {
+                                          final sites = await WfSites.mine();
+                                          if (sites.isNotEmpty) NavGuard.to(() => SiteMapScreen(sites: sites));
+                                        },
+                                      ),
                                     if (isClockedIn)
                                       Icon(Icons.lock_outline_rounded, size: 16,
                                           color: Colors.white.withOpacity(0.6))
@@ -4248,6 +4282,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                       );
                     },
                   ),
+
+                  // Owner (17 Oct): inside / how far outside the work site, before clocking in
+                  if (_cardGeoFencing && !isClockedIn) SiteStatusChip(selectedName: _cardSiteName),
 
                   const SizedBox(height: 10),
 
