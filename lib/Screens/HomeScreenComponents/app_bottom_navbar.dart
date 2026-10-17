@@ -33,6 +33,16 @@ class AppBottomNavBarLabels {
   /// Always "More" — never the name of the item last opened from it.
   static const String more = 'More';
 
+  /// 17 Oct (owner's design): the More sheet's order; anything else follows in its own order.
+  static const List<String> moreSheetOrder = ['Breaks', 'Help desk', 'CRM', 'TimeKeeper', 'Chats', 'Field Ops', 'Fleet'];
+
+  /// Pure: the More sheet's tiles in [moreSheetOrder].
+  static List<T> moreOrder<T>(List<MapEntry<String, T>> tiles) {
+    int rank(String l) { final i = moreSheetOrder.indexOf(l); return i < 0 ? moreSheetOrder.length : i; }
+    final sorted = [...tiles]..sort((a, b) => rank(a.key).compareTo(rank(b.key)));
+    return [for (final t in sorted) t.value];
+  }
+
   /// Unread chats shown on the Chats tile and on "More" (one number for both).
   static int chatBadge(int unreadChats, int fallback) => unreadChats > 0 ? unreadChats : (fallback > 0 ? fallback : 0);
 
@@ -572,28 +582,31 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
                 mainAxisSpacing: 6,
                 crossAxisSpacing: 6,
                 childAspectRatio: 1.25,
-                children: [
+                // 17 Oct (owner's design): the owner's order; Company is not here — "News and
+                // policies" in the side menu opens the same screen
+                children: AppBottomNavBarLabels.moreOrder([
                   for (var i = 4; i < tabs.length; i++)
-                    _moreTile(tabs[i], () {
-                      Navigator.of(sheetCtx).pop();
-                      _handleTap(i, tabs);
-                    }, badge: tabs[i].hasChat ? unread : 0),
+                    if (tabs[i].label != 'Company')
+                      MapEntry(tabs[i].label, _moreTile(tabs[i], () {
+                        Navigator.of(sheetCtx).pop();
+                        _handleTap(i, tabs);
+                      }, badge: tabs[i].hasChat ? unread : 0)),
                   if (_fieldOpsOn)
-                    _moreTile(const _NavTab(icon: Icons.storefront_outlined, activeIcon: Icons.storefront_rounded, label: 'Field Ops'), () {
+                    MapEntry('Field Ops', _moreTile(const _NavTab(icon: Icons.storefront_outlined, activeIcon: Icons.storefront_rounded, label: 'Field Ops'), () {
                       Navigator.of(sheetCtx).pop();
                       NavGuard.push(context, (_) => const FieldOpsHubScreen());
-                    }),
+                    })),
                   if (_fleetOn)
-                    _moreTile(const _NavTab(icon: Icons.local_shipping_outlined, activeIcon: Icons.local_shipping_rounded, label: 'Fleet'), () {
+                    MapEntry('Fleet', _moreTile(const _NavTab(icon: Icons.local_shipping_outlined, activeIcon: Icons.local_shipping_rounded, label: 'Fleet'), () {
                       Navigator.of(sheetCtx).pop();
                       NavGuard.push(context, (_) => const FleetHubScreen());
-                    }),
+                    })),
                   if (_helpDeskOn)
-                    _moreTile(const _NavTab(icon: Icons.support_agent_outlined, activeIcon: Icons.support_agent_rounded, label: 'Help desk'), () {
+                    MapEntry('Help desk', _moreTile(const _NavTab(icon: Icons.support_agent_outlined, activeIcon: Icons.support_agent_rounded, label: 'Help desk'), () {
                       Navigator.of(sheetCtx).pop();
                       NavGuard.push(context, (_) => const HdHubScreen());
-                    }),
-                ],
+                    })),
+                ]),
               ),
             ],
           ),

@@ -20,6 +20,7 @@ import '../company_screen.dart';
 import '../news_screen.dart' show NewsService;   // run 1 (C4): News & Policies opens the Company screen
 import '../../Services/wf_api.dart';
 import '../../constants.dart'; // v10.10 (audit L6): routeHome
+import '../../Database/util.dart' show emp_job;
 
 import '../side_drawer_screens/attendance_report.dart';
 import '../my_timeline_screen.dart';
@@ -118,7 +119,8 @@ class _AppDrawerState extends State<AppDrawer>
       setState(() {
         _empName = prefs.getString('userName')    ?? 'Employee';
         _empId   = prefs.getString('userId')      ?? '--';
-        _empRole = prefs.getString('designation') ?? '';
+        // 17 Oct: the same job text as the Home header (emp_job); 'designation' was empty on most phones
+        _empRole = emp_job.isNotEmpty ? emp_job : (prefs.getString('designation') ?? '');
 
         _biometricAvailable = available;
         _biometricEnabled   = enabled;
@@ -146,7 +148,7 @@ class _AppDrawerState extends State<AppDrawer>
       case BiometricModality.face:
       case BiometricModality.fingerprint:
       case BiometricModality.none:
-        return 'Fingerprint Login';
+        return 'Fingerprint login';
     }
   }
 
