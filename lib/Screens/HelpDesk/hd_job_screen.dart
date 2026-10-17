@@ -582,11 +582,18 @@ class _CheckOutScreenState extends State<_CheckOutScreen> {
     setState(() => _busy = true);
     Uint8List? sig;
     if (done && _sig.hasSignature()) {
-      final png = await hdSignaturePng(_sig.strokes, _padKey.currentState?.size ?? const Size(360, 200));
-      // the server takes a PNG by its content (§26.8); a smaller one when the first is too big
-      sig = (png != null && png.length > hdMaxUploadBytes)
-          ? await hdSignaturePng(_sig.strokes, _padKey.currentState?.size ?? const Size(360, 200), maxSide: 600)
-          : png;
+      // Phase 1 (17 Oct audit): a failed PNG render left "Finish job" spinning for ever — the busy
+      // state now always resets and the person is told to sign again.
+      try {
+        final png = await hdSignaturePng(_sig.strokes, _padKey.currentState?.size ?? const Size(360, 200));
+        // the server takes a PNG by its content (§26.8); a smaller one when the first is too big
+        sig = (png != null && png.length > hdMaxUploadBytes)
+            ? await hdSignaturePng(_sig.strokes, _padKey.currentState?.size ?? const Size(360, 200), maxSide: 600)
+            : png;
+      } catch (_) {
+        if (mounted) setState(() { _busy = false; _error = 'The signature could not be saved — ask the customer to sign again'; });
+        return;
+      }
     }
     if (!mounted) return;
     if (done && widget.signatureNeeded && sig == null) {

@@ -25,6 +25,7 @@ import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
 import 'wf_api.dart';
 import 'wf_evidence.dart';
@@ -57,8 +58,22 @@ class WfVisitActions {
     double? lat,
     double? lng,
   }) async {
-    final id = WfApi.newRef();
+    // Phase 1 (17 Oct audit): the refs come from the visit, the action and the company day, not a
+    // new UUID per call — a double tap or a repeat of the same action reuses them, so the server
+    // sees one VISIT_START / one result. The queue format is unchanged (still 'id' / 'resultRef').
+    // A completion with another outcome (not done → rescheduled) is a different action.
+    final day = await _companyDay();
+    final outcome = (result?['outcome'] ?? 'done').toString();
+    final id = actionId(visitId, type == 'complete' ? 'complete|$outcome' : type, day);
     lastRefusedCode = '';
+    // Phase 1 (17 Oct audit): the same action is already waiting → no second copy (and its photo
+    // files are not overwritten); just try to send it again.
+    final queued = (await SharedPreferences.getInstance()).getStringList(kQueue) ?? const <String>[];
+    if (queued.any((e) => e.contains('"id":"$id"'))) {
+      await syncQueue();
+      final prefs = await SharedPreferences.getInstance();
+      return !(prefs.getStringList(kQueue) ?? const <String>[]).any((e) => e.contains('"id":"$id"'));
+    }
     final photos = <String>[];
     var i = 0;
     for (final b64 in (result?['photos'] as List? ?? const [])) {
@@ -76,14 +91,38 @@ class WfVisitActions {
       'at': DateTime.now().toUtc().toIso8601String(),
       'lat': lat, 'lng': lng,
       if (type == 'complete') ...{
-        'outcome': (result?['outcome'] ?? 'done').toString(),
+        'outcome': outcome,
         'reason': result?['reason'], 'notes': result?['notes'],
-        'resultRef': WfApi.newRef(), 'photos': photos, 'photoIds': <String, String>{},
+        'resultRef': resultRef(visitId, outcome, day), 'photos': photos, 'photoIds': <String, String>{},
       },
     });
     await syncQueue();
     final prefs = await SharedPreferences.getInstance();
     return !(prefs.getStringList(kQueue) ?? const <String>[]).any((e) => e.contains('"id":"$id"'));
+  }
+
+  /// Phase 1 (17 Oct audit): the local id of one action — the same visit, action and company day
+  /// always give the same id (and so the same event seed and photo seeds).
+  static String actionId(String visitId, String type, String day) =>
+      const Uuid().v5(Uuid.NAMESPACE_URL, 'wf:visit_action|$visitId|$type|$day');
+
+  /// Phase 1 (17 Oct audit): the result's clientRef — stable per visit, outcome and company day,
+  /// scoped to the employee like every other ref (unscoped only while the id is not loaded yet).
+  static String resultRef(String visitId, String outcome, String day) {
+    final seed = 'visit_result|$visitId|$outcome|$day';
+    try {
+      return WfApi.ref(seed);
+    } on WfNoIdentity {
+      return const Uuid().v5(Uuid.NAMESPACE_URL, 'wf:$seed');
+    }
+  }
+
+  static Future<String> _companyDay() async {
+    try {
+      return WfToday.dayKey(await WfToday.companyToday());
+    } catch (_) {
+      return _today();
+    }
   }
 
   static Future<void> syncQueue() async {

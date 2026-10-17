@@ -14,6 +14,7 @@ import '../../Services/wf_api.dart';
 import '../../Services/wf_surveys.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
+import '../../ui/owned_dialog.dart';
 import 'self_service_ui.dart';
 
 const _offline = 'Connect to the internet to answer';
@@ -153,36 +154,35 @@ class _SurveyAnswerScreenState extends State<SurveyAnswerScreen> {
       _toast(context, 'Please answer the marked questions');
       return;
     }
-    if (!await OnlineGate.check()) {
-      if (mounted) _toast(context, _offline);
-      return;
-    }
-    if (!mounted) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Send your answers?'),
-        content: const Text("You can't change them after sending."),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Send')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    setState(() => _sending = true);
+    // Phase 1 (17 Oct audit): busy is set BEFORE the online check and the confirm — 2 taps
+    // opened 2 confirms, and the first send's pop answered the other one.
+    if (!await OnlineGate.begin(context, _sending, (v) => setState(() => _sending = v))) return;
     try {
+      if (!mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Send your answers?'),
+          content: const Text("You can't change them after sending."),
+          actions: [
+            // Phase 1 (17 Oct audit): each button closes THIS dialog, never the route on top
+            TextButton(onPressed: () => closeOwnRoute(c, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => closeOwnRoute(c, true), child: const Text('Send')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
       await WfSurveys.answer('${widget.survey['id']}', WfSurveys.buildBody(_qs, _answers));
       if (!mounted) return;
       _toast(context, 'Thanks, your answers were sent');
-      Navigator.pop(context, true);
+      closeOwnRoute(context, true);   // Phase 1 (17 Oct audit): this screen, not whatever is on top
     } catch (e) {
       if (!mounted) return;
       if (e is WfApiError && e.status == 400 && e.field != null && _qs.any((q) => '${q['id']}' == e.field)) {
         setState(() => _errors = {e.field!: e.message});   // shown under that question
       } else if (e is WfApiError && WfSurveys.reloadAfter(e.code)) {
         _toast(context, errorText(e));
-        Navigator.pop(context, true);   // the list reloads
+        closeOwnRoute(context, true);   // the list reloads — Phase 1 (17 Oct audit): this screen only
       } else {
         // Audit (selfservice): mapped text (no raw 5xx/HTML); offline in plain words
         _toast(context, (e is SocketException || e is TimeoutException || e is http.ClientException) ? _offline : errorText(e));

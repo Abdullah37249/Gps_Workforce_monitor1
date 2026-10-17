@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/nav_guard.dart';
 import '../ui/online_gate.dart';
 import 'SelfService/self_service_ui.dart';
 import 'loan_advance_screen.dart';
@@ -74,7 +75,8 @@ class _LoanHistoryScreenState extends State<LoanHistoryScreen> {
   }
 
   Future<void> _new() async {
-    final sent = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const LoanAdvanceScreen(fromHistory: true)));
+    // Phase 1 (17 Oct audit): NavGuard — a double tap opened two forms
+    final sent = await NavGuard.push<bool>(context, (_) => const LoanAdvanceScreen(fromHistory: true));
     if (sent == true) _load();
   }
 

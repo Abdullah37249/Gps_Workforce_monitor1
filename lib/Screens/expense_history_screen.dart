@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/nav_guard.dart';
 import '../ui/online_gate.dart';
 import 'SelfService/self_service_ui.dart';
 import 'expense_claim_screen.dart';
@@ -72,7 +73,8 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
   }
 
   Future<void> _new() async {
-    final sent = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const ExpenseClaimScreen()));
+    // Phase 1 (17 Oct audit): NavGuard — a double tap opened two forms
+    final sent = await NavGuard.push<bool>(context, (_) => const ExpenseClaimScreen());
     if (sent == true) _load();
   }
 

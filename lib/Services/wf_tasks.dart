@@ -351,8 +351,11 @@ class WfTasks {
   /// {employee, days:[{work_date, status, minutes, clocked_minutes, returned_by_label, return_note}], entries:[…], running}
   static Future<Map<String, dynamic>> timesheet(DateTime from, DateTime to) => _get('/timesheet${_q({'from': day(from), 'to': day(to)})}');
 
-  static Future<Map<String, dynamic>> addWork({required DateTime date, required String kind, String? taskId, required int minutes, String? note}) =>
-      _post('/timesheet/entries', {'date': day(date), 'kind': kind, 'taskId': taskId, 'minutes': minutes, 'note': note});
+  /// Phase 1 (17 Oct audit): [clientRef] is made once per entry and sent again on a retry, so the
+  /// server can drop a duplicate (it ignores the key until then).
+  static Future<Map<String, dynamic>> addWork({required DateTime date, required String kind, String? taskId, required int minutes, String? note,
+          required String clientRef}) =>
+      _post('/timesheet/entries', {'date': day(date), 'kind': kind, 'taskId': taskId, 'minutes': minutes, 'note': note, 'clientRef': clientRef});
 
   static Future<Map<String, dynamic>> removeWork(String entryId) => _put('/timesheet/entries/$entryId', {'remove': true});
   static Future<Map<String, dynamic>> submitDay(DateTime date, {String? note}) => _post('/timesheet/submit', {'date': day(date), 'note': note});

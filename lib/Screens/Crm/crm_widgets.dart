@@ -17,6 +17,7 @@ import '../../ui/app_date_fmt.dart';
 import '../../ui/app_toast.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
+import '../../ui/owned_dialog.dart';
 import '../FieldOps/fo_add_shop_screen.dart' show foPickFromList;
 import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
@@ -85,7 +86,20 @@ class CrmContactButtons extends StatelessWidget {
   final VoidCallback? onLogged;
   const CrmContactButtons({super.key, required this.name, this.phone, this.whatsapp, this.email, this.leadId, this.dealId, this.contactId, this.onLogged});
 
+  // Phase 1 (17 Oct audit): one Call / WhatsApp / E-mail flow at a time (shared by every set of
+  // buttons) — a double tap opened two "How did it go?" sheets and logged two activities.
+  static final WfBusyGuard _guard = WfBusyGuard();
+
   Future<void> _go(BuildContext context, CrmChannel ch) async {
+    if (!_guard.enter()) return;
+    try {
+      await _contact(context, ch);
+    } finally {
+      _guard.exit();
+    }
+  }
+
+  Future<void> _contact(BuildContext context, CrmChannel ch) async {
     final uri = switch (ch) {
       CrmChannel.call => Uri(scheme: 'tel', path: phone ?? whatsapp),
       CrmChannel.whatsapp => Uri.parse('https://wa.me/${WfCrm.waDigits((whatsapp ?? phone)!, WfCrm.callingCodeOf(WfIdentity.rules.country))}'),
@@ -98,11 +112,13 @@ class CrmContactButtons extends StatelessWidget {
       return;
     }
     if (!context.mounted) return;
+    // Phase 1 (17 Oct audit): one clientRef per sheet, made when it opens.
+    final clientRef = WfApi.newRef();
     final outcome = await crmAskOutcome(context, ch, name);
-    if (outcome == null) return;
+    if (outcome == null || !context.mounted) return;
     try {
-      final r = await WfCrm.logActivity(WfCrm.outcomeActivity(ch, clientRef: WfApi.newRef(), outcome: outcome.$1, result: outcome.$2,
-          leadId: leadId, dealId: dealId, contactId: contactId, name: name));
+      final r = await WfWait.run(context, () => WfCrm.logActivity(WfCrm.outcomeActivity(ch, clientRef: clientRef, outcome: outcome.$1, result: outcome.$2,
+          leadId: leadId, dealId: dealId, contactId: contactId, name: name)), what: WfWait.saving);
       if (context.mounted) showDone(context, r.queued ? 'Saved on this phone — sent when you are online' : 'Logged');
       onLogged?.call();
     } catch (e) {
@@ -188,9 +204,10 @@ Future<(String, String?)?> crmAskOutcome(BuildContext context, CrmChannel ch, St
         const SizedBox(height: 10),
         TextField(controller: c, maxLength: 2000, minLines: 2, maxLines: 4, decoration: fieldDecoration('Notes (optional)')),
         Row(children: [
-          Expanded(child: AppButton(label: 'Skip', kind: AppButtonKind.ghost, onPressed: () => Navigator.pop(ctx))),
+          // Phase 1 (17 Oct audit): the sheet closes by its own route, never the one on top.
+          Expanded(child: AppButton(label: 'Skip', kind: AppButtonKind.ghost, onPressed: () => closeOwnRoute(ctx))),
           const SizedBox(width: 8),
-          Expanded(child: AppButton(label: 'Save', icon: Icons.check_rounded, onPressed: () => Navigator.pop(ctx, (c.text, result)))),
+          Expanded(child: AppButton(label: 'Save', icon: Icons.check_rounded, onPressed: () => closeOwnRoute(ctx, (c.text, result)))),
         ]),
       ]),
     )),

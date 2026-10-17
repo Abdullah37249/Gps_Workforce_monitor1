@@ -11,9 +11,12 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../AppColors.dart';
+import '../../Services/wf_api.dart';
 import '../../Services/wf_tasks.dart';
 import '../../Services/wf_today.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
+import '../../ui/owned_dialog.dart';
 import '../SelfService/self_service_ui.dart';
 import 'task_widgets.dart';
 
@@ -32,6 +35,11 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
   bool _busy = false;
   // v10.11 (run 1 TK1/TK6): the phone's own attendance state (the server counts closed sessions only)
   bool _clockedIn = false;
+  // Phase 1 (17 Oct audit): "Add work" runs once — taken before the task lookup and the sheet.
+  final _addGuard = WfBusyGuard();
+  // Phase 1 (17 Oct audit): the entry's clientRef, kept for a retry of the SAME entry (never a
+  // new one per tap), cleared once the server took it.
+  String? _addRetryKey, _addRetryRef;
 
   static DateTime _d(DateTime x) => DateTime(x.year, x.month, x.day);
   // UI (15 Oct): "today" is the company's date, not the phone's.
@@ -277,13 +285,24 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
   }
 
   Future<void> _addWork() async {
+    if (!_addGuard.enter()) return;   // Phase 1 (17 Oct audit): a second tap opened a second sheet
+    try {
+      await _addWorkGuarded();
+    } finally {
+      _addGuard.exit();
+    }
+  }
+
+  Future<void> _addWorkGuarded() async {
     List<Map<String, dynamic>> tasks = const [];
     var tasksFailed = false;
     try {
       // v10.5 (audit MEDIUM): time goes on MY assignment of a group task (the group has no
       // assignees), and only open tasks can be picked
+      // Phase 1 (17 Oct audit): the lookup can take up to 30 s — a wait popup shows it.
+      final all = await WfWait.run(context, () => WfTasks.list(mine: true), what: WfWait.fetching);
       tasks = [
-        for (final t in await WfTasks.list(mine: true))
+        for (final t in all)
           if (!const {'done', 'cancelled'}.contains('${(t['my_assignment'] is Map ? t['my_assignment']['status'] : null) ?? t['status']}'))
             t['is_group'] == true && t['my_assignment'] is Map
                 ? {...t, 'id': (t['my_assignment'] as Map)['id'], 'code': (t['my_assignment'] as Map)['code'] ?? t['code']}
@@ -364,7 +383,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
                 set(() => problem = err);
                 return;
               }
-              Navigator.pop(ctx, true);
+              closeOwnRoute(ctx, true);   // Phase 1 (17 Oct audit): a double tap never pops the screen too
             }),
           ]),
         ),
@@ -375,8 +394,19 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
     final noteText = note.text.trim();
     Future.delayed(const Duration(milliseconds: 500), note.dispose);
     if (ok != true || !mounted) return;  // v10.10 (audit M13)
-    await _run(() => WfTasks.addWork(date: _day, kind: kind, taskId: kind == 'task' ? taskId : null, minutes: hours * 60 + minutes,
-        note: noteText.isEmpty ? null : noteText), 'Work added');
+    // Phase 1 (17 Oct audit): one clientRef per entry; a retry of the same entry sends it again.
+    final pickedTask = kind == 'task' ? taskId : null;
+    final mins = hours * 60 + minutes;
+    final key = '${WfTasks.day(_day)}|$kind|$pickedTask|$mins|$noteText';
+    final ref = key == _addRetryKey && _addRetryRef != null ? _addRetryRef! : WfApi.newRef();
+    _addRetryKey = key;
+    _addRetryRef = ref;
+    await _run(() async {
+      await WfTasks.addWork(date: _day, kind: kind, taskId: pickedTask, minutes: mins,
+          note: noteText.isEmpty ? null : noteText, clientRef: ref);
+      _addRetryKey = null;
+      _addRetryRef = null;
+    }, 'Work added');
   }
 }
 

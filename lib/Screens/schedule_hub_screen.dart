@@ -23,6 +23,7 @@ import 'schedule_filter.dart';
 import '../Services/wf_server.dart';
 
 import '../ui/app_toast.dart';
+import '../ui/online_gate.dart';
 /// Pure (audit 15 Oct): the label for a server visit status; null = no server status yet
 /// ("planned" — the phone's own start / done for today still applies).
 String? visitServerLabel(String status) => switch (status) {
@@ -53,7 +54,7 @@ class ScheduleHubScreen extends StatefulWidget {
 
 class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
   static Color get _teal => AppColors.tealLight;
-  static Color get _tealDark => AppColors.tealLight;
+  // Phase 1 (17 Oct audit): _tealDark went with the 2-s "Verifying" toast it coloured.
 
   // ✅ GPS-accuracy tolerance for rectangle/polygon geofence checks (meters)
   static const double _geofenceBufferMeters = 10.0;
@@ -352,7 +353,35 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     );
   }
 
+  // Phase 1 (17 Oct audit): one Start / Complete at a time per visit. Taken before the first
+  // await and released in finally — before, a double tap sent two VISIT_START / two results.
+  final Set<String> _visitBusy = <String>{};
+
+  // Phase 1 (17 Oct audit): what the wait popup says while the GPS fix is taken.
+  static const WfWaitText _gpsWait =
+      WfWaitText('Checking your location…', 'Waiting for a GPS fix — stay where the sky is visible…');
+
   Future<void> _handleStartTap(Map<String, dynamic> loc) async {
+    final key = _getScheduleNo(loc);
+    if (!_visitBusy.add(key)) return;
+    try {
+      await _startVisit(loc);
+    } finally {
+      _visitBusy.remove(key);
+    }
+  }
+
+  Future<void> _handleCompleteTap(Map<String, dynamic> loc) async {
+    final key = _getScheduleNo(loc);
+    if (!_visitBusy.add(key)) return;
+    try {
+      await _completeVisit(loc);
+    } finally {
+      _visitBusy.remove(key);
+    }
+  }
+
+  Future<void> _startVisit(Map<String, dynamic> loc) async {
     final isClockedIn = await _isUserClockedIn();
     if (!isClockedIn) {
       _showStatusSnackBar(
@@ -415,17 +444,16 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
       return;
     }
 
-    _showStatusSnackBar(
-      title: 'Verifying Your Location',
-      subtitle: 'Please wait while we confirm you are at "$name"...',
-      icon: Icons.my_location_rounded,
-      color: _tealDark,
-      duration: const Duration(seconds: 2),
-    );
-
+    // Phase 1 (17 Oct audit): a blocking wait instead of a 2-s toast, and the GPS fix has a time
+    // limit (before, it could wait for ever with nothing on screen).
+    if (!mounted) return;
     try {
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      final pos = await WfWait.run(
+        context,
+        () => Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+        ).timeout(const Duration(seconds: 20)),
+        what: _gpsWait,
       );
 
       final shapeType = _getShapeType(loc);
@@ -440,8 +468,13 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
 
       if (isInside) {
         // v10.5: stored first with the time and place of the tap, then sent (outbox, sign-out)
-        final success = await WfVisitActions.record(
-            type: 'start', visitId: scheduleNo, name: name, lat: pos.latitude, lng: pos.longitude);
+        if (!mounted) return;
+        // Phase 1 (17 Oct audit): the send is shown too.
+        final success = await WfWait.run(
+            context,
+            () => WfVisitActions.record(
+                type: 'start', visitId: scheduleNo, name: name, lat: pos.latitude, lng: pos.longitude),
+            what: WfWait.sending);
 
         // v10.11 (run 1 SC8): refused for good (dropped from the queue) — say why, keep the status
         if (WfVisitActions.lastRefusedCode.isNotEmpty) {
@@ -487,6 +520,14 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
           );
         }
       }
+    } on TimeoutException {
+      // Phase 1 (17 Oct audit): no fix in 20 s — say so; nothing was recorded.
+      _showStatusSnackBar(
+        title: 'Location Unavailable',
+        subtitle: 'No GPS fix after 20 seconds. Move to an open spot and tap Start again.',
+        icon: Icons.gps_off_rounded,
+        color: AppColors.error,
+      );
     } catch (e) {
       _showStatusSnackBar(
         title: 'Location Unavailable',
@@ -497,7 +538,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
     }
   }
 
-  Future<void> _handleCompleteTap(Map<String, dynamic> loc) async {
+  Future<void> _completeVisit(Map<String, dynamic> loc) async {
     final isClockedIn = await _isUserClockedIn();
     if (!isClockedIn) {
       _showStatusSnackBar(
@@ -545,8 +586,13 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> {
         cLng = last.longitude;
       }
     } catch (_) {}
-    final success = await WfVisitActions.record(
-        type: 'complete', visitId: scheduleNo, name: name, result: result, lat: cLat, lng: cLng);
+    if (!mounted) return;
+    // Phase 1 (17 Oct audit): photos are stored and the result sent behind a visible wait.
+    final success = await WfWait.run(
+        context,
+        () => WfVisitActions.record(
+            type: 'complete', visitId: scheduleNo, name: name, result: result, lat: cLat, lng: cLng),
+        what: WfWait.saving);
 
     // v10.11 (run 1 SC8): 409 VISIT_NOT_YET / VISIT_DAY_PASSED / VISIT_CANCELLED are final
     if (WfVisitActions.lastRefusedCode.isNotEmpty) {

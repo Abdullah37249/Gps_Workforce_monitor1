@@ -184,6 +184,23 @@ class AttendanceOutViewModel extends GetxController {
     }
   }
 
+  /// Phase 1 (17 Oct audit): check AND mark in one synchronous step, before the first await.
+  /// A manual and an automatic clock-out at the same moment both passed the old check (the mark
+  /// was set only after the DB read) and both wrote a row. true = this call owns the clock-out
+  /// of [id] (the caller removes the mark); false = another one runs or it is already done.
+  Future<bool> _claimClockOut(String id) async {
+    if (!_outInProgress.add(id)) return false;   // synchronous — runs before this call yields
+    try {
+      if (await _repo.getById(id) != null) {
+        _outInProgress.remove(id);
+        return false;
+      }
+    } catch (_) {
+      // unreadable DB: go on, as before
+    }
+    return true;
+  }
+
   // v10.10 (audit H2): no clock-in id on the phone → nothing of ours to close. Never invent an
   // id (UNKWN_/FAST_ orphans reached the server); close the server's own session if we know it.
   // v10.10 (server test 2): a break running at clock-out ends at the clock-out instant minus 1 ms
@@ -265,12 +282,11 @@ class AttendanceOutViewModel extends GetxController {
       await _noClockInToClose(prefs, reason);
       return;
     }
-    if (await _alreadyClockedOut(attendanceOutId)) {
+    if (!await _claimClockOut(attendanceOutId)) {   // Phase 1 (17 Oct audit): marks it in progress
       debugPrint('🛡️ [OutVM] $attendanceOutId already clocked out — second clock-out ($reason) skipped');
       await _clearInStateIfOwner(prefs, attendanceOutId);
       return;
     }
-    _outInProgress.add(attendanceOutId);
     try {
     await _endBreakBefore(outTime);
 
@@ -411,13 +427,15 @@ class AttendanceOutViewModel extends GetxController {
       await _noClockInToClose(prefs, reason);
       return;
     }
-    if (await _alreadyClockedOut(attendanceOutId)) {
+    // Phase 1 (17 Oct audit): marked in progress by the claim itself, until the row exists (then the DB check covers it)
+    if (!await _claimClockOut(attendanceOutId)) {
       debugPrint('🛡️ [OutVM Fast] $attendanceOutId already clocked out — second clock-out ($reason) skipped');
       await _clearInStateIfOwner(prefs, attendanceOutId);
       return;
     }
-    _outInProgress.add(attendanceOutId);   // until the row exists (then the DB check covers it)
-    await _endBreakBefore(clockOutTime);
+    // Phase 1 (17 Oct audit): nothing between the claim and the row may throw — the "in progress"
+    // mark would stay and block every later clock-out until the app restarted
+    try { await _endBreakBefore(clockOutTime); } catch (e) { debugPrint('⚠️ [OutVM Fast] break end: $e'); }
 
     final String? resolvedClockInStr = clockInTimeStr ?? prefs.getString(_keyClockInTime);
     String totalTime = '00:00:00';
@@ -429,11 +447,16 @@ class AttendanceOutViewModel extends GetxController {
       }
     }
 
-    final int fastBatteryUsed = await BatteryConsumptionService.getBatteryUsed();
-    await BatteryConsumptionService.clearClockInBattery();
+    int fastBatteryUsed = 0;
+    try {
+      fastBatteryUsed = await BatteryConsumptionService.getBatteryUsed();
+      await BatteryConsumptionService.clearClockInBattery();
+    } catch (_) {}
 
-    final String locationName = customLocationName ?? await _getLocationName();
-    final String companyCode = DBHelper.getCompanyCode() ?? await DBHelper.getCompanyCodeAsync();
+    String locationName = customLocationName ?? '';
+    try { if (customLocationName == null) locationName = await _getLocationName(); } catch (_) {}
+    String companyCode = DBHelper.getCompanyCode() ?? '';
+    try { if (companyCode.isEmpty) companyCode = await DBHelper.getCompanyCodeAsync(); } catch (_) {}
 
     // ── PHASE 1: durable row NOW (cached GPS, no image yet) ────────────────
     // Previously the SQLite insert was deferred behind Geolocator (≤7 s) +
@@ -460,7 +483,7 @@ class AttendanceOutViewModel extends GetxController {
       company_code: companyCode,
       clock_out_image: null,
       battery_used: fastBatteryUsed,
-      attendance_mode: await _modeNow(prefs),
+      attendance_mode: await _modeNow(prefs).catchError((_) => 'offline'),
     );
     // Hold BEFORE insert so a concurrent sync (timer_card._triggerAutoSync)
     // cannot post the row without its selfie. Released after Phase 2.

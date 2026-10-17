@@ -100,6 +100,8 @@ class SelfieNotificationPolicyService extends GetxService {
   final RxBool isButtonEnabled  = false.obs;
   final RxInt  graceSecondsLeft = 0.obs;
   final RxBool isFetching       = false.obs;
+  /// Phase 1 (17 Oct audit): a selfie is being taken / uploaded — the button is off until it ends.
+  final RxBool isTakingSelfie   = false.obs;
 
   // ── Internals ─────────────────────────────────────────────────────────────
   late final FlutterLocalNotificationsPlugin _notifPlugin;
@@ -1127,6 +1129,10 @@ class SelfieNotificationPolicyService extends GetxService {
   // ══════════════════════════════════════════════════════════════════════════
 
   Future<void> openCamera(BuildContext context) async {
+    // Phase 1 (17 Oct audit): busy at the first tap — the button stayed on until the upload ended,
+    // so a second tap opened a second camera and sent a second selfie. Released in the finally.
+    if (isTakingSelfie.value) return;
+    isTakingSelfie.value = true;
     debugPrint('📷 [$_TAG] Opening camera for selfie...');
     try {
       final ImagePicker picker = ImagePicker();
@@ -1239,13 +1245,16 @@ class SelfieNotificationPolicyService extends GetxService {
     } catch (e) {
       debugPrint('❌ [$_TAG] openCamera error: $e');
       if (context.mounted) {
+        // Phase 1 (17 Oct audit): plain words, not the raw exception
         AppToast.getSnackbar(
-          'Camera Error',
-          'Could not open camera: $e',
+          'Selfie not taken',
+          'The camera could not be opened or the selfie could not be saved. Please try again.',
           backgroundColor: Colors.red.shade700,
           colorText      : Colors.white,
         );
       }
+    } finally {
+      isTakingSelfie.value = false;
     }
   }
 
@@ -1618,6 +1627,7 @@ class SelfieGraceButton extends StatelessWidget {
       final bool enabled  = service.isButtonEnabled.value;
       final int  secs     = service.graceSecondsLeft.value;
       final bool fetching = service.isFetching.value;
+      final bool taking   = service.isTakingSelfie.value;   // Phase 1 (17 Oct audit)
 
       debugPrint('🔲 [SelfieGraceButton] Obx rebuild → enabled=$enabled  fetching=$fetching  secs=$secs');
 
@@ -1640,7 +1650,8 @@ class SelfieGraceButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(22),
           child       : InkWell(
             borderRadius: BorderRadius.circular(22),
-            onTap: enabled
+            // Phase 1 (17 Oct audit): off while a selfie is being taken / uploaded
+            onTap: enabled && !taking
                 ? () => service.openCamera(context)
                 : null,
             child: Ink(

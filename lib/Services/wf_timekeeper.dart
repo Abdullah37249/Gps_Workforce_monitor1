@@ -989,8 +989,10 @@ class WfTimekeeper {
           at: photo.at, lat: photo.lat, lng: photo.lng);
       if (fileId == null) throw const WfApiError(409, 'STORAGE_FULL', 'Your company’s storage is full. Please tell your HR.');
     }
+    // Phase 1 (17 Oct audit): one clientRef per pay line, the same on every try (the server
+    // ignores unknown keys today; a second POST of the same hand-over can then be told apart).
     return WfFieldOps.decode(await WfApi.post('/timekeeper/pay/${Uri.encodeComponent(lineId)}/handed-over',
-        {'paidOn': day(paidOn), if (fileId != null) 'photoFileId': fileId}), module: 'Timekeeper');
+        {'paidOn': day(paidOn), 'clientRef': WfApi.ref('tk_pay|$lineId'), if (fileId != null) 'photoFileId': fileId}), module: 'Timekeeper');
   }
 
   /// Plain words for the pay refusals (409).
@@ -1131,6 +1133,17 @@ class WfTimekeeper {
 
   /// Pure: when the open session started — `session_in_at`, else `in_at` (older server).
   static dynamic sessionStart(Map r) => r['session_in_at'] ?? r['in_at'];
+
+  /// Phase 1 (17 Oct audit): the clientRef of a crew mark — the same for the same person, kind
+  /// and day in the same session state, so a retry or a second tap never makes a second mark.
+  /// A clock-out is tied to the open session's start, a clock-in to the sessions finished so far
+  /// today (a new session later the same day gets its own ref).
+  static String markRef(Map r, String kind, DateTime at) {
+    final anchor = kind == 'out'
+        ? '${sessionStart(r) ?? ''}'
+        : '${sessionsToday(r).length}|${r['out_at'] ?? ''}';
+    return WfApi.ref('tk_mark|${r['id']}|$kind|${day(at)}|$anchor');
+  }
 
   /// Pure: worked time today from the finished sessions (sessions_today minutes); older server:
   /// in_at → out_at as before.

@@ -12,6 +12,7 @@ import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_timekeeper.dart';
 import '../../ui/app_toast.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/owned_dialog.dart';
 import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
 
@@ -43,45 +44,51 @@ class _TkPayScreenState extends State<TkPayScreen> {
 
   Future<void> _handOver(Map<String, dynamic> line) async {
     if (_busyLine != null) return;
-    var paidOn = DateTime.now();
-    final photo = <FoPhoto>[];
-    final go = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, set) => AlertDialog(
-      title: const Text('Cash handed over?'),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('${line['full_name'] ?? ''} · ${line['currency'] ?? ''} ${line['net'] ?? ''}', style: AppUi.body),
-        const SizedBox(height: 10),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.event_rounded),
-          label: Text('Paid on ${foDay(paidOn)}'),
-          onPressed: () async {
-            final now = DateTime.now();
-            final d = await showDatePicker(context: ctx, initialDate: paidOn, firstDate: now.subtract(const Duration(days: 60)), lastDate: now);
-            if (d != null) set(() => paidOn = d);
-          },
-        ),
-        const SizedBox(height: 10),
-        Text('Receipt photo (optional)', style: AppUi.caption),
-        FoPhotoStrip(photos: photo, max: 1, label: 'Receipt', onChanged: () => set(() {})),
-      ])),
-      actions: [
-        AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
-        AppButton(label: 'Handed over', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),
-      ],
-    )));
-    if (go != true || !mounted) return;
+    // Phase 1 (17 Oct audit): busy BEFORE the confirm (a money record) — a second tap opens no
+    // second confirm and sends no second hand-over; released in the finally below.
     setState(() => _busyLine = '${line['line_id']}');
     try {
-      final r = await WfTimekeeper.handedOver('${line['line_id']}', paidOn, photo: photo.firstOrNull);
-      AppToast.show(r['runPaid'] == true ? 'Handed over · the whole run is paid'
-          : 'Handed over${r['left'] == null ? '' : ' · ${r['left']} left in this run'}', tone: ToastTone.success);
-    } on WfApiError catch (e) {
-      if (mounted) showError(context, WfApiError(e.status, e.code, WfTimekeeper.payErrorWords(e.code, e.message)));
-    } catch (e) {
-      if (mounted) showError(context, e);
+      var paidOn = DateTime.now();
+      final photo = <FoPhoto>[];
+      // Phase 1 (17 Oct audit): not closed by an outside tap; each button closes its OWN route.
+      final go = await showDialog<bool>(context: context, barrierDismissible: false, builder: (ctx) => StatefulBuilder(builder: (ctx, set) => AlertDialog(
+        title: const Text('Cash handed over?'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${line['full_name'] ?? ''} · ${line['currency'] ?? ''} ${line['net'] ?? ''}', style: AppUi.body),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.event_rounded),
+            label: Text('Paid on ${foDay(paidOn)}'),
+            onPressed: () async {
+              final now = DateTime.now();
+              final d = await showDatePicker(context: ctx, initialDate: paidOn, firstDate: now.subtract(const Duration(days: 60)), lastDate: now);
+              if (d != null) set(() => paidOn = d);
+            },
+          ),
+          const SizedBox(height: 10),
+          Text('Receipt photo (optional)', style: AppUi.caption),
+          FoPhotoStrip(photos: photo, max: 1, label: 'Receipt', onChanged: () => set(() {})),
+        ])),
+        actions: [
+          AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => closeOwnRoute(ctx, false)),
+          AppButton(label: 'Handed over', kind: AppButtonKind.primary, height: 44, onPressed: () => closeOwnRoute(ctx, true)),
+        ],
+      )));
+      if (go != true || !mounted) return;
+      try {
+        final r = await WfTimekeeper.handedOver('${line['line_id']}', paidOn, photo: photo.firstOrNull);
+        AppToast.show(r['runPaid'] == true ? 'Handed over · the whole run is paid'
+            : 'Handed over${r['left'] == null ? '' : ' · ${r['left']} left in this run'}', tone: ToastTone.success);
+      } on WfApiError catch (e) {
+        if (mounted) showError(context, WfApiError(e.status, e.code, WfTimekeeper.payErrorWords(e.code, e.message)));
+      } catch (e) {
+        if (mounted) showError(context, e);
+      }
+      // Phase 1 (17 Oct audit): reread before the button comes back, so a stale "unpaid" line is not tapped again
+      await _load();
     } finally {
       if (mounted) setState(() => _busyLine = null);
     }
-    await _load();
   }
 
   @override

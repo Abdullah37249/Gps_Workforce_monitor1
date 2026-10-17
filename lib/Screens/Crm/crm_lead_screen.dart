@@ -127,9 +127,11 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
   /// v10.10 (run 1, CR1): open the new deal on top of this lead and reload the lead on return
   /// (after Get.off the old lead page could still be reached with its old status and buttons).
   Future<void> _openDeal(String dealId) async {
-    if (mounted) setState(() => _busy = false);
+    // Phase 1 (17 Oct audit): busy is cleared only AFTER the reload — before, the old "Qualified"
+    // button was live again while the lead reloaded and a second tap sent a second POST.
     await _load();
     if (!mounted) return;
+    setState(() => _busy = false);
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => CrmDealScreen(id: dealId)));
     await _load();
   }

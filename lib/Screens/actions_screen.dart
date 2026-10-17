@@ -19,6 +19,7 @@ import '../Services/wf_config_refresher.dart';
 import 'suggestion_screen.dart';
 import 'requests_common.dart';
 import '../ui/app_feedback.dart';
+import '../ui/nav_guard.dart';
 
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -643,32 +644,29 @@ class _ActionCardWidgetState extends State<_ActionCardWidget> {
                   onTapUp: (_) => setState(() => _newPressed = false),
                   onTapCancel: () => setState(() => _newPressed = false),
                   onTap: () {
+                    // Phase 1 (17 Oct audit): NavGuard — a double tap opened two forms (null = ignored tap)
                     if (card.title == 'Leaves' || card.title == 'Half Day') {
-                      Navigator.push<bool>(
+                      NavGuard.push<bool>(
                         context,
-                        MaterialPageRoute(
-                            builder: (_) => LeaveScreen(
-                              isHalfDayMode: card.title == 'Half Day',
-                            )),
-                      ).then((sent) { if (sent == true) widget.onChanged?.call(); });
+                        (_) => LeaveScreen(
+                          isHalfDayMode: card.title == 'Half Day',
+                        ),
+                      )?.then((sent) { if (sent == true) widget.onChanged?.call(); });
                     } else if (card.title == 'Loan / Advance') {
-                      Navigator.push<bool>(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const LoanAdvanceScreen()),
-                      ).then((sent) { if (sent == true) widget.onChanged?.call(); });
+                      NavGuard.push<bool>(context, (_) => const LoanAdvanceScreen())
+                          ?.then((sent) { if (sent == true) widget.onChanged?.call(); });
                     }
                     else if (card.title == 'Expense Claim') {        // ← ADD THIS
-                      Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const ExpenseClaimScreen()))
-                          .then((sent) { if (sent == true) widget.onChanged?.call(); });
+                      NavGuard.push<bool>(context, (_) => const ExpenseClaimScreen())
+                          ?.then((sent) { if (sent == true) widget.onChanged?.call(); });
                     } else if (card.title == 'Suggestion') {
                       // Audit (15 Oct): refresh once it was sent
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const SuggestionScreen()))
-                          .then((_) => widget.onChanged?.call());
+                      NavGuard.push(context, (_) => const SuggestionScreen(), key: 'NewSuggestion')
+                          ?.then((_) => widget.onChanged?.call());
                     } else if (card.title == 'Complaint') {
                       // v10.10 (run 1, R1): New Request opens the form (it opened the list)
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const NewComplaintScreen()))
-                          .then((_) => widget.onChanged?.call());
+                      NavGuard.push(context, (_) => const NewComplaintScreen())
+                          ?.then((_) => widget.onChanged?.call());
                     }
                   },
                   child: AnimatedContainer(

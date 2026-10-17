@@ -22,6 +22,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
+import '../../ui/owned_dialog.dart';
 
 import '../../ui/app_toast.dart';
 /// App states from the server: pending, approved, rejected, withdrawn,
@@ -301,8 +302,33 @@ class PickedDoc {
 }
 
 /// Camera photo or a PDF / JPEG / PNG file up to 5 MB.
+/// Phase 1 (17 Oct audit): one pick at a time, and the form under it is blocked while picking —
+/// a 2nd tap fell through the closing sheet onto Send and sent the request without the file.
+final _pickGuard = WfBusyGuard();
 Future<PickedDoc?> pickDocument(BuildContext context) async {
-  final choice = await showModalBottomSheet<String>(
+  if (!_pickGuard.enter()) return null;
+  OwnedDialog<void>? shield;
+  try {
+    final choice = await _askDocumentSource(context);
+    if (choice == null || !context.mounted) return null;
+    // Shown at once, while the sheet is still sliding away: taps land here, not on the form.
+    shield = OwnedDialog.show<void>(context, barrierColor: Colors.black12,
+        builder: (_) => const PopScope(canPop: false, child: Center(child: CircularProgressIndicator())));
+    try {
+      return await _pickDocumentFrom(context, choice);
+    } on PlatformException catch (e) {
+      if (e.code != 'already_active' && context.mounted) {
+        showError(context, const WfApiError(400, 'FILE', 'Could not open the camera or the file picker. Try again.'));
+      }
+      return null;
+    }
+  } finally {
+    shield?.close();
+    _pickGuard.exit();
+  }
+}
+
+Future<String?> _askDocumentSource(BuildContext context) => showModalBottomSheet<String>(
     context: context,
     builder: (c) => SafeArea(
       child: Padding(
@@ -311,19 +337,20 @@ Future<PickedDoc?> pickDocument(BuildContext context) async {
           ListTile(
             leading: const IconTile(icon: Icons.photo_camera_rounded, size: 40),
             title: const Text('Take a photo', style: TextStyle(fontWeight: FontWeight.w700)),
-            onTap: () => Navigator.pop(c, 'camera'),
+            onTap: () => closeOwnRoute(c, 'camera'),   // Phase 1 (17 Oct audit): never the route under it
           ),
           const SizedBox(height: 4),
           ListTile(
             leading: const IconTile(icon: Icons.upload_file_rounded, size: 40),
             title: const Text('Choose a file (PDF, JPG, PNG)', style: TextStyle(fontWeight: FontWeight.w700)),
-            onTap: () => Navigator.pop(c, 'file'),
+            onTap: () => closeOwnRoute(c, 'file'),
           ),
         ]),
       ),
     ),
   );
-  if (choice == null) return null;
+
+Future<PickedDoc?> _pickDocumentFrom(BuildContext context, String choice) async {
   PickedDoc? doc;
   if (choice == 'camera') {
     final x = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 2000);

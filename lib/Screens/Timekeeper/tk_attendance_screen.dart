@@ -20,6 +20,7 @@ import '../../Services/wf_timekeeper.dart';
 import '../../ui/app_date_fmt.dart';
 import '../../ui/app_toast.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/owned_dialog.dart';
 import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
 import 'tk_crew_screen.dart' show TkAvatar, tkStateLabel, tkStateTone;
@@ -146,21 +147,24 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
 
   Future<void> _markOne(Map<String, dynamic> row, String kind) async {
     if (_busy) return;
-    if (kind == 'out') {
-      // v10.10 (run 1, T2): marking out is not undone by a tap — ask first
-      final go = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-        title: const Text('Clock out?'),
-        // round 5: the open session's start, not the day's first in
-        content: Text('${row['full_name'] ?? ''} is clocked out now${WfTimekeeper.sessionStart(row) == null ? '' : ' (in since ${foWhen(WfTimekeeper.sessionStart(row))})'}.'),
-        actions: [
-          AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
-          AppButton(label: 'Clock out', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),
-        ],
-      ));
-      if (go != true || !mounted) return;
-    }
+    // Phase 1 (17 Oct audit): busy BEFORE the confirm — a second tap neither opens a second one
+    // nor lands on "Clock out"; released in the finally below.
     setState(() => _busy = true);
     try {
+      if (kind == 'out') {
+        // v10.10 (run 1, T2): marking out is not undone by a tap — ask first
+        // Phase 1 (17 Oct audit): not closed by an outside tap; each button closes its OWN route.
+        final go = await showDialog<bool>(context: context, barrierDismissible: false, builder: (ctx) => AlertDialog(
+          title: const Text('Clock out?'),
+          // round 5: the open session's start, not the day's first in
+          content: Text('${row['full_name'] ?? ''} is clocked out now${WfTimekeeper.sessionStart(row) == null ? '' : ' (in since ${foWhen(WfTimekeeper.sessionStart(row))})'}.'),
+          actions: [
+            AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => closeOwnRoute(ctx, false)),
+            AppButton(label: 'Clock out', kind: AppButtonKind.primary, height: 44, onPressed: () => closeOwnRoute(ctx, true)),
+          ],
+        ));
+        if (go != true || !mounted) return;
+      }
       final site = await _pickSite();
       if (_sites.length > 1 && site == null) return;
       final (fix, go) = await _fix();
@@ -172,7 +176,9 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
         photo = await _photo(fix);
         if (photo == null) return;   // the rule needs a photo: nothing is sent without one
       }
-      final m = TkMark(person, kind, WfApi.newRef(), DateTime.now(), photo: photo);
+      final now = DateTime.now();
+      // Phase 1 (17 Oct audit): clientRef from the record (person + kind + day + session), not new per tap
+      final m = TkMark(person, kind, WfTimekeeper.markRef(row, kind, now), now, photo: photo);
       final res = await WfTimekeeper.mark([m], lat: fix?.lat, lng: fix?.lng, accuracyM: fix?.accuracy, mock: fix?.mock ?? false, siteId: site);
       final r = res.first;
       if (!mounted) return;
@@ -228,7 +234,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
         group = await _photo(fix);
         if (group == null) return;
         for (final r in rows) {
-          marks.add(TkMark(TkPerson.of(r), 'in', WfApi.newRef(), group.at));
+          marks.add(TkMark(TkPerson.of(r), 'in', WfTimekeeper.markRef(r, 'in', group.at), group.at));   // Phase 1 (17 Oct audit): stable ref
         }
       } else {
         for (var i = 0; i < rows.length; i++) {
@@ -250,7 +256,8 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
             ph = await _photo(fix);
             if (ph == null) continue;
           }
-          marks.add(TkMark(p, 'in', WfApi.newRef(), ph?.at ?? DateTime.now(), photo: ph));
+          final at = ph?.at ?? DateTime.now();
+          marks.add(TkMark(p, 'in', WfTimekeeper.markRef(rows[i], 'in', at), at, photo: ph));   // Phase 1 (17 Oct audit): stable ref
         }
       }
       if (marks.isEmpty) return;

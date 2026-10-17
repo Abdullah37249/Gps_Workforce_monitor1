@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../ui/app_ui.dart';
+import '../ui/nav_guard.dart';
 import '../ui/online_gate.dart';
 import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
@@ -102,7 +103,9 @@ class _SuggestionScreenState extends State<SuggestionScreen> {
   }
 
   Future<void> _new() async {
-    final sent = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const SuggestionScreen()));
+    // Phase 1 (17 Oct audit): NavGuard — a double tap opened two forms
+    // (own key: the history list is a SuggestionScreen too)
+    final sent = await NavGuard.push<bool>(context, (_) => const SuggestionScreen(), key: 'NewSuggestion');
     if (sent == true) _load();
   }
 

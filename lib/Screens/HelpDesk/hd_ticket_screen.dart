@@ -128,8 +128,15 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     } catch (e) {
       if (mounted) showError(context, e);   // 409 STATUS_NOT_ALLOWED: the server's words, then reload
     } finally {
-      if (mounted) setState(() => _busy = false);
-      await _load();
+      // Phase 1 (17 Oct audit): busy stays set until the reload is done — cleared before it, a
+      // second tap on the old buttons sent a second status change (409).
+      try {
+        await _load();
+      } catch (_) {
+        // the reload reports nothing here; the ticket stays on screen
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
     }
   }
 

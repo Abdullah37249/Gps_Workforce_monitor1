@@ -20,6 +20,7 @@ import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_my_views.dart';
 import '../ui/app_ui.dart';
+import '../ui/nav_guard.dart';
 import '../ui/online_gate.dart';
 import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
@@ -78,7 +79,8 @@ class _ComplaintScreenState extends State<ComplaintScreen> {
   }
 
   Future<void> _new() async {
-    final sent = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const NewComplaintScreen()));
+    // Phase 1 (17 Oct audit): NavGuard — a double tap opened two forms
+    final sent = await NavGuard.push<bool>(context, (_) => const NewComplaintScreen());
     if (sent == true) _load();
   }
 

@@ -53,6 +53,7 @@ import '../Database/db_helper.dart';
 import '../Services/remote_config_service.dart';
 
 import '../ui/app_toast.dart';
+import '../ui/online_gate.dart' show WfBusyGuard;   // Phase 1 (17 Oct audit)
 // ─── SharedPreferences key constants ─────────────────────────────────────────
 const String _kNotifCount    = 'interval_selfie_notif_count';
 const String _kNotifTimeMin  = 'interval_selfie_notif_time_min';
@@ -85,6 +86,8 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
   final RxBool isButtonVisible    = false.obs;
   final RxInt  graceSecondsLeft   = 0.obs;
   final RxBool isFetching         = false.obs;
+  // Phase 1 (17 Oct audit): one presence selfie at a time (button and notification action)
+  final WfBusyGuard _selfieGuard  = WfBusyGuard();
 
   // ── Policy ─────────────────────────────────────────────────────────────────
   int _notifCount       = 0;   // NOTIF_COUNT from backend (e.g. 3)
@@ -195,6 +198,12 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
     debugPrint('📸 [INTERVAL SELFIE] Button tapped — launching camera');
     debugPrint('══════════════════════════════════════════════════════');
 
+    // Phase 1 (17 Oct audit): busy BEFORE the camera — the button hid only after compressing, so a
+    // second tap (or the notification action) took a second photo and sent a second PRESENCE_CHECK.
+    if (!_selfieGuard.enter()) {
+      debugPrint('📸 [INTERVAL SELFIE] Already taking a selfie — tap ignored');
+      return;
+    }
     try {
       final Uint8List? photo = await _captureAndCompressPhoto();
 
@@ -231,6 +240,8 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
     } catch (e, st) {
       debugPrint('❌ [INTERVAL SELFIE] onSelfieButtonTapped error: $e');
       debugPrint('❌ [INTERVAL SELFIE] Stack: $st');
+    } finally {
+      _selfieGuard.exit();   // Phase 1 (17 Oct audit)
     }
   }
 

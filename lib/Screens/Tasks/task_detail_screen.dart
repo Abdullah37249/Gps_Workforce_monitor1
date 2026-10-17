@@ -5,10 +5,12 @@
 //   at the place when the task needs it (POST /files kind task_proof + GPS),
 //   timer, checklist, files, "post an update", and the task's chat.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:open_file/open_file.dart';
@@ -61,6 +63,9 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   int _loadGen = 0;        // a newer load wins over an older one still running
   bool _asking = false;    // v10.11 (run 1, G4): one note dialog at a time
   bool _loading = false;
+  // Phase 1 (17 Oct audit): one tap-started flow at a time (clock, reminder, file, checklist item,
+  // update) — taken on entry, before the first await or dialog.
+  final _flow = WfBusyGuard();
 
   @override
   void initState() {
@@ -210,6 +215,35 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     }
   }
 
+  /// Phase 1 (17 Oct audit): text the person typed is never dropped because another action was
+  /// still running — wait for it (requests have their own time limits) before [_run].
+  Future<bool> _whenIdle() async {
+    final until = DateTime.now().add(const Duration(seconds: 60));
+    while (_busy && mounted && DateTime.now().isBefore(until)) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    if (!mounted) return false;
+    if (_busy) {
+      showError(context, const WfApiError(409, 'BUSY', 'Another action is still running. Try again in a moment.'));
+      return false;
+    }
+    return true;
+  }
+
+  /// Phase 1 (17 Oct audit): asks for a text, then runs [fn] with it — one dialog per tap.
+  Future<void> _askThenRun(String title, Future<void> Function(String text) fn, [String? done]) async {
+    if (!_flow.enter()) return;
+    try {
+      final text = await askText(context, title: title);
+      if (!mounted) return;  // v10.10 (audit M13)
+      if (text == null || text.trim().isEmpty) return;
+      if (!await _whenIdle()) return;
+      await _run(() => fn(text.trim()), done);
+    } finally {
+      _flow.exit();
+    }
+  }
+
   /// v10.11 (run 1 TK6): starting a task clock while not clocked in asks first —
   /// the time would be recorded on the task but the day has no attendance.
   Future<bool> _okToStartClock() async {
@@ -237,10 +271,14 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   }
 
   Future<void> _toggleClock() async {
-    if (_busy) return;
-    if (!await OnlineGate.require(context)) return;   // v10.12 (P1 feedback): before the question
-    if (!_running && !await _okToStartClock()) return;
-    await _run(() => WfTasks.timer('${_mine?['id'] ?? widget.id}', !_running), _running ? 'Clock paused' : 'Clock started');
+    if (_busy || !_flow.enter()) return;   // Phase 1 (17 Oct audit): guard on entry, not after the questions
+    try {
+      if (!await OnlineGate.require(context)) return;   // v10.12 (P1 feedback): before the question
+      if (!_running && !await _okToStartClock()) return;
+      await _run(() => WfTasks.timer('${_mine?['id'] ?? widget.id}', !_running), _running ? 'Clock paused' : 'Clock started');
+    } finally {
+      _flow.exit();
+    }
   }
 
   /// [target]: the task the action is for (default this one; on a group: my assignment).
@@ -281,7 +319,14 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       if (action == 'done' && t['require_proof'] == true) {
         final shot = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1600);
         if (shot == null) throw const WfApiError(400, 'PROOF', 'Take the proof photo at the place to finish this task.');
-        final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
+        // Phase 1 (17 Oct audit): a time limit — without one a fix that never came kept every button disabled.
+        final Position pos;
+        try {
+          pos = await Geolocator.getCurrentPosition(
+              locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)));
+        } on TimeoutException {
+          throw const WfApiError(408, 'LOCATION', 'Could not get your position. Try again in the open.');
+        }
         lat = pos.latitude;
         lng = pos.longitude;
         proofId = await WfSelf.uploadDocument(await shot.readAsBytes(), kind: 'task_proof', fileName: 'proof.jpg');
@@ -291,10 +336,22 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   }
 
   Future<void> _attach() async {
-    final r = await FilePicker.platform.pickFiles(withData: true);
-    final f = r?.files.single;
-    if (f?.bytes == null || !mounted) return;  // v10.10 (audit M13)
-    await _run(() => WfTasks.attach(widget.id, f!.bytes!, f.name), 'File added');
+    if (_busy || !_flow.enter()) return;   // Phase 1 (17 Oct audit): one picker at a time
+    try {
+      final FilePickerResult? r;
+      try {
+        r = await FilePicker.platform.pickFiles(withData: true);
+      } on PlatformException catch (e) {
+        if (e.code == 'already_active') return;   // a picker is already open
+        if (mounted) showError(context, const WfApiError(400, 'FILE', 'Could not open the file picker. Try again.'));
+        return;
+      }
+      final f = r?.files.single;
+      if (f?.bytes == null || !mounted) return;  // v10.10 (audit M13)
+      await _run(() => WfTasks.attach(widget.id, f!.bytes!, f.name), 'File added');
+    } finally {
+      _flow.exit();
+    }
   }
 
   Future<void> _openFile(Map<String, dynamic> f) async {
@@ -428,11 +485,9 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       SectionCard(
         title: 'Checklist',
         trailing: t['canWork'] == true
-            ? IconButton(icon: const Icon(Icons.add_rounded), onPressed: () async {
-                final text = await askText(context, title: 'Add a checklist item');
-                if (!mounted) return;  // v10.10 (audit M13)
-                if (text != null) await _run(() => WfTasks.checklistAdd(widget.id, text));
-              })
+            // Phase 1 (17 Oct audit): one dialog per tap, and the item is kept if an action was running
+            ? IconButton(icon: const Icon(Icons.add_rounded), onPressed: _busy ? null
+                : () => _askThenRun('Add a checklist item', (text) => WfTasks.checklistAdd(widget.id, text)))
             : null,
         children: checklist.isEmpty
             ? [Text('No checklist.', style: AppUi.caption)]
@@ -450,7 +505,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       ),
       SectionCard(
         title: 'Files',
-        trailing: t['canWork'] == true ? IconButton(icon: const Icon(Icons.attach_file_rounded), onPressed: _attach) : null,
+        trailing: t['canWork'] == true ? IconButton(icon: const Icon(Icons.attach_file_rounded), onPressed: _busy ? null : _attach) : null,
         children: files.isEmpty
             ? [Text('No files.', style: AppUi.caption)]
             : files
@@ -470,13 +525,9 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           label: 'Post an update',
           icon: Icons.campaign_rounded,
           kind: AppButtonKind.secondary,
-          onPressed: () async {
-            final text = await askText(context, title: 'Update for your lead');
-            if (!mounted) return;  // v10.10 (audit M13)
-            if (text != null && text.trim().isNotEmpty) {
-              await _run(() => WfTasks.remind('${_mine?['id'] ?? widget.id}', kind: 'update', text: text.trim()), 'Update posted in the task chat');
-            }
-          },
+          // Phase 1 (17 Oct audit): one dialog per tap, and the update is kept if an action was running
+          onPressed: _busy ? null : () => _askThenRun('Update for your lead',
+              (text) => WfTasks.remind('${_mine?['id'] ?? widget.id}', kind: 'update', text: text), 'Update posted in the task chat'),
         ),
       const SizedBox(height: 8),
     ];
@@ -702,7 +753,16 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   }
 
   Future<void> _addReminder() async {
-    if (_busy || !await OnlineGate.require(context) || !mounted) return;   // v10.12 (P1 feedback): before the pickers
+    if (_busy || !_flow.enter()) return;   // Phase 1 (17 Oct audit): a second tap opened a second picker chain
+    try {
+      await _addReminderGuarded();
+    } finally {
+      _flow.exit();
+    }
+  }
+
+  Future<void> _addReminderGuarded() async {
+    if (!await OnlineGate.require(context) || !mounted) return;   // v10.12 (P1 feedback): before the pickers
     final now = DateTime.now();
     final d = await showDatePicker(context: context, initialDate: now, firstDate: now, lastDate: now.add(const Duration(days: 730)));
     if (d == null || !mounted) return;

@@ -16,6 +16,8 @@ import '../../Services/wf_fo_stock.dart';
 import '../../Services/wf_identity.dart';
 import '../../ui/wf_identity_fields.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/online_gate.dart';
+import '../../ui/owned_dialog.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_my_visits_screen.dart';
 import 'fo_orders_screen.dart';
@@ -29,10 +31,27 @@ List<String> foInvalidShopPhones(Map shop) => [
         if ((shop[k]?.toString() ?? '').trim().isNotEmpty && phoneCheck('${shop[k]}', WfIdentity.rules).$1 != null) label,
     ];
 
+// Phase 1 (17 Oct audit): one "Fix shop location" at a time (it is reached from three buttons),
+// and one clientRef per shop until Work-Force answers — a retry after a lost answer reuses it.
+final WfBusyGuard _fixGuard = WfBusyGuard();
+final Map<String, WfDraft> _fixDrafts = <String, WfDraft>{};
+const WfWaitText _fixWait = WfWaitText('Taking your position and sending it…', 'Waiting for a GPS fix and for Work-Force to answer…');
+
 /// "Fix shop location": asks, takes a fresh GPS fix, sends the correction (or keeps it offline).
 Future<void> foFixLocation(BuildContext context, Map shop) async {
+  // Phase 1 (17 Oct audit): taken before the first dialog; a double tap does nothing.
+  if (!_fixGuard.enter()) return;
+  try {
+    await _fixLocation(context, shop);
+  } finally {
+    _fixGuard.exit();
+  }
+}
+
+Future<void> _fixLocation(BuildContext context, Map shop) async {
   final note = TextEditingController();
-  final go = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+  // Phase 1 (17 Oct audit): the buttons close this dialog by its own route, not the top one.
+  final go = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
     title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [_popIcon(Icons.edit_location_alt_rounded, AppColors.tealLight), const Text('Fix shop location')]),
     content: Column(mainAxisSize: MainAxisSize.min, children: [
       Text('Stand at the shop entrance. Your current position is sent to your office; the shop moves only when they approve it.',
@@ -41,8 +60,8 @@ Future<void> foFixLocation(BuildContext context, Map shop) async {
       TextField(controller: note, maxLength: 500, decoration: fieldDecoration('Note (optional)', hint: 'e.g. the shop is across the road')),
     ]),
     actions: [
-      TextButton(style: _popCancel, onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-      FilledButton(style: _popPrimary, onPressed: () => Navigator.pop(context, true), child: const Text('Send')),
+      TextButton(style: _popCancel, onPressed: () => closeOwnRoute(d, false), child: const Text('Cancel')),
+      FilledButton(style: _popPrimary, onPressed: () => closeOwnRoute(d, true), child: const Text('Send')),
     ],
   ));
   // v10.10 (audit M15): read the note, then dispose the per-call controller once
@@ -50,15 +69,22 @@ Future<void> foFixLocation(BuildContext context, Map shop) async {
   final noteText = note.text.trim();
   Future.delayed(const Duration(milliseconds: 500), note.dispose);
   if (go != true || !context.mounted) return;
+  final shopId = '${shop['id']}';
+  final clientRef = _fixDrafts.putIfAbsent(shopId, WfDraft.new).refFor([noteText]);
   try {
-    final fix = await FoFix.take();
-    final r = await WfFieldOps.fixLocation('${shop['id']}', {
-      'clientRef': WfApi.newRef(), 'lat': fix.lat, 'lng': fix.lng, 'accuracy': fix.accuracy, 'note': noteText.isEmpty ? null : noteText,
-    });
+    // Phase 1 (17 Oct audit): the GPS fix (up to 20 s) and the send behind a visible wait.
+    final r = await WfWait.run(context, () async {
+      final fix = await FoFix.take();
+      return WfFieldOps.fixLocation(shopId, {
+        'clientRef': clientRef, 'lat': fix.lat, 'lng': fix.lng, 'accuracy': fix.accuracy, 'note': noteText.isEmpty ? null : noteText,
+      });
+    }, what: _fixWait);
+    _fixDrafts.remove(shopId);   // answered: the next correction is a new one
     if (context.mounted) {
       showDone(context, WfFieldOps.locationReplyWords(r));
     }
   } on WfApiError catch (e) {
+    if (e.status >= 400 && !WfApi.isHold(e.status, e.code)) _fixDrafts.remove(shopId);   // Phase 1 (17 Oct audit): answered for good
     if (context.mounted) showError(context, e.code == 'LOCATION_REQUEST_OPEN' ? const WfApiError(409, 'LOCATION_REQUEST_OPEN', 'A location correction for this shop is already waiting for approval.') : e);
   } on FoFixError catch (e) {
     if (context.mounted) showError(context, WfApiError(0, 'GPS', e.message));

@@ -138,16 +138,18 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
     if (_fix == null) { _fail('Capture your location first', at: _gpsKey); return; }
     if (_photos.length < _min) { _fail(_min == 1 ? 'Take a photo of the visit' : 'Take at least $_min photos'); return; }
     if (_delivery && _lines.isEmpty) { _fail('Add the products you delivered'); return; }
-    if (_delivery) {
-      await _recheck();
-      if (!mounted) return;
-      if (_short.isNotEmpty && _overReason.text.trim().isEmpty) {
-        _fail('You are delivering more than the stock on record. Write the reason.', at: _reasonKey);
-        return;
-      }
-    }
+    // Phase 1 (17 Oct audit): busy BEFORE the stock re-check — it awaits, and a second tap in that
+    // time sent the visit twice. Cleared in the finally below.
     setState(() { _saving = true; _error = null; });
     try {
+      if (_delivery) {
+        await _recheck();
+        if (!mounted) return;
+        if (_short.isNotEmpty && _overReason.text.trim().isEmpty) {
+          _fail('You are delivering more than the stock on record. Write the reason.', at: _reasonKey);
+          return;
+        }
+      }
       final ref = _clientRef;
       final r = await WfFieldOps.logVisit({
         'clientRef': ref, 'shopId': widget.shop['id'], 'at': WfApi.utcIso(_fix!.at),

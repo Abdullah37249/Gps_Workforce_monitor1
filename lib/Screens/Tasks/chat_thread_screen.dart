@@ -15,6 +15,7 @@ import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -62,6 +63,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
   bool _olderFailed = false;
   bool _sending = false;
   bool _recording = false;
+  // Phase 1 (17 Oct audit): "Attach" runs once — taken before the online check and the sheet.
+  final _attachGuard = WfBusyGuard();
   DateTime? _recStart;
   Map<String, dynamic>? _replyTo;
   Object? _error;
@@ -196,6 +199,15 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
   }
 
   Future<void> _attach() async {
+    if (_sending || !_attachGuard.enter()) return;   // Phase 1 (17 Oct audit): 2 taps opened 2 sheets, 2 GPS fixes
+    try {
+      await _attachGuarded();
+    } finally {
+      _attachGuard.exit();
+    }
+  }
+
+  Future<void> _attachGuarded() async {
     if (!await OnlineGate.require(context) || !mounted) return;   // v10.12 (P1 feedback): before picking
     final choice = await showModalBottomSheet<String>(
       context: context,
@@ -233,21 +245,29 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
     }
     Uint8List? bytes;
     String name = 'file';
-    if (choice == 'file') {
-      final r = await FilePicker.platform.pickFiles(withData: true);
-      final f = r?.files.single;
-      bytes = f?.bytes;
-      name = f?.name ?? name;
-    } else {
-      final x = await ImagePicker().pickImage(source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery, imageQuality: 75, maxWidth: 1920);
-      if (x != null) {
-        bytes = await x.readAsBytes();
-        name = x.name;
+    // Phase 1 (17 Oct audit): a picker already open answers 'already_active' — not an error to crash on.
+    try {
+      if (choice == 'file') {
+        final r = await FilePicker.platform.pickFiles(withData: true);
+        final f = r?.files.single;
+        bytes = f?.bytes;
+        name = f?.name ?? name;
+      } else {
+        final x = await ImagePicker().pickImage(source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery, imageQuality: 75, maxWidth: 1920);
+        if (x != null) {
+          bytes = await x.readAsBytes();
+          name = x.name;
+        }
       }
+    } on PlatformException catch (e) {
+      if (e.code != 'already_active' && mounted) {
+        showError(context, const WfApiError(400, 'FILE', 'Could not open the picker. Try again.'));
+      }
+      return;
     }
-    if (bytes == null) return;
+    if (bytes == null || !mounted) return;
     final b = bytes;
-    _send((ref, reply) => WfTasks.sendFile(widget.chatId, b, name, clientRef: ref, replyTo: reply));
+    await _send((ref, reply) => WfTasks.sendFile(widget.chatId, b, name, clientRef: ref, replyTo: reply));
   }
 
   Future<void> _mic() async {
