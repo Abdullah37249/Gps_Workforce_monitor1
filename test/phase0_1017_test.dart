@@ -15,6 +15,7 @@ import 'package:GPS_Workforce_Monitor/Services/wf_background_sync.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_auth.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_tasks.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_device_events.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_today.dart';
 
 void main() {
   group('C1: old native location buffer is imported by Dart (never by plain native SQLite)', () {
@@ -302,6 +303,15 @@ void main() {
       expect(ServerDistance.fromJson({'distanceKm': 5.04, 'measuredKm': 5.04, 'estimatedKm': 0, 'accuracyPct': 97})!.line(),
           '5.0 km · 97% accurate');
     });
+  });
+
+  test('A32 17 Oct: today\'s shift is found by date, not by the kept copy\'s today flag', () {
+    final shift = {'week': [
+      {'date': '2026-10-16', 'kind': 'workday', 'start': '09:00', 'end': '12:15', 'today': true},
+      {'date': '2026-10-17', 'kind': 'workday', 'start': '09:00', 'end': '18:00', 'today': false},
+    ]};
+    expect(WfToday.todayEntry(shift, '2026-10-17')!['end'], '18:00');
+    expect(WfToday.todayEntry(shift, '2026-10-20')!['end'], '12:15');   // no date match: the flag
   });
 }
 

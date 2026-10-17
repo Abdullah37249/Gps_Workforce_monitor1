@@ -46,17 +46,20 @@ class WfToday {
     return st.toUtc().add(gone);
   }
 
-  /// Contract (15 Oct): today's entry of GET /me/shift week[] — today:true, else date == [todayKey].
+  /// Contract (15 Oct): today's entry of GET /me/shift week[] — date == [todayKey], else today:true.
+  /// Phase 1 (17 Oct, A32 test): the DATE wins. The kept copy is reused with its ETag (304) for the
+  /// whole week, so its `today:true` stays on the day it was fetched — on 17 Oct the card showed
+  /// 16 Oct's 12:15 end ("Done, shift over" at 11:47) and the automatic clock-out could follow it.
   static Map<String, dynamic>? todayEntry(Map<dynamic, dynamic>? shift, String todayKey) {
     final week = shift?['week'];
     if (week is! List) return null;
-    Map<String, dynamic>? byDate;
+    Map<String, dynamic>? flagged;
     for (final e in week) {
       if (e is! Map) continue;
-      if (e['today'] == true) return Map<String, dynamic>.from(e);
-      if ('${e['date']}' == todayKey) byDate ??= Map<String, dynamic>.from(e);
+      if ('${e['date']}' == todayKey) return Map<String, dynamic>.from(e);
+      if (e['today'] == true) flagged ??= Map<String, dynamic>.from(e);
     }
-    return byDate;
+    return flagged;
   }
 
   /// Today's entry, except while yesterday's night shift (spansMidnight) is still running at [now].
