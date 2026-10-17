@@ -17,6 +17,7 @@
 // the screen finishes the sign-out (or the local close) the next time the app is opened.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:async';
+import 'dart:io' show pid;
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -35,6 +36,16 @@ class WfBackgroundSync {
 
   /// Screen isolate → "still here" (ms since epoch).
   static const String kUiAliveMs = 'wf_ui_alive_ms';
+
+  /// 17 Oct (Work-Force): the process that wrote [kUiAliveMs]. Android restarts the app when a
+  /// permission is lowered; the dead screen's mark looked fresh for up to 150 s, so the shift
+  /// service held the downgrade events back (sent 2 min 17 s late). A mark from another process is
+  /// a screen that is gone.
+  static const String kUiAlivePid = 'wf_ui_alive_pid';
+
+  /// 17 Oct: set natively (flutter.wf_send_now, ms) when something the company is alerted to was
+  /// recorded (location access lowered / back): the shift service sends at its next look (≤ 30 s).
+  static const String kSendNow = 'wf_send_now';
 
   /// Set when the server ended recording (sign-out, wipe, closed session); the native service
   /// reads flutter.wf_server_stop. Cleared at the next clock-in and by the sign-out wipe.
@@ -57,19 +68,27 @@ class WfBackgroundSync {
   static DateTime _lastCheck = DateTime.fromMillisecondsSinceEpoch(0);
   static bool _running = false;
 
-  /// Pure: is the screen isolate still there (its mark at most [uiGoneAfter] old)?
-  static bool uiAlive(int? aliveMs, int nowMs) => aliveMs != null && nowMs - aliveMs <= uiGoneAfter.inMilliseconds;
+  /// Pure: is the screen isolate still there (its mark at most [uiGoneAfter] old, written by this
+  /// process when the writer is known)?
+  static bool uiAlive(int? aliveMs, int nowMs, {int? markPid, int? myPid}) =>
+      aliveMs != null && nowMs - aliveMs <= uiGoneAfter.inMilliseconds &&
+      (markPid == null || myPid == null || markPid == myPid);
 
-  /// Pure: is a heartbeat due from the shift service?
-  static bool beatDue({required int? uiAliveMs, required int nowMs, required int lastBeatMs}) =>
-      !uiAlive(uiAliveMs, nowMs) && nowMs - lastBeatMs >= beatEvery.inMilliseconds;
+  /// Pure: is a heartbeat due from the shift service? [sendNowMs] newer than the last beat skips
+  /// the one-minute spacing.
+  static bool beatDue({required int? uiAliveMs, required int nowMs, required int lastBeatMs,
+          int? markPid, int? myPid, int? sendNowMs}) =>
+      !uiAlive(uiAliveMs, nowMs, markPid: markPid, myPid: myPid) &&
+      (nowMs - lastBeatMs >= beatEvery.inMilliseconds || (sendNowMs != null && sendNowMs > lastBeatMs));
 
   /// The screen isolate: once, after runApp.
   static void startUiMark() {
     if (inBackground || _uiMark != null) return;
     Future<void> mark() async {
       try {
-        await (await SharedPreferences.getInstance()).setInt(kUiAliveMs, DateTime.now().millisecondsSinceEpoch);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt(kUiAlivePid, pid);
+        await prefs.setInt(kUiAliveMs, DateTime.now().millisecondsSinceEpoch);
       } catch (_) {}
     }
     unawaited(mark());
@@ -87,7 +106,10 @@ class WfBackgroundSync {
       await prefs.reload();
       final now = DateTime.now().millisecondsSinceEpoch;
       final lastAny = [_lastBeat.millisecondsSinceEpoch, prefs.getInt(kBgBeatMs) ?? 0].reduce((a, b) => a > b ? a : b);
-      if (!beatDue(uiAliveMs: prefs.getInt(kUiAliveMs), nowMs: now, lastBeatMs: lastAny)) return;
+      if (!beatDue(uiAliveMs: prefs.getInt(kUiAliveMs), nowMs: now, lastBeatMs: lastAny,
+          markPid: prefs.getInt(kUiAlivePid), myPid: pid, sendNowMs: prefs.getInt(kSendNow))) {
+        return;
+      }
       _lastBeat = DateTime.now();
       await prefs.setInt(kBgBeatMs, now);
       if (await WfAuth.token() == null) return;

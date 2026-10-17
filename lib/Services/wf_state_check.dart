@@ -4,7 +4,7 @@
 // The native side (WfNative.checkPermissionStates) compares the current state with the last one
 // recorded and queues, only on a change:
 //   PERMISSION { name: location | background_location | camera | notifications | exact_alarm, granted }
-//   NOTIFICATIONS_OFF { off } · PRECISE_LOCATION_OFF { off } · EXACT_ALARM_OFF { off }
+//   NOTIFICATIONS_OFF { off } · EXACT_ALARM_OFF { off } (PRECISE_LOCATION_OFF: not sent since 17 Oct — LOCATION_ACCURACY)
 // It runs from here (app back on screen, each config refresh) and from the background sender
 // (WfEventSendWorker), so a change is caught with the app closed too. One store of "last
 // recorded" values is shared by all three, so a change is never recorded twice. Consent-gated.

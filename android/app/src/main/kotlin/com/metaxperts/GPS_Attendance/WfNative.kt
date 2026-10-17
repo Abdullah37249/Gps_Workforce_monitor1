@@ -269,10 +269,13 @@ object WfNative {
      * value differs from the last one recorded (keys flutter.wf_state_<name>, shared by the app,
      * the time-change receiver and the background sender, so a change is never recorded twice):
      *   PERMISSION { name: location | background_location | camera | notifications | exact_alarm, granted }
-     *   NOTIFICATIONS_OFF { off }  ·  PRECISE_LOCATION_OFF { off }  ·  EXACT_ALARM_OFF { off }
+     *   NOTIFICATIONS_OFF { off }  ·  EXACT_ALARM_OFF { off }  (PRECISE_LOCATION_OFF: not sent since 17 Oct)
      * The first check only stores the current state (nothing to report yet).
      */
     fun checkPermissionStates(ctx: Context) {
+        // 17 Oct (Work-Force): the same moments (app opened, config refresh, 15-min job) look at
+        // location access for the device events too
+        try { WfDeviceEvents.pollPermission(ctx) } catch (_: Exception) {}
         try {
             if (!consentAllowed(ctx) || !signedIn(ctx)) return
             val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -291,7 +294,9 @@ object WfNative {
                 }
             }
             s["notifications"]?.let { on -> record("notifications_off", !on) { enqueueEvent(ctx, "NOTIFICATIONS_OFF", JSONObject().put("off", !on)) } }
-            s["precise_location"]?.let { on -> record("precise_off", !on) { enqueueEvent(ctx, "PRECISE_LOCATION_OFF", JSONObject().put("off", !on)) } }
+            // 17 Oct (Work-Force): PRECISE_LOCATION_OFF is no longer sent — LOCATION_ACCURACY (device
+            // events) covers it, and both raised an alert for one change
+            s["precise_location"]?.let { on -> record("precise_off", !on) {} }
             s["exact_alarm"]?.let { on -> record("exact_alarm_off", !on) { enqueueEvent(ctx, "EXACT_ALARM_OFF", JSONObject().put("off", !on)) } }
         } catch (e: Exception) {
             Log.e(TAG, "permission state check failed: ${e.message}")

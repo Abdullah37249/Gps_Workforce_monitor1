@@ -219,6 +219,16 @@ void main() {
       expect(WfBackgroundSync.beatDue(uiAliveMs: now - 200000, nowMs: now, lastBeatMs: 0), isTrue);
       expect(WfBackgroundSync.beatDue(uiAliveMs: null, nowMs: now, lastBeatMs: now - 30000), isFalse);
       expect(WfBackgroundSync.beatDue(uiAliveMs: null, nowMs: now, lastBeatMs: now - 60000), isTrue);
+      // 17 Oct (Work-Force): a screen mark written by a process that is gone (Android restarted the
+      // app when a permission was lowered) is a screen that is gone
+      expect(WfBackgroundSync.uiAlive(now - 10000, now, markPid: 111, myPid: 222), isFalse);
+      expect(WfBackgroundSync.uiAlive(now - 10000, now, markPid: 222, myPid: 222), isTrue);
+      expect(WfBackgroundSync.beatDue(uiAliveMs: now - 10000, nowMs: now, lastBeatMs: 0, markPid: 111, myPid: 222), isTrue);
+      // "send now" (location access changed) skips the one-minute spacing, once
+      expect(WfBackgroundSync.beatDue(uiAliveMs: null, nowMs: now, lastBeatMs: now - 20000, sendNowMs: now - 5000), isTrue);
+      expect(WfBackgroundSync.beatDue(uiAliveMs: null, nowMs: now, lastBeatMs: now - 20000, sendNowMs: now - 30000), isFalse);
+      // …but never while the screen side is sending
+      expect(WfBackgroundSync.beatDue(uiAliveMs: now - 10000, nowMs: now, lastBeatMs: 0, sendNowMs: now), isFalse);
     });
     test('after the server ended recording the service stays only to send what is saved (≤ 15 min)', () {
       expect(WfBackgroundSync.stopped('signed_out'), isTrue);

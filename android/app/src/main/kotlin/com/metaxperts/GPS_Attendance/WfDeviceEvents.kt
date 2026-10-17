@@ -81,6 +81,8 @@ object WfDeviceEvents {
     private var tickCount = 0
     private val noticeTick = object : Runnable {
         override fun run() {
+            // 17 Oct (Work-Force): location access every minute (was 5) — the company is alerted to it
+            try { pollPermission() } catch (_: Exception) {}
             try { WfNotices.evaluate(app, wifiOffAtElapsed) } catch (_: Exception) {}
             // Phase 1: the polled states (settings, data used) every 5 min even with no screen
             if (++tickCount % 5 == 0) try { poll() } catch (_: Exception) {}
@@ -502,25 +504,41 @@ object WfDeviceEvents {
                 if (!first) record("battery_opt", "poll") { put("exempt", ex) }
             }
         } catch (_: Exception) {}
-        try {
-            val s = WfNative.permissionStates(app)
-            fun has(perm: String) = androidx.core.content.ContextCompat.checkSelfPermission(app, perm) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            val fine = has(android.Manifest.permission.ACCESS_FINE_LOCATION)
-            val coarse = has(android.Manifest.permission.ACCESS_COARSE_LOCATION)
-            val bg = s["background_location"]
-            val key = "$fine|$coarse|$bg"
-            val prev = p.getString("perm", null)
-            if (prev != key) {
-                p.edit().putString("perm", key).apply()
-                if (prev != null) record("permission", "poll") {
-                    put("fine", fine); put("coarse", coarse); put("background", bg ?: JSONObject.NULL); put("prev", prev)
-                }
-            }
-        } catch (_: Exception) {}
+        try { pollPermission() } catch (_: Exception) {}
         try { pollSettings() } catch (_: Exception) {}   // Phase 1
         try { pollSim() } catch (_: Exception) {}   // 17 Oct (owner): SIM_CHANGED
         try { sampleDataUsage() } catch (_: Exception) {}   // Phase 1
+        checkNotices()
+    }
+
+    /**
+     * Location access (precise / approximate / all the time) → a "permission" fact on a change.
+     * 17 Oct (Work-Force): checked every minute and when the app is opened (was every 5 min), and a
+     * change asks the shift service to send at once (flutter.wf_send_now) — the company's "location
+     * downgraded" alert is only as quick as the event.
+     */
+    @Synchronized
+    fun pollPermission(ctx: Context? = null) {
+        if (!::app.isInitialized) { if (ctx == null) return; app = ctx.applicationContext }
+        val p = prefs()
+        val s = WfNative.permissionStates(app)
+        fun has(perm: String) = androidx.core.content.ContextCompat.checkSelfPermission(app, perm) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        val fine = has(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        val coarse = has(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        val bg = s["background_location"]
+        val key = "$fine|$coarse|$bg"
+        val prev = p.getString("perm", null)
+        if (prev == key) return
+        p.edit().putString("perm", key).apply()
+        if (prev == null) return
+        record("permission", "poll") {
+            put("fine", fine); put("coarse", coarse); put("background", bg ?: JSONObject.NULL); put("prev", prev)
+        }
+        try {
+            app.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).edit()
+                .putLong("flutter.wf_send_now", System.currentTimeMillis()).apply()
+        } catch (_: Exception) {}
         checkNotices()
     }
 
