@@ -1,5 +1,7 @@
 import 'wf_api.dart';
 import 'wf_auth.dart';
+import 'wf_push.dart';
+import 'wf_network.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -55,6 +57,14 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     }
     final data = message.data;
     debugPrint('📨 [FCM-BG] data=$data');
+    // Work-Force push (17 Oct contract): commands run now, with no screen; NOTIFY is shown
+    try {
+      await WfIds.load();
+      await WfNetwork.load();
+      if (await WfPush.handle(Map<String, dynamic>.from(data), background: true)) return;
+    } catch (e) {
+      debugPrint('⚠️ [FCM-BG] Work-Force push: $e');
+    }
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
@@ -469,12 +479,8 @@ class FcmService extends GetxService with WidgetsBindingObserver {
     try {
       final data = message.data;
 
-      // New server push: RELOAD_CONFIG / SYNC_NOW / SIGN_OUT / NOTICE / UPDATE_APP
-      final String wfType = (data['type'] ?? '').toString().trim().toUpperCase();
-      if (const ['RELOAD_CONFIG', 'SYNC_NOW', 'SIGN_OUT', 'NOTICE', 'UPDATE_APP'].contains(wfType)) {
-        await WfApi.handleCommand(wfType);
-        return;
-      }
+      // Work-Force push (17 Oct contract, data.v = "1"): commands + NOTIFY
+      if (await WfPush.handle(Map<String, dynamic>.from(data), background: false)) return;
       debugPrint('📨 [FCM-$source] data=$data');
 
       if (!_isRefreshSignal(data)) {

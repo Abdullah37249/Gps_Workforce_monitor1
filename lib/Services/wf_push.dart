@@ -1,0 +1,129 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// wf_push.dart — push messages from Work-Force (FCM data messages; contract agreed 17 Oct).
+//
+//   data: { v: "1", type, id, at, employeeId, payload: "{...}" }   (all strings)
+//
+// • Commands (SIGN_OUT, WIPE, SESSION_CLOSED, SYNC_NOW, RELOAD_CONFIG, SEND_LOGS, UPDATE_APP) run
+//   exactly like the heartbeat's — the SAME command id is used in both, so it runs once
+//   ([WfCommandSeen]). With the app closed they run in the background (recording stops at once;
+//   the sign-out / local close finishes when the app is opened).
+// • NOTIFY = the employee inbox: shown on the phone; a tap opens the inbox.
+// • A push for another employee, or an older/newer shape than we understand, is ignored. The
+//   heartbeat stays as the backup for everything.
+// The live Play Store app is never reached: Work-Force sends only to tokens this app registered.
+// ═════════════════════════════════════════════════════════════════════════════
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'wf_api.dart';
+import 'wf_background_sync.dart';
+import 'wf_outbox.dart';
+
+/// Commands already run (push and heartbeat share the id) — the last 100.
+class WfCommandSeen {
+  WfCommandSeen._();
+  static const String kSeen = 'wf_commands_seen';
+
+  /// Pure: is [id] in [seen]?
+  static bool contains(List<String> seen, String id) => id.isNotEmpty && seen.contains(id);
+
+  /// true the first time [id] is claimed (empty id = no dedupe → always true).
+  static Future<bool> claim(String? id) async {
+    if (id == null || id.isEmpty) return true;
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      final l = p.getStringList(kSeen) ?? <String>[];
+      if (l.contains(id)) return false;
+      l.add(id);
+      await p.setStringList(kSeen, l.length > 100 ? l.sublist(l.length - 100) : l);
+      return true;
+    } catch (_) {
+      return true;
+    }
+  }
+}
+
+class WfPush {
+  WfPush._();
+
+  static const Set<String> commands = {
+    'SIGN_OUT', 'WIPE', 'SESSION_CLOSED', 'SYNC_NOW', 'RELOAD_CONFIG', 'SEND_LOGS', 'UPDATE_APP', 'SIGNED_IN_ELSEWHERE',
+  };
+  static const String _channel = 'wf_inbox';
+  static const String payloadPrefix = 'inbox:';
+
+  /// Pure: the parsed message, or null when it is not a v1 Work-Force push for [myEmployeeId].
+  static ({String type, String id, Map<String, dynamic> payload})? parse(Map<String, dynamic> data, String? myEmployeeId) {
+    if ('${data['v'] ?? ''}' != '1') return null;
+    final type = '${data['type'] ?? ''}'.trim().toUpperCase();
+    if (type.isEmpty) return null;
+    final emp = '${data['employeeId'] ?? ''}'.trim();
+    if (emp.isEmpty || myEmployeeId == null || myEmployeeId.isEmpty || emp != myEmployeeId) return null;
+    Map<String, dynamic> payload = const {};
+    try {
+      final raw = data['payload'];
+      if (raw is String && raw.isNotEmpty) payload = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {}
+    return (type: type, id: '${data['id'] ?? ''}', payload: payload);
+  }
+
+  static Future<String?> _myEmployeeId() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      final v = p.getString('wf_employee_id');
+      if (v != null && v.isNotEmpty) return v;
+    } catch (_) {}
+    return WfIds.employeeId;
+  }
+
+  /// Handles one push. [background] = no screen (FCM background isolate).
+  /// Returns true when it was a Work-Force push (handled or deduped).
+  static Future<bool> handle(Map<String, dynamic> data, {required bool background}) async {
+    if (background) WfBackgroundSync.inBackground = true;
+    final m = parse(data, await _myEmployeeId());
+    if (m == null) return false;
+    if (commands.contains(m.type)) {
+      if (!await WfCommandSeen.claim(m.id)) return true;   // the heartbeat already ran it
+      debugPrint('📨 [PUSH] command ${m.type}');
+      if (m.type == 'SYNC_NOW' && background) {
+        try { await WfOutbox.syncAll(); } catch (_) {}   // awaited: the isolate may end afterwards
+        return true;
+      }
+      await WfApi.handleCommand(m.type, {...m.payload, 'id': m.id, 'source': 'push'});
+      return true;
+    }
+    if (m.type == 'NOTIFY') {
+      await _show(m.id, m.payload);
+      return true;
+    }
+    return true;   // a newer type this build does not know: ignored (the heartbeat / inbox has it)
+  }
+
+  static Future<void> _show(String id, Map<String, dynamic> p) async {
+    try {
+      final plugin = FlutterLocalNotificationsPlugin();
+      await plugin.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
+      await plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(
+          const AndroidNotificationChannel(_channel, 'Messages from your company',
+              description: 'Leave, loan and expense decisions, tasks, tickets, chats and notices', importance: Importance.high));
+      final title = '${p['title'] ?? ''}'.trim();
+      final body = '${p['body'] ?? ''}'.trim();
+      if (title.isEmpty && body.isEmpty) return;
+      await plugin.show(
+        id.hashCode & 0x7fffffff,
+        title.isEmpty ? 'GPS Workforce Monitor' : title,
+        body,
+        NotificationDetails(android: AndroidNotificationDetails(_channel, 'Messages from your company',
+            importance: Importance.high, priority: Priority.high, styleInformation: BigTextStyleInformation(body))),
+        payload: '$payloadPrefix${p['inboxId'] ?? ''}',
+      );
+    } catch (e) {
+      debugPrint('⚠️ [PUSH] notification not shown: $e');
+    }
+  }
+}

@@ -74,6 +74,7 @@ import 'wf_privacy.dart';
 import 'wf_background_sync.dart';
 import 'live_distance.dart' show ServerDistance;
 import 'wf_dropped.dart';
+import 'wf_push.dart' show WfCommandSeen;
 
 class WfApi {
   /// v10.3 (D-101, §22.1): the server's apiUrl after sign-in (built-in address as fallback).
@@ -1741,6 +1742,8 @@ class WfApi {
       if (clockedIn) unawaited(WfShiftClock.arm());
     }
     for (final c in (beat['commands'] as List? ?? const [])) {
+      // push (17 Oct): the same command id comes by push too — it runs once
+      if (c is Map && !await WfCommandSeen.claim(c['id']?.toString())) continue;
       await handleCommand((c is Map ? c['type'] : c)?.toString() ?? '', c is Map ? Map<String, dynamic>.from(c) : null);
     }
     // Contract (15 Oct): SEND_LOGS requests that waited for the network; ROOT / EMULATOR / CLONE on change

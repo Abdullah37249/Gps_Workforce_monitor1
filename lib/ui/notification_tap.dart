@@ -10,12 +10,14 @@ import 'package:get/get.dart';
 
 import '../Screens/Crm/crm_activities_screen.dart';
 import '../Screens/SelfService/surveys_screen.dart';
+import '../Screens/notifications_inbox_screen.dart';
 
 /// Pure: the kind of screen a payload opens ('crm_activity'), or null.
 String? notificationRoute(String? payload) {
   if (payload == null) return null;
   if (payload.startsWith('crm_activity:')) return 'crm_activity';
   if (payload.startsWith('survey:')) return 'survey';
+  if (payload.startsWith('inbox:')) return 'inbox';   // a Work-Force push (NOTIFY)
   return null;
 }
 
@@ -86,6 +88,9 @@ Future<bool> openFromNotificationPayload(String? payload) async {
     case 'survey':
       final id = payload!.substring('survey:'.length);
       Get.to(() => SurveysScreen(openId: id.isEmpty ? null : id), preventDuplicates: false);
+      return true;
+    case 'inbox':
+      Get.to(() => const NotificationsInboxScreen());
       return true;
   }
   return false;

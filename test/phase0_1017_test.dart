@@ -16,6 +16,8 @@ import 'package:GPS_Workforce_Monitor/Services/wf_auth.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_tasks.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_device_events.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_today.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_push.dart';
+import 'package:GPS_Workforce_Monitor/ui/notification_tap.dart';
 
 void main() {
   group('C1: old native location buffer is imported by Dart (never by plain native SQLite)', () {
@@ -312,6 +314,26 @@ void main() {
     ]};
     expect(WfToday.todayEntry(shift, '2026-10-17')!['end'], '18:00');
     expect(WfToday.todayEntry(shift, '2026-10-20')!['end'], '12:15');   // no date match: the flag
+  });
+
+  group('Push (17 Oct contract)', () {
+    Map<String, dynamic> d(Map<String, dynamic> x) => {'v': '1', 'id': 'c1', 'at': '2026-10-17T07:00:00Z', 'employeeId': 'E9', ...x};
+    test('only a v1 push for this employee is taken; payload is a JSON string', () {
+      final m = WfPush.parse(d({'type': 'session_closed', 'payload': '{"sessionId":"s1","at":"2026-10-17T07:00:00Z"}'}), 'E9')!;
+      expect(m.type, 'SESSION_CLOSED');
+      expect(m.payload['sessionId'], 's1');
+      expect(WfPush.parse(d({'type': 'SIGN_OUT'}), 'E1'), isNull);          // another employee
+      expect(WfPush.parse(d({'type': 'SIGN_OUT', 'employeeId': ''}), 'E9'), isNull);
+      expect(WfPush.parse({...d({'type': 'SIGN_OUT'}), 'v': '2'}, 'E9'), isNull);   // a shape we don't know
+      expect(WfPush.parse(d({'type': 'NOTIFY', 'payload': 'not json'}), 'E9')!.payload, isEmpty);
+    });
+    test('a command id runs once (push and heartbeat share it)', () {
+      expect(WfCommandSeen.contains(['a', 'b'], 'b'), isTrue);
+      expect(WfCommandSeen.contains(['a'], ''), isFalse);
+    });
+    test('a NOTIFY tap opens the inbox', () {
+      expect(notificationRoute('inbox:123'), 'inbox');
+    });
   });
 }
 
