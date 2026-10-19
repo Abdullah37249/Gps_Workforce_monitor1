@@ -96,27 +96,8 @@ class BiometricService {
     }
   }
 
-  // ── Authentication ────────────────────────────────────────────────────────
-
-  /// Prompts the system biometric sheet and returns `true` on success.
-  ///
-  /// [reason] is the string shown to the user in the OS dialog.
-  /// local_auth handles both Face ID and fingerprint automatically via the
-  /// platform — no extra configuration is required here.
-  static Future<bool> authenticate({
-    String reason = 'Authenticate to continue',
-  }) async {
-    try {
-      // local_auth 3.x: localizedReason is the only required parameter.
-      // PIN fallback and sticky-auth are handled by the platform.
-      return await _auth.authenticate(
-        localizedReason: reason,
-      );
-    } on PlatformException catch (e) {
-      _log('authenticate error: $e');
-      return false;
-    }
-  }
+  // owner (19 Oct, MASVS auth): authenticate() (phone PIN accepted, unlocked nothing) was unused
+  // and removed — sign-in uses WfBioVault (strong biometric + Keystore key) only.
 
   // ── Private helpers ───────────────────────────────────────────────────────
   static void _log(String msg) {

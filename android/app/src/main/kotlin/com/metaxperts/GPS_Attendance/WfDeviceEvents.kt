@@ -36,6 +36,8 @@ package com.metaxperts.GPS_Workforce_Monitor
 //   sim             {state: ready|absent|locked, operator (MCC+MNC), operatorName, country}   (poll + network changes)
 // Readings that need a permission the app does not hold (READ_PHONE_STATE for isDataEnabled on
 // Android 8–11 / per-SIM data, SSID) are null — never guessed.
+// Owner (19 Oct, MASVS privacy): clocked out, only time_set / timezone / auto_time / permission are
+// recorded (anti-tamper); everything else waits for the next clock-in (see mayRecord).
 // Appended to files/wf_dev/facts.jsonl (bounded); Dart drains it ("devDrain").
 // ═════════════════════════════════════════════════════════════════════════════
 
@@ -103,7 +105,8 @@ object WfDeviceEvents {
             // Phase 1 (Work-Force §9.2): a VPN on / off (interval)
             val vpn = m["transport"] == "vpn"
             val p = prefs()
-            if (!p.contains("vpn_on") || p.getBoolean("vpn_on", !vpn) != vpn) {
+            // owner (19 Oct): off shift the VPN state is not even kept — a VPN still on at clock-in is recorded then
+            if (mayRecord("vpn") && (!p.contains("vpn_on") || p.getBoolean("vpn_on", !vpn) != vpn)) {
                 val first = !p.contains("vpn_on")
                 p.edit().putBoolean("vpn_on", vpn).apply()
                 if (!first || vpn) record("vpn") { put("on", vpn) }
@@ -143,10 +146,22 @@ object WfDeviceEvents {
         }
     }
 
-    private fun record(kind: String, source: String = "os_callback", fill: JSONObject.() -> Unit) {
+    /**
+     * Owner (19 Oct, MASVS privacy): while clocked out only the anti-tamper facts are recorded —
+     * date / time and time zone changes, automatic time switched, location access changed. Wi-Fi,
+     * airplane mode, SIM, VPN, charging, power saving, Do Not Disturb, data used… only on shift.
+     */
+    private val OFF_SHIFT_KINDS = setOf("time_set", "timezone", "auto_time", "permission", "facts_dropped")
+
+    /** True when [kind] may be recorded now ([shiftRecord]: it closes a shift, e.g. the last data totals). */
+    private fun mayRecord(kind: String, shiftRecord: Boolean = false): Boolean =
+        shiftRecord || kind in OFF_SHIFT_KINDS || onShift()
+
+    private fun record(kind: String, source: String = "os_callback", shiftRecord: Boolean = false, fill: JSONObject.() -> Unit) {
         try {
             if (!WfNative.consentAllowed(app)) return
             if (!WfNative.signedIn(app)) return   // Phase 0 (H3): nothing is recorded while signed out
+            if (!mayRecord(kind, shiftRecord)) return   // owner (19 Oct, MASVS privacy): off shift = anti-tamper only
             val clock = WfNative.clockEvidence(app)
             val o = JSONObject().apply {
                 put("kind", kind)
@@ -181,7 +196,8 @@ object WfDeviceEvents {
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, i: Intent?) { try { onBroadcast(i ?: return) } catch (_: Exception) {}; checkNotices() }
         }
-        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(r, f, Context.RECEIVER_EXPORTED) else app.registerReceiver(r, f)
+        // owner (19 Oct, MASVS privacy): not exported — system broadcasts still arrive, other apps' cannot
+        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(r, f, Context.RECEIVER_NOT_EXPORTED) else app.registerReceiver(r, f)
     }
 
     private fun onBroadcast(i: Intent) {
@@ -288,7 +304,7 @@ object WfDeviceEvents {
     /** From LocationMonitorService.onTaskRemoved: the employee swiped the app away. */
     fun onTaskRemoved(ctx: Context, clockedIn: Boolean) {
         if (!::app.isInitialized) app = ctx.applicationContext
-        record("task_removed") { put("clockedIn", clockedIn) }
+        record("task_removed", shiftRecord = clockedIn) { put("clockedIn", clockedIn) }
     }
 
     /**
@@ -318,6 +334,9 @@ object WfDeviceEvents {
 
     /** Records [kind] when its state [key] changed (the first reading too, marked initial). */
     private fun changed(kind: String, key: String, value: String, fill: JSONObject.() -> Unit) {
+        // owner (19 Oct, MASVS privacy): off shift the state is not read into the record at all; the
+        // first poll on shift compares with the last state recorded, so a change made off shift shows then
+        if (!mayRecord(kind)) return
         val p = prefs()
         val prev = p.getString("st_$key", null)
         if (prev == value) return
@@ -417,7 +436,7 @@ object WfDeviceEvents {
 
     private fun emitUsage(p: android.content.SharedPreferences, ended: Boolean) {
         p.edit().putLong("du_sent_at", System.currentTimeMillis()).apply()
-        record("data_usage", "poll") {
+        record("data_usage", "poll", shiftRecord = ended) {   // the shift's last totals are sent after clock-out
             for (k in listOf("mobile", "wifi", "other")) {
                 put("${k}Rx", p.getLong("du_${k}_rx", 0L)); put("${k}Tx", p.getLong("du_${k}_tx", 0L))
             }

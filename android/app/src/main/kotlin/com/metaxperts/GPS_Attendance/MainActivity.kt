@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewTreeObserver
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.security.ProviderInstaller
@@ -32,6 +33,8 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
     private val STORAGE_INFO_CHANNEL    = "metaxperts/storage_info"
     private val COMPATIBILITY_CHANNEL   = "com.metaxperts.GPS_Workforce_Monitor/compatibility_warning"
     private val BIOMETRIC_KIND_CHANNEL  = "com.metaxperts.GPS_Workforce_Monitor/biometric_kind"
+    // owner (19 Oct, MASVS): FLAG_SECURE on/off for sensitive screens (lib/ui/secure_screen.dart)
+    private val SECURE_CHANNEL          = "com.metaxperts.GPS_Workforce_Monitor/secure"
 
     // Splash: keep the launch screen up until Flutter has drawn its first frame
     // (FlutterFragmentActivity does not do this itself). Without it the system
@@ -60,6 +63,9 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         keepSplashUntilFlutterDraws()
+        // owner (19 Oct, MASVS): tapjacking — drop touches that arrive while another app's window
+        // covers ours (FLAG_WINDOW_IS_OBSCURED). Normal touches are untouched.
+        try { findViewById<View>(android.R.id.content)?.filterTouchesWhenObscured = true } catch (_: Exception) {}
         // Android 12+: no system fade-out (it fades over a not-yet-composited, black
         // window). Flutter's first frame is identical to the splash, so just remove
         // the splash once that frame is surely on screen underneath.
@@ -91,6 +97,22 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.plugins.add(WfBioVault())   // owner (19 Oct, MASVS auth): fingerprint sign-in vault
+
+        // owner (19 Oct, MASVS): no screenshots / recents preview while a sensitive screen is open.
+        // Dart reference-counts the screens and sends one bool.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SECURE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                if (call.method != "secure") { result.notImplemented(); return@setMethodCallHandler }
+                val on = call.arguments as? Boolean ?: false
+                runOnUiThread {
+                    try {
+                        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } catch (_: Exception) {}
+                }
+                result.success(null)
+            }
 
         // v10.12 (P1 network): honest connectivity facts. Each event is a "poke": Dart then drains
         // the stored fact lines in order (the same lines that pile up while no engine listens).

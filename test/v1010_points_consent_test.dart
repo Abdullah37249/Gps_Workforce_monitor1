@@ -72,7 +72,7 @@ void main() {
     test('recording blocked only while consent is outstanding', () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
-      expect(WfConsent.allowed(prefs), isTrue);   // unknown (older install) = allowed
+      expect(WfConsent.allowed(prefs), isFalse);   // owner (19 Oct, MASVS privacy): unknown = not allowed (fail closed)
       await WfConsent.markRequired(prefs);
       expect(WfConsent.allowed(prefs), isFalse);
       expect(prefs.getString(WfConsent.kSince), isNotNull);

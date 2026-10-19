@@ -2,6 +2,7 @@ import 'wf_api.dart';
 import 'wf_auth.dart';
 import 'wf_push.dart';
 import 'wf_network.dart';
+import 'wf_isolate_init.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -50,13 +51,14 @@ const Set<String> kFcmRefreshTypes = {
 // ═══════════════════════════════════════════════════════════════════════════
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  wfIsolateInit();   // owner (19 Oct, MASVS): own isolate — no release logs, pinned server
   try {
     // Separate isolate → Firebase must be initialised here (idempotent).
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp();
     }
     final data = message.data;
-    debugPrint('📨 [FCM-BG] data=$data');
+    debugPrint('📨 [FCM-BG] keys=${data.keys.join(',')}');   // owner (19 Oct, MASVS): never the payload
     // Work-Force push (17 Oct contract): commands run now, with no screen; NOTIFY is shown
     try {
       await WfIds.load();
@@ -481,7 +483,7 @@ class FcmService extends GetxService with WidgetsBindingObserver {
 
       // Work-Force push (17 Oct contract, data.v = "1"): commands + NOTIFY
       if (await WfPush.handle(Map<String, dynamic>.from(data), background: false)) return;
-      debugPrint('📨 [FCM-$source] data=$data');
+      debugPrint('📨 [FCM-$source] keys=${data.keys.join(',')}');   // owner (19 Oct, MASVS): never the payload
 
       if (!_isRefreshSignal(data)) {
         debugPrint('ℹ️ [FCM] not a refresh signal — ignored');

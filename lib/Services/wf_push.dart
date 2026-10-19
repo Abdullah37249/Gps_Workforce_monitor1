@@ -124,7 +124,10 @@ class WfPush {
         title.isEmpty ? 'GPS WorkForce Monitor' : title,
         body,
         NotificationDetails(android: AndroidNotificationDetails(_channel, 'Messages from your company',
-            importance: Importance.high, priority: Priority.high, styleInformation: BigTextStyleInformation(body))),
+            importance: Importance.high, priority: Priority.high, styleInformation: BigTextStyleInformation(body),
+            // owner (19 Oct, MASVS): chats, payslips and decisions are personal — on a locked screen
+            // Android shows only "Contents hidden" (plugin 18.0.1 has no publicVersion)
+            visibility: NotificationVisibility.private)),
         payload: '$payloadPrefix${p['inboxId'] ?? ''}',
       );
     } catch (e) {

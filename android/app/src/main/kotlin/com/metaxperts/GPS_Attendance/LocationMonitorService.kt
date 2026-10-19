@@ -1429,8 +1429,9 @@ class LocationMonitorService : Service() {
                 addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                // Android 14+: system broadcasts require RECEIVER_EXPORTED flag
-                registerReceiver(locationModeReceiver, filter, Context.RECEIVER_EXPORTED)
+                // owner (19 Oct, MASVS): NOT_EXPORTED — other apps cannot send fake location/airplane
+                // events; system broadcasts (MODE_CHANGED, AIRPLANE_MODE) are still delivered
+                registerReceiver(locationModeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
             } else {
                 registerReceiver(locationModeReceiver, filter)
             }

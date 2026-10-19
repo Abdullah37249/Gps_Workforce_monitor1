@@ -10,6 +10,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import '../Services/wf_refresh.dart';
 import 'package:flutter/material.dart';
+import '../ui/secure_screen.dart';   // owner (19 Oct, MASVS): no screenshots here
 
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
@@ -38,7 +39,7 @@ class LoanHistoryScreen extends StatefulWidget {
   State<LoanHistoryScreen> createState() => _LoanHistoryScreenState();
 }
 
-class _LoanHistoryScreenState extends State<LoanHistoryScreen> with WfRefreshOnChange<LoanHistoryScreen> {
+class _LoanHistoryScreenState extends State<LoanHistoryScreen> with WfRefreshOnChange<LoanHistoryScreen>, SecureScreenMixin<LoanHistoryScreen> {
   // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
   @override
   Set<String> get refreshTopics => const {'loans'};
@@ -194,7 +195,7 @@ class LoanDetailScreen extends StatefulWidget {
   State<LoanDetailScreen> createState() => _LoanDetailScreenState();
 }
 
-class _LoanDetailScreenState extends State<LoanDetailScreen> with WfRefreshOnChange<LoanDetailScreen> {
+class _LoanDetailScreenState extends State<LoanDetailScreen> with WfRefreshOnChange<LoanDetailScreen>, SecureScreenMixin<LoanDetailScreen> {
   // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
   @override
   Set<String> get refreshTopics => const {'loans'};

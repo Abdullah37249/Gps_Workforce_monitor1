@@ -19,6 +19,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Database/db_helper.dart';
 import 'wf_server.dart';
@@ -247,6 +248,13 @@ class BatteryLifecycleWatcher with WidgetsBindingObserver {
       return;
     }
     if (!await WfConsent.recordingAllowed()) return;   // v10.10 (D-86): nothing recorded before consent
+    // owner (19 Oct, MASVS privacy): the battery mode is recorded only while clocked in. The last
+    // mode is not updated off shift, so the mode at the next clock-in is recorded then.
+    try {
+      if (!((await SharedPreferences.getInstance()).getBool('isClockedIn') ?? false)) return;
+    } catch (_) {
+      return;
+    }
 
     final mode = await BatteryService.getBatteryMode();
     debugPrint('🔋 [BatteryWatcher] mode=$mode | lastKnownMode=$_lastKnownMode');

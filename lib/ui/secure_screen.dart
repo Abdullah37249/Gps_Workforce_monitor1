@@ -1,0 +1,58 @@
+// owner (19 Oct, MASVS): no screenshots, screen recording or recents preview while a sensitive
+// screen (payslip, password, selfie, profile, loan/expense) is open. Android FLAG_SECURE is set
+// through MainActivity's 'secure' channel. Several secure screens can be stacked (payslip list ->
+// detail), so the flag is reference-counted: it is cleared only when the last one closes.
+// A missing channel (tests, iOS, old build) is ignored.
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+class SecureScreen {
+  SecureScreen._();
+
+  static const MethodChannel channel = MethodChannel('com.metaxperts.GPS_Workforce_Monitor/secure');
+
+  static int _count = 0;
+
+  /// How many secure screens are open now.
+  @visibleForTesting
+  static int get count => _count;
+
+  @visibleForTesting
+  static void resetForTest() => _count = 0;
+
+  /// A secure screen opened: the first one turns FLAG_SECURE on.
+  static void on() {
+    _count++;
+    if (_count == 1) _send(true);
+  }
+
+  /// A secure screen closed: the last one turns FLAG_SECURE off. Extra calls are ignored.
+  static void off() {
+    if (_count == 0) return;
+    _count--;
+    if (_count == 0) _send(false);
+  }
+
+  static Future<void> _send(bool secure) async {
+    try {
+      await channel.invokeMethod<void>('secure', secure);
+    } catch (_) {
+      // channel missing or not Android: nothing to protect with, stay silent
+    }
+  }
+}
+
+/// Mix into the State of a sensitive screen.
+mixin SecureScreenMixin<T extends StatefulWidget> on State<T> {
+  @override
+  void initState() {
+    super.initState();
+    SecureScreen.on();
+  }
+
+  @override
+  void dispose() {
+    SecureScreen.off();
+    super.dispose();
+  }
+}

@@ -1,12 +1,15 @@
 // Owner 16 Oct: the employee's own photo (GET /me/photo, sign-in token) on the Home header
 // instead of initials, when the server has one. Kept on the phone (also offline), refreshed at
 // most every 6 hours; a 404 (no photo on file) removes the kept copy so the initials show.
+// owner (19 Oct, MASVS): the kept copy is encrypted (WfVault.sealText, "wfv1:…"); a plaintext copy
+// from before is re-saved encrypted on the next load.
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_vault.dart';
 
 class WfMyPhoto {
   WfMyPhoto._();
@@ -20,9 +23,18 @@ class WfMyPhoto {
   /// [force] (owner 17 Oct): HR changed the profile — download now, not after 6 h.
   static Future<void> load({bool force = false}) async {
     final prefs = await SharedPreferences.getInstance();
-    final b64 = prefs.getString(kBytes);
-    if (b64 != null && photo.value == null) {
-      try { photo.value = base64Decode(b64); } catch (_) {}
+    final kept = prefs.getString(kBytes);
+    if (kept != null) {
+      try {
+        final bytes = base64Decode((await WfVault.openText(kept))!);
+        if (photo.value == null) photo.value = bytes;
+        // owner (19 Oct, MASVS): plaintext from before → re-saved encrypted
+        if (!WfVault.isSealedText(kept)) await _save(prefs, bytes);
+      } catch (_) {
+        // does not open (key gone) or damaged: dropped and downloaded again below
+        await prefs.remove(kBytes);
+        await prefs.remove(kAt);
+      }
     }
     final at = DateTime.tryParse(prefs.getString(kAt) ?? '');
     if (!force && at != null && DateTime.now().difference(at) < const Duration(hours: 6)) return;
@@ -30,7 +42,7 @@ class WfMyPhoto {
       final (bytes, type) = await WfSelf.download('/me/photo');
       if (bytes.isNotEmpty && type.startsWith('image/')) {
         photo.value = bytes;
-        await prefs.setString(kBytes, base64Encode(bytes));
+        await _save(prefs, bytes);
         await prefs.setString(kAt, DateTime.now().toIso8601String());
       }
     } on WfApiError catch (e) {
@@ -40,5 +52,15 @@ class WfMyPhoto {
         await prefs.setString(kAt, DateTime.now().toIso8601String());
       }
     } catch (_) {}
+  }
+
+  /// owner (19 Oct, MASVS): only an encrypted copy is kept; if the vault cannot seal, none is kept.
+  static Future<void> _save(SharedPreferences prefs, Uint8List bytes) async {
+    final sealed = await WfVault.sealText(base64Encode(bytes));
+    if (WfVault.isSealedText(sealed)) {
+      await prefs.setString(kBytes, sealed!);
+    } else {
+      await prefs.remove(kBytes);
+    }
   }
 }

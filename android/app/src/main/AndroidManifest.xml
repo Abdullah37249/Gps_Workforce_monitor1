@@ -34,7 +34,8 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- USE_FINGERPRINT: local_auth uses the fingerprint API on Android 8–8.1 (minSdk 26), where
          USE_BIOMETRIC does not exist yet -->
-    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
+    <!-- owner (19 Oct, MASVS): only up to Android 8.1 (API 27); 9+ uses USE_BIOMETRIC -->
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" android:maxSdkVersion="27" />
 
 
     <application
@@ -43,6 +44,7 @@
         android:icon="@mipmap/ic_launcher"
         android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:allowBackup="false"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -109,6 +111,14 @@
             android:foregroundServiceType="location"
             android:exported="false" />
 
+        <!-- owner (19 Oct, MASVS): the plugin exports its boot receiver, so any app could fire
+             QUICKBOOT_POWERON at it and restart the shift service. Not exported: BOOT_COMPLETED and
+             MY_PACKAGE_REPLACED are system broadcasts and still reach it. -->
+        <receiver
+            android:name="com.pravera.flutter_foreground_task.service.RebootReceiver"
+            android:exported="false"
+            tools:replace="android:exported" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -154,6 +164,9 @@
             </intent-filter>
         </receiver>
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
+        <!-- owner (19 Oct, MASVS privacy): no crash reports until the employee has consented
+         (WfConsent.applyCrashReporting turns them on) -->
+    <meta-data android:name="firebase_crashlytics_collection_enabled" android:value="false" />
     </application>
 
     <!-- Queries Section -->

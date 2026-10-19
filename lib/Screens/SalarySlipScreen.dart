@@ -12,12 +12,14 @@ import '../Services/wf_refresh.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../ui/secure_screen.dart';   // owner (19 Oct, MASVS): no screenshots here
 import 'package:open_file/open_file.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../ui/app_toast.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
+import '../Services/wf_tasks.dart';
 import '../ui/app_ui.dart';
 import '../ui/online_gate.dart';
 import 'SelfService/self_service_ui.dart';
@@ -28,6 +30,27 @@ Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiErro
     ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
     : AppNoDataYet(what: what, onRefresh: retry);
 
+/// owner (19 Oct, MASVS): the payslip PDF's temp name. The month comes from the server, so it is
+/// reduced to a plain file name (WfTasks.safeFileName) — always "payslip-….pdf" in the temp folder.
+String payslipPdfName(Object? month) => 'payslip-${WfTasks.safeFileName(month, fallback: 'month')}.pdf';
+
+/// Pure: a temp file this screen wrote (deleted again by [purgePayslipPdfs]).
+bool isPayslipPdfName(String name) => name.startsWith('payslip-') && name.endsWith('.pdf');
+
+/// owner (19 Oct, MASVS): the decrypted payslip is not left in the temp folder. OpenFile returns
+/// before the viewer closes, so old copies go when a payslip screen opens or closes, not at once.
+Future<void> purgePayslipPdfs([Directory? dir]) async {
+  try {
+    final d = dir ?? await getTemporaryDirectory();
+    if (!await d.exists()) return;
+    await for (final e in d.list()) {
+      if (e is File && isPayslipPdfName(e.uri.pathSegments.last)) {
+        try { await e.delete(); } catch (_) {}
+      }
+    }
+  } catch (_) {}
+}
+
 class SalarySlipScreen extends StatefulWidget {
   const SalarySlipScreen({super.key});
 
@@ -35,7 +58,7 @@ class SalarySlipScreen extends StatefulWidget {
   State<SalarySlipScreen> createState() => _SalarySlipScreenState();
 }
 
-class _SalarySlipScreenState extends State<SalarySlipScreen> with WfRefreshOnChange<SalarySlipScreen> {
+class _SalarySlipScreenState extends State<SalarySlipScreen> with WfRefreshOnChange<SalarySlipScreen>, SecureScreenMixin<SalarySlipScreen> {
   // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
   @override
   Set<String> get refreshTopics => const {'payslip'};
@@ -49,7 +72,14 @@ class _SalarySlipScreenState extends State<SalarySlipScreen> with WfRefreshOnCha
   @override
   void initState() {
     super.initState();
+    purgePayslipPdfs();   // owner (19 Oct, MASVS): no payslip PDF left from last time
     _load();
+  }
+
+  @override
+  void dispose() {
+    purgePayslipPdfs();   // owner (19 Oct, MASVS): leaving payslips — the viewed PDF goes
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -114,7 +144,7 @@ class SalarySlipDetailScreen extends StatefulWidget {
   State<SalarySlipDetailScreen> createState() => _SalarySlipDetailScreenState();
 }
 
-class _SalarySlipDetailScreenState extends State<SalarySlipDetailScreen> with WfRefreshOnChange<SalarySlipDetailScreen> {
+class _SalarySlipDetailScreenState extends State<SalarySlipDetailScreen> with WfRefreshOnChange<SalarySlipDetailScreen>, SecureScreenMixin<SalarySlipDetailScreen> {
   // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
   @override
   Set<String> get refreshTopics => const {'payslip'};
@@ -129,6 +159,12 @@ class _SalarySlipDetailScreenState extends State<SalarySlipDetailScreen> with Wf
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    purgePayslipPdfs();   // owner (19 Oct, MASVS): back from the viewer and leaving — PDF deleted
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -147,7 +183,7 @@ class _SalarySlipDetailScreenState extends State<SalarySlipDetailScreen> with Wf
       if (!mounted) return;
       final (bytes, _) = await WfWait.run(context, () => WfSelf.payslipPdf(widget.runId), what: WfWait.downloading);
       final dir = await getTemporaryDirectory();
-      final f = File('${dir.path}/payslip-${widget.month}.pdf');
+      final f = File('${dir.path}/${payslipPdfName(widget.month)}');   // owner (19 Oct, MASVS): safe name
       await f.writeAsBytes(bytes);
       // Audit (15 Oct): say so when the phone has no app that opens PDFs
       final res = await OpenFile.open(f.path);

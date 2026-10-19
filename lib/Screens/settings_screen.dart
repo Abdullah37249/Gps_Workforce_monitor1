@@ -25,6 +25,9 @@ import '../ui/keep_running_guide.dart'; // v10.10 (spec X2)
 import 'sync_details_screen.dart'; // v10.10 (spec V1)
 import '../Services/attendance_sync_service.dart';
 import '../Services/wf_outbox.dart';
+import '../Services/wf_consent.dart';
+import '../Services/wf_privacy.dart';
+import '../Services/wf_wipe.dart';
 import '../ui/app_date_fmt.dart';
 import '../ui/sync_streams.dart';
 
@@ -46,6 +49,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   bool _syncing = false;
   String? _syncResult;
   bool _syncAllSent = false;
+  bool _withdrawing = false;   // owner (19 Oct, MASVS privacy)
   bool _vibration = AppFeedback.vibration;
   bool _sounds = AppFeedback.sounds;
 
@@ -297,6 +301,25 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           ),
         ]),
 
+        // ── Privacy ────────────────────────────────────────────────────────
+        // owner (19 Oct, MASVS privacy): withdraw consent, and how to get or delete your data
+        _section('Privacy', Icons.privacy_tip_outlined, [
+          _tile(
+            icon: Icons.person_off_outlined,
+            title: 'Withdraw consent',
+            status: _withdrawing ? 'Sending what is waiting, then signing out…' : 'Stop tracking and sign out on this phone',
+            busy: _withdrawing,
+            onTap: _withdrawing ? null : _withdrawConsent,
+          ),
+          _divider(),
+          _tile(
+            icon: Icons.folder_shared_outlined,
+            title: 'Request my data or deletion',
+            status: 'Get a copy of your records, or ask to delete them',
+            onTap: _dataRequest,
+          ),
+        ]),
+
         // ── About ──────────────────────────────────────────────────────────
         _section('About', Icons.info_outline_rounded, [
           _info('App version', _version.isEmpty ? '…' : _version),
@@ -312,6 +335,79 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           child: Text('GPS WorkForce Monitor${_version.isEmpty ? '' : ' · v$_version'}',
               textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
         ),
+      ],
+    );
+  }
+
+  // ── Privacy (owner, 19 Oct, MASVS privacy) ─────────────────────────────
+  Future<bool?> _privacyDialog({required IconData icon, required String title, required String text,
+      List<Widget> extra = const [], required List<Widget> actions}) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          IconTile(icon: icon, size: 56),
+          const SizedBox(height: 12),
+          Text(title),
+        ]),
+        // scrolls on a small phone / large text instead of overflowing
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(text),
+            ...extra,
+          ]),
+        ),
+        actions: actions,
+      ),
+    );
+  }
+
+  /// Asks, then: sends what is waiting, tells the server (best-effort, works offline) and signs
+  /// out on this phone. Records still unsent are kept and sent after the sign-out.
+  Future<void> _withdrawConsent() async {
+    final ok = await _privacyDialog(
+      icon: Icons.person_off_outlined,
+      title: 'Withdraw consent?',
+      text: '• Tracking stops on this phone.\n'
+          '• You will be signed out on this phone.\n'
+          '• Records not yet sent are still sent.\n'
+          '• You cannot clock in until you accept the notice again at your next sign-in.',
+      actions: [
+        Builder(builder: (ctx) => Row(children: [
+              Expanded(child: AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 48, onPressed: () => Navigator.of(ctx).pop(false))),
+              const SizedBox(width: 10),
+              Expanded(child: AppButton(label: 'Withdraw', kind: AppButtonKind.danger, height: 48, onPressed: () => Navigator.of(ctx).pop(true))),
+            ])),
+      ],
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _withdrawing = true);
+    await WfConsent.withdraw();
+    await WfWipe.signOutAndWipe(
+        message: 'You withdrew your consent, so you were signed out on this phone.', tellServer: true, askUnsent: false);
+    if (mounted) setState(() => _withdrawing = false);
+  }
+
+  /// Your company holds the records: a copy or a deletion is asked from HR (no app endpoint).
+  Future<void> _dataRequest() async {
+    final link = await WfPrivacy.url();
+    if (!mounted) return;
+    await _privacyDialog(
+      icon: Icons.folder_shared_outlined,
+      title: 'Your data',
+      text: 'Your company holds your work records. To get a copy or ask for deletion, contact your HR.',
+      extra: [
+        if (link != null) ...[
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: WfPrivacy.open,
+            icon: Icon(Icons.privacy_tip_outlined, size: 16, color: AppColors.tealLight),
+            label: Text('Privacy policy', style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.tealLight)),
+          ),
+        ],
+      ],
+      actions: [
+        Builder(builder: (ctx) => AppButton(label: 'OK', height: 48, onPressed: () => Navigator.of(ctx).pop())),
       ],
     );
   }

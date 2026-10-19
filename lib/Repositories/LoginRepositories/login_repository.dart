@@ -248,6 +248,7 @@ class LoginRepository extends GetxService {
         await WfConsent.markRequired(prefs);
       } else {
         await prefs.setBool(WfConsent.kRequired, false);
+        unawaited(WfConsent.applyCrashReporting(prefs));   // owner (19 Oct, MASVS privacy)
       }
 
       // GET /config right after sign-in (guide B.3.5): shift, overtime,
@@ -436,11 +437,13 @@ class LoginRepository extends GetxService {
       final List<dynamic> items = data['items'] ?? [];
       final int? userIdInt = int.tryParse(userId);
 
-      // Keep the offline employee cache (used by getUserByCredentials when
-      // offline) in sync with the live data as well.
-      if (items.isNotEmpty) {
+      // owner (19 Oct, MASVS): the plaintext `cached_employees_<company>` copy of whole employee rows
+      // (old rows carried portal_password) is no longer written. Nothing reads it any more —
+      // getUserByCredentials signs in on the server (POST /auth/sign-in), no offline password
+      // check — and the fields the app needs are saved one by one below. An old copy is removed.
+      {
         final p = await SharedPreferences.getInstance();
-        await p.setString('cached_employees_$companyCode', jsonEncode(items));
+        await p.remove('cached_employees_$companyCode');
       }
 
       for (var item in items) {

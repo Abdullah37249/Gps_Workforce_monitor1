@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Security (15 Oct): image_picker only shares its camera temp files (cache root); whole external storage removed. -->
+<!-- Security (15 Oct): image_picker only shares its camera temp files (cache root); whole external storage removed.
+     owner (19 Oct, MASVS): reviewed — kept at the cache root: image_picker writes the camera photo
+     with File.createTempFile(.., getCacheDir()) (no subfolder), so a narrower path breaks the camera. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="cached_files" path="."/>
 </paths>

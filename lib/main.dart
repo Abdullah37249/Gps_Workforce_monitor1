@@ -1,8 +1,10 @@
 import 'dart:ui' show DartPluginRegistrant;
+import 'Services/wf_consent.dart';
 import 'Services/wf_wipe.dart';
 import 'Services/wf_server_switch.dart';
 import 'Services/wf_app_session.dart';
 import 'Services/wf_native_clockout.dart';
+import 'Services/wf_isolate_init.dart';
 import 'package:flutter/services.dart';
 import 'AppColors.dart';
 
@@ -49,8 +51,8 @@ import 'Services/theme_controller.dart';
 // ✅ FIX: void main (not async) + runZonedGuarded wraps everything
 // — solves "Zone mismatch" warning from Flutter bindings
 void main() {
-  // v10.5 (audit 10): no log output in release builds (logcat is readable by other tools on the phone)
-  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
+  // v10.5 (audit 10) + owner (19 Oct, MASVS): no release logs + the server certificate pin
+  wfIsolateInit();
   runZonedGuarded(() async {
 
     bootClock.start();   // Run 1 (G12): every start-up step is logged with its time since launch
@@ -271,6 +273,7 @@ bool _firebaseHooksInstalled = false;
 void _installFirebaseHooks() {
   if (_firebaseHooksInstalled) return;
   _firebaseHooksInstalled = true;
+  unawaited(WfConsent.boot());   // owner (19 Oct, MASVS privacy): known consent state + Crashlytics only after consent
   // ✅ FCM: background/terminated data-message handler (top-level fn).
   // Firebase is NOT re-initialised here.
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
@@ -503,6 +506,7 @@ class AppLifecycleObserver extends NavigatorObserver {}
 /// native event queue and the kept GPS_FRAUD / APP_UPDATE / TIME_DIFF events without the app open.
 @pragma('vm:entry-point')
 Future<void> nativeEventsEntry() async {
+  wfIsolateInit();   // owner (19 Oct, MASVS): own isolate — no release logs, pinned server
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
   WfBackgroundSync.inBackground = true;   // Phase 0: headless — no screen
@@ -520,6 +524,7 @@ Future<void> nativeEventsEntry() async {
 /// clock-out when neither the app nor the shift service is running (WfNative.sendPendingClockOut).
 @pragma('vm:entry-point')
 Future<void> nativeClockOutEntry() async {
+  wfIsolateInit();   // owner (19 Oct, MASVS): own isolate — no release logs, pinned server
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
   WfBackgroundSync.inBackground = true;   // Phase 0: headless — no screen

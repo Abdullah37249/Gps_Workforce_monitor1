@@ -3,6 +3,7 @@ import '../../Services/wf_refresh.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import '../../ui/secure_screen.dart';   // owner (19 Oct, MASVS): no screenshots here
 import '../../ui/app_ui.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_my_photo.dart';
@@ -24,7 +25,7 @@ class EmployeeProfileScreen extends StatefulWidget {
 }
 
 class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
-    with SingleTickerProviderStateMixin, WfRefreshOnChange<EmployeeProfileScreen> {
+    with SingleTickerProviderStateMixin, WfRefreshOnChange<EmployeeProfileScreen>, SecureScreenMixin<EmployeeProfileScreen> {
   // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
   @override
   Set<String> get refreshTopics => const {'profile'};

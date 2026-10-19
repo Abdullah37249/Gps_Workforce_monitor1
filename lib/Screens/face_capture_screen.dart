@@ -53,6 +53,7 @@ import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import '../ui/secure_screen.dart';   // owner (19 Oct, MASVS): no screenshots here
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -90,7 +91,7 @@ class FaceCaptureScreen extends StatefulWidget {
 }
 
 class _FaceCaptureScreenState extends State<FaceCaptureScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SecureScreenMixin<FaceCaptureScreen> {
   CameraController? _controller;
   FaceDetector? _faceDetector;
 
@@ -393,6 +394,8 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
       await _stopStream();
       final XFile file = await controller.takePicture();
       final bytes = await file.readAsBytes();
+      // owner (19 Oct, MASVS): the camera's plaintext JPEG is not left in the cache folder
+      try { await File(file.path).delete(); } catch (_) {}
       if (!mounted) return;
       Navigator.of(context).pop<Uint8List>(bytes);
     } catch (e) {

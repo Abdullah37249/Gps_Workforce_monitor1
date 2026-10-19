@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../ui/secure_screen.dart';   // owner (19 Oct, MASVS): no screenshots here
 import '../Services/wf_company_logo.dart';
 import '../ui/app_ui.dart';
 import '../ui/online_gate.dart';
@@ -25,7 +26,7 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, SecureScreenMixin<LoginScreen> {
   final TextEditingController _userIdController    = TextEditingController();
   final TextEditingController _passwordController  = TextEditingController();
   final LoginViewModel loginViewModel              = Get.find<LoginViewModel>();
@@ -106,11 +107,12 @@ class _LoginScreenState extends State<LoginScreen>
     _policy = await WfSignInPolicy.load();
     final code = await WfSavedLogin.lastCode();
     if (code != null && code.isNotEmpty) _userIdController.text = code;
-    final saved = code == null || !_policy.rememberPassword ? null : await WfSavedLogin.passwordFor(code);
+    // owner (19 Oct, MASVS auth): a password in the fingerprint vault counts as remembered too
+    final saved = code != null && _policy.rememberPassword && await WfSavedLogin.hasPasswordFor(code);
     if (!mounted) return;
     setState(() {
-      _hasSaved = saved != null;
-      isChecked = saved != null;
+      _hasSaved = saved;
+      isChecked = saved;
       // Phase 0 (17 Oct audit H2): the remembered password is NEVER put in the field — the eye icon
       // showed it to anyone holding the phone. An empty field + Sign In uses it (with the
       // fingerprint / face prompt when that is turned on); a typed password always wins.
@@ -158,8 +160,9 @@ class _LoginScreenState extends State<LoginScreen>
         ]),
       ],
     ));
-    if (yes == true && await WfSavedLogin.unlock(both ? 'Confirm your fingerprint or face' : face ? 'Confirm your face' : 'Confirm your fingerprint')) {
-      await WfSavedLogin.setBiometric(true);
+    // owner (19 Oct, MASVS auth): one prompt that moves the password into the vault
+    if (yes == true) {
+      await WfSavedLogin.enrollFromSaved(both ? 'Confirm your fingerprint or face' : face ? 'Confirm your face' : 'Confirm your fingerprint');
     }
   }
 
@@ -471,6 +474,7 @@ class _LoginScreenState extends State<LoginScreen>
             hint:       _hasSaved ? 'Saved password — just tap Sign In' : 'Enter password',
             icon:       Icons.lock_outline_rounded,
             obscure:    !isPasswordVisible,
+            password:   true,
             suffix: IconButton(
               icon: Icon(
                 isPasswordVisible
@@ -630,6 +634,7 @@ class _LoginScreenState extends State<LoginScreen>
     required String hint,
     required IconData icon,
     bool obscure = false,
+    bool password = false,
     Widget? suffix,
     String? Function(String?)? validator,
     FocusNode? focusNode,
@@ -642,6 +647,9 @@ class _LoginScreenState extends State<LoginScreen>
       inputFormatters: inputFormatters,
       textCapitalization: inputFormatters != null ? TextCapitalization.characters : TextCapitalization.none,
       autocorrect: false,
+      // owner (19 Oct, MASVS): the keyboard must not learn or suggest the password
+      enableSuggestions: !password,
+      keyboardType: password ? TextInputType.visiblePassword : null,
       style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
       decoration: InputDecoration(
         hintText:  hint,

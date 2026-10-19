@@ -189,7 +189,9 @@ class WfApi {
 
   static Future<bool> consentPending() async {
     try {
-      return !WfConsent.allowed(await SharedPreferences.getInstance());
+      // owner (19 Oct, MASVS privacy): held only while consent is explicitly outstanding — an unknown
+      // state stops recording (WfConsent.allowed) but must not hold records already made
+      return WfConsent.sendHeld(await SharedPreferences.getInstance());
     } catch (_) {
       return false;
     }

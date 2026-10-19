@@ -10,6 +10,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import '../Services/wf_refresh.dart';
 import 'package:flutter/material.dart';
+import '../ui/secure_screen.dart';   // owner (19 Oct, MASVS): no screenshots here
 
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
@@ -36,7 +37,7 @@ class ExpenseHistoryScreen extends StatefulWidget {
   State<ExpenseHistoryScreen> createState() => _ExpenseHistoryScreenState();
 }
 
-class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> with WfRefreshOnChange<ExpenseHistoryScreen> {
+class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> with WfRefreshOnChange<ExpenseHistoryScreen>, SecureScreenMixin<ExpenseHistoryScreen> {
   // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
   @override
   Set<String> get refreshTopics => const {'expenses'};
@@ -179,7 +180,7 @@ class ExpenseDetailScreen extends StatefulWidget {
   State<ExpenseDetailScreen> createState() => _ExpenseDetailScreenState();
 }
 
-class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> with WfRefreshOnChange<ExpenseDetailScreen> {
+class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> with WfRefreshOnChange<ExpenseDetailScreen>, SecureScreenMixin<ExpenseDetailScreen> {
   // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
   @override
   Set<String> get refreshTopics => const {'expenses'};

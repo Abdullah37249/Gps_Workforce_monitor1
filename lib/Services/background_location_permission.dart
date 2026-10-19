@@ -32,17 +32,20 @@ class BackgroundLocationPermission {
         SizedBox(height: 12),
         Text('Location while you are on duty'),
       ]),
-      content: const Text(
+      // owner (19 Oct): longer notice — scrolls on a small phone / large text instead of overflowing
+      content: const SingleChildScrollView(child: Text(
         'Your company tracks visits and routes while you are clocked in. To keep recording when the '
         'screen is off, choose "Allow all the time" on the next screen.\n\n'
         '• Locations are recorded ONLY between Clock in and Clock out (and on breaks).\n'
-        // Phase 0 (17 Oct audit H3): what really runs — the notice said "nothing runs"
-        '• When you are clocked out, your location is not recorded. While you are signed in, the app '
-        'still sends records waiting on this phone and notes changes to the phone\'s date, time and '
-        'permissions. After you sign out, nothing runs.\n'
+        // owner (19 Oct, MASVS privacy): what really runs, on and off shift and after sign-out
+        '• While clocked in, the app also notes battery level, network and SIM changes, phone '
+        'settings changes, and when the screen turns on or off.\n'
+        '• When you are clocked out, your location is not recorded. The app only notes changes to '
+        'the phone\'s date, time, time zone and location access.\n'
+        '• After you sign out, nothing new is recorded. Records not yet sent are still sent.\n'
         '• Android may later show "Review app with background location access" — that is a normal '
         'Android reminder for every app with this permission.',
-      ),
+      )),
       actions: [
         Row(children: [
           Expanded(child: AppButton(label: 'Not now', kind: AppButtonKind.secondary, height: 48, onPressed: () => Get.back(result: false))),

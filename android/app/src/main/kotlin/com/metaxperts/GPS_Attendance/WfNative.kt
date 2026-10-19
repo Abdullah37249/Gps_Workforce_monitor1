@@ -150,10 +150,18 @@ object WfNative {
                 .any { (p.all[it]?.toString() ?: "").isNotBlank() }
     } catch (_: Exception) { true }
 
-    /** D-86: false while the employee has not accepted the consent notice (unknown = allowed). */
+    /**
+     * D-86: false while the employee has not accepted the consent notice. Owner (19 Oct, MASVS
+     * privacy): an UNKNOWN state (flag never written) is not allowed either, unless this phone
+     * kept an earlier acceptance — same rule as Dart's WfConsent.allowed.
+     */
     fun consentAllowed(ctx: Context): Boolean = try {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).let { !it.getBoolean("flutter.wf_consent_required", false) || it.getBoolean("flutter.wf_consent_reconsent", false) }   // run 2 (F7)
-    } catch (_: Exception) { true }
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).let {
+            if (!it.contains("flutter.wf_consent_required"))
+                (it.all["flutter.wf_consent_at"]?.toString() ?: "").isNotBlank() || it.all["flutter.location_consent_given"] == true
+            else !it.getBoolean("flutter.wf_consent_required", true) || it.getBoolean("flutter.wf_consent_reconsent", false)   // run 2 (F7)
+        }
+    } catch (_: Exception) { false }
 
     /** True when the native queue file holds events (the send job has work). */
     fun hasQueuedEvents(ctx: Context): Boolean = try {

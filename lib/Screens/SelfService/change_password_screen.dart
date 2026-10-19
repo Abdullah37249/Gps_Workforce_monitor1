@@ -7,6 +7,7 @@
 //   employee code …) are checked by the server; its message is shown.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
+import '../../ui/secure_screen.dart';   // owner (19 Oct, MASVS): no screenshots here
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../Services/wf_api.dart';
@@ -25,7 +26,7 @@ class ChangePasswordScreen extends StatefulWidget {
   State<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
 }
 
-class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
+class _ChangePasswordScreenState extends State<ChangePasswordScreen> with SecureScreenMixin<ChangePasswordScreen> {
   final _current = TextEditingController();
   final _next = TextEditingController();
   final _again = TextEditingController();
@@ -68,6 +69,10 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   Widget _field(TextEditingController c, String label) => TextField(
         controller: c,
         obscureText: !_show,
+        // owner (19 Oct, MASVS): the keyboard must not learn or suggest the password
+        enableSuggestions: false,
+        autocorrect: false,
+        keyboardType: TextInputType.visiblePassword,
         decoration: InputDecoration(
           labelText: label,
           suffixIcon: IconButton(icon: Icon(_show ? Icons.visibility_off_rounded : Icons.visibility_rounded), onPressed: () => setState(() => _show = !_show)),

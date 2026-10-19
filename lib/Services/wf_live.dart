@@ -32,6 +32,7 @@ import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'wf_auth.dart';
 import 'wf_network.dart';
 import 'wf_pacing.dart';
+import 'wf_tls.dart';
 
 class WfLive {
   WfLive._();
@@ -231,6 +232,10 @@ class WfLive {
         c = MqttServerClient.withPort(url.host, clientId, url.hasPort ? url.port : 8883);
         c.secure = true;
       }
+      // owner (19 Oct, MASVS network): the broker (our host, checked above) over the pinned roots —
+      // mqtts and the alternate WebSocket use this; the default WebSocket goes through WfTls's HttpOverrides
+      final pinned = WfTls.contextFor(url.host);
+      if (pinned != null) c.securityContext = pinned;
       c.keepAlivePeriod = (m['keepAliveSeconds'] as num?)?.toInt() ?? 60;
       c.connectTimeoutPeriod = 10000;
       c.autoReconnect = false;            // our own reconnect with back-off + jitter

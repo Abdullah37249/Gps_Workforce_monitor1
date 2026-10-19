@@ -10,14 +10,20 @@
 //
 // Real refusals (401 sign in again, 403 not in the plan, 404, 423 on hold, 426 update) are never
 // covered by an old copy. /config keeps its own copy (ETag). Deleted at sign-out (WfWipe).
+//
+// owner (19 Oct, MASVS): payslips, attendance and location history are kept ENCRYPTED (WfVault,
+// AES-256-GCM, key in secure storage). A file that is not sealed (kept before this change) or does
+// not open (key gone / changed) is deleted and counts as "no saved copy" — never an error.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart' show sha1;
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+
+import 'wf_vault.dart';
 
 class WfReadCache {
   WfReadCache._();
@@ -44,10 +50,37 @@ class WfReadCache {
     return body;
   }
 
+  /// Tests point the cache at a temp folder (no path_provider there).
+  @visibleForTesting
+  static set debugBaseDir(Directory? d) {
+    _debugBase = d;
+    _purged = false;
+  }
+
+  static Directory? _debugBase;
+
+  static Future<Directory> _dir() async =>
+      Directory('${(_debugBase ?? await getApplicationSupportDirectory()).path}/$dirName');
+
+  /// Pure: a file name this version writes (sha256 hex + ".json"); anything else is an old copy.
+  static bool isCurrentName(String name) => RegExp(r'^[0-9a-f]{64}\.json$').hasMatch(name);
+
+  static bool _purged = false;
+
   static Future<File> _file(String path) async {
-    final dir = Directory('${(await getApplicationSupportDirectory()).path}/$dirName');
+    final dir = await _dir();
     if (!await dir.exists()) await dir.create(recursive: true);
-    return File('${dir.path}/${sha1.convert(utf8.encode(path))}.json');
+    // owner (19 Oct, MASVS): sha256 for the file name (was sha1). The old sha1-named copies were
+    // plaintext and are never read again — deleted once per run, not left until sign-out.
+    if (!_purged) {
+      _purged = true;
+      try {
+        await for (final e in dir.list()) {
+          if (e is File && !isCurrentName(e.uri.pathSegments.last)) await _drop(e);
+        }
+      } catch (_) {}
+    }
+    return File('${dir.path}/${sha256.convert(utf8.encode(path))}.json');
   }
 
   /// A 2xx GET reply → kept (and the screen is fresh again).
@@ -55,7 +88,11 @@ class WfReadCache {
     staleSince.value = null;
     if (!keeps(path) || r.bodyBytes.length > maxBytes) return;
     try {
-      await (await _file(path)).writeAsString(jsonEncode({'at': DateTime.now().toUtc().toIso8601String(), 'body': r.body}));
+      final plain = utf8.encode(jsonEncode({'at': DateTime.now().toUtc().toIso8601String(), 'body': r.body}));
+      // owner (19 Oct, MASVS): sealed before it touches the disk; if the vault cannot seal, nothing is kept
+      final sealed = await WfVault.seal(plain);
+      if (!WfVault.isSealed(sealed)) return;
+      await (await _file(path)).writeAsBytes(sealed, flush: true);
     } catch (_) {}
   }
 
@@ -65,7 +102,19 @@ class WfReadCache {
     try {
       final f = await _file(path);
       if (!await f.exists()) return null;
-      final m = jsonDecode(await f.readAsString()) as Map;
+      final raw = await f.readAsBytes();
+      // owner (19 Oct, MASVS): a plaintext copy (before 19 Oct) is not served — deleted, "no saved copy"
+      if (!WfVault.isSealed(raw)) {
+        await _drop(f);
+        return null;
+      }
+      final Map m;
+      try {
+        m = jsonDecode(utf8.decode(await WfVault.open(raw))) as Map;
+      } catch (_) {
+        await _drop(f);   // does not open (key gone / changed, damaged): same as no copy
+        return null;
+      }
       final at = DateTime.tryParse('${m['at']}') ?? DateTime.now();
       staleSince.value = at.toLocal();
       return http.Response.bytes(utf8.encode(servedBody('${m['body']}', at)), 200,
@@ -75,11 +124,15 @@ class WfReadCache {
     }
   }
 
+  static Future<void> _drop(File f) async {
+    try { await f.delete(); } catch (_) {}
+  }
+
   /// Sign-out: nothing of this employee stays on the phone.
   static Future<void> clear() async {
     staleSince.value = null;
     try {
-      final dir = Directory('${(await getApplicationSupportDirectory()).path}/$dirName');
+      final dir = await _dir();
       if (await dir.exists()) await dir.delete(recursive: true);
     } catch (_) {}
   }

@@ -46,6 +46,7 @@ import 'HomeScreenComponents/navbar.dart';
 import 'HomeScreenComponents/sidebar_drawer.dart';
 import 'HomeScreenComponents/timer_card.dart';
 import '../Services/wf_api.dart';
+import '../Services/wf_isolate_init.dart';
 import 'location_consent_dialog.dart';
 import '../Services/wf_auth_state.dart';
 import '../ViewModels/location_tracker_bulk_viewmodel.dart';
@@ -1073,6 +1074,7 @@ void startShiftForegroundTask() {
 
 @pragma('vm:entry-point')
 void startCallback() {
+  wfIsolateInit();   // owner (19 Oct, MASVS): the shift service's isolate — no release logs, pinned server
   FlutterForegroundTask.setTaskHandler(MyTaskHandler());
 }
 

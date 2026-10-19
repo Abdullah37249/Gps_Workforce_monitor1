@@ -15,12 +15,17 @@
 //     new version for an employee who accepted before does not stop recording and opens no
 //     purge window (`wf_consent_reconsent`); only a first consent does.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Database/db_helper.dart';
 import 'wf_api.dart';
+import 'wf_outbox.dart';
 import 'wf_point_rules.dart';
 import 'wf_refused.dart';
 
@@ -32,10 +37,31 @@ class WfConsent {
   static const String kAcceptedAt = 'wf_consent_at';
   static const String kPurge = 'wf_consent_purge';
 
-  /// True when recording is allowed (no consent is outstanding). An unknown state counts as
-  /// allowed so an install from before this rule keeps tracking; sign-in sets the flag.
-  static bool allowed(SharedPreferences prefs) =>
-      !(prefs.getBool(kRequired) ?? false) || (prefs.getBool(kReconsent) ?? false);
+  /// The consent dialog's own "accepted" flag (location_consent_dialog.dart, prefLocationConsentGiven).
+  static const String kGiven = 'location_consent_given';
+
+  /// True when recording is allowed (no consent is outstanding).
+  /// Owner (19 Oct, MASVS privacy): fail-closed — an UNKNOWN state (flag never written: before
+  /// sign-in, after a sign-out, an install from before D-86) is NOT allowed, unless this phone
+  /// kept an earlier acceptance. Sign-in always writes the flag, so sign-in is not blocked;
+  /// recording just waits until the state is known ([resolveUnknown]).
+  static bool allowed(SharedPreferences prefs) => allowedFrom(
+        required: prefs.getBool(kRequired),
+        reconsent: prefs.getBool(kReconsent) ?? false,
+        acceptedAt: prefs.getString(kAcceptedAt),
+        given: prefs.getBool(kGiven),
+      );
+
+  /// Pure: [allowed] from the stored values (tested).
+  static bool allowedFrom({bool? required, bool reconsent = false, String? acceptedAt, bool? given}) {
+    if (required == null) return (acceptedAt ?? '').isNotEmpty || given == true;
+    return !required || reconsent;
+  }
+
+  /// Sending is held only while consent is EXPLICITLY outstanding (the old rule): an unknown state
+  /// stops recording ([allowed]) but never holds records already made — they were made under consent.
+  static bool sendHeld(SharedPreferences prefs) =>
+      (prefs.getBool(kRequired) ?? false) && !(prefs.getBool(kReconsent) ?? false);
 
   /// Run 2 (F7): a NEW notice version for an employee who already accepted an earlier one. The
   /// earlier consent still covers recording; the server accepts those records once the new
@@ -48,8 +74,70 @@ class WfConsent {
       final prefs = await SharedPreferences.getInstance();
       return allowed(prefs);
     } catch (_) {
-      return true;
+      return false;   // owner (19 Oct, MASVS privacy): fail-closed
     }
+  }
+
+  /// Owner (19 Oct, MASVS privacy): crash reports go to Crashlytics only after consent. Safe when
+  /// Firebase is not (yet) initialised — then nothing happens; called again at the next change.
+  static Future<void> applyCrashReporting([SharedPreferences? p]) async {
+    try {
+      if (Firebase.apps.isEmpty) return;
+      final prefs = p ?? await SharedPreferences.getInstance();
+      await FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(allowed(prefs));
+    } catch (e) {
+      debugPrint('⚠️ [WfConsent] crash reporting: $e');
+    }
+  }
+
+  /// Owner (19 Oct, MASVS privacy): a phone signed in without a stored consent state (an install
+  /// from before D-86) asks the server once (GET /consent is never held) and stores the answer, so
+  /// recording resumes for an employee who accepted. Offline / no answer: stays unknown (no
+  /// recording), retried at the next start. Never throws.
+  static Future<void> resolveUnknown() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.containsKey(kRequired)) return;
+      final signedIn = ['wf_employee_code', 'wf_employee_id', 'emp_id', 'userId']
+          .any((k) => '${prefs.get(k) ?? ''}'.isNotEmpty);
+      if (!signedIn) return;
+      final notice = await WfApi.consentNotice().timeout(const Duration(seconds: 15), onTimeout: () => null);
+      final accepted = notice?['accepted'];
+      if (accepted == true) {
+        await prefs.setBool(kRequired, false);
+      } else if (accepted == false) {
+        await markRequired(prefs);   // the notice is shown at the next Home check
+      }
+    } catch (_) {}
+  }
+
+  /// One call at start-up (main.dart, once Firebase is ready): known consent state + Crashlytics.
+  static Future<void> boot() async {
+    await resolveUnknown();
+    await applyCrashReporting();
+  }
+
+  /// Owner (19 Oct, MASVS privacy): Settings › Withdraw consent — everything up to the sign-out.
+  /// 1. sends what is waiting while consent still covers it; 2. tells the server (best-effort:
+  /// offline it is skipped, the sign-out still happens); 3. recording stops here (declined).
+  /// The caller then signs out (WfWipe), which keeps any record still unsent and sends it later.
+  static Future<void> withdraw() async {
+    try {
+      await WfOutbox.syncAll().timeout(const Duration(seconds: 20));
+    } catch (_) {}
+    try {
+      final notice = await WfApi.consentNotice().timeout(const Duration(seconds: 10), onTimeout: () => null);
+      final version = '${notice?['version'] ?? ''}';
+      if (version.isNotEmpty) {
+        await WfApi.answerConsent(version, false).timeout(const Duration(seconds: 10), onTimeout: () => false);
+      }
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(kGiven, false);
+      await markRequired(prefs, true);
+      await applyCrashReporting(prefs);
+    } catch (_) {}
   }
 
   /// Consent is (again) missing: stop recording from now on.
@@ -60,11 +148,13 @@ class WfConsent {
     if (declined) await prefs.remove(kReconsent);   // declining stops recording
     if (earlier || (!declined && (prefs.getBool(kReconsent) ?? false))) {
       await prefs.setBool(kReconsent, true);   // F7: keep recording and keep the queues; no purge window
+      unawaited(applyCrashReporting(prefs));
       return;
     }
     if ((prefs.getString(kSince) ?? '').isEmpty) {
       await prefs.setString(kSince, DateTime.now().toUtc().toIso8601String());
     }
+    unawaited(applyCrashReporting(prefs));   // owner (19 Oct, MASVS privacy)
   }
 
   /// The server recorded the employee's acceptance: recording may start; anything recorded while
@@ -77,6 +167,7 @@ class WfConsent {
     await prefs.remove(kReconsent);
     await prefs.setString(kAcceptedAt, now.toIso8601String());
     await prefs.remove(kSince);
+    unawaited(applyCrashReporting(prefs));   // owner (19 Oct, MASVS privacy)
     if (since != null && since.isBefore(now)) {
       final windows = addWindow(prefs.getStringList(kPurge) ?? const [], since, now);
       await prefs.setStringList(kPurge, windows);

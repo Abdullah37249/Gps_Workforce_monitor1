@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Security (15 Oct): overrides open_file_android's filepaths.xml (root-path "" = whole device).
-     The app only opens downloads written to getTemporaryDirectory() (= cache root). -->
+     The app only opens downloads written to getTemporaryDirectory() (= cache root).
+     owner (19 Oct, MASVS): reviewed — kept at the cache root: payslip, task, comment, chat and
+     document files are all written straight into getTemporaryDirectory(); the provider is not
+     exported, so only the one file handed to the PDF/viewer app is readable. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="cache-path" path="."/>
 </paths>

@@ -444,7 +444,8 @@ class WfCrm {
       await plugin.zonedSchedule(reminderId(activityId), '${kCrmActivityTypes[body['type']] ?? 'Reminder'} soon', '${body['subject'] ?? ''}',
           tz.TZDateTime.from(at, tz.local),
           const NotificationDetails(android: AndroidNotificationDetails(_channel, 'CRM reminders', importance: Importance.high, priority: Priority.high,
-              category: AndroidNotificationCategory.reminder)),
+              category: AndroidNotificationCategory.reminder,
+              visibility: NotificationVisibility.private)),   // owner (19 Oct, MASVS): customer names stay off the lock screen
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
           uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
           payload: 'crm_activity:$activityId');

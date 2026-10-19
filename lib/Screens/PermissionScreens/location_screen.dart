@@ -87,7 +87,8 @@ class LocationScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: 16),
                           
-                          const PermissionReasons(items: [(Icons.login_rounded, 'Clock-in & clock-out place'), (Icons.route_rounded, 'Route only while clocked in'), (Icons.location_off_rounded, 'Nothing recorded after clock-out')]),
+                          // owner (19 Oct, MASVS privacy): the clocked-out line says what is still noted
+                          const PermissionReasons(items: [(Icons.login_rounded, 'Clock-in & clock-out place'), (Icons.route_rounded, 'Route only while clocked in'), (Icons.location_off_rounded, 'Clocked out: only date, time and location access changes')]),
                           const SizedBox(height: 24),
 
                           // Allow Button

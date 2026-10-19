@@ -12,6 +12,7 @@ import '../constants.dart';
 import '../ViewModels/attendance_view_model.dart';
 import '../Services/wf_wipe.dart';
 import '../Services/wf_saved_login.dart';
+import '../Services/wf_auth.dart';
 
 class LoginViewModel extends GetxController {
   final LoginRepository _loginRepository = Get.find<LoginRepository>();
@@ -42,8 +43,9 @@ class LoginViewModel extends GetxController {
   var isBiometricEnabled = false.obs;
   var biometricModality  = BiometricModality.none.obs;
 
-  String _cachedEmpId    = '';
-  String _cachedPassword = '';
+  // owner (19 Oct, MASVS auth): no password is kept in memory after sign-in (the old
+  // _cachedPassword lived for the whole session)
+  LoginStatus? _lastStatus;
 
   // ─────────────────────────────────────────────────────────────────────────
   @override
@@ -103,6 +105,7 @@ class LoginViewModel extends GetxController {
     try {
       isLoading.value  = true;
       loginError.value = '';
+      _lastStatus      = null;
 
       if (currentCompanyCode.value.isEmpty) {
         final prefs = await SharedPreferences.getInstance();
@@ -118,6 +121,7 @@ class LoginViewModel extends GetxController {
       debugPrint('🔐 Login attempt | emp_id=$employeeId | company=${currentCompanyCode.value}');
 
       final result = await _loginRepository.getUserByCredentials(employeeId, password);
+      _lastStatus = result.isSuccess ? null : result.status;
 
       if (result.isSuccess) {
         final employee = result.user!;
@@ -169,9 +173,6 @@ class LoginViewModel extends GetxController {
         debugPrint('✅ Login success: ${employee.emp_name} (${employee.job})');
         debugPrint('📦 end_time=${employee.end_time}  over_time=${employee.over_time}  shift=${employee.shift}');
         debugPrint('📦 allow_check_in_before_shift=${employee.allow_check_in_before_shift}  entry_time=${employee.entry_time}');
-
-        _cachedEmpId    = employeeId;
-        _cachedPassword = password;
 
         // ── FCM: register this device's token for the logged-in employee ──
         // Fire-and-forget: never blocks or fails login. Uses USER_ID/EMP_ID/
@@ -314,6 +315,9 @@ class LoginViewModel extends GetxController {
   }
 
   /// v9.6: fingerprint / face unlocks the password kept in secure storage (never preferences).
+  /// owner (19 Oct, MASVS auth): the side menu has no password to put in the vault — a plain
+  /// remembered one ("Remember password" ticked) is moved in with one prompt; otherwise the
+  /// employee is asked to sign in with the password, which offers fingerprint again.
   Future<String> enableBiometricLogin({BiometricModality? chosenModality}) async {
     biometricModality.value = chosenModality ?? await BiometricService.getPrimaryModality();
     final policy = await WfSignInPolicy.load();
@@ -321,16 +325,13 @@ class LoginViewModel extends GetxController {
     if (await WfSavedLogin.biometricKind() == null) {
       return 'This phone has no screen lock or no fingerprint / face enrolled. Set one up in the phone settings first.';
     }
-    if (_cachedEmpId.isEmpty || _cachedPassword.isEmpty) {
-      return 'Session credentials unavailable. Please log out and sign in with your password once, then try again.';
+    final err = await WfSavedLogin.enrollFromSaved(_enableReason);
+    if (err == WfBioError.noPassword) {
+      await WfAuth.secureDelete(WfSavedLogin.kBioAsked);   // the next password sign-in offers it
+      return "Next time you sign in, type your password and tick 'Remember password' — "
+          'the app will then offer $biometricLabel sign-in.';
     }
-    if (!await WfSavedLogin.unlock(_enableReason)) {
-      return biometricModality.value == BiometricModality.face
-          ? 'Face verification failed or was cancelled.'
-          : 'Fingerprint verification failed or was cancelled.';
-    }
-    await WfSavedLogin.save(_cachedEmpId, _cachedPassword);
-    await WfSavedLogin.setBiometric(true);
+    if (err != WfBioError.none) return WfBioVault.messageFor(err, biometricLabel);
     isBiometricEnabled.value = true;
     return '';
   }
@@ -346,21 +347,27 @@ class LoginViewModel extends GetxController {
       biometricModality.value = await BiometricService.getPrimaryModality();
       _bioKind = await WfSavedLogin.biometricKind();
       final code = await WfSavedLogin.lastCode() ?? '';
-      final password = code.isEmpty ? null : await WfSavedLogin.passwordFor(code);
-      if (password == null || !await WfSavedLogin.biometricOn()) {
+      if (code.isEmpty || !await WfSavedLogin.biometricOn()) {
         await disableBiometricLogin();
         loginError.value = 'Please sign in with your password.';
         return false;
       }
-      if (!await WfSavedLogin.unlock(_authReason)) {
-        loginError.value = _bioKind == 'both'
-            ? 'Fingerprint / face authentication was cancelled or failed.'
-            : biometricModality.value == BiometricModality.face
-            ? 'Face authentication was cancelled or failed.'
-            : 'Fingerprint authentication was cancelled or failed.';
+      // owner (19 Oct, MASVS auth): the password exists in readable form only after the
+      // fingerprint / face check (Keystore key + CryptoObject), and only for this call
+      final r = await WfSavedLogin.unlockPassword(code, _authReason);
+      if (r.error != WfBioError.none || r.password == null) {
+        if (r.error == WfBioError.noPassword || WfBioVault.turnsOff(r.error)) isBiometricEnabled.value = false;
+        loginError.value = WfBioVault.messageFor(r.error, _bioKind == 'both' ? 'Fingerprint / face' : biometricLabel);
         return false;
       }
-      return await login(code, password);   // the stored password goes only to /auth/sign-in
+      final ok = await login(code, r.password!);   // the stored password goes only to /auth/sign-in
+      if (!ok && _lastStatus == LoginStatus.wrongPassword) {
+        // v9.6: the vault password is wrong (changed by HR / the employee) → removed at once
+        await WfSavedLogin.forget();
+        isBiometricEnabled.value = false;
+        loginError.value = 'The saved password is no longer correct and was removed. Please type your password.';
+      }
+      return ok;
     } catch (_) {
       loginError.value = '$biometricLabel authentication failed. Please try again.';
       return false;
