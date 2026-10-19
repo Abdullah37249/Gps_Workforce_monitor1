@@ -1938,15 +1938,25 @@ class WfApi {
       }
       // 1. take the current file (atomic rename on the same file system)
       final pending = File('${dir.path}/pending.jsonl');
-      if (await pending.exists() && await pending.length() > 0) {
-        await pending.rename('${dir.path}/draining-${DateTime.now().millisecondsSinceEpoch}.jsonl');
-      }
+      // Prod test (19 Oct): the screen and the shift service drain at the same time (each isolate
+      // has its own _draining) — a file the other one took or sent first is simply skipped
+      try {
+        if (await pending.exists() && await pending.length() > 0) {
+          await pending.rename('${dir.path}/draining-${DateTime.now().millisecondsSinceEpoch}.jsonl');
+        }
+      } on FileSystemException catch (_) {}
       // 2. send every taken file, oldest first
       final taken = (await dir.list().where((f) => f is File && f.path.contains('draining-')).cast<File>().toList())
         ..sort((a, b) => a.path.compareTo(b.path));
       for (final f in taken) {
         final all = <Map<String, dynamic>>[];
-        for (final l in await f.readAsLines()) {
+        final List<String> lines;
+        try {
+          lines = await f.readAsLines();
+        } on FileSystemException catch (_) {
+          continue;   // the other isolate already sent and removed it
+        }
+        for (final l in lines) {
           if (l.trim().isEmpty) continue;
           try { all.add(Map<String, dynamic>.from(jsonDecode(l) as Map)); } catch (_) {}
         }
@@ -1978,7 +1988,7 @@ class WfApi {
           if (held) { ok = false; break; }
         }
         if (!ok) break;
-        await f.delete();
+        try { await f.delete(); } on FileSystemException catch (_) {}   // already removed by the other isolate
         debugPrint('📤 [WfApi] native queue: sent ${all.length}');
       }
     } on SocketException {
