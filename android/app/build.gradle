@@ -71,7 +71,7 @@ android {
     productFlavors {
         prod {
             dimension "env"
-            manifestPlaceholders = [appLabel: "GPS Workforce Monitor"]
+            manifestPlaceholders = [appLabel: "GPS WorkForce Monitor"]
         }
         dev {
             dimension "env"

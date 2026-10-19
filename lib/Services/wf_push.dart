@@ -121,7 +121,7 @@ class WfPush {
       if (title.isEmpty && body.isEmpty) return;
       await plugin.show(
         id.hashCode & 0x7fffffff,
-        title.isEmpty ? 'GPS Workforce Monitor' : title,
+        title.isEmpty ? 'GPS WorkForce Monitor' : title,
         body,
         NotificationDetails(android: AndroidNotificationDetails(_channel, 'Messages from your company',
             importance: Importance.high, priority: Priority.high, styleInformation: BigTextStyleInformation(body))),

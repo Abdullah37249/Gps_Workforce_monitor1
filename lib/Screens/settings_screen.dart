@@ -309,7 +309,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         const Center(child: PrivacyPolicyLink()),
         Padding(
           padding: const EdgeInsets.only(top: 4, bottom: 8),
-          child: Text('GPS Workforce Monitor${_version.isEmpty ? '' : ' · v$_version'}',
+          child: Text('GPS WorkForce Monitor${_version.isEmpty ? '' : ' · v$_version'}',
               textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
         ),
       ],

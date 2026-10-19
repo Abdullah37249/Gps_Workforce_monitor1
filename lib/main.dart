@@ -468,7 +468,7 @@ class MyApp extends StatelessWidget {
 
     return GetMaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'GPS Workforce Monitor',
+      title: 'GPS WorkForce Monitor',
       theme: AppColors.lightTheme,
       // Settings › Text size: one scale for the whole app.
       builder: (context, child) => ValueListenableBuilder<double>(

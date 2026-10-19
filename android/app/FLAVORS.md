@@ -2,7 +2,7 @@
 
 | Flavour | App ID | Name on the phone | Icon | Server | Where it goes |
 |---|---|---|---|---|---|
-| **prod** | `com.metaxperts.GPS_Workforce_Monitor` | GPS Workforce Monitor | white background | `gps.metaxperts.net` | Play Store |
+| **prod** | `com.metaxperts.GPS_Workforce_Monitor` | GPS WorkForce Monitor | new logo (pin on map) | `gps.metaxperts.net` | Play Store |
 | **dev** | `com.metaxperts.GPS_Workforce_Monitor.dev` | WorkForce DEV | light orange with a "DEV" band | `workforce.metaxperts.net` | internal APK only |
 
 Both can be installed on the same phone. The server comes from the flavour (`lib/Services/wf_server.dart`).
