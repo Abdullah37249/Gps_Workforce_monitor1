@@ -60,10 +60,25 @@ class WfSessionEnd {
         serverMessage: m?['message'] is String ? m!['message'] as String : null,
       );
 
+  /// Pure (Pixel test 19 Oct): may [next] replace what is kept? A later, vaguer reply (a plain
+  /// 401 TOKEN_INVALID from the live feed seconds after TOKEN_REVOKED) never replaces a kept
+  /// reason or a server clock-out.
+  static bool replaces(Map? kept, Map next) {
+    if (kept == null) return true;
+    final keptStrong = kept['clockOut'] == true || '${kept['reason'] ?? ''}'.isNotEmpty;
+    final nextStrong = next['clockOut'] == true || '${next['reason'] ?? ''}'.isNotEmpty;
+    return nextStrong || !keptStrong;
+  }
+
   /// Keeps what the server said, for the sign-out that may run later (app opened after a push).
   static Future<void> note(Map? m, {String? code}) async {
     try {
       final p = await SharedPreferences.getInstance();
+      await p.reload();
+      final next = {'reason': m?['reason'] ?? (code == null ? null : reasonOfCode(code)), 'clockOut': m?['clockOut'] == true};
+      Map? kept;
+      try { kept = jsonDecode(p.getString(kInfo) ?? 'null') as Map?; } catch (_) {}
+      if (!replaces(kept, next)) return;
       await p.setString(kInfo, jsonEncode({
         'reason': m?['reason'] ?? (code == null ? null : reasonOfCode(code)),
         'clockOut': m?['clockOut'] == true,

@@ -119,7 +119,8 @@ class WfAuthState {
         return;
       }
       _signingOut = true;
-      final msg = WfSessionEnd.messageOf(body, code: code);
+      // the first, fullest reply wins (a later plain TOKEN_INVALID must not hide "ended your shift")
+      final msg = await WfSessionEnd.keptMessage() ?? WfSessionEnd.messageOf(body, code: code);
       // after the current call returns (the caller may still be writing its own state)
       Timer(const Duration(milliseconds: 300), () async {
         try { await WfWipe.signOutAndWipe(message: msg); } finally { _signingOut = false; }
@@ -145,7 +146,7 @@ class WfAuthState {
       await WfSessionEnd.note(body, code: code);
       final msg = code == 'TENANT_DEACTIVATED'
           ? _message(r, 'Your access was stopped. Please contact your administrator.')
-          : WfSessionEnd.messageOf(body, code: code);
+          : (await WfSessionEnd.keptMessage() ?? WfSessionEnd.messageOf(body, code: code));
       if (WfBackgroundSync.inBackground) {
         // no screen here: recording stops now; the sign-out runs when the app is opened
         final prefs = await SharedPreferences.getInstance();

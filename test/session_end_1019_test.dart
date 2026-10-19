@@ -35,6 +35,14 @@ void main() {
     expect(m, contains('3:42 PM'));
   });
 
+  test('a later plain 401 never replaces the reason and the server clock-out (Pixel test)', () {
+    final kept = {'reason': 'admin_signout', 'clockOut': true};
+    expect(WfSessionEnd.replaces(kept, {'reason': null, 'clockOut': false}), isFalse);   // TOKEN_INVALID
+    expect(WfSessionEnd.replaces(kept, {'reason': 'signed_in_elsewhere', 'clockOut': true}), isTrue);
+    expect(WfSessionEnd.replaces(null, {'reason': null, 'clockOut': false}), isTrue);
+    expect(WfSessionEnd.replaces({'reason': null, 'clockOut': false}, {'reason': 'admin_signout', 'clockOut': true}), isTrue);
+  });
+
   test('the phone never sends a clock-out at a remote sign-out', () {
     final login = File('lib/Repositories/LoginRepositories/login_repository.dart').readAsStringSync();
     expect(login.contains('fastSaveAttendanceOut'), isFalse);
