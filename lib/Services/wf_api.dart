@@ -20,6 +20,7 @@
 // offline queue keeps working exactly as before.
 // ═════════════════════════════════════════════════════════════════════════════
 
+import 'wf_session_end.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -2019,9 +2020,27 @@ class WfApi {
         break;
       case 'SIGN_OUT':
       case 'SIGNED_IN_ELSEWHERE':   // Phase 0 (A7): the same — this phone is no longer the employee's
+        // D-132 (19 Oct, §5.6): the server already clocked the shift out at closedAt — the phone
+        // never sends a clock-out; it sends what is unsent, closes locally, wipes and says why
+        await WfSessionEnd.note(cmd, code: type.toUpperCase());
         await prefs.setBool(kPendingSignOut, true);
         await prefs.setString(kPendingSignOutAt, DateTime.now().toUtc().toIso8601String());
-        if (WfBackgroundSync.inBackground) await WfBackgroundSync.stopRecording('signed_out');
+        if (WfBackgroundSync.inBackground) {
+          await WfBackgroundSync.stopRecording('signed_out');
+          break;
+        }
+        // on screen: at once (it waited for the next 30 s check before)
+        if (_wiping) break;
+        _wiping = true;
+        final ended = cmd != null && cmd.containsKey('clockOut');   // the server ended the session itself
+        final msg = await WfSessionEnd.keptMessage();
+        Timer(const Duration(milliseconds: 300), () async {
+          try {
+            await WfWipe.signOutAndWipe(message: msg, tellServer: !ended, askUnsent: false);
+          } finally {
+            _wiping = false;
+          }
+        });
         break;
       case 'UPDATE_APP':
         // Phase 0: remembered for THIS build only — after the update the reminder stops by itself

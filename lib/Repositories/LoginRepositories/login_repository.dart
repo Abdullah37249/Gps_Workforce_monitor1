@@ -1,4 +1,5 @@
 import '../../Services/wf_consent.dart';
+import '../../Services/wf_session_end.dart';
 import '../../Services/wf_api.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -698,8 +699,10 @@ class LoginRepository extends GetxService {
   /// §9.3 SIGN_OUT / SIGNED_IN_ELSEWHERE (owner, 17 Oct): no clock-out — send everything unsent
   /// first (retried), then end the token on the server with what is still on the phone; anything
   /// that still could not go is kept for the send-only pass.
-  Future<void> _performForcedLogout() => WfWipe.signOutAndWipe(
-      message: 'Your administrator signed you out on this phone.', tellServer: true, askUnsent: false);
+  Future<void> _performForcedLogout() async => WfWipe.signOutAndWipe(
+      // D-132 (19 Oct): the server's own reason and "ended your shift at …" when it clocked out
+      message: await WfSessionEnd.keptMessage() ?? 'Your administrator signed you out on this phone.',
+      tellServer: true, askUnsent: false);
 
   /// v7: the server ended this phone's session (401 SIGNED_IN_ELSEWHERE /
   /// DEVICE_REVOKED). Tracking stops and the phone signs out locally; NO

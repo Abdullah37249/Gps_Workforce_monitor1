@@ -11,6 +11,7 @@
 //   426 APP_UPDATE_REQUIRED                → the blocking "Update required" screen
 // Before 10.5 these only set flags that nothing read until the next timer poll.
 // ═════════════════════════════════════════════════════════════════════════════
+import 'wf_session_end.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -90,23 +91,35 @@ class WfAuthState {
     return fallback;
   }
 
+  static Map<String, dynamic> _body(http.Response r) {
+    try {
+      final j = jsonDecode(r.body);
+      if (j is Map) return Map<String, dynamic>.from(j);
+    } catch (_) {}
+    return <String, dynamic>{};
+  }
+
   static Future<void> onResponse(http.Response r, String path, String code) async {
     if (path.startsWith('/auth/sign-in') || path == '/consent') return;
     // v10.10 (§27, D-117): 401 APP_ACCESS_OFF (HR made a timekeeper record my attendance) works like
     // DEVICE_REVOKED: what is waiting goes through the send-only pass, then the phone is wiped
     if (r.statusCode == 401 && (sessionEnded.contains(code) || code == 'APP_ACCESS_OFF')) {
       if (_signingOut || await WfAuth.token() == null) return;
+      // D-132 (19 Oct, §5.6): the body says whether the server clocked the shift out (closedAt) —
+      // the phone never sends a clock-out; the sign-in screen says why and when
+      final body = _body(r);
+      if (code == 'APP_ACCESS_OFF' && '${body['message'] ?? ''}'.isEmpty) body['message'] = WfAuth.timekeeperMessage;
+      await WfSessionEnd.note(body, code: code);
+      if (WfBackgroundSync.inBackground) {
+        // no screen here: recording stops now; the sign-out runs when the app is opened
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool(WfApi.kPendingSignOut, true);
+        await prefs.setString(WfApi.kPendingSignOutAt, DateTime.now().toUtc().toIso8601String());
+        await WfBackgroundSync.stopRecording('session_ended');
+        return;
+      }
       _signingOut = true;
-      // Contract (15 Oct): 401 APP_ACCESS_OFF {offAt} shows the server's own message (flush, then wipe)
-      final msg = code == 'APP_ACCESS_OFF' ? _message(r, WfAuth.timekeeperMessage) : _message(r, code == 'SIGNED_IN_ELSEWHERE'
-          ? 'You signed in on another phone, so this phone was signed out.'
-          : code == 'DEVICE_REVOKED'
-              ? 'This phone is no longer authorized for your account. Please contact your administrator.'
-              : code == 'PASSWORD_RESET'
-                  ? 'Your password was reset by your company. Sign in with the new password.'
-                  : code == 'TOKEN_EXPIRED'
-                      ? 'You were signed out because the app was not used for a long time. Please sign in again.'
-                      : 'Your session has ended. Please sign in again.');
+      final msg = WfSessionEnd.messageOf(body, code: code);
       // after the current call returns (the caller may still be writing its own state)
       Timer(const Duration(milliseconds: 300), () async {
         try { await WfWipe.signOutAndWipe(message: msg); } finally { _signingOut = false; }
@@ -128,7 +141,11 @@ class WfAuthState {
       // send-only pass, as for DEVICE_REVOKED). Before, a toast every 10 min while the phone kept
       // the sign-in and the company's cached data.
       if (_signingOut || await WfAuth.token() == null) return;
-      final msg = _message(r, 'Your access was stopped. Please contact your administrator.');
+      final body = _body(r);   // D-132: {clockOut, closedAt} — the server ended the shift
+      await WfSessionEnd.note(body, code: code);
+      final msg = code == 'TENANT_DEACTIVATED'
+          ? _message(r, 'Your access was stopped. Please contact your administrator.')
+          : WfSessionEnd.messageOf(body, code: code);
       if (WfBackgroundSync.inBackground) {
         // no screen here: recording stops now; the sign-out runs when the app is opened
         final prefs = await SharedPreferences.getInstance();
