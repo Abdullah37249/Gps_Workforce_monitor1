@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Owner (17 Oct): the DEV app's icon has an orange background, so it is never mistaken for the store app. -->
+<!-- Owner (17 Oct): the DEV app's icon has a light-orange ground and an orange "DEV" band, so it is never mistaken for the store app. -->
 <resources>
-	<color name="ic_launcher_background">#F57C00</color>
+	<color name="ic_launcher_background">#FFE0B2</color>
 </resources>
