@@ -45,3 +45,14 @@ Running from Android Studio / `flutter run` also needs a flavour: `flutter run -
 
 The source is at `8.6.0+78`. The first production build is the next one the team makes with the
 flavours (versionCode 79 or higher). Set that as the minimum build on the production server.
+
+## Logo (owner, 19 Oct)
+
+- **prod** uses the new GPS WorkForce Monitor logo everywhere: the launcher icon (symbol only:
+  text is unreadable at icon size), the sign-in tile (`assets/images/applogo.png`) and the start-up
+  splash.
+- **Play Store listing files:** `android/app/play-store/icon-512.png` (512 × 512 app icon, upload
+  in Main store listing → App icon) and `logo-full.png` (the full logo with the name, for the
+  feature graphic or website).
+- **dev** keeps its own orange "DEV" icon, sign-in tile and splash (`src/dev/res`,
+  `assets/images/applogo_dev.png`).
