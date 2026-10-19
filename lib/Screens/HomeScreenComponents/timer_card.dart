@@ -75,6 +75,7 @@ import 'clock_out_progress.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart' show FlutterForegroundTask;
 import '../../Repositories/attendance_out_repository.dart';
 import '../../ui/app_ui.dart' show AppDialog, AppButton, AppButtonKind, ChipTone;
+import '../../Services/wf_errors.dart';
 import '../sync_status_card_screen.dart'; // ✅ GPS Fraud Detection
 
 
@@ -964,11 +965,16 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   /// ended (overtime) has no shift-end deadline. Replaces the 23:58 timers and the
   /// cached_end_time wall-clock poll (which also fired 5 s after an overtime clock-in).
   void _scheduleShiftEndClockOut() {
-    _shiftEndClockOutTimer?.cancel();
-    if (!attendanceViewModel.isClockedIn.value) return;
+    if (!attendanceViewModel.isClockedIn.value) {
+      _shiftEndClockOutTimer?.cancel();
+      return;
+    }
+    unawaited(WfShiftClock.arm());   // stored for the native service too
+    // prod test (19 Oct): started 3x at once — the poll reads the stored deadline on every tick,
+    // so a running poll is kept (re-arming above is enough)
+    if (_shiftEndClockOutTimer?.isActive ?? false) return;
 
     bool fired = false;
-    unawaited(WfShiftClock.arm());   // stored for the native service too
     _shiftEndClockOutTimer = Timer.periodic(const Duration(seconds: 15), (timer) async {
       if (!mounted) { timer.cancel(); return; }   // v10.10 (audit H12): the native alarm owns it when the card is gone
       if (fired) {
@@ -1159,7 +1165,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             icon: Icons.block_rounded,
             tone: ChipTone.danger,
             title: 'Clock-in not accepted',
-            message: v['message'] ?? '',
+            // owner (19 Oct, errors): the server's words only when plain
+            message: WfErrors.safeText('${v['message'] ?? ''}') ? '${v['message']}' : 'The server did not accept this clock-in.',
             actions: [
               AppButton(label: 'OK', kind: AppButtonKind.secondary, height: 48,
                   onPressed: () => Navigator.of(ctx).pop()),

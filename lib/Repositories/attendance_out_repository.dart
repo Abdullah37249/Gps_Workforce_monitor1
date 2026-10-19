@@ -18,6 +18,7 @@ import 'attendance_repository.dart';
 import '../Models/attendanceOut_model.dart';
 import '../Services/remote_config_service.dart';
 import '../Services/wf_server.dart';
+import '../ui/app_strings.dart';
 
 /// Outcome of one POST so the caller can decide retry vs. give-up.
 enum _PostOutcome { success, retryable, permanent, rejected }
@@ -368,10 +369,10 @@ class AttendanceOutRepository {
       await _dbHelper.markOutSyncFailure(model.attendance_out_id.toString(), 'timeout ${timeout.inSeconds}s');
       return _PostOutcome.retryable;
     } on SocketException catch (e) {
-      await _dbHelper.markOutSyncFailure(model.attendance_out_id.toString(), 'network: ${e.message}');
+      await _dbHelper.markOutSyncFailure(model.attendance_out_id.toString(), 'network: ${AppErrors.friendly(e)}');   // owner (19 Oct, errors): no raw text kept
       return _PostOutcome.retryable;
     } catch (e) {
-      await _dbHelper.markOutSyncFailure(model.attendance_out_id.toString(), e.toString());
+      await _dbHelper.markOutSyncFailure(model.attendance_out_id.toString(), AppErrors.friendly(e));   // owner (19 Oct, errors): no raw text kept
       return _PostOutcome.retryable;
     }
   }

@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'wf_api.dart';
+import 'wf_errors.dart';
 
 class WfSurveys {
   WfSurveys._();
@@ -40,7 +41,8 @@ class WfSurveys {
       if (msg.isEmpty && f is Map && f['message'] != null) msg = '${f['message']}';
     }
     msg = errorMessage(r.statusCode, code, msg);
-    throw WfApiError(r.statusCode, code, msg, field: field);
+    // owner (19 Oct, errors): a server reply — shown only through WfErrors' allow-list.
+    throw WfApiError(r.statusCode, code, msg, field: field, fromServer: true, referenceId: WfErrors.referenceIn(j));
   }
 
   /// Surveys (16 Oct): the words §31 asks for; the server's own message otherwise.

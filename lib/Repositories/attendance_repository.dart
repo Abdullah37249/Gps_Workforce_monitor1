@@ -18,6 +18,7 @@ import '../Database/db_helper.dart';
 import '../Models/attendance_Model.dart';
 import '../Services/remote_config_service.dart';
 import '../Services/wf_server.dart';
+import '../ui/app_strings.dart';
 
 /// Outcome of one POST — mirrors attendance_out_repository.
 enum _InPostOutcome { success, retryable, permanent, collision, rejected }
@@ -596,7 +597,7 @@ class AttendanceRepository {
     } catch (e) {
       debugPrint('❌ [AttendanceRepo] Exception: $e');
       await _dbHelper.markInSyncFailure(
-          model.attendance_in_id.toString(), 'EXC: $e');
+          model.attendance_in_id.toString(), 'EXC: ${AppErrors.friendly(e)}');   // owner (19 Oct, errors): no raw text kept
       return _InPostOutcome.retryable;
     }
   }

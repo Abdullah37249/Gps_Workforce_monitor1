@@ -64,6 +64,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
   String _empName     = 'Employee';
   /// Audit (15 Oct): no /config features saved yet (every card hidden) — say so instead of blank tabs.
   bool _noSettings = false;
+  bool _featuresRead = false;   // prod test (19 Oct)
 
   // ── Design Tokens  (mapped to AppColors) ──────────────────────────────
   static Color get _bgColor => AppColors.surface;
@@ -172,6 +173,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
     _fExpenses = await WfFeatures.on('expenses');
     _fComplaints = await WfFeatures.on('complaints');
     _fSuggestions = await WfFeatures.on('suggestions');
+    _featuresRead = true;
     if (!mounted) return;
     setState(() => _sumLoading = true);
 
@@ -348,11 +350,12 @@ class _ActionsScreenState extends State<ActionsScreen> {
             ),
 
             // ── Action Cards ──────────────────────────────────────────────
-            if (_noSettings && _currentCards.isEmpty)
+            // prod test (19 Oct): a tab whose modules are all off for the company was blank — say so
+            if (_featuresRead && _currentCards.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-                  child: Text('Settings not loaded yet — pull to refresh.',
+                  child: Text(_noSettings ? 'Settings not loaded yet — pull to refresh.' : 'Not available for your company.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 13.5, color: _textGray)),
                 ),

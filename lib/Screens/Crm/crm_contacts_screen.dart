@@ -23,6 +23,7 @@ import 'crm_lead_form_screen.dart' show crmConfirmDuplicates;
 import 'crm_lead_screen.dart';
 import 'crm_visit_screen.dart';
 import 'crm_widgets.dart';
+import '../../Services/wf_errors.dart';
 
 class CrmContactsScreen extends StatefulWidget {
   const CrmContactsScreen({super.key});
@@ -275,7 +276,7 @@ class _CrmContactFormScreenState extends State<CrmContactFormScreen> {
         if (mounted && await crmConfirmDuplicates(context, e)) await _save(allowDuplicate: true);
         return;
       }
-      if (e.status == 400) setState(() => _errors[e.field ?? 'server'] = e.message);
+      if (e.status == 400) setState(() => _errors[e.field ?? 'server'] = WfErrors.fieldText(e));
       if (mounted) showError(context, e);
     } catch (e) {
       if (mounted) showError(context, e);

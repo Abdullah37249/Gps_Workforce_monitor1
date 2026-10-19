@@ -47,10 +47,12 @@ void main() {
       expect((jsonDecode(l.first) as Map)['what'], 'r5');
       expect((jsonDecode(l.last) as Map)['what'], 'r204');
     });
+    // owner (19 Oct, errors): plain server words, else the app's text for the code, never a raw code
     test('label prefers the server message, then the code, then the status', () {
       expect(WfRefused.label({'message': 'Too late', 'code': 'X', 'status': 400}), 'Not accepted: Too late');
-      expect(WfRefused.label({'message': '', 'code': 'AFTER_SIGN_OUT', 'status': 409}), 'Not accepted: AFTER_SIGN_OUT');
-      expect(WfRefused.label({'status': 422}), 'Not accepted: answer 422');
+      expect(WfRefused.label({'message': '', 'code': 'AFTER_SIGN_OUT', 'status': 409}), 'Not accepted: could not be sent');
+      expect(WfRefused.label({'status': 422}), 'Not accepted: could not be sent');
+      expect(WfRefused.label({'code': 'NO_SHIFT', 'status': 400}), 'Not accepted: You have no shift right now.');
       expect(WfRefused.label({}), 'Not accepted: could not be sent');
     });
   });

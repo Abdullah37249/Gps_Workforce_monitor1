@@ -39,6 +39,7 @@ import 'Services/power_off_service.dart';
 import 'Services/exit_reason_service.dart';
 import 'Services/battery_sync.dart';
 import 'Services/crash_log_service.dart';
+import 'Services/wf_error_reporter.dart';
 import 'Services/device_info_service.dart'; // ✅ NEW
 import 'Services/fcm_service.dart';          // ✅ FCM token + real-time sync
 import 'Services/attendance_sync_service.dart'; // ✅ daily server verification
@@ -52,7 +53,10 @@ import 'Services/theme_controller.dart';
 // — solves "Zone mismatch" warning from Flutter bindings
 void main() {
   // v10.5 (audit 10) + owner (19 Oct, MASVS): no release logs + the server certificate pin
-  wfIsolateInit();
+  wfIsolateInit();   // + owner (19 Oct, errors): the reporter's error hooks, before Firebase
+  // owner (19 Oct, errors): release / profile never show the red / grey error box; debug keeps it
+  WfErrorReporter.installErrorWidget();
+  WfErrorReporter.routeOf = () => Get.currentRoute;
   runZonedGuarded(() async {
 
     bootClock.start();   // Run 1 (G12): every start-up step is logged with its time since launch
@@ -252,6 +256,7 @@ void main() {
     // power-off row is only moved into the DB and sent
     unawaited(PowerOffService.checkAndPostPowerOffEvent());
     unawaited(FakeGpsLog.syncPending());
+    unawaited(WfErrorReporter.flush());   // owner (19 Oct, errors): reports kept while offline
 
   }, (error, stack) {
     // ✅ Zone-level error catcher — Firebase + Oracle dono

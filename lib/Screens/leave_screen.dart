@@ -24,6 +24,7 @@ import '../ui/online_gate.dart';
 import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
 import 'requests_common.dart';
+import '../Services/wf_errors.dart';
 
 /// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
 /// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
@@ -34,7 +35,8 @@ Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiErro
 /// Contract (16 Oct): plain text for the leave refusals the server sends, or null for any other
 /// error. LEAVE_BALANCE (old name OVER_BALANCE) adds the balance left when the message lacks it.
 String? leaveRefusalText(WfApiError e) {
-  final msg = e.message.trim();
+  final raw = e.message.trim();
+  final msg = WfErrors.safeText(raw) ? raw : '';   // owner (19 Oct, errors): plain words only
   if (e.code == 'LEAVE_BALANCE' || e.code == 'OVER_BALANCE') {
     final base = msg.isEmpty ? 'Not enough leave balance for these dates.' : msg;
     final note = leaveBalanceNote(e.data, msg);   // 16 Oct: balance {available, requested}

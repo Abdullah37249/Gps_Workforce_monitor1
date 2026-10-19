@@ -166,7 +166,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
       if (!mounted) return (null, false);
       final go = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
         title: const Text('No location'),
-        content: Text('${e is FoFixError ? e.message : 'Your position could not be read.'}\n\nSend the mark without your location? It will be flagged.'),
+        content: Text('${fixErrorText(e)}\n\nSend the mark without your location? It will be flagged.'),
         actions: [
           AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
           AppButton(label: 'Send without location', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),

@@ -129,7 +129,7 @@ class _MyMonthScreenState extends State<MyMonthScreen> with WfRefreshOnChange<My
       AppCard(
         child: Wrap(spacing: 8, runSpacing: 8, children: [
           StatusChip(label: 'Present ${t['present'] ?? 0}', tone: ChipTone.success),
-          StatusChip(label: 'Late ${t['late'] ?? 0}', tone: ChipTone.warning),
+          StatusChip(label: 'Late ${WfMyViews.lateDays(t, days)}', tone: ChipTone.warning),
           StatusChip(label: 'Absent ${t['absent'] ?? 0}', tone: ChipTone.danger),
           StatusChip(label: 'Leave ${t['leave'] ?? 0}', tone: ChipTone.info),
           StatusChip(label: 'Half days ${t['halfDays'] ?? 0}', tone: ChipTone.warning),

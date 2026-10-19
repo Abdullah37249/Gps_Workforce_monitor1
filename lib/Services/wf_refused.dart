@@ -6,9 +6,13 @@
 // that something never reached the server. Every drop is now kept here (newest last, at most
 // [cap]) and listed in Sync details as "Not accepted: <reason>".
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'wf_error_reporter.dart';
+import 'wf_errors.dart';
 
 class WfRefused {
   WfRefused._();
@@ -25,6 +29,11 @@ class WfRefused {
     String message = '',
     DateTime? at,
   }) async {
+    // owner (19 Oct, errors): an unexpected failure (no answer / 5xx) is reported; refusals are not.
+    if (status <= 0 || status >= 500) {
+      unawaited(WfErrorReporter.reportSync(stream: stream, status: status <= 0 ? null : status,
+          code: code.isEmpty ? null : code, message: message));
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       final l = append(prefs.getStringList(kList) ?? const <String>[], {
@@ -64,7 +73,11 @@ class WfRefused {
     final msg = '${e['message'] ?? ''}'.trim();
     final code = '${e['code'] ?? ''}'.trim();
     final status = e['status'] is int ? e['status'] as int : int.tryParse('${e['status']}') ?? 0;
-    final reason = msg.isNotEmpty ? msg : code.isNotEmpty ? code : status > 0 ? 'answer $status' : 'could not be sent';
-    return 'Not accepted: $reason';
+    // owner (19 Oct, errors): raw server text never reaches the screen — only safe plain words,
+    // else the app's text for the code, else a plain sentence.
+    if (WfErrors.safeText(msg)) return 'Not accepted: $msg';
+    final known = WfErrors.userMessageCodes[code] ?? WfErrors.serverTexts[code] ??
+        WfErrors.clientTexts[code] ?? WfErrors.serverTexts['HTTP_$status'];
+    return 'Not accepted: ${known ?? 'could not be sent'}';
   }
 }

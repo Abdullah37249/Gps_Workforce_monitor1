@@ -19,6 +19,7 @@ import '../SelfService/team_screen.dart';
 import '../company_screen.dart';
 import '../news_screen.dart' show NewsService;   // run 1 (C4): News & Policies opens the Company screen
 import '../../Services/wf_api.dart';
+import '../../Services/wf_menu_entitlement.dart';
 import '../../constants.dart'; // v10.10 (audit L6): routeHome
 import '../../Database/util.dart' show emp_job;
 
@@ -80,12 +81,15 @@ class _AppDrawerState extends State<AppDrawer>
       final p = await WfFeatures.on('payslip'), t = await WfFeatures.on('team'), a = await WfFeatures.on('announcements'), ts = await WfFeatures.on('timesheet'), tk = await WfFeatures.on('tasks');
       final fo = await WfFeatures.on('fieldOps');   // v10.0 (D-98)
       final fl = await WfFeatures.on('fleet');      // Fleet §29
+      // prod test (19 Oct): My reviews / Surveys hidden when the company is not entitled
+      final rv = await WfMenuEntitlement.shown(WfMenuEntitlement.reviews);
+      final sv = await WfMenuEntitlement.shown(WfMenuEntitlement.surveys);
       // Contract (15 Oct): CRM / Timekeeper from the same switches as the bottom bar (WfModules)
       await WfModules.refresh();
       final crm = WfModules.crmOn;
       final hd = await WfHelpDesk.enabled();          // v10.10 (D-109)
       final tkp = WfModules.timekeeperOn;
-      if (mounted) setState(() { _fPayslip = p; _fTeam = t; _fAnnouncements = a; _fTimesheet = ts; _fTasks = tk; _fFieldOps = fo; _fCrm = crm; _fHelpDesk = hd; _fTimekeeper = tkp; _fFleet = fl; });
+      if (mounted) setState(() { _fPayslip = p; _fTeam = t; _fAnnouncements = a; _fTimesheet = ts; _fTasks = tk; _fFieldOps = fo; _fCrm = crm; _fHelpDesk = hd; _fTimekeeper = tkp; _fFleet = fl; _fReviews = rv; _fSurveys = sv; });
       if (a) unawaited(_loadNewsUnread());
     }();
     unawaited(_loadCollapsed());
@@ -154,7 +158,8 @@ class _AppDrawerState extends State<AppDrawer>
   }
 
   // ── Menu groups ───────────────────────────────────────────────────────────
-  bool _fPayslip = false, _fTeam = false, _fAnnouncements = false, _fTimesheet = false, _fTasks = false, _fFieldOps = false, _fCrm = false, _fHelpDesk = false, _fTimekeeper = false, _fFleet = false;   // v9: Task notifications; v10.10: Timekeeper
+  bool _fPayslip = false, _fTeam = false, _fAnnouncements = false, _fTimesheet = false, _fTasks = false, _fFieldOps = false, _fCrm = false, _fHelpDesk = false, _fTimekeeper = false, _fFleet = false;
+  bool _fReviews = false, _fSurveys = false;   // prod test (19 Oct)   // v9: Task notifications; v10.10: Timekeeper
 
   /// 17 Oct (owner's design): unread news + policies ("2 new"); the offline copy counts too.
   int _newsUnread = 0;
@@ -227,8 +232,9 @@ class _AppDrawerState extends State<AppDrawer>
     _NavGroup('performance', 'Performance', [
       if (_fTasks)
         _NavItem(icon: Icons.insights_outlined, label: 'My performance', onTap: () => NavGuard.to(() => const TaskPerformanceScreen())),
-      // Self-review (16 Oct): always listed; without the feature the screen says "Not available"
-      _NavItem(icon: Icons.rate_review_outlined, label: 'My reviews', onTap: () => NavGuard.to(() => const MyReviewsScreen())),
+      // prod test (19 Oct): hidden when /config says off or after a 403 FEATURE_NOT_ENTITLED
+      if (_fReviews)
+        _NavItem(icon: Icons.rate_review_outlined, label: 'My reviews', onTap: () => NavGuard.to(() => const MyReviewsScreen())),
     ]),
     _NavGroup('company', 'Company', [
       if (_fAnnouncements)
@@ -236,8 +242,9 @@ class _AppDrawerState extends State<AppDrawer>
         _NavItem(icon: Icons.campaign_outlined, label: 'News and policies',
             pill: _newsUnread > 0 ? '$_newsUnread new' : null,
             onTap: () => NavGuard.to(() => CompanyScreen(currentIndex: 5, onNavTap: (_) => _backToHome()))),
-      // Surveys (16 Oct): always listed; the screen says "Not available for your company" on 403
-      _NavItem(icon: Icons.poll_outlined, label: 'Surveys', onTap: () => NavGuard.to(() => const SurveysScreen())),
+      // prod test (19 Oct): hidden when /config says off or after a 403 FEATURE_NOT_ENTITLED
+      if (_fSurveys)
+        _NavItem(icon: Icons.poll_outlined, label: 'Surveys', onTap: () => NavGuard.to(() => const SurveysScreen())),
     ]),
     _NavGroup('account', 'Account', [
       // Run 1 (G7): Settings first in its group

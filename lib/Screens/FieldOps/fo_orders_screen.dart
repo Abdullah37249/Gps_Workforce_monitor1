@@ -18,6 +18,7 @@ import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_stock_widgets.dart';
 import 'fo_widgets.dart';
+import '../../Services/wf_errors.dart';
 
 String foOrderStatus(String s) => switch (s) {
       'booked' => 'Booked',
@@ -151,7 +152,7 @@ class _FoOrderFormScreenState extends State<FoOrderFormScreen> with FoSheetGuard
       if (mounted) {
         _fail(e.field == 'visitId'
             ? 'An order needs your visit to this shop. Log the visit first.'
-            : e.field == 'wantedDate' ? 'The wanted date cannot be before today.' : e.message);
+            : e.field == 'wantedDate' ? 'The wanted date cannot be before today.' : WfErrors.fieldText(e));
       }
     } catch (e) {
       if (mounted) showError(context, e);

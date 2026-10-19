@@ -25,6 +25,7 @@ import '../ui/online_gate.dart';
 import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
 import 'requests_common.dart';
+import '../Services/wf_errors.dart';
 
 /// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
 /// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
@@ -389,7 +390,7 @@ Future<Map<String, dynamic>> _complaintWithdraw(String id, String reason) async 
   var msg = j is Map && j['message'] != null ? j['message'].toString() : '';
   if (j is Map && j['message'] is List) msg = (j['message'] as List).join('\n');
   if (msg.isEmpty) msg = WfMyViews.plainHttpReason(r.statusCode);   // Audit (selfservice): same plain words as WfSelf
-  throw WfApiError(r.statusCode, code, msg);
+  throw WfApiError(r.statusCode, code, msg, fromServer: true, referenceId: WfErrors.referenceIn(j));
 }
 
 /// v10.11 (run 1 R8): asks for the reason (at least 3 characters); null when kept.

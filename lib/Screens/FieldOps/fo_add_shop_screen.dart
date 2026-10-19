@@ -19,6 +19,7 @@ import '../../ui/wf_identity_fields.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_widgets.dart';
+import '../../Services/wf_errors.dart';
 
 const _reasonText = {
   'similar_name_nearby': 'similar name nearby',
@@ -175,7 +176,7 @@ class _FoAddShopScreenState extends State<FoAddShopScreen> {
         // v10.4: the server names the field (fields[0].path) — the message goes under it
         const shown = {'name', 'ownerCnic', 'phone', 'whatsapp'};
         final f = e.field != null && shown.contains(e.field) ? e.field! : 'server';
-        setState(() => _errors[f] = e.message);
+        setState(() => _errors[f] = WfErrors.fieldText(e));
         foScrollTo(f == 'name' ? _nameKey : f == 'server' ? _topKey : _ownerKey, anchor: _topKey, atEnd: false);
       }
       if (mounted) showError(context, e);

@@ -7,8 +7,6 @@ import '../../ui/app_date_fmt.dart';
 import 'dart:async';
 import 'dart:io';
 
-import 'package:geolocator/geolocator.dart';
-import 'package:http/http.dart' as http;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +18,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_errors.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
 import '../../ui/owned_dialog.dart';
@@ -119,42 +118,11 @@ String? leaveBalanceNote(Map<String, dynamic>? d, [String message = '']) {
 /// A readable message for any failure (offline, refused, …).
 /// Owner (17 Oct): a passing problem (no internet, timeout, server down / busy) — a screen that
 /// views data shows its saved copy or [AppNoDataYet], never an error for these.
-bool isPassingProblem(Object e) {
-  if (e is WfApiError) return e.status >= 500 || e.status == 408 || e.status == 429;
-  return e is SocketException || e is TimeoutException || e is http.ClientException || e is HandshakeException;
-}
+bool isPassingProblem(Object e) => WfErrors.isPassing(e);
 
-String errorText(Object e) {
-  if (e is WfApiError) {
-    // 16 Oct: a route the server does not have yet answers "Cannot GET /api/…" — never shown as is
-    if (e.status == 404 && RegExp(r'^Cannot (GET|POST|PUT|PATCH|DELETE) ').hasMatch(e.message.trim())) {
-      return 'Not available yet — try again later.';
-    }
-    if (e.status >= 500 && e.status < 600 && (e.message.trim().isEmpty || e.message.contains('<html'))) {
-      return 'The server had a problem. Please try again shortly.';
-    }
-    // Contract (15 Oct): every refusal shows the server's message; a feature outside the plan says so
-    if (e.code == 'FEATURE_NOT_ENTITLED') {
-      return e.message.trim().isEmpty ? 'This is not in your company’s plan.' : '${e.message} (not in your plan)';
-    }
-    // Contract (15 Oct): the balance refusal carries the balance left — show it (audit: the server's
-    // code is LEAVE_BALANCE; OVER_BALANCE kept for older servers)
-    // 16 Oct (server): balance is now {available, requested}; a number / top-level available still read
-    if (e.code == 'LEAVE_BALANCE' || e.code == 'OVER_BALANCE') {
-      final note = leaveBalanceNote(e.data, e.message);
-      final msg = e.message.trim().isEmpty ? 'Not enough leave balance for these dates.' : e.message.trim();
-      return note == null ? msg : '$msg ($note)';
-    }
-    if (e.status == 413 || e.code == 'FILE_TOO_LARGE') return tooLargeText(e.message);
-    return e.message;
-  }
-  if (e is SocketException) return 'Can\'t reach the server. Check your internet and try again.';   // run 2 (F23): also when only the server is down
-  // Audit (core): timeouts and client errors are network trouble too; GPS errors in plain words
-  if (e is TimeoutException || e is http.ClientException) return 'Can\'t reach the server. Check your internet and try again.';
-  if (e is LocationServiceDisabledException) return 'Location not available — turn on GPS and try again.';
-  if (e is PermissionDeniedException) return 'Location permission is off — allow location and try again.';
-  return 'Something went wrong. Please try again.';
-}
+/// owner (19 Oct, errors): words for ANY failure come from the central mapper (WfErrors.text) —
+/// never the server's text verbatim, never exception text; unknown / 5xx → generic + Reference ID.
+String errorText(Object e) => WfErrors.text(e, balanceNote: leaveBalanceNote, tooLarge: tooLargeText);
 
 void showError(BuildContext context, Object e) {
   if (!context.mounted) return;

@@ -31,6 +31,7 @@ import 'hd_customers_screen.dart' show HdContactButtons;
 import 'hd_fields.dart';
 import 'hd_job_screen.dart' show hdWarrantyChip;
 import 'hd_tickets_screen.dart';
+import '../../Services/wf_errors.dart';
 
 class HdTicketScreen extends StatefulWidget {
   final String id;
@@ -214,7 +215,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     } on WfApiError catch (e) {
       if (mounted) showError(context, e);
       if (e.status == 400 && hdCustomPath(e.field) != null) {   // custom (+ fieldId) / custom.<id>
-        fieldsMessage = e.message;
+        fieldsMessage = WfErrors.fieldText(e);
         fieldsId = hdCustomFieldOf(e.field, e.data);
       }
     } catch (e) {

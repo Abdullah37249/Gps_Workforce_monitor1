@@ -11,6 +11,6 @@ void main() {
     expect(errorText(WfApiError(404, 'NOT_FOUND', 'Photo not found')), 'Photo not found');
   });
   test('5xx without a message', () {
-    expect(errorText(WfApiError(502, '', '')), 'The server had a problem. Please try again shortly.');
+    expect(errorText(WfApiError(502, '', '')), startsWith('Something went wrong. Please try again or contact support. Reference ID: ERR-'));   // owner 19 Oct, errors
   });
 }

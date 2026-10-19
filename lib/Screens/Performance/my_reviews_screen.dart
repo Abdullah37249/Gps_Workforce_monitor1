@@ -7,10 +7,13 @@
 // the manager. Otherwise the review is read-only and shows manager scores once
 // they exist. Logic lives in Services/wf_reviews.dart.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_menu_entitlement.dart';
 import '../../Services/wf_reviews.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
@@ -70,12 +73,15 @@ class _MyReviewsScreenState extends State<MyReviewsScreen> {
     });
     try {
       final items = await WfReviews.list();
+      unawaited(WfMenuEntitlement.note(WfMenuEntitlement.reviews, refused: false));   // prod test (19 Oct)
       if (!mounted) return;
       setState(() {
         _items = items;
         _loading = false;
       });
     } catch (e) {
+      // prod test (19 Oct): remembered so the side menu hides the entry
+      if (e is WfApiError && e.code == WfReviews.notEntitled) unawaited(WfMenuEntitlement.note(WfMenuEntitlement.reviews, refused: true));
       if (!mounted) return;
       setState(() {
         _error = e;

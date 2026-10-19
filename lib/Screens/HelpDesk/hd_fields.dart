@@ -15,6 +15,7 @@ import '../../Services/wf_helpdesk.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
+import '../../Services/wf_errors.dart';
 
 /// v10.10 (HD 2, §26.6): SLA pill; null-safe (no SLA → nothing).
 Widget hdSlaChip(Map t, DateTime now, {bool compact = false}) {
@@ -261,9 +262,9 @@ class _FieldsSheetState extends State<_FieldsSheet> {
       if (mounted) Navigator.pop(context, true);
     } on WfApiError catch (e) {
       if (!mounted) return;
-      if (e.status == 403) { setState(() => _err = e.message.isNotEmpty ? e.message : 'You cannot edit this ticket.'); return; }
+      if (e.status == 403) { setState(() => _err = e.message.isNotEmpty ? WfErrors.fieldText(e) : 'You cannot edit this ticket.'); return; }
       final fid = hdCustomFieldOf(e.field, e.data);
-      setState(() { if (fid != null && fid.isNotEmpty) _errors[fid] = e.message; _err = e.message; });
+      setState(() { if (fid != null && fid.isNotEmpty) _errors[fid] = WfErrors.fieldText(e); _err = WfErrors.fieldText(e); });
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {

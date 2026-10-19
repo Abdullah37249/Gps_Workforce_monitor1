@@ -87,7 +87,7 @@ Future<void> _fixLocation(BuildContext context, Map shop) async {
     if (e.status >= 400 && !WfApi.isHold(e.status, e.code)) _fixDrafts.remove(shopId);   // Phase 1 (17 Oct audit): answered for good
     if (context.mounted) showError(context, e.code == 'LOCATION_REQUEST_OPEN' ? const WfApiError(409, 'LOCATION_REQUEST_OPEN', 'A location correction for this shop is already waiting for approval.') : e);
   } on FoFixError catch (e) {
-    if (context.mounted) showError(context, WfApiError(0, 'GPS', e.message));
+    if (context.mounted) showError(context, WfApiError(0, 'GPS', fixErrorText(e)));   // owner (19 Oct, errors): plain GPS words
   } catch (e) {
     if (context.mounted) showError(context, e);
   }

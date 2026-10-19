@@ -24,6 +24,7 @@ import '../../ui/wf_identity_fields.dart';
 import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
 import 'tk_crew_screen.dart' show TkAvatar;
+import '../../Services/wf_errors.dart';
 
 class TkWagerFormScreen extends StatefulWidget {
   const TkWagerFormScreen({super.key});
@@ -213,11 +214,11 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
         final ex = e.data?['existing'] is Map ? e.data!['existing'] as Map : const {};
         setState(() => _errors['cnic'] = 'Already belongs to ${ex['name'] ?? 'someone'}${ex['code'] == null ? '' : ' (${ex['code']})'}${ex['status'] == null ? '' : ', ${ex['status']}'}');
       } else if (e.code == 'SEAT_LIMIT') {
-        setState(() => _topError = e.message.isEmpty ? "No free employee seat in the company's package. Ask HR." : e.message);
+        setState(() => _topError = e.message.isEmpty ? "No free employee seat in the company's package. Ask HR." : WfErrors.fieldText(e));
       } else if (e.field != null) {
-        setState(() => _errors[e.field!] = e.message);
+        setState(() => _errors[e.field!] = WfErrors.fieldText(e));
       } else {
-        setState(() => _topError = e.message);
+        setState(() => _topError = WfErrors.fieldText(e));
       }
     } catch (e) {
       if (mounted) setState(() => _topError = errorText(e));

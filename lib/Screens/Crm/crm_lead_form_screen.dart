@@ -17,6 +17,7 @@ import '../../ui/unsaved_guard.dart';
 import '../../ui/wf_identity_fields.dart';
 import '../SelfService/self_service_ui.dart';
 import 'crm_widgets.dart';
+import '../../Services/wf_errors.dart';
 
 /// Shows the server's duplicate candidates; true = save anyway.
 Future<bool> crmConfirmDuplicates(BuildContext context, WfApiError e) async {
@@ -186,7 +187,7 @@ class _CrmLeadFormScreenState extends State<CrmLeadFormScreen> {
       }
       if (e.status == 400) {
         const shown = {'fullName', 'phone', 'whatsapp', 'email'};
-        setState(() => _errors[e.field != null && shown.contains(e.field) ? e.field! : 'server'] = e.message);
+        setState(() => _errors[e.field != null && shown.contains(e.field) ? e.field! : 'server'] = WfErrors.fieldText(e));
       }
       if (mounted) showError(context, e);
     } catch (e) {

@@ -95,7 +95,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> with WfRefreshOnCha
         context: context,
         builder: (ctx) => AlertDialog(
           title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [_popIcon(Icons.block_rounded, AppColors.error), Text(_errorText[e.code]!)]),
-          content: Text(e.message),
+          content: Text(errorText(e)),   // owner (19 Oct, errors): mapper words only
           actions: [FilledButton(style: _popPrimary, onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
         ),
       );

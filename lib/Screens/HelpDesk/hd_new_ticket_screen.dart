@@ -22,6 +22,7 @@ import 'hd_customers_screen.dart';
 import 'hd_fields.dart';
 import 'hd_ticket_screen.dart';
 import 'hd_tickets_screen.dart' show hdCustomerName, hdDot, hdJoin;
+import '../../Services/wf_errors.dart';
 
 class HdNewTicketScreen extends StatefulWidget {
   /// A customer already chosen (optional).
@@ -233,9 +234,9 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
       }
       final fid = hdCustomFieldOf(e.field, e.data);   // v10.10 (HD 2, §26.6): 400 at custom / custom.<id>
       if (e.status == 400 && fid != null) {
-        setState(() { if (fid.isEmpty) { _errors['server'] = e.message; } else { _fieldErrors[fid] = e.message; } });
+        setState(() { if (fid.isEmpty) { _errors['server'] = WfErrors.fieldText(e); } else { _fieldErrors[fid] = WfErrors.fieldText(e); } });
       } else if (e.status == 400) {
-        setState(() => _errors[e.field ?? 'server'] = e.message);
+        setState(() => _errors[e.field ?? 'server'] = WfErrors.fieldText(e));
       }
       showError(context, e);
     } catch (e) {

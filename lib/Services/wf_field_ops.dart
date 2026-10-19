@@ -49,6 +49,7 @@ import 'wf_refused.dart';
 import 'wf_vault.dart';
 import 'wf_identity.dart';
 import 'wf_outbox.dart';
+import 'wf_errors.dart';
 
 /// A camera photo waiting to be uploaded (kind: shop_photo | owner_photo | field_visit_photo).
 class FoPhoto {
@@ -104,7 +105,8 @@ class WfFieldOps {
     // v10.4: 400 VALIDATION_FAILED names the field (fields[0].path) — shown under that field
     String? field;
     try { field = j is Map && j['fields'] is List && (j['fields'] as List).isNotEmpty ? '${((j['fields'] as List).first as Map)['path']}' : null; } catch (_) {}
-    throw WfApiError(r.statusCode, code, msg, field: field, data: j is Map ? Map<String, dynamic>.from(j) : null);
+    // owner (19 Oct, errors): a server reply — shown only through WfErrors' allow-list.
+    throw WfApiError(r.statusCode, code, msg, field: field, data: j is Map ? Map<String, dynamic>.from(j) : null, fromServer: true, referenceId: WfErrors.referenceIn(j));
   }
 
   static List<Map<String, dynamic>> _list(http.Response r) {
@@ -550,7 +552,7 @@ class WfFieldOps {
         if (r['error'] is Map && (r['error'] as Map)['code'] == 'REQUEST_NOT_FOUND') continue;   // stays queued
         final e = r['error'] is Map ? r['error'] as Map : const {};
         await WfRefused.add(stream: 'Timekeeper', what: 'Mark for ${names['${r['clientRef']}'] ?? 'a person'}',
-            status: 400, code: '${e['code'] ?? ''}', message: '${e['message'] ?? 'Not accepted'}');
+            status: 400, code: '${e['code'] ?? ''}', message: WfErrors.safeText('${e['message'] ?? ''}') ? '${e['message']}' : 'Not accepted');   // owner (19 Oct, errors): plain words only
       }
     } catch (_) {}
   }

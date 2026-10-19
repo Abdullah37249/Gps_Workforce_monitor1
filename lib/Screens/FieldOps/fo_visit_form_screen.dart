@@ -24,6 +24,7 @@ import 'fo_orders_screen.dart';
 import 'fo_stock_widgets.dart';
 import 'fo_shop_detail_screen.dart';
 import 'fo_widgets.dart';
+import '../../Services/wf_errors.dart';
 
 class FoVisitFormScreen extends StatefulWidget {
   final Map<String, dynamic> shop;
@@ -180,10 +181,10 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
           _fail('$name: you hold only ${FoQty.text(FoQty.parse(bal) ?? 0)}. Nothing was saved — change the quantity.');
         }
       } else if (e.code == 'OUTSIDE_SHOP_RADIUS') {
-        await _outside(e.message);
+        await _outside(WfErrors.fieldText(e));
       } else {
         if (!mounted) return;   // v10.5: the screen may be closed by now
-        _fail(e.message);
+        _fail(WfErrors.fieldText(e));
       }
     } catch (e) {
       if (mounted) showError(context, e);

@@ -55,6 +55,7 @@ import 'wf_travel.dart';
 import 'wf_breaks.dart';
 import 'wf_visit_actions.dart';
 import 'wf_late_selfie.dart';
+import 'wf_error_reporter.dart';
 
 /// Connectivity for the queues: "online" while capturing, so their own send code runs.
 class WfNet {
@@ -368,6 +369,7 @@ class WfOutbox {
     // v10.10 (audit week 3): the shared scheduler replaces the 2-min timer
     WfSyncScheduler.register('outbox', WfSyncOrder.outbox, sendStores);
     WfSyncScheduler.register('queues', WfSyncOrder.queues, syncQueues);   // run 1 (S7)
+    WfSyncScheduler.register('errors', WfSyncOrder.outbox + 10, WfErrorReporter.flush);   // owner (19 Oct, errors)
     _net ??= Connectivity().onConnectivityChanged.listen((r) {
       if (r.any((x) => x != ConnectivityResult.none)) unawaited(sendStores());
     });

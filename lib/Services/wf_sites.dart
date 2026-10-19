@@ -152,6 +152,12 @@ abstract final class WfSites {
     return outside.isNotEmpty ? outside.first : checks.first;
   }
 
+  /// prod test (19 Oct): Home says "Leaving your work location?" only when the fix is good and
+  /// the employee is outside EVERY allocated site by more than the edge tolerance (state outside);
+  /// inside / at the edge / weak GPS / no sites → false (the map's "You're at …" agrees).
+  static bool suggestLeaving(List<SiteCheck> checks) =>
+      checks.isNotEmpty && checks.every((c) => c.state == SiteState.outside);
+
   // ── Timekeeper (Work-Force 17 Oct): a crew person is judged with the TIMEKEEPER's position ──
 
   /// Pure: the sites a crew [row] person is judged against for [event] — geofencing: true → the

@@ -83,6 +83,14 @@ class WfMyViews {
     return 'Something went wrong. Please try again.';
   }
 
+  /// prod test (19 Oct): "Late 0" in the summary while today's row said late 7 h 36 m — the server's
+  /// total counts closed days only. Pure: the late days as the rows show them (the larger count).
+  static int lateDays(Map totals, List<Map> days) {
+    final fromRows = days.where((d) => (d['lateMinutes'] as num? ?? 0) > 0).length;
+    final total = (totals['late'] as num?)?.toInt() ?? 0;
+    return fromRows > total ? fromRows : total;
+  }
+
   /// Pure: minutes as "7 h 21 m" ("0 m" for 0 / null).
   static String hm(Object? minutes) {
     final m = (minutes is num) ? minutes.round() : 0;

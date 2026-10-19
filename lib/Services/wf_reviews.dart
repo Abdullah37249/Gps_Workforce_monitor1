@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'wf_api.dart';
+import 'wf_errors.dart';
 
 class WfReviews {
   WfReviews._();
@@ -53,7 +54,8 @@ class WfReviews {
         _ => 'Something went wrong (${r.statusCode}). Please try again.',
       };
     }
-    throw WfApiError(r.statusCode, code, msg);
+    // owner (19 Oct, errors): a server reply — shown only through WfErrors' allow-list.
+    throw WfApiError(r.statusCode, code, msg, fromServer: true, referenceId: WfErrors.referenceIn(j));
   }
 
   // ── pure logic (unit-tested) ─────────────────────────────────────────────

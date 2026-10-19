@@ -21,6 +21,7 @@ import '../../ui/unsaved_guard.dart';
 import '../SelfService/self_service_ui.dart';
 import '../FieldOps/fo_widgets.dart' show FoNoData;
 import 'hd_tickets_screen.dart' show hdCustomerName, hdJoin;
+import '../../Services/wf_errors.dart';
 
 /// 409 POSSIBLE_DUPLICATE: shows the candidates (top level of the error body). Returns 'anyway' (send again with
 /// allowDuplicate), a candidate Map (the user chose to open / use it) or null (cancel).
@@ -29,7 +30,7 @@ Future<Object?> hdConfirmDuplicates(BuildContext context, WfApiError e, {require
   return showDialog<Object>(context: context, builder: (ctx) => AlertDialog(
     title: const Text('This may already exist'),
     content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(e.message, style: AppUi.caption),
+      Text(WfErrors.safeText(e.message) ? e.message : 'A similar record was found.', style: AppUi.caption),   // owner (19 Oct, errors): plain words only
       const SizedBox(height: 6),
       for (final c in cands.take(5))
         ListTile(
@@ -317,7 +318,7 @@ class _HdCustomerFormScreenState extends State<HdCustomerFormScreen> {
         }
         return;
       }
-      if (e.status == 400) setState(() => _errors[e.field ?? 'server'] = e.message);
+      if (e.status == 400) setState(() => _errors[e.field ?? 'server'] = WfErrors.fieldText(e));
       showError(context, e);
     } catch (e) {
       if (mounted) showError(context, e);

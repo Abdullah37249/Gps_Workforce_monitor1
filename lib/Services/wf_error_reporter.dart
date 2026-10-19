@@ -1,0 +1,389 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// WfErrorReporter — every unexpected error is reported to Work-Force (owner, 19 Oct, errors)
+//
+//   report() → sanitized item (WfErrors.sanitize: no tokens, passwords, CNIC, phones, e-mails,
+//   positions, names, phone paths) → one AES-GCM sealed file per report under
+//   appSupport/wf_errors/ (WfVault) → POST /errors in batches of ≤ 50 when online.
+//   • the same fingerprint is kept at most once a minute (repeats counted in the next one);
+//   • at most [cap] reports wait on the phone (oldest dropped and counted);
+//   • nothing is sent without a sign-in token (kept for the next sign-in) or to another server
+//     (WfServerSwitch.blocked); a re-sent clientRef returns its first reference (server).
+//   Reply {accepted:[clientRef], referenceIds:{clientRef: ERR-…}} → kept in prefs for support.
+// Expected conditions are never reported: offline / timeouts, 401/403, known 4xx refusals.
+// ═════════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:device_info_plus/device_info_plus.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show appFlavor;
+import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
+
+import 'crash_log_service.dart';
+import 'wf_api.dart';
+import 'wf_auth.dart';
+import 'wf_errors.dart';
+import 'wf_server_switch.dart';
+import 'wf_vault.dart';
+
+class WfErrorReporter {
+  WfErrorReporter._();
+
+  static const int cap = 300;
+  static const int batch = 50;
+  static const Duration dedupeWindow = Duration(minutes: 1);
+  static const String kDropped = 'wf_errors_dropped';
+  static const String kRefs = 'wf_error_refs';
+
+  // ── test seams ────────────────────────────────────────────────────────────
+  @visibleForTesting
+  static Directory? debugDir;
+  @visibleForTesting
+  static Future<http.Response> Function(String path, Object body)? debugPost;
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
+  @visibleForTesting
+  static bool debugNoSend = false;
+
+  static final Map<String, ({DateTime at, int repeats})> _seen = {};
+  static int _depth = 0;
+
+  // ── hooks ─────────────────────────────────────────────────────────────────
+  /// wfIsolateInit: uncaught errors of THIS isolate are reported (main + every background isolate).
+  static void installIsolateHooks() {
+    WfErrors.onUnknown = (e, ref) => unawaited(report(e, category: 'ui', severity: 'error', localRef: ref));
+    // CrashLogService sends to /events (CRASH) AND feeds report() — one path for both
+    try {
+      FlutterError.onError = (d) {
+        if (!kReleaseMode) FlutterError.presentError(d);
+        unawaited(CrashLogService.postCrashToServer(error: d.exception.toString(), stack: d.stack?.toString() ?? '',
+            errorType: 'flutter_error', screenName: d.context?.toString() ?? ''));
+      };
+      PlatformDispatcher.instance.onError = (e, s) {
+        unawaited(CrashLogService.postCrashToServer(error: e.toString(), stack: s.toString(), errorType: 'async_error'));
+        return true;
+      };
+    } catch (_) {}
+  }
+
+  /// Release / profile: a widget that fails to build shows a calm panel, never the red / grey box.
+  /// Debug keeps Flutter's own (developers must see it).
+  static void installErrorWidget({bool release = kReleaseMode || kProfileMode}) {
+    if (!release) return;
+    ErrorWidget.builder = (d) {
+      final ref = WfErrors.refFor(d.exception);
+      unawaited(report(d.exception, stack: d.stack, category: 'ui', severity: 'error', localRef: ref,
+          code: 'APP-001', screen: d.context?.toString()));
+      return WfErrorPanel(reference: ref);
+    };
+  }
+
+  /// WfApi._send: a 5xx or a failed secure connection (never offline / timeouts / 4xx).
+  static void apiFailure({required String path, int? status, String? body, Object? error}) {
+    final p = path.split('?').first;
+    if (p == '/errors' || p == '/events') return;   // never report the reporters' own calls
+    String? ref, code;
+    try {
+      final j = body == null || body.isEmpty ? null : jsonDecode(body);
+      ref = WfErrors.referenceIn(j);
+      if (j is Map && j['code'] is String) code = j['code'] as String;
+    } catch (_) {}
+    unawaited(report(error ?? 'HTTP $status', category: 'api', severity: status != null ? 'error' : 'warning',
+        apiPath: WfErrors.apiPath(p), httpStatus: status, serverReferenceId: ref,
+        code: code ?? (error != null ? WfErrors.codeOf(error) : 'HTTP_$status')));
+  }
+
+  /// A record the server refused or that could not be sent for an unexpected reason.
+  static Future<void> reportSync({required String stream, int? status, String? code, String? message}) {
+    if (status == 401 || status == 403) return Future.value();
+    return report('$stream: ${message ?? ''}', category: 'sync', severity: 'warning',
+        httpStatus: status, code: code ?? 'SYNC-001', module: stream);
+  }
+
+  // ── report ────────────────────────────────────────────────────────────────
+  /// Never throws. [localRef] = the ERR- id the screen showed (kept with the report).
+  static Future<String?> report(Object error, {StackTrace? stack, String category = 'crash', String severity = 'error',
+      String? code, String? apiPath, int? httpStatus, String? serverReferenceId, String? screen, String? module,
+      String? localRef, String? type}) async {
+    if (_depth > 0) return null;   // an error while reporting is never reported
+    _depth++;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final name = prefs.getString('userName') ?? prefs.getString('emp_name');
+      final item = buildItem(error,
+          stack: stack, category: category, severity: severity, code: code, apiPath: apiPath,
+          httpStatus: httpStatus, serverReferenceId: serverReferenceId, screen: screen ?? _route(), module: module,
+          localRef: localRef, type: type, name: name, meta: await _meta());
+      // the same problem at most once a minute; the repeats are counted in the next report
+      final fp = item['fingerprint'] as String;
+      final now = clock();
+      final seen = _seen[fp];
+      if (seen != null && now.difference(seen.at) < dedupeWindow) {
+        _seen[fp] = (at: seen.at, repeats: seen.repeats + 1);
+        return null;
+      }
+      if (seen != null && seen.repeats > 0) item['message'] = '(repeated ${seen.repeats}× before) ${item['message']}';
+      _seen[fp] = (at: now, repeats: 0);
+      if (_seen.length > 200) _seen.remove(_seen.keys.first);
+      await enqueue(item);
+      if (!debugNoSend) unawaited(flush());
+      return item['clientRef'] as String;
+    } catch (e) {
+      debugPrint('⚠️ [errors] not kept: ${e.runtimeType}');
+      return null;
+    } finally {
+      _depth--;
+    }
+  }
+
+  /// Pure: one /errors item.
+  static Map<String, dynamic> buildItem(Object error, {StackTrace? stack, String category = 'crash',
+      String severity = 'error', String? code, String? apiPath, int? httpStatus, String? serverReferenceId,
+      String? screen, String? module, String? localRef, String? type, String? name, Map<String, dynamic>? meta}) {
+    final t = type ?? (error is String ? 'Error' : error.runtimeType.toString());
+    final raw = error is String ? error : '$t: $error';
+    final st = WfErrors.sanitizeStack(stack?.toString() ?? '', name: name);
+    var msg = WfErrors.sanitize(raw, name: name);
+    if (msg.length > 1000) msg = msg.substring(0, 1000);
+    if (localRef != null) msg = '[$localRef] $msg';
+    final m = meta ?? const {};
+    return <String, dynamic>{
+      'clientRef': const Uuid().v4(),
+      'occurredAt': clock().toUtc().toIso8601String(),
+      'appVersion': m['appVersion'] ?? '',
+      'build': m['build'] ?? 0,
+      'flavour': appFlavor ?? 'prod',
+      'device': m['device'] ?? const {'model': '', 'os': 'android', 'sdk': 0},
+      'screen': WfErrors.sanitize(screen ?? '', name: name),
+      'module': module ?? _moduleOf(screen ?? apiPath ?? ''),
+      'category': category,
+      'severity': severity,
+      if (code != null) 'code': code,
+      if (apiPath != null) 'apiPath': apiPath,
+      if (httpStatus != null) 'httpStatus': httpStatus,
+      if (serverReferenceId != null) 'serverReferenceId': serverReferenceId,
+      'message': msg,
+      'stack': st,
+      'fingerprint': WfErrors.fingerprint(category: category, type: t, code: code, message: msg, stack: st, apiPath: apiPath),
+    };
+  }
+
+  static String _moduleOf(String s) {
+    final p = s.split('/').where((x) => x.isNotEmpty && !x.startsWith(':')).toList();
+    return p.isEmpty ? 'app' : p.first.split('?').first.split(' ').first;
+  }
+
+  /// main sets this to the GetX route (Get.currentRoute); background isolates have none.
+  static String Function() routeOf = () => '';
+  static String _route() {
+    try {
+      return routeOf();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  static Map<String, dynamic>? _metaCache;
+  static Future<Map<String, dynamic>> _meta() async {
+    if (_metaCache != null) return _metaCache!;
+    final m = <String, dynamic>{};
+    try {
+      final p = await PackageInfo.fromPlatform();
+      m['appVersion'] = p.version;
+      m['build'] = int.tryParse(p.buildNumber) ?? 0;
+    } catch (_) {}
+    try {
+      final a = await DeviceInfoPlugin().androidInfo;
+      m['device'] = {'model': '${a.manufacturer} ${a.model}', 'os': 'Android ${a.version.release}', 'sdk': a.version.sdkInt};
+    } catch (_) {}
+    return _metaCache = m;
+  }
+
+  // ── encrypted queue ───────────────────────────────────────────────────────
+  static Future<Directory> _dir() async {
+    final d = debugDir ?? Directory('${(await getApplicationSupportDirectory()).path}/wf_errors');
+    if (!await d.exists()) await d.create(recursive: true);
+    return d;
+  }
+
+  static Future<List<File>> _files() async {
+    final d = await _dir();
+    final f = (await d.list().toList()).whereType<File>().where((x) => x.path.endsWith('.wfe')).toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+    return f;
+  }
+
+  /// One sealed file per report (oldest first by name); over [cap] the oldest are dropped + counted.
+  static Future<void> enqueue(Map<String, dynamic> item) async {
+    final d = await _dir();
+    final at = clock().microsecondsSinceEpoch.toString().padLeft(20, '0');
+    final f = File('${d.path}/${at}_${item['clientRef']}.wfe');
+    await WfVault.writeFile(f, utf8.encode(jsonEncode(item)));
+    final all = await _files();
+    if (all.length > cap) {
+      final drop = all.take(all.length - cap).toList();
+      for (final x in drop) {
+        try {
+          await x.delete();
+        } catch (_) {}
+      }
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt(kDropped, (prefs.getInt(kDropped) ?? 0) + drop.length);
+      } catch (_) {}
+    }
+  }
+
+  @visibleForTesting
+  static Future<List<Map<String, dynamic>>> pending() async {
+    final out = <Map<String, dynamic>>[];
+    for (final f in await _files()) {
+      try {
+        out.add(Map<String, dynamic>.from(jsonDecode(utf8.decode(await WfVault.readFile(f))) as Map));
+      } catch (_) {
+        try {
+          await f.delete();   // damaged / sealed with a key that is gone (sign-out wipe)
+        } catch (_) {}
+      }
+    }
+    return out;
+  }
+
+  /// Pure: the reply → {clientRef: ERR-…} for the accepted reports.
+  static Map<String, String> referenceIds(Object? reply) {
+    if (reply is! Map || reply['referenceIds'] is! Map) return const {};
+    return {
+      for (final e in (reply['referenceIds'] as Map).entries)
+        if (e.value is String) '${e.key}': e.value as String,
+    };
+  }
+
+  /// Pure: the accepted clientRefs of a reply.
+  static Set<String> accepted(Object? reply) =>
+      reply is Map && reply['accepted'] is List ? (reply['accepted'] as List).map((e) => '$e').toSet() : <String>{};
+
+  static bool _sending = false;
+
+  /// Sends what waits (shared scheduler, after each report, at start). Never throws.
+  static Future<void> flush() async {
+    if (_sending) return;
+    _sending = true;
+    try {
+      if (debugPost == null) {
+        if (await WfServerSwitch.blocked()) return;           // never to another server
+        final token = await WfAuth.token();
+        if (token == null || token.isEmpty) return;           // kept for the next sign-in
+      }
+      final items = await pending();
+      if (items.isEmpty) return;
+      final prefs = await SharedPreferences.getInstance();
+      final dropped = prefs.getInt(kDropped) ?? 0;
+      if (dropped > 0) items.first['message'] = '(+$dropped older reports dropped on the phone) ${items.first['message']}';
+      for (var i = 0; i < items.length; i += batch) {
+        final part = items.sublist(i, i + batch > items.length ? items.length : i + batch);
+        final body = {'errors': part};
+        final r = debugPost != null ? await debugPost!('/errors', body) : await WfApi.post('/errors', body);
+        if (r.statusCode == 400 || r.statusCode == 413 || r.statusCode == 422) {
+          await _remove(part.map((e) => '${e['clientRef']}').toSet());   // never accepted: not retried forever
+          continue;
+        }
+        if (r.statusCode < 200 || r.statusCode >= 300) return;          // later
+        Object? j;
+        try {
+          j = jsonDecode(r.body);
+        } catch (_) {}
+        final ok = accepted(j);
+        if (ok.isEmpty) return;                                         // e.g. captured at sign-out
+        if (dropped > 0 && i == 0) await prefs.remove(kDropped);
+        await _remove(ok);
+        await _keepRefs(prefs, referenceIds(j));
+      }
+    } catch (_) {
+      // offline / signed out: kept for later
+    } finally {
+      _sending = false;
+    }
+  }
+
+  static Future<void> _remove(Set<String> refs) async {
+    for (final f in await _files()) {
+      final name = f.uri.pathSegments.last;
+      if (refs.any((r) => name.endsWith('_$r.wfe'))) {
+        try {
+          await f.delete();
+        } catch (_) {}
+      }
+    }
+  }
+
+  static Future<void> _keepRefs(SharedPreferences prefs, Map<String, String> refs) async {
+    if (refs.isEmpty) return;
+    Map<String, dynamic> m = {};
+    try {
+      m = Map<String, dynamic>.from(jsonDecode(prefs.getString(kRefs) ?? '{}') as Map);
+    } catch (_) {}
+    m.addAll(refs);
+    while (m.length > 100) {
+      m.remove(m.keys.first);
+    }
+    await prefs.setString(kRefs, jsonEncode(m));
+  }
+
+  /// The server's reference for a report sent earlier (support look-ups).
+  static Future<String?> referenceFor(String clientRef) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final m = jsonDecode(prefs.getString(kRefs) ?? '{}') as Map;
+      return m[clientRef] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @visibleForTesting
+  static void resetForTest() {
+    _seen.clear();
+    _depth = 0;
+    _sending = false;
+    _metaCache = const {};
+  }
+}
+
+/// The calm panel of a screen part that failed to build (release / profile only).
+class WfErrorPanel extends StatelessWidget {
+  final String reference;
+  const WfErrorPanel({super.key, required this.reference});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Material(
+      color: cs.surface,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Center(
+          child: SingleChildScrollView(child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.info_outline, color: cs.primary),
+              const SizedBox(height: 8),
+              Text(
+                'Something went wrong on this screen. Please go back and try again. Reference ID: $reference',
+                textAlign: TextAlign.center,
+                softWrap: true,
+                style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurface),
+              ),
+            ],
+          )),
+        ),
+      ),
+    );
+  }
+}

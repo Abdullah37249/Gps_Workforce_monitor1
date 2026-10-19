@@ -17,6 +17,7 @@ import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_stock_widgets.dart';
 import 'fo_widgets.dart';
+import '../../Services/wf_errors.dart';
 
 class FoStockScreen extends StatefulWidget {
   final int initialTab;
@@ -462,7 +463,7 @@ class _FoReturnScreenState extends State<FoReturnScreen> with FoSheetGuard {
         final name = _lines.where((l) => l.productId == pid).map((l) => l.productName).firstOrNull ?? 'A product';
         if (mounted) { setState(() => _overProduct = pid); _fail('$name: you hold only ${FoQty.qtyUnit(FoQty.parse(bal) ?? 0, _baseUnit('$pid'))}.'); }
       } else if (mounted) {
-        _fail(e.message);
+        _fail(WfErrors.fieldText(e));
       }
     } catch (e) {
       if (mounted) showError(context, e);

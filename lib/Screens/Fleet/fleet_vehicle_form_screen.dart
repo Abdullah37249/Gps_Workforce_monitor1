@@ -17,6 +17,7 @@ import '../../ui/app_ui.dart';
 import '../Crm/crm_widgets.dart' show CrmPickField;
 import '../SelfService/self_service_ui.dart';
 import 'fleet_widgets.dart';
+import '../../Services/wf_errors.dart';
 
 class FleetVehicleFormScreen extends StatefulWidget {
   final bool checkin;
@@ -137,7 +138,7 @@ class _FleetVehicleFormScreenState extends State<FleetVehicleFormScreen> {
     } on WfApiError catch (e) {
       if (!mounted) return;
       setState(() {
-        if (e.status == 400 && e.field != null) _errors[e.field!] = e.message;
+        if (e.status == 400 && e.field != null) _errors[e.field!] = WfErrors.fieldText(e);
         _errors['server'] = errorText(e);
       });
     } catch (e) {

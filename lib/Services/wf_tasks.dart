@@ -24,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
 import 'wf_auth.dart';
+import 'wf_errors.dart';
 
 class WfTasks {
   WfTasks._();
@@ -89,7 +90,8 @@ class WfTasks {
         _ => 'Something went wrong (${r.statusCode}). Please try again.',
       };
     }
-    throw WfApiError(r.statusCode, code, msg);
+    // owner (19 Oct, errors): a server reply — shown only through WfErrors' allow-list.
+    throw WfApiError(r.statusCode, code, msg, fromServer: true, referenceId: WfErrors.referenceIn(j));
   }
 
   /// Run 2 (F36): every task read keeps its last answer; offline (no internet / server not

@@ -54,7 +54,7 @@ void main() {
     test('timeout', () => expect(AppErrors.friendly(TimeoutException('t')), contains('too long')));
     test('unknown', () {
       final m = AppErrors.friendly(StateError('Bad state: no element at index 3'));
-      expect(m, 'Something went wrong. Please try again.');
+      expect(m, startsWith('Something went wrong. Please try again or contact support. Reference ID: ERR-'));   // owner 19 Oct, errors
       expect(m, isNot(contains('Bad state')));
     });
     test('null', () => expect(AppErrors.friendly(null), isNotEmpty));

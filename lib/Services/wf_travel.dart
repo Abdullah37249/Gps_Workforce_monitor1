@@ -25,6 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'wf_api.dart';
 import 'wf_refused.dart';
 import 'wf_status.dart';
+import 'wf_errors.dart';
 
 /// English / Arabic for the travel screens (the app shows Arabic when the phone runs in Arabic).
 // UI (15 Oct): English is the default. Arabic only when the app locale is explicitly Arabic;
@@ -181,7 +182,7 @@ class WfTravel {
     try { j = r.body.isEmpty ? {} : jsonDecode(r.body); } catch (_) { j = {}; }
     if (r.statusCode >= 200 && r.statusCode < 300) return j is Map ? Map<String, dynamic>.from(j) : {};
     throw WfApiError(r.statusCode, j is Map && j['code'] is String ? j['code'] as String : 'HTTP_${r.statusCode}',
-        j is Map && j['message'] != null ? '${j['message']}' : trT('Something went wrong. Please try again.', 'حدث خطأ. يرجى المحاولة مرة أخرى.'));
+        j is Map && j['message'] != null ? '${j['message']}' : trT('Something went wrong. Please try again.', 'حدث خطأ. يرجى المحاولة مرة أخرى.'), fromServer: true, referenceId: WfErrors.referenceIn(j));
   }
 
   static Future<void> _enqueue(String path, Map<String, dynamic> body) async {

@@ -11,11 +11,13 @@ import 'package:get/get.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_menu_entitlement.dart';
 import '../../Services/wf_surveys.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
 import '../../ui/owned_dialog.dart';
 import 'self_service_ui.dart';
+import '../../Services/wf_errors.dart';
 
 /// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
 /// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
@@ -54,6 +56,7 @@ class _SurveysScreenState extends State<SurveysScreen> {
     });
     try {
       final items = await WfSurveys.list();
+      unawaited(WfMenuEntitlement.note(WfMenuEntitlement.surveys, refused: false));   // prod test (19 Oct)
       if (!mounted) return;
       setState(() {
         _items = items;
@@ -71,6 +74,8 @@ class _SurveysScreenState extends State<SurveysScreen> {
         }
       }
     } catch (e) {
+      // prod test (19 Oct): remembered so the side menu hides the entry
+      if (e is WfApiError && e.code == WfSurveys.notEntitled) unawaited(WfMenuEntitlement.note(WfMenuEntitlement.surveys, refused: true));
       if (!mounted) return;
       setState(() {
         _error = e;
@@ -186,7 +191,7 @@ class _SurveyAnswerScreenState extends State<SurveyAnswerScreen> {
     } catch (e) {
       if (!mounted) return;
       if (e is WfApiError && e.status == 400 && e.field != null && _qs.any((q) => '${q['id']}' == e.field)) {
-        setState(() => _errors = {e.field!: e.message});   // shown under that question
+        setState(() => _errors = {e.field!: WfErrors.fieldText(e)});   // shown under that question
       } else if (e is WfApiError && WfSurveys.reloadAfter(e.code)) {
         _toast(context, errorText(e));
         closeOwnRoute(context, true);   // the list reloads — Phase 1 (17 Oct audit): this screen only

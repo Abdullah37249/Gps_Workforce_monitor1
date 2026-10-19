@@ -26,7 +26,8 @@ class SyncStream {
   String? get lastErrorPlain => lastError == null || lastError!.trim().isEmpty ? null : plainError(lastError!);
 }
 
-/// v10.10 (spec V1): turns a stored technical error into plain words.
+/// v10.10 (spec V1): turns a stored technical error into plain words (fixed app texts only —
+/// owner 19 Oct, errors: the stored text itself is never shown; codes per WfErrors).
 String plainError(String raw) {
   final s = raw.toLowerCase();
   if (s.contains('consent')) return 'The privacy notice has not been accepted yet.';
@@ -38,7 +39,10 @@ String plainError(String raw) {
   if (s.contains('409')) return 'The server already has a different record for this.';
   if (s.contains('400') || s.contains('422') || s.contains('invalid')) return 'The server did not accept this record.';
   if (s.contains('500') || s.contains('502') || s.contains('503') || s.contains('server')) {
-    return 'The server had a problem. It will be tried again.';
+    // owner (19 Oct, errors): the server's ERR-… (kept with the record) is shown for support
+    final ref = RegExp(r'ERR-[A-Z2-9]{6}').firstMatch(raw)?.group(0);
+    return ref == null ? 'The server had a problem. It will be tried again.'
+        : 'The server had a problem. It will be tried again. Reference ID: $ref';
   }
   if (s.contains('not found')) return 'The server did not have this record, so it is being sent again.';
   return 'It could not be sent last time. It will be tried again.';

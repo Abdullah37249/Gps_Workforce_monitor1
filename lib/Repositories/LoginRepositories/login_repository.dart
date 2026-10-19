@@ -17,6 +17,7 @@ import '../../constants.dart';
 import '../../Services/wf_wipe.dart';
 
 import '../../Services/wf_server.dart';
+import '../../Services/wf_errors.dart';
 
 class LoginRepository extends GetxService {
 
@@ -300,7 +301,8 @@ class LoginRepository extends GetxService {
       // Not a network problem: show the real reason instead of "could not connect".
       debugPrint('❌ [LOGIN] Unexpected error: $e\n$st');
       if (e is SocketException || e is TimeoutException) return LoginResult.networkError();
-      return LoginResult.serverMessage('Sign-in error on this phone: $e');
+      // owner (19 Oct, errors): the exception stays in the log; the screen gets the mapper's words.
+      return LoginResult.serverMessage(WfErrors.text(e));
     }
   }
 

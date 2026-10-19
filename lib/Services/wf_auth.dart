@@ -196,7 +196,7 @@ class WfAuth {
       } catch (e) {
         debugPrint('❌ [SIGN-IN] Could not store token: $e');
         return WfSignInResult(-1, 'APP_ERROR',
-            'Signed in, but this phone could not store the session securely: $e');
+            'Signed in, but this phone could not store the session securely. Please try again.');   // owner (19 Oct, errors): no raw text
       }
       // v9.5: the employee identity for local ids and client refs
       try {

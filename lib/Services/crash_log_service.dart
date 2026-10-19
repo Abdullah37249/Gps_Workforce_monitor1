@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'package:get/get.dart';
 import 'wf_api.dart';
+import 'wf_error_reporter.dart';
+import 'wf_errors.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -23,7 +26,12 @@ class CrashLogService {
       final androidInfo = await deviceInfo.androidInfo;
 
       final String empId       = prefs.getInt('emp_id')?.toString()  ?? prefs.getString('emp_id')  ?? '';
-      final String empName     = prefs.getString('emp_name')          ?? prefs.getString('userName') ?? '';
+      // owner (19 Oct, errors): no names / tokens / CNIC / phones / positions / paths in reports
+      final String name        = prefs.getString('emp_name')          ?? prefs.getString('userName') ?? '';
+      error   = WfErrors.sanitize(error, name: name);
+      stack   = WfErrors.sanitizeStack(stack, name: name);
+      details = WfErrors.sanitize(details, name: name);
+      if (screenName.isNotEmpty) screenName = WfErrors.sanitize(screenName, name: name);
       final String companyCode = prefs.getString('company_code')      ?? '';
       final String appVersion  = packageInfo.version;
       final String deviceModel = '${androidInfo.manufacturer} ${androidInfo.model}';
@@ -42,7 +50,7 @@ class CrashLogService {
 
       final body = {
         'emp_id'       : empId,
-        'emp_name'     : empName,
+        'emp_name'     : '',   // owner (19 Oct, errors): never the employee's name
         'company_code' : companyCode,
         'app_version'  : appVersion,
         'app_build'    : packageInfo.buildNumber,
@@ -64,8 +72,13 @@ class CrashLogService {
       };
 
       debugPrint('📡 [CrashLog] Posting crash report: $errorType');
-      debugPrint('   emp_id=$empId | device=$deviceModel | os=$osVersion');
-      debugPrint('   error=${error.substring(0, error.length.clamp(0, 100))}...');
+
+      // owner (19 Oct, errors): also to POST /errors (send to both for now)
+      unawaited(WfErrorReporter.report(error, type: errorType,
+          stack: stack.isEmpty ? null : StackTrace.fromString(stack),
+          category: errorType == 'non_fatal' ? 'background' : 'crash',
+          severity: errorType == 'non_fatal' || error.contains('overflowed') ? 'warning' : errorType == 'flutter_error' ? 'error' : 'fatal',
+          screen: body['screen']));
 
       // v10.10: queued with its exact time — a crash while offline is sent later, not lost
       body['at_utc'] = now.toUtc().toIso8601String();

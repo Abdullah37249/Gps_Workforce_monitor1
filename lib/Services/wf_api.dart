@@ -79,6 +79,8 @@ import 'wf_background_sync.dart';
 import 'live_distance.dart' show ServerDistance;
 import 'wf_dropped.dart';
 import 'wf_push.dart' show WfCommandSeen;
+import 'wf_error_reporter.dart';
+import 'wf_errors.dart';
 
 class WfApi {
   /// v10.3 (D-101, §22.1): the server's apiUrl after sign-in (built-in address as fallback).
@@ -144,6 +146,8 @@ class WfApi {
       throw const SocketException('timeout');
     } on HandshakeException catch (e) {
       WfNetwork.noteNetworkError(e);
+      // owner (19 Oct, errors): a failed secure connection is not "no internet" — reported (no text)
+      WfErrorReporter.apiFailure(path: path, error: e);
       final kept = method == 'GET' ? await WfReadCache.serve(path) : null;
       if (kept != null) return kept;
       throw SocketException('ssl: $e');
@@ -161,6 +165,8 @@ class WfApi {
     WfNetwork.noteOk(r.statusCode);   // v10.12 (P1 net): a 5xx means Work-Force, not the internet
     unawaited(WfDeviceEvents.noteRequestTime(path, rttMs: sw.elapsedMilliseconds));
     await _afterResponse(r, path);
+    // owner (19 Oct, errors): every 5xx is reported (path without query / ids, the server's ERR-…)
+    if (r.statusCode >= 500) WfErrorReporter.apiFailure(path: path, status: r.statusCode, body: r.body);
     // Owner (17 Oct): every read is kept; a server that is down / busy answers with the kept copy
     if (method == 'GET') {
       if (r.statusCode >= 200 && r.statusCode < 300) {
@@ -393,7 +399,7 @@ class WfApi {
   /// the current consent notice yet. A queue keeps the record; before, three queues deleted it.
   // Contract (16 Oct, final): only 409 CONSENT_REQUIRED holds among the 4xx codes. A 403 (any
   // code, MODULE_DISABLED / FEATURE_NOT_ENTITLED included) is a final refusal of THAT record.
-  static const Set<String> holdCodes = {'CONSENT_REQUIRED'};
+  static const Set<String> holdCodes = {'CONSENT_REQUIRED', 'PASSWORD_CHANGE_REQUIRED'};   // prod test (19 Oct): held until the password is changed, never refused
 
   /// [isLater], plus 409 CONSENT_REQUIRED ([code] = the answer's error code, see [errorCode] /
   /// [codeOf]). A 403 never holds: the record is listed as refused and dropped, and the queue
@@ -658,7 +664,9 @@ class WfApi {
         if (WfSync.eventStatus(results[i]) != 'refused') continue;
         final x = results[i] as Map;
         await WfRefused.add(stream: 'Phone events', what: '${sent[i]['type']}', status: 200,
-            code: '${x['code'] ?? ''}', message: '${x['message'] ?? 'not accepted by the server'}');
+            code: '${x['code'] ?? ''}',
+            // owner (19 Oct, errors): only plain server words are kept for the screen
+            message: WfErrors.safeText('${x['message'] ?? ''}') ? '${x['message']}' : 'not accepted by the server');
       }
     } catch (_) {}
   }
@@ -1180,8 +1188,13 @@ class WfApi {
     // the record (4xx, not "later"), it is never retried forever
     if (isTooLarge(r.statusCode, errorCode(r))) throw const WfApiError(413, 'FILE_TOO_LARGE', 'The file is too large', field: 'file');
     String msg = 'Upload refused (${r.statusCode})';
-    try { msg = '${(jsonDecode(r.body) as Map)['message'] ?? msg}'; } catch (_) {}
-    throw WfApiError(r.statusCode, errorCode(r), msg);
+    String? errRef;
+    try {
+      final j = jsonDecode(r.body) as Map;
+      msg = '${j['message'] ?? msg}';
+      errRef = WfErrors.referenceIn(j);
+    } catch (_) {}
+    throw WfApiError(r.statusCode, errorCode(r), msg, fromServer: true, referenceId: errRef);
   }
 
   /// Contract (15 Oct): pref key prefix → the clientRef of the clock-out with that attendance id.
@@ -2700,7 +2713,14 @@ class WfApiError implements Exception {
   final String? field;
   /// v10.8: the whole error body when a screen needs more (CRM 409 POSSIBLE_DUPLICATE candidates).
   final Map<String, dynamic>? data;
-  const WfApiError(this.status, this.code, this.message, {this.field, this.data});
+  /// owner (19 Oct, errors): true when [message] is the server's text (shown only for the codes
+  /// WfErrors allows); app-made refusals keep false.
+  final bool fromServer;
+  final String? _ref;
+  const WfApiError(this.status, this.code, this.message, {this.field, this.data, this.fromServer = false, String? referenceId})
+      : _ref = referenceId;
+  /// owner (19 Oct, errors): the server's ERR-XXXXXX of a 5xx ({code, message, referenceId}).
+  String? get referenceId => _ref ?? WfErrors.referenceIn(data);
   @override
   String toString() => message;
 }
@@ -2785,7 +2805,7 @@ class WfSelf {
         _ => 'Something went wrong (${r.statusCode}). Please try again.',
       };
     }
-    throw WfApiError(r.statusCode, code, msg);
+    throw WfApiError(r.statusCode, code, msg, fromServer: true, referenceId: WfErrors.referenceIn(j));
   }
 
   static Future<Map<String, dynamic>> _get(String path) async => _json(await WfApi.get(path));

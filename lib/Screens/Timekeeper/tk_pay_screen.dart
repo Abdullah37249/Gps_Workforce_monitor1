@@ -15,6 +15,7 @@ import '../../ui/app_ui.dart';
 import '../../ui/owned_dialog.dart';
 import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
+import '../../Services/wf_errors.dart';
 
 class TkPayScreen extends StatefulWidget {
   const TkPayScreen({super.key});
@@ -80,7 +81,7 @@ class _TkPayScreenState extends State<TkPayScreen> {
         AppToast.show(r['runPaid'] == true ? 'Handed over · the whole run is paid'
             : 'Handed over${r['left'] == null ? '' : ' · ${r['left']} left in this run'}', tone: ToastTone.success);
       } on WfApiError catch (e) {
-        if (mounted) showError(context, WfApiError(e.status, e.code, WfTimekeeper.payErrorWords(e.code, e.message)));
+        if (mounted) showError(context, WfApiError(e.status, e.code, WfTimekeeper.payErrorWords(e.code, WfErrors.text(e))));
       } catch (e) {
         if (mounted) showError(context, e);
       }

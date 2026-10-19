@@ -29,6 +29,7 @@ import 'wf_field_ops.dart';
 import 'wf_geo_fence.dart';
 import 'wf_identity.dart';
 import 'wf_modules.dart';
+import 'wf_errors.dart';
 
 /// The `timekeeper_rules` policy in force (§27.1). Defaults: photo at clock-in required.
 class TkRules {
@@ -472,7 +473,7 @@ class WfTimekeeper {
       out['${r['clientRef']}'] = TkResult('${r['clientRef']}',
           ok: r['ok'] == true, duplicate: r['duplicate'] == true,
           flags: [for (final f in (r['flags'] as List? ?? const [])) '$f'],
-          code: e?['code']?.toString(), message: e?['message']?.toString(),
+          code: e?['code']?.toString(), message: WfErrors.safeText(e?['message']?.toString()) ? e!['message'].toString() : null,   // owner (19 Oct, errors): plain only
           notCounted: r['status'] == 'not_counted', refusedCode: r['refused_code']?.toString(),
           geo: r['geo'] is Map ? r['geo'] as Map : e?['geo'] is Map ? e!['geo'] as Map : null,
           overtime: r['overtime'] == true, overtimeEndsAt: r['overtimeEndsAt']?.toString());
@@ -481,7 +482,9 @@ class WfTimekeeper {
   }
 
   /// Plain words for the per-mark errors (§27.3).
-  static String errorWords(String? code, String? message) => switch (code) {
+  static String errorWords(String? code, String? raw) {
+    final message = WfErrors.safeText(raw) ? raw : null;   // owner (19 Oct, errors): plain words only
+    return switch (code) {
         'PHOTO_REQUIRED' => 'A photo is required',
         'NOT_YOUR_CREW' => 'Not in your crew on that day',
         'SELF' => 'You cannot mark yourself',
@@ -500,6 +503,7 @@ class WfTimekeeper {
 
         _ => message ?? 'Not accepted',
       };
+  }
 
   /// Round 4: a mark kept but not counted (`status: 'not_counted'`, `refused_code`).
   static String notCountedWords(String? refusedCode) => refusedCode == 'ON_LEAVE' || refusedCode == 'TIMEKEEPER_NOT_CLOCKED_IN' ||
@@ -545,7 +549,7 @@ class WfTimekeeper {
         if (!isServerError(e.code, e.status)) rethrow;
         // round 6: the server could not save — kept on the phone and sent again (not dropped)
         await WfFieldOps.submitQueued('tk_marks', '/timekeeper/marks', body, photos, label: label, afterQueued: true);
-        out.addAll([for (final m in b) TkResult(m.clientRef, ok: true, queued: true, code: 'SERVER_ERROR', message: e.message)]);
+        out.addAll([for (final m in b) TkResult(m.clientRef, ok: true, queued: true, code: 'SERVER_ERROR', message: WfErrors.text(e))]);   // owner (19 Oct, errors): mapper words
         continue;
       }
       if (r.queued) {
@@ -996,7 +1000,7 @@ class WfTimekeeper {
   }
 
   /// Plain words for the pay refusals (409).
-  static String payErrorWords(String? code, String? message) => switch (code) {
+  static String payErrorWords(String? code, String? message) => switch (code) {   // owner (19 Oct, errors): pass mapper text
         'ALREADY_PAID' => 'This pay was already handed over.',
         'NOT_APPROVED' => 'This pay run is not approved yet.',
         'NOTHING_TO_PAY' => 'There is nothing to pay on this line.',

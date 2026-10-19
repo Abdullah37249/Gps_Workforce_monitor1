@@ -34,6 +34,7 @@ import '../ViewModels/break_viewmodel.dart';
 import '../ViewModels/short_break_viewmodel.dart';
 import '../ViewModels/location_view_model.dart';
 import '../Services/wf_tasks.dart';
+import 'HomeScreenComponents/quick_action_rules.dart';
 import 'SelfService/change_password_screen.dart';
 import 'HomeScreenComponents/DeviceHealthWidget.dart';
 import 'device_health_screen.dart' show maybeAutoShowHealth;
@@ -866,15 +867,29 @@ class _HomeScreenState extends State<HomeScreen>
           SizedBox(height: context.rs(12)),
 
           // ── Row 1 — Leave / Tasks ─────────────────────────────────────────
-          Row(
+          Obx(() => Row(
             children: [
               // ── Leave · Tasks · Break · Schedule — one compact row (approved preview)
               _quickActionCard(
                 icon: Icons.beach_access_rounded,
                 label: 'Leave',
                 iconBg: const Color(0xFF0B6B57),
-                onTap: () => Get.to(() => const ActionsScreen()),
+                // prod test (19 Oct): opened without Back / bottom bar — now the Requests tab, as the bar opens it
+                onTap: () => Get.to(
+                      () => ActionsScreen(
+                    currentIndex: 1,
+                    chatBadgeCount: 0,
+                    onNavTap: (int index) {
+                      setState(() => _navIndex = index);
+                      if (Get.isDialogOpen != true) popTop();
+                    },
+                  ),
+                  transition: Transition.rightToLeft,
+                  duration: const Duration(milliseconds: 300),
+                ),
               ),
+              // prod test (19 Oct): Tasks did nothing for a company without the module — hidden then
+              if (QuickActionRules.visible(tasks: WfTasks.enabled.value).contains('tasks')) ...[
               SizedBox(width: context.rs(12)),
               _quickActionCard(
                 icon: Icons.checklist_rounded,
@@ -901,7 +916,8 @@ class _HomeScreenState extends State<HomeScreen>
                   duration: const Duration(milliseconds: 300),
                 ),
               ),
-              SizedBox(width: context.rs(8)),
+              ],
+              SizedBox(width: context.rs(12)),
               _quickActionCard(
                 icon: Icons.free_breakfast_rounded,
                 label: 'Break',
@@ -948,7 +964,7 @@ class _HomeScreenState extends State<HomeScreen>
                 },
               ),
             ],
-          ),
+          )),
         ],
         ),
       ),

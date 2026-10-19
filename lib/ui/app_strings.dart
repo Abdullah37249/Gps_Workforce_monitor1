@@ -14,6 +14,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:async';
 import 'dart:io';
+import '../Services/wf_api.dart' show WfApiError;
+import '../Services/wf_errors.dart';
 
 class AppStrings {
   AppStrings._();
@@ -37,25 +39,25 @@ class AppErrors {
 
   /// Pure: a short message a person can act on, for any error. The technical text goes to the
   /// log / crash report, never to the screen.
+  // owner (19 Oct, errors): one mapper for the whole app (WfErrors.text); the queued-records
+  // wording for no internet is kept here
   static String friendly(Object? e) {
-    if (e == null) return 'Something went wrong. Please try again.';
     if (e is SocketException || e is HttpException) {
       return 'No internet connection. It is saved on the phone and will be sent when you are online.';
     }
     if (e is TimeoutException) return 'The server took too long to answer. Please try again.';
-    final s = e.toString().toLowerCase();
-    if (s.contains('socket') || s.contains('failed host lookup') || s.contains('network is unreachable') ||
-        s.contains('connection refused') || s.contains('connection reset')) {
-      return 'No internet connection. It is saved on the phone and will be sent when you are online.';
+    if (e != null && e is! WfApiError) {
+      final s = e.toString().toLowerCase();
+      if (s.contains('socket') || s.contains('failed host lookup') || s.contains('network is unreachable') ||
+          s.contains('connection refused') || s.contains('connection reset')) {
+        return 'No internet connection. It is saved on the phone and will be sent when you are online.';
+      }
+      if (s.contains('timeout') || s.contains('timed out')) return 'The server took too long to answer. Please try again.';
+      if (s.contains('permission') && s.contains('location')) return 'Location permission is off. Turn it on in Settings.';
+      if (s.contains('location service') || s.contains('location services')) return 'Location (GPS) is off. Turn it on and try again.';
+      if (s.contains('camera')) return 'The camera could not be opened. Please try again.';
     }
-    if (s.contains('timeout') || s.contains('timed out')) return 'The server took too long to answer. Please try again.';
-    if (s.contains('permission') && s.contains('location')) return 'Location permission is off. Turn it on in Settings.';
-    if (s.contains('location service') || s.contains('location services')) return 'Location (GPS) is off. Turn it on and try again.';
-    if (s.contains('camera')) return 'The camera could not be opened. Please try again.';
-    if (s.contains('401') || s.contains('unauthor')) return 'Your session has ended. Please sign in again.';
-    if (s.contains('403') || s.contains('forbidden') || s.contains('not entitled')) {
-      return 'This is not available for your account.';
-    }
-    return 'Something went wrong. Please try again.';
+    return WfErrors.text(e);
   }
+
 }

@@ -18,12 +18,16 @@ import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../AppColors.dart';
+import 'package:geolocator/geolocator.dart';
+
 import '../../Services/wf_api.dart';
+import '../../Services/wf_sites.dart';
 import '../../Services/wf_travel.dart';
 import '../../ViewModels/attendance_view_model.dart';
 import '../../ui/app_ui.dart';
 
 import '../../ui/app_toast.dart';
+import '../../Services/wf_errors.dart';
 class WfTravelCard extends StatefulWidget {
   const WfTravelCard({super.key});
   @override
@@ -35,6 +39,18 @@ class _WfTravelCardState extends State<WfTravelCard> {
   bool _busy = false;
   Timer? _tick;
   int _lastUnread = 0;
+  /// prod test (19 Oct): the headline follows the site check (WfSites.suggestLeaving), so it never
+  /// says "Leaving…" while the map says "You're at …"; Start Travel stays available either way.
+  bool _outside = false;
+
+  Future<void> _checkSites() async {
+    try {
+      final sites = await WfSites.mine();
+      final p = await Geolocator.getLastKnownPosition();
+      final out = WfSites.suggestLeaving([for (final s in sites) WfSites.check(s, p?.latitude, p?.longitude, accuracyM: p?.accuracy)]);
+      if (mounted && out != _outside) setState(() => _outside = out);
+    } catch (_) {}
+  }
 
   @override
   void initState() {
@@ -45,7 +61,8 @@ class _WfTravelCardState extends State<WfTravelCard> {
       if (mounted) setState(() => _cfg = c);
       unawaited(WfTravel.syncQueue());
     }();
-    _tick = Timer.periodic(const Duration(seconds: 30), (_) { if (mounted) setState(() {}); });
+    unawaited(_checkSites());
+    _tick = Timer.periodic(const Duration(seconds: 30), (_) { if (mounted) setState(() {}); unawaited(_checkSites()); });
     _lastUnread = WfInbox.unread.value;
     WfInbox.unread.addListener(_onInbox);
   }
@@ -73,8 +90,9 @@ class _WfTravelCardState extends State<WfTravelCard> {
       await prefs.setString('wf_travel_exit_seen', '${exit['id']}');
       if (!mounted) return;
       final start = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
-        title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [_popIcon(Icons.wrong_location_rounded, AppColors.warning), Text('${exit['title'] ?? trT('You left your work location', 'غادرت موقع عملك')}')]),
-        content: Text('${exit['body'] ?? ''}'),
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [_popIcon(Icons.wrong_location_rounded, AppColors.warning), Text(WfErrors.safeText('${exit['title'] ?? ''}') ? '${exit['title']}' : trT('You left your work location', 'غادرت موقع عملك'))]),
+        // owner (19 Oct, errors): server free text only when plain
+        content: Text(WfErrors.safeText('${exit['body'] ?? ''}') ? '${exit['body']}' : trT('You are outside your work location.', 'أنت خارج موقع عملك.')),
         actions: [
           TextButton(style: _popCancel, onPressed: () => Navigator.pop(context, false), child: Text(trT('OK', 'حسناً'))),
           if (WfTravel.current.value == null)
@@ -104,7 +122,7 @@ class _WfTravelCardState extends State<WfTravelCard> {
       if (mounted && r.queued) _snack(trT('Saved on this phone — it will be sent when you are online.', 'تم الحفظ على هذا الهاتف وسيُرسل عند الاتصال بالإنترنت.'));
     } on WfApiError catch (e) {
       if (e.code == 'TRAVEL_OPEN') await WfTravel.refresh();
-      if (mounted) _snack(e.message, error: true);
+      if (mounted) _snack(WfErrors.fieldText(e), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -128,7 +146,7 @@ class _WfTravelCardState extends State<WfTravelCard> {
         _snack(trT('Travel ended. Go back to your work location.', 'انتهى السفر. عُد إلى موقع عملك.'));
       }
     } on WfApiError catch (e) {
-      if (mounted) _snack(e.message, error: true);
+      if (mounted) _snack(WfErrors.fieldText(e), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -174,8 +192,10 @@ class _WfTravelCardState extends State<WfTravelCard> {
             ),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(trT('Leaving your work location?', 'هل ستغادر موقع عملك؟'), style: AppUi.title),
-              Text(trT('Press Start Travel first, or it counts as leaving without permission.', 'اضغط «بدء السفر» أولاً، وإلا يُحسب خروجاً بدون إذن.'),
+              Text(_outside ? trT('Leaving your work location?', 'هل ستغادر موقع عملك؟') : trT('Going out for work?', 'هل ستخرج للعمل؟'), style: AppUi.title),
+              Text(_outside
+                      ? trT('Press Start Travel first, or it counts as leaving without permission.', 'اضغط «بدء السفر» أولاً، وإلا يُحسب خروجاً بدون إذن.')
+                      : trT('Press Start Travel before you leave your work location.', 'اضغط «بدء السفر» قبل مغادرة موقع عملك.'),
                   style: AppUi.caption),
             ])),
           ]),
