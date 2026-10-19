@@ -26,7 +26,7 @@ Running from Android Studio / `flutter run` also needs a flavour: `flutter run -
 ## Firebase (push notifications)
 
 - `src/prod/google-services.json`: the existing project `gps-workforce-monitor-2d20d` (store app).
-- `src/dev/google-services.json`: **missing for now.** The owner creates a separate Firebase
+- `src/dev/google-services.json`: project `gps-workforce-dev` (added 19 Oct). The dev server sends push with that project's service-account key.
   project for the package `com.metaxperts.GPS_Workforce_Monitor.dev` and gives the team its file,
   which goes here. Until then dev builds work, but they get no push messages (the Google services
   step is skipped). The dev server needs that project's service account too.

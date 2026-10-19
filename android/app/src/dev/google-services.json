@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "11303603975",
+    "project_id": "gps-workforce-dev",
+    "storage_bucket": "gps-workforce-dev.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:11303603975:android:7b47b043d11b8d2d623fa2",
+        "android_client_info": {
+          "package_name": "com.metaxperts.GPS_Workforce_Monitor.dev"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB69g1kmdWg29BkrCRnmo7LCF-rIQRzrkc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
