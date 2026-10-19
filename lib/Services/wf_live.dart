@@ -175,6 +175,9 @@ class WfLive {
 
   Future<void> _postHttps(Map<String, dynamic> body) async {
     try {
+      // Pixel D-132 test (19 Oct): a tick that started before a sign-out must not post without a
+      // token (the server can only answer a vague TOKEN_INVALID) — checked right before sending
+      if (await WfAuth.token() == null) return;
       final path = '${WfNetwork.live['path'] ?? '/live'}';
       final r = await WfApi.post(path.startsWith('/') ? path : '/live', body).timeout(const Duration(seconds: 15));
       if (r.statusCode == 200) {
