@@ -26,6 +26,17 @@
             <!-- GTS Root R2 --><pin digest="SHA-256">Vfd95BwDeSQo+NUYxVEEIlvkOlWY2SalKK1lPhzOx78=</pin>
             <!-- GTS Root R3 --><pin digest="SHA-256">QXnt2YHvdHR3tJYmQIr0Paosp6t/nggsEGD4QJZ3Q0g=</pin>
             <!-- GTS Root R4 --><pin digest="SHA-256">mEflZT5enoR1FuXLgYYGqnVEoZvmf9c2bVBpiOjYQ0c=</pin>
+            <!-- 19 Oct: every CA Cloudflare may issue the production certificate from -->
+            <!-- SSL.com TLS ECC Root CA 2022 --><pin digest="SHA-256">G/ANXI8TwJTdF+AFBM8IiIUPEv0Gf6H5LA/b9guG4yE=</pin>
+            <!-- SSL.com TLS RSA Root CA 2022 --><pin digest="SHA-256">K89VOmb1cJAN3TK6bf4ezAbJGC1mLcG2Dh97dnwr3VQ=</pin>
+            <!-- SSL.com Root CA ECC --><pin digest="SHA-256">oyD01TTXvpfBro3QSZc1vIlcMjrdLTiL/M9mLCPX+Zo=</pin>
+            <!-- SSL.com Root CA RSA --><pin digest="SHA-256">0cRTd+vc1hjNFlHcLgLCHXUeWqn80bNDH/bs9qMTSPo=</pin>
+            <!-- Certum Trusted Network CA --><pin digest="SHA-256">qiYwp7YXsE0KKUureoyqpQFubb5gSDeoOoVxn6tmfrU=</pin>
+            <!-- Certum Trusted Network CA 2 --><pin digest="SHA-256">aztX6eyI0bs9AWN/8zx2mLPJdYJV6fAeqRePPn87K1I=</pin>
+            <!-- GlobalSign Root CA (R1) --><pin digest="SHA-256">K87oWBWM9UZfyddvDfoxL+8lpNyoUB2ptGtn0fv6G2Q=</pin>
+            <!-- USERTrust RSA --><pin digest="SHA-256">x4QzPSC810K5/cMjb05Qm4k3Bw5zBn4lTdO/nEW/Td4=</pin>
+            <!-- USERTrust ECC --><pin digest="SHA-256">ICGRfpgmOUXIWcQ/HXPLQTkFPEFPoDyjvH7ohhQpjzs=</pin>
+            <!-- AAA Certificate Services --><pin digest="SHA-256">vRU+17BDT2iGsXvOi76E7TQMcTLXAqj0+jGPdW7L1vM=</pin>
         </pin-set>
     </domain-config>
 </network-security-config>

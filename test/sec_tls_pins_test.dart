@@ -1,5 +1,5 @@
 // owner (19 Oct, MASVS network): the certificate pin (lib/Services/wf_tls.dart).
-// Pure checks always run; the live checks (real handshakes to our two servers and to example.com)
+// Pure checks always run; the live checks (real handshakes to our two servers and to www.amazon.com, whose Amazon CA is not pinned — example.com is Cloudflare + SSL.com, now pinned)
 // run when the test machine has internet and are skipped quietly otherwise.
 import 'dart:convert';
 import 'dart:io';
@@ -72,7 +72,7 @@ void main() {
       expect(WfTls.rootsPem, files);
       expect(Directory('assets/certs').listSync().whereType<File>().where((f) => f.path.endsWith('.pem')).length,
           WfTls.rootFiles.length);
-      expect('BEGIN CERTIFICATE'.allMatches(WfTls.rootsPem).length, 8);
+      expect('BEGIN CERTIFICATE'.allMatches(WfTls.rootsPem).length, WfTls.rootFiles.length);
     });
     test('load into a context that trusts nothing else', () {
       expect(WfTls.buildPinnedContext, returnsNormally);
@@ -92,7 +92,7 @@ void main() {
     late bool online;
     setUpAll(() async => online = await _online());
 
-    test('our servers pass with ONLY the pinned roots; example.com is refused', () async {
+    test('our servers pass with ONLY the pinned roots; www.amazon.com is refused', () async {
       if (!online) {
         markTestSkipped('no internet');
         return;
@@ -101,7 +101,7 @@ void main() {
       try {
         expect(await _get(pinned, 'https://${WfServer.devHost}/'), greaterThan(0));
         expect(await _get(pinned, 'https://${WfServer.prodHost}/'), greaterThan(0));
-        await expectLater(_get(pinned, 'https://example.com/'), throwsA(isA<HandshakeException>()));
+        await expectLater(_get(pinned, 'https://www.amazon.com/'), throwsA(isA<HandshakeException>()));
       } finally {
         pinned.close(force: true);
       }
@@ -117,14 +117,14 @@ void main() {
         try {
           expect(await _get(c, 'https://${WfServer.devHost}/'), greaterThan(0));
           expect(await _get(c, 'https://${WfServer.prodHost}/'), greaterThan(0));
-          expect(await _get(c, 'https://example.com/'), greaterThan(0));   // system trust, not the pin
+          expect(await _get(c, 'https://www.amazon.com/'), greaterThan(0));   // system trust, not the pin
         } finally {
           c.close(force: true);
         }
       }, WfPinnedHttpOverrides());
     }, timeout: const Timeout(Duration(seconds: 90)));
 
-    test('the HttpOverrides really enforce the pin (example.com treated as ours is refused)', () async {
+    test('the HttpOverrides really enforce the pin (www.amazon.com treated as ours is refused)', () async {
       if (!online) {
         markTestSkipped('no internet');
         return;
@@ -132,12 +132,12 @@ void main() {
       await HttpOverrides.runWithHttpOverrides(() async {
         final c = HttpClient();
         try {
-          await expectLater(_get(c, 'https://example.com/'), throwsA(isA<HandshakeException>()));
+          await expectLater(_get(c, 'https://www.amazon.com/'), throwsA(isA<HandshakeException>()));
           expect(await _get(c, 'https://${WfServer.prodHost}/'), greaterThan(0));   // not ours here: system trust
         } finally {
           c.close(force: true);
         }
-      }, WfPinnedHttpOverrides(isOwnHost: (h) => h == 'example.com'));
+      }, WfPinnedHttpOverrides(isOwnHost: (h) => h == 'www.amazon.com'));
     }, timeout: const Timeout(Duration(seconds: 90)));
   });
 }
