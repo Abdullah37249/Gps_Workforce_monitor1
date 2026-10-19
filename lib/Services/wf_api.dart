@@ -2158,6 +2158,17 @@ class WfConfig {
   static const String kEtag = _kEtag;   // F79: read by the heartbeat
   static const String _kFetchedAt = 'wf_config_fetched_at';
 
+  /// When the phone last got /config from the server (a 304 counts: the copy was confirmed).
+  static Future<DateTime?> fetchedAt() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      return DateTime.tryParse(p.getString(_kFetchedAt) ?? '');
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Whether the company's selfie policy asks for a selfie at clock-in / clock-out
   /// (GET /config → selfie.clockIn / selfie.clockOut). Without a config yet: true.
   static Future<bool> selfieRequired({required bool clockIn}) async {

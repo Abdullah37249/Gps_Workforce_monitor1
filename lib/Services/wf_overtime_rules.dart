@@ -75,6 +75,39 @@ class WfOvertimeRules {
         'Your shift has ended and overtime is not allowed today, so you cannot clock in.');
   }
 
+  /// Owner (19 Oct): an overtime clock-in needs today's rules — HR may have turned overtime off or
+  /// the minutes may be used up since the phone last heard from the server.
+  static const String staleRulesText =
+      'Connect to the internet to clock in for overtime. Your phone needs today\'s overtime rules from your company first.';
+
+  /// Pure: is a clock-in at [now] an overtime clock-in? After a shift that ended (≤ 12 h ago) with
+  /// none running, or on a day without a shift (off day / holiday) — never during or before a shift.
+  static bool isOvertimeClockIn(DateTime now, List<dynamic> shifts, String today) {
+    if (WfShiftClock.afterShiftEnd(now, shifts)) return true;
+    final n = now.toUtc();
+    for (final s in shifts) {
+      if (s is! Map) continue;
+      final start = DateTime.tryParse('${s['start'] ?? ''}')?.toUtc();
+      final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
+      if (start == null || end == null) continue;
+      // inside a shift, or early for one starting within 12 h → a normal shift clock-in
+      if (n.isBefore(end) && !n.isBefore(start.subtract(const Duration(hours: 12)))) return false;
+    }
+    for (final s in shifts) {
+      if (s is Map && '${s['date']}' == today) return s['start'] == null;   // a day without a shift
+    }
+    return false;
+  }
+
+  /// Pure (owner, 19 Oct): the saved rules are too old for an overtime clock-in when they were not
+  /// confirmed by the server today (the company's date, [today] yyyy-MM-dd).
+  static bool rulesTooOld(DateTime? fetchedAt, String today) {
+    if (fetchedAt == null) return true;
+    final l = fetchedAt.toLocal();
+    final d = '${l.year.toString().padLeft(4, '0')}-${l.month.toString().padLeft(2, '0')}-${l.day.toString().padLeft(2, '0')}';
+    return d != today;
+  }
+
   static bool _refuses(Map s) {
     if (s['hasShiftRule'] == false) return false;
     final ci = s['clockIn'];

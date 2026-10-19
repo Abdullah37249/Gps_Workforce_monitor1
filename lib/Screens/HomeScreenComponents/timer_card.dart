@@ -2257,8 +2257,33 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
               overtime == '1';
 
       // 16 Oct rules (works offline): /config.shifts[].clockIn.afterShiftEnd decides when sent
-      final cfg0 = await WfConfig.cached();
-      final shifts0 = (cfg0?['shifts'] as List?) ?? const [];
+      var cfg0 = await WfConfig.cached();
+      var shifts0 = (cfg0?['shifts'] as List?) ?? const [];
+      // Owner (19 Oct): an overtime clock-in needs rules confirmed by the server TODAY — refresh
+      // them first; still old (no internet) → "Connect to the internet to clock in for overtime".
+      // A normal shift clock-in is never held back by this (it works fully offline).
+      final today0 = WfToday.dayKey(await WfToday.companyToday());
+      if (WfOvertimeRules.isOvertimeClockIn(await WfToday.companyNow(), shifts0, today0) &&
+          WfOvertimeRules.rulesTooOld(await WfConfig.fetchedAt(), today0)) {
+        try { await WfConfig.load(force: true).timeout(const Duration(seconds: 8)); } catch (_) {}
+        if (WfOvertimeRules.rulesTooOld(await WfConfig.fetchedAt(), today0)) {
+          debugPrint('🚫 [SHIFT BLOCK] overtime clock-in with rules not updated today');
+          if (mounted) {
+            AppToast.getSnackbar(
+              'Connect to the internet',
+              WfOvertimeRules.staleRulesText,
+              snackPosition: SnackPosition.TOP,
+              backgroundColor: Colors.orange.shade800,
+              colorText: Colors.white,
+              duration: const Duration(seconds: 6),
+              icon: const Icon(Icons.wifi_off_rounded, color: Colors.white),
+            );
+          }
+          return true;
+        }
+        cfg0 = await WfConfig.cached();
+        shifts0 = (cfg0?['shifts'] as List?) ?? const [];
+      }
       if (shifts0.any((s) => s is Map && s.containsKey('hasShiftRule'))) {
         final refusal = WfOvertimeRules.clockInRefusal(
             await WfToday.companyNow(), shifts0, WfToday.dayKey(await WfToday.companyToday()));
