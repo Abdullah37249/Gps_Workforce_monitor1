@@ -10,6 +10,7 @@
 //
 // Presentation only — no business logic.
 // ═══════════════════════════════════════════════════════════════════════════
+import '../Services/wf_server.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -85,14 +86,15 @@ class _AuthBackdropState extends State<AuthBackdrop> with SingleTickerProviderSt
                 height: 76,
                 padding: const EdgeInsets.all(7),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  // owner (19 Oct): the DEV app's tile matches its launcher icon (light orange + DEV band)
+                  color: WfServer.isDevelopment ? const Color(0xFFFFE0B2) : Colors.white,
                   borderRadius: BorderRadius.circular(22), // same tile as the splash logo
                   border: Border.all(color: _mint, width: 2),
                   boxShadow: [
                     BoxShadow(color: _mint.withValues(alpha: 0.45), blurRadius: 28, spreadRadius: 2),
                   ],
                 ),
-                child: Image.asset('assets/images/applogo.png', fit: BoxFit.contain),
+                child: Image.asset(WfServer.isDevelopment ? 'assets/images/applogo_dev.png' : 'assets/images/applogo.png', fit: BoxFit.contain),
               ),
               ),
             ),
