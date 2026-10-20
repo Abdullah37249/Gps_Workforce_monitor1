@@ -1,4 +1,5 @@
 import '../../Services/wf_consent.dart';
+import '../../Services/wf_company_demo.dart';
 import '../../Services/wf_session_end.dart';
 import '../../Services/wf_api.dart';
 import 'dart:async';
@@ -340,6 +341,7 @@ class LoginRepository extends GetxService {
     }
     if (reply.companyName != null) await prefs.setString(prefCompanyName, reply.companyName!);
     if (reply.companyId != null) await prefs.setString(kCompanyId, reply.companyId!);
+    if (reply.demo != null) await WfCompanyDemo.set(reply.demo!);   // §33
     if (reply.loginEmail != null) await prefs.setString(kLoginEmail, reply.loginEmail!);
     if (oldId) {
       await WfLoginEmailNotice.note(prefs, reply);
@@ -349,6 +351,7 @@ class LoginRepository extends GetxService {
         if (r.ok && r.company != null) {
           await WfCompanyLogo.noteCompany(r.company!, code);
           await WfPrivacy.note(r.company!);
+          if (reply.demo == null) await WfCompanyDemo.note(r.company!);   // §33
           if (reply.companyName == null && r.company!['name'] != null) {
             await prefs.setString(prefCompanyName, '${r.company!['name']}');
           }

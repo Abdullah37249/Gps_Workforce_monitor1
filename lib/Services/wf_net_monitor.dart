@@ -42,6 +42,13 @@ class WfNetMonitor {
   static final ValueNotifier<WfNetView> view =
       ValueNotifier(const WfNetView(NetState(NetKind.unknown), NetFacts()));
 
+  /// §16: when Work-Force last answered with a 2xx (the heartbeat or any call); null = not yet.
+  static final ValueNotifier<DateTime?> lastServerOkAt = ValueNotifier<DateTime?>(null);
+
+  /// Pure (§16): a reply that proves the server is reachable — any 2xx or a 304 (no status = a reply of
+  /// unknown code, kept as before).
+  static bool answeredOk(int? status) => status == null || (status >= 200 && status < 300) || status == 304;   // 304: /config unchanged
+
   static NetFacts _facts = const NetFacts();
   static int _serverFailures = 0;
   static NetReason? _serverReason;
@@ -111,7 +118,11 @@ class WfNetMonitor {
   static void noteRequest({Object? error, int? status}) {
     final r = reasonForError(error, status: status);
     if (error == null && r == null) {
+      // §16 (no status route): "server reachable" comes from the last real reply — a 2xx (the
+      // /heartbeat or any call) marks it; a 4xx proves nothing either way and changes nothing.
+      if (!answeredOk(status)) return;
       _serverFailures = 0; _serverReason = null;
+      lastServerOkAt.value = DateTime.now();
     } else {
       // every error handed in is a network failure (wf_api reports only those); kind may be unknown
       _serverFailures++;
@@ -217,6 +228,7 @@ class WfNetMonitor {
       'observed': v.facts.toObserved(),
       'flapsLastMinute': _flaps.length,
       'apiFailuresInRow': _serverFailures,
+      if (lastServerOkAt.value != null) 'lastServerOkAt': lastServerOkAt.value!.toUtc().toIso8601String(),
       if (_lastServerError != null) 'lastApiError': _lastServerError,
     };
   }
@@ -225,7 +237,7 @@ class WfNetMonitor {
   static void resetForTest() {
     _facts = const NetFacts(); _serverFailures = 0; _serverReason = null; _lastServerError = null;
     _flaps.clear(); _committed = null; _pending = null; _pendingTimer?.cancel();
-    _firstSinceStart = true; _lastBootId = null;
+    _firstSinceStart = true; _lastBootId = null; lastServerOkAt.value = null;
     view.value = const WfNetView(NetState(NetKind.unknown), NetFacts());
   }
 

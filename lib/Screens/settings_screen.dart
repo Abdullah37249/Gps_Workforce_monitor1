@@ -7,6 +7,7 @@
 //   About       : app version, company, employee code
 // Settings only — attendance, tracking and sync behaviour are unchanged.
 // ═══════════════════════════════════════════════════════════════════════════
+import '../ui/demo_pill.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -468,6 +469,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             ],
             if (_company.isNotEmpty) ...[
               const SizedBox(height: 8),
+              // §33: the amber DEMO pill next to the company (only for a demo company)
+              Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
@@ -478,6 +481,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 child: Text(_company,
                     style: const TextStyle(color: AppColors.textOnDark, fontSize: 11.5, fontWeight: FontWeight.w700)),
               ),
+              const DemoPill(),
+              ]),
             ],
           ]),
         ),

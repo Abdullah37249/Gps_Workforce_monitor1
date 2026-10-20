@@ -1,4 +1,5 @@
 import 'package:get/get.dart';
+import '../../ui/demo_pill.dart';
 import '../../Services/wf_refresh.dart';
 import 'dart:typed_data';
 
@@ -287,6 +288,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
           padding: const EdgeInsets.fromLTRB(14, 14, 14, 48),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const Align(alignment: AlignmentDirectional.centerStart, child: DemoPill()),   // §33
                 if (_active != '—') _activeBadge(),
                 const SizedBox(height: 18),
                 _sectionHeader('Personal Information',

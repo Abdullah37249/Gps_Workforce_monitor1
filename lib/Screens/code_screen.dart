@@ -1,4 +1,5 @@
 import 'SelfService/self_service_ui.dart' show errorText;
+import '../Services/wf_company_demo.dart';
 import '../Services/wf_saved_login.dart';
 import '../Services/wf_company_logo.dart';
 import '../Services/wf_privacy.dart';
@@ -200,6 +201,7 @@ class _CodeScreenState extends State<CodeScreen>
       await prefs.setString('company_code', companyCode);   // read by older screens / services
       await prefs.setString(prefCompanyName, companyName);
       await WfCompanyLogo.noteCompany(company, companyCode);   // 16 Oct: logo on the sign-in screen
+      await WfCompanyDemo.set(WfCompanyDemo.demoOf(company) ?? false);   // §33: kept with the company
       await WfPrivacy.note(company);   // Phase 0: the privacy-policy link (when Work-Force sends one)
       await prefs.setString(prefWorkspaceName, workspaceName);
 

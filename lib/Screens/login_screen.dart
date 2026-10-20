@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../ui/demo_pill.dart';
 import '../ui/secure_screen.dart';   // owner (19 Oct, MASVS): no screenshots here
 import '../Services/wf_company_logo.dart';
 import '../ui/app_ui.dart';
@@ -419,6 +420,8 @@ class _LoginScreenState extends State<LoginScreen>
                     ? 'Sign in to start your workday'
                     : 'Signing in to $_companyLabel',
           ),
+          // §33: a demo company says so once the company is known
+          if (_companyLabel.isNotEmpty) const Padding(padding: EdgeInsets.only(top: 6), child: DemoPill()),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(top: AuthHero.gap),

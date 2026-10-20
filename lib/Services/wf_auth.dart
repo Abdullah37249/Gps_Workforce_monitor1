@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'wf_company_demo.dart';
 import 'wf_server_switch.dart';
 import 'dart:convert';
 
@@ -45,9 +46,10 @@ class WfSignInReply {
   final String? employeeCode;   // employee.code
   final String? loginEmail;     // the email to sign in with from now on
   final bool emailMissing;      // old-ID sign-in: the company has not added the email yet
+  final bool? demo;             // §33 company.demo (null = not said)
 
   const WfSignInReply({this.companyCode, this.companyId, this.companyName, this.employeeCode,
-      this.loginEmail, this.emailMissing = false});
+      this.loginEmail, this.emailMissing = false, this.demo});
 
   static String? _s(dynamic v) => (v == null || '$v'.trim().isEmpty) ? null : '$v'.trim();
 
@@ -61,6 +63,7 @@ class WfSignInReply {
       employeeCode: e is Map ? _s(e['code']) : null,
       loginEmail: _s(d?['loginEmail'] ?? (e is Map ? e['loginEmail'] : null))?.toLowerCase(),
       emailMissing: d?['emailMissing'] == true,
+      demo: WfCompanyDemo.demoOf(c),
     );
   }
 
