@@ -27,6 +27,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart' show getApplicationSupportDirectory;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'wf_queue_lock.dart';
 import 'wf_net_monitor.dart';
 import 'wf_point_rules.dart';
 import 'wf_policy.dart';
@@ -681,15 +682,21 @@ class WfDeviceEvents {
 
   static Future<void> _enqueue(SharedPreferences prefs, List<DevEvent> events) async {
     if (events.isEmpty) return;
-    final q = prefs.getStringList(kQueue) ?? <String>[];
+    final add = <String>[];
     for (final e in events) {
       final seq = (prefs.getInt(WfNetMonitor.kSeq) ?? 0) + 1;
       await prefs.setInt(WfNetMonitor.kSeq, seq);
-      q.add(jsonEncode(deviceEnvelope(
+      add.add(jsonEncode(deviceEnvelope(
           clientRef: 'dev-${e.type.toLowerCase()}-${e.bootId ?? 'x'}-$seq-${DateTime.now().microsecondsSinceEpoch}', e: e, seq: seq)));
     }
-    await WfDropped.note('device_events', WfDropped.over(q.length, maxQueued));   // Phase 1 (E6)
-    await prefs.setStringList(kQueue, q.length > maxQueued ? q.sublist(q.length - maxQueued) : q);
+    // sync audit (20 Oct, risk 1): under the shared queue lock
+    var over = 0;
+    await WfQueueLock.edit(kQueue, (q) {
+      q.addAll(add);
+      over = WfDropped.over(q.length, maxQueued);
+      return q.length > maxQueued ? q.sublist(q.length - maxQueued) : q;
+    });
+    await WfDropped.note('device_events', over);   // Phase 1 (E6)
   }
 
   static Map<String, dynamic> _state(SharedPreferences p) {

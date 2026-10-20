@@ -414,7 +414,13 @@ class WfOutbox {
     if (await WfApi.consentPending()) return;
     final map = await _readMap(dir, secret);   // placeholder file id → real file id
     var dropped = 0;
+    // sync audit (20 Oct, risk 2): a record the server keeps answering 5xx no longer blocks the
+    // rest of the store until the 8-day limit — after [stuckAfter] runs it stays kept (tried
+    // again first every run) and later records that do not depend on it go ahead
+    final tries = await _readTries(dir);
+    final stuck = <Map<String, dynamic>>[];
     for (final f in await _files(dir)) {
+      final name = f.path.split(Platform.pathSeparator).last;
       Map<String, dynamic> item;
       try {
         item = Map<String, dynamic>.from(jsonDecode(utf8.decode(_Seal.open(secret, await f.readAsBytes()))) as Map);
@@ -423,7 +429,16 @@ class WfOutbox {
         await f.delete();   // damaged: nothing can be sent from it
         continue;
       }
+      if (stuck.isNotEmpty && waitsBehind(item, stuck)) continue;   // its order is kept
       final res = await _send(item, token, map);
+      if (res == _Res.serverError) {
+        final n = (tries[name] ?? 0) + 1;
+        tries[name] = n;
+        await _writeTries(dir, tries);
+        if (n < stuckAfter) break;             // server busy: next time
+        stuck.add(item);
+        continue;
+      }
       if (res == _Res.retry) break;            // no internet / server busy: next time
       if (res == _Res.expired) {
         // 401. v10.10 (audit M2): only the end of the 7-day send-only pass (§19.8) ends the store.
@@ -443,6 +458,7 @@ class WfOutbox {
       // a kill in between lost the mapping and later records went without their selfie
       await _writeMap(dir, secret, map);
       await f.delete();
+      if (tries.remove(name) != null) await _writeTries(dir, tries);
     }
     if (dropped > 0) debugPrint('📦 [OUTBOX] $key: $dropped record(s) refused (after sign-out / invalid)');
     if ((await _files(dir)).isEmpty) {
@@ -502,7 +518,7 @@ class WfOutbox {
       if (r.statusCode == 409 && WfApi.codeOf(r.body) == 'CONSENT_REQUIRED') {
         try { await WfConsent.markRequired(); } catch (_) {}   // hold: nothing sent until accepted
       }
-      return _Res.retry;
+      return r.statusCode >= 500 ? _Res.serverError : _Res.retry;   // sync audit (20 Oct, risk 2)
     }
     if (r.statusCode >= 200 && r.statusCode < 300) {
       try {
@@ -523,6 +539,45 @@ class WfOutbox {
         code: WfApi.codeOf(r.body),
         message: WfApi.isTooLarge(r.statusCode, WfApi.codeOf(r.body)) ? 'The file is too large' : WfApi.messageOf(r.body));
     return _Res.dropped;   // 409 AFTER_SIGN_OUT, 400 …: can never be accepted
+  }
+
+  /// Server errors (5xx) on one record before the records behind it may go ahead.
+  static const int stuckAfter = 5;
+
+  /// Pure (sync audit 20 Oct, risk 2): must [item] wait behind the [stuck] records? It waits
+  /// when it is of the same kind (same path: events stay in order, a clock-out never goes
+  /// before its clock-in), when anything is waiting behind a stuck clock record (breaks, travel,
+  /// points … need the clock-in first; only a photo upload goes ahead), or when it names a stuck
+  /// record (its photo placeholder or {ref:clientRef}).
+  @visibleForTesting
+  static bool waitsBehind(Map<String, dynamic> item, List<Map<String, dynamic>> stuck) {
+    final path = '${item['path']}';
+    String? raw;
+    for (final s in stuck) {
+      final sp = '${s['path']}';
+      if (sp == path) return true;
+      if (sp.startsWith('/attendance') && path != '/files') return true;
+      raw ??= jsonEncode(item);
+      final ph = s['placeholder'];
+      if (ph != null && raw.contains('$ph')) return true;
+      final b = s['body'];
+      if (b is Map && b['clientRef'] != null && raw.contains('{ref:${b['clientRef']}}')) return true;
+    }
+    return false;
+  }
+
+  static Future<Map<String, int>> _readTries(Directory d) async {
+    try {
+      final f = File('${d.path}/tries.json');
+      if (!await f.exists()) return {};
+      return (jsonDecode(await f.readAsString()) as Map).map((k, v) => MapEntry('$k', (v as num).toInt()));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> _writeTries(Directory d, Map<String, int> tries) async {
+    try { await File('${d.path}/tries.json').writeAsString(jsonEncode(tries)); } catch (_) {}
   }
 
   static String _what(Map<String, dynamic> item) {
@@ -610,7 +665,7 @@ class WfOutbox {
   }
 }
 
-enum _Res { sent, dropped, retry, expired }
+enum _Res { sent, dropped, retry, serverError, expired }
 
 /// Encrypt-then-MAC with HMAC-SHA256: keystream block i = HMAC(k, "enc"|nonce|i), tag = HMAC(k, "mac"|nonce|ct).
 class _Seal {

@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart' as geo;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'wf_queue_lock.dart';
 import 'wf_dropped.dart';
 
 import 'background_location_permission.dart';
@@ -426,11 +427,14 @@ class WfStorageGuard {
           freeMb: free,
           pendingRecords: p,
         );
-        final q = prefs.getStringList(kQueue) ?? <String>[];
-        q.add(jsonEncode(env));
         await prefs.setInt(kSeq, seq);
-        await WfDropped.note('device_health', WfDropped.over(q.length, maxQueued));   // Phase 1 (E6)
-        await prefs.setStringList(kQueue, q.length > maxQueued ? q.sublist(q.length - maxQueued) : q);
+        var over = 0;   // sync audit (20 Oct, risk 1): under the shared queue lock
+        await WfQueueLock.edit(kQueue, (q) {
+          q.add(jsonEncode(env));
+          over = WfDropped.over(q.length, maxQueued);
+          return q.length > maxQueued ? q.sublist(q.length - maxQueued) : q;
+        });
+        await WfDropped.note('device_health', over);   // Phase 1 (E6)
         await prefs.setString(kLastDay, _day(now));
         // sent by WfReliability.drain() while reliabilityV1 is on
       }

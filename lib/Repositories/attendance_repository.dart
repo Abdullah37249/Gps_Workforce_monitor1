@@ -685,7 +685,7 @@ class AttendanceRepository {
       debugPrint('🔄 [AttendanceRepo] Syncing ${unposted.length} unposted record(s)...');
 
       for (final model in unposted) {
-        await syncOne(model, bytesCache);
+        await _syncOne(model, bytesCache);
       }
     } finally {
       _syncInProgress = false;
@@ -695,6 +695,26 @@ class AttendanceRepository {
   /// Posts ONE record (used by the sync loop and the Sync dialog).
   /// Returns true when the row is now posted on the server.
   Future<bool> syncOne(AttendanceModel model, Map<String, Uint8List> bytesCache) async {
+    final id = model.attendance_in_id?.toString() ?? '';
+    if (id.isEmpty) return false;
+    // sync audit (20 Oct, risk 3): like the clock-out — never at the same time as the loop
+    // (the same clock-in posted twice at once); the loop may have sent it meanwhile
+    await WfOutbox.waitWhile(() => _syncInProgress);
+    final state = await _postedState(id);
+    if (state == 1) return true;
+    if (state != 0) return false;   // gone, or refused for good by the loop just now
+    return _syncOne(model, bytesCache);
+  }
+
+  /// The row's `posted` value (null when the row is gone; 0 = still waiting, 1 = sent).
+  Future<int?> _postedState(String id) async {
+    final db = await _dbHelper.database;
+    final res = await db.query(DBHelper.attendanceTable, columns: ['posted'],
+        where: 'attendance_in_id = ?', whereArgs: [id], limit: 1);
+    return res.isEmpty ? null : (res.first['posted'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<bool> _syncOne(AttendanceModel model, Map<String, Uint8List> bytesCache) async {
     String id = model.attendance_in_id?.toString() ?? '';
     if (id.isEmpty) return false;
     if (_held.contains(id) && WfOutbox.capturing) await waitForRelease(id);   // v10.5: sign-out waits

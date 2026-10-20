@@ -15,8 +15,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import 'wf_queue_lock.dart';
 import 'wf_api.dart';
 import 'wf_refused.dart';
 import 'wf_vault.dart';
@@ -43,11 +43,10 @@ class WfLateSelfie {
     try {
       final f = File(p.join((await _dir()).path, '$clientRef.bin'));
       await WfVault.writeFile(f, bytes);
-      final prefs = await SharedPreferences.getInstance();
-      final l = prefs.getStringList(_kQueue) ?? <String>[];
-      l.removeWhere((e) => (jsonDecode(e) as Map)['clientRef'] == clientRef);
-      l.add(jsonEncode({'clientRef': clientRef, 'kind': kind, 'seed': seed, 'at': at.toUtc().toIso8601String(), 'file': f.path}));
-      await prefs.setStringList(_kQueue, l);
+      // sync audit (20 Oct, risk 1): under the shared queue lock
+      await WfQueueLock.edit(_kQueue, (l) => l
+        ..removeWhere((e) { try { return (jsonDecode(e) as Map)['clientRef'] == clientRef; } catch (_) { return false; } })
+        ..add(jsonEncode({'clientRef': clientRef, 'kind': kind, 'seed': seed, 'at': at.toUtc().toIso8601String(), 'file': f.path})));
     } catch (e) {
       debugPrint('⚠️ [LateSelfie] could not keep the selfie: $e');
     }
@@ -58,8 +57,7 @@ class WfLateSelfie {
     if (_draining) return;
     _draining = true;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final l = prefs.getStringList(_kQueue) ?? <String>[];
+      final l = await WfQueueLock.read(_kQueue);
       final keep = <String>[];
       var stop = false;
       for (final raw in l) {
@@ -108,7 +106,9 @@ class WfLateSelfie {
           stop = true;
         }
       }
-      await prefs.setStringList(_kQueue, keep);
+      // sync audit (20 Oct, risk 1): only what this run finished leaves (a selfie kept meanwhile stays)
+      final gone = {...l}..removeAll(keep);
+      await WfQueueLock.edit(_kQueue, (now) => now.where((e) => !gone.contains(e)).toList());
     } finally {
       _draining = false;
     }

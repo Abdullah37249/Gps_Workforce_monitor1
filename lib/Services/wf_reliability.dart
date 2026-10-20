@@ -16,6 +16,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'wf_queue_lock.dart';
 import 'wf_api.dart';
 import 'wf_auth.dart';
 import 'wf_consent.dart';
@@ -78,17 +79,14 @@ class WfReliability {
 
   static final List<_Queue> _queues = [
     _Queue('NET_STATE', (p) => _decodeAll(p.getStringList(WfNetMonitor.kQueue) ?? const []), (p, refs) async {
-      final l = p.getStringList(WfNetMonitor.kQueue) ?? const <String>[];
-      await p.setStringList(WfNetMonitor.kQueue, l.where((e) => !refs.contains(_refOf(e))).toList());
+      await WfQueueLock.edit(WfNetMonitor.kQueue, (l) => l.where((e) => !refs.contains(_refOf(e))).toList());
     }),
     _Queue('STORAGE_LOW', (p) => _decodeAll(p.getStringList(WfStorageGuard.kQueue) ?? const []), (p, refs) async {
-      final l = p.getStringList(WfStorageGuard.kQueue) ?? const <String>[];
-      await p.setStringList(WfStorageGuard.kQueue, l.where((e) => !refs.contains(_refOf(e))).toList());
+      await WfQueueLock.edit(WfStorageGuard.kQueue, (l) => l.where((e) => !refs.contains(_refOf(e))).toList());
     }),
     // v10.12 (P1 device events): WIFI_TURNED_OFF, GPS_GAP, APP_KILLED … (wf_device_events.dart)
     _Queue('device', (p) => _decodeAll(p.getStringList(WfDeviceEvents.kQueue) ?? const []), (p, refs) async {
-      final l = p.getStringList(WfDeviceEvents.kQueue) ?? const <String>[];
-      await p.setStringList(WfDeviceEvents.kQueue, l.where((e) => !refs.contains(_refOf(e))).toList());
+      await WfQueueLock.edit(WfDeviceEvents.kQueue, (l) => l.where((e) => !refs.contains(_refOf(e))).toList());
     }),
     _Queue('time check', (p) {
       try {

@@ -9,6 +9,7 @@
 //   coalesced. Sent by WfReliability.drain() only while WfPolicy.reliabilityV1 is on (v10.12 P1 send).
 // • currentSnapshot() is for the heartbeat.
 // ═════════════════════════════════════════════════════════════════════════════
+import 'wf_queue_lock.dart';
 import 'wf_server_switch.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -180,10 +181,13 @@ class WfNetMonitor {
         state: s, facts: f, startedAt: at, seq: seq, bootId: f.bootId, elapsedMs: f.elapsedMs, source: source,
         snapshot: snapshot,
       );
-      final q = prefs.getStringList(kQueue) ?? <String>[];
-      q.add(jsonEncode(env));
-      await WfDropped.note('network_states', WfDropped.over(q.length, maxQueued));   // Phase 1 (E6)
-      await prefs.setStringList(kQueue, q.length > maxQueued ? q.sublist(q.length - maxQueued) : q);
+      var over = 0;   // sync audit (20 Oct, risk 1): under the shared queue lock
+      await WfQueueLock.edit(kQueue, (q) {
+        q.add(jsonEncode(env));
+        over = WfDropped.over(q.length, maxQueued);
+        return q.length > maxQueued ? q.sublist(q.length - maxQueued) : q;
+      });
+      await WfDropped.note('network_states', over);   // Phase 1 (E6)
     } catch (_) {}
   }
 

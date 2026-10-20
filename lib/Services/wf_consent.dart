@@ -24,6 +24,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Database/db_helper.dart';
+import 'wf_queue_lock.dart';
 import 'wf_api.dart';
 import 'wf_outbox.dart';
 import 'wf_point_rules.dart';
@@ -231,18 +232,19 @@ class WfConsent {
       if (ids.isNotEmpty) points = await db.deletePoints(ids);
     } catch (_) {}
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final l = prefs.getStringList(WfApi.kEventQueue) ?? const <String>[];
-      final keep = <String>[];
-      for (final s in l) {
-        try {
-          final m = jsonDecode(s) as Map;
-          final at = DateTime.tryParse('${(m['body'] as Map?)?['at_utc'] ?? ''}');
-          if (at != null && inWindows(at, ws)) { events++; continue; }
-        } catch (_) {}
-        keep.add(s);
-      }
-      if (events > 0) await prefs.setStringList(WfApi.kEventQueue, keep);
+      // sync audit (20 Oct, risk 1): under the shared queue lock
+      await WfQueueLock.edit(WfApi.kEventQueue, (l) {
+        final keep = <String>[];
+        for (final s in l) {
+          try {
+            final m = jsonDecode(s) as Map;
+            final at = DateTime.tryParse('${(m['body'] as Map?)?['at_utc'] ?? ''}');
+            if (at != null && inWindows(at, ws)) { events++; continue; }
+          } catch (_) {}
+          keep.add(s);
+        }
+        return keep;
+      });
     } catch (_) {}
     // device-state queues kept as JSON lists in prefs (each item carries at_utc)
     try {

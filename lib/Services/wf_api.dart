@@ -20,6 +20,7 @@
 // offline queue keeps working exactly as before.
 // ═════════════════════════════════════════════════════════════════════════════
 
+import 'wf_queue_lock.dart';
 import 'wf_session_end.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -811,11 +812,14 @@ class WfApi {
   }
 
   static Future<void> _keepEvent(String type, Map<String, dynamic> b) async {
-    final prefs = await SharedPreferences.getInstance();
-    final l = prefs.getStringList(kEventQueue) ?? <String>[];
-    l.add(jsonEncode({'type': type, 'body': b}));
-    await WfDropped.note('events', WfDropped.over(l.length, _eventQueueCap));   // Phase 1 (E6): never silent
-    await prefs.setStringList(kEventQueue, l.length > _eventQueueCap ? l.sublist(l.length - _eventQueueCap) : l);
+    // sync audit (20 Oct, risk 1): under the shared queue lock (the other isolate's add was lost)
+    var over = 0;
+    await WfQueueLock.edit(kEventQueue, (l) {
+      l.add(jsonEncode({'type': type, 'body': b}));
+      over = WfDropped.over(l.length, _eventQueueCap);
+      return l.length > _eventQueueCap ? l.sublist(l.length - _eventQueueCap) : l;
+    });
+    await WfDropped.note('events', over);   // Phase 1 (E6): never silent
   }
 
   static bool _eventQueueBusy = false;
@@ -825,17 +829,15 @@ class WfApi {
     if (_eventQueueBusy) return;
     _eventQueueBusy = true;
     try {
-      final prefs = await SharedPreferences.getInstance();
       while (true) {
-        final l = prefs.getStringList(kEventQueue) ?? <String>[];
+        final l = await WfQueueLock.read(kEventQueue);
         if (l.isEmpty) break;
         Map<String, dynamic> e;
         try { e = Map<String, dynamic>.from(jsonDecode(l.first) as Map); } catch (_) { e = const {}; }
         if (e.isNotEmpty && !await _sendQueuedEvent('${e['type']}', Map<String, dynamic>.from(e['body'] as Map? ?? {}))) break;
-        final now = prefs.getStringList(kEventQueue) ?? <String>[];
         // audit (20 Oct): only the event just sent leaves — a full queue trimmed while it was being
         // sent has another (unsent) event first, which was removed instead
-        await prefs.setStringList(kEventQueue, afterSent(now, l.first));
+        await WfQueueLock.edit(kEventQueue, (now) => afterSent(now, l.first));
       }
     } catch (e) {
       debugPrint('⚠️ [WfApi] event queue: $e');

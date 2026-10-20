@@ -22,6 +22,7 @@ import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'wf_queue_lock.dart';
 import 'wf_api.dart';
 import 'wf_refused.dart';
 import 'wf_status.dart';
@@ -186,10 +187,7 @@ class WfTravel {
   }
 
   static Future<void> _enqueue(String path, Map<String, dynamic> body) async {
-    final prefs = await SharedPreferences.getInstance();
-    final l = prefs.getStringList(kQueue) ?? <String>[];
-    l.add(jsonEncode({'path': path, 'body': body}));
-    await prefs.setStringList(kQueue, l);
+    await WfQueueLock.append(kQueue, jsonEncode({'path': path, 'body': body}));   // sync audit (20 Oct, risk 1)
   }
 
   static bool _syncing = false;
@@ -199,11 +197,19 @@ class WfTravel {
     if (_syncing) return;
     _syncing = true;
     try {
-      final prefs = await SharedPreferences.getInstance();
       while (true) {
-        final l = prefs.getStringList(kQueue) ?? <String>[];
+        final l = await WfQueueLock.read(kQueue);
         if (l.isEmpty) break;
-        final item = Map<String, dynamic>.from(jsonDecode(l.first) as Map);
+        final Map<String, dynamic> item;
+        try {
+          item = Map<String, dynamic>.from(jsonDecode(l.first) as Map);
+          if (item['path'] is! String || item['body'] is! Map) throw const FormatException();
+        } catch (_) {
+          // sync audit (20 Oct, risk 4): a damaged item no longer blocks every travel after it
+          await WfRefused.add(stream: 'Travel', what: 'A travel record', message: 'Damaged on the phone');
+          await WfQueueLock.edit(kQueue, (now) => WfApi.afterSent(now, l.first));
+          continue;
+        }
         final r = await WfApi.post('${item['path']}', item['body']);
         // v10.10 (audit week 1): a module switched off / consent not yet accepted keeps it too
         if (WfApi.isHold(r.statusCode, WfApi.codeOf(r.body))) break;   // later
@@ -216,7 +222,7 @@ class WfTravel {
           try { await _save({...current.value!, 'id': (jsonDecode(r.body) as Map)['id'], 'pending': false}); } catch (_) {}
         }
         // audit (20 Oct): only the item just sent leaves (two runs at once removed an unsent one)
-        await prefs.setStringList(kQueue, WfApi.afterSent(prefs.getStringList(kQueue) ?? <String>[], l.first));
+        await WfQueueLock.edit(kQueue, (now) => WfApi.afterSent(now, l.first));
       }
     } on SocketException {
       // offline: stays queued

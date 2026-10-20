@@ -28,6 +28,7 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 import '../ui/notification_tap.dart';
+import 'wf_queue_lock.dart';
 import 'wf_api.dart';
 import 'live_distance.dart' show lastMovementAtMs;
 import 'wf_refused.dart';
@@ -970,17 +971,14 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
     final at = prefs.getString(_kScheduledAt);
     if (at == null) return;
     await prefs.remove(_kScheduledAt);
-    final l = prefs.getStringList(_kMissedQueue) ?? <String>[];
-    l.add(at);
-    await prefs.setStringList(_kMissedQueue, l);
+    await WfQueueLock.append(_kMissedQueue, at);   // sync audit (20 Oct, risk 1): shared lock
     unawaited(_syncMissed());
   }
 
   Future<void> _syncMissed() async {
-    final prefs = await SharedPreferences.getInstance();
     try {
       while (true) {
-        final l = prefs.getStringList(_kMissedQueue) ?? <String>[];
+        final l = await WfQueueLock.read(_kMissedQueue);
         if (l.isEmpty) return;
         final at = DateTime.tryParse(l.first) ?? DateTime.now();
         final r = await WfApi.sendEvents([{
@@ -993,7 +991,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
               code: WfApi.codeOf(r.body), message: WfApi.messageOf(r.body), at: at);
         }
         // audit (20 Oct): only the item just sent leaves (two runs at once removed an unsent one)
-        await prefs.setStringList(_kMissedQueue, WfApi.afterSent(prefs.getStringList(_kMissedQueue) ?? <String>[], l.first));
+        await WfQueueLock.edit(_kMissedQueue, (now) => WfApi.afterSent(now, l.first));
       }
     } catch (_) {
       // offline: stays queued

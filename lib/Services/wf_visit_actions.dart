@@ -27,6 +27,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import 'wf_queue_lock.dart';
 import 'wf_api.dart';
 import 'wf_evidence.dart';
 import 'wf_refused.dart';
@@ -132,17 +133,25 @@ class WfVisitActions {
       final prefs = await SharedPreferences.getInstance();
       await _moveOld(prefs);
       while (true) {
-        final l = prefs.getStringList(kQueue) ?? <String>[];
+        final l = await WfQueueLock.read(kQueue);
         if (l.isEmpty) break;
-        final a = Map<String, dynamic>.from(jsonDecode(l.first) as Map);
+        final Map<String, dynamic> a;
+        try {
+          a = Map<String, dynamic>.from(jsonDecode(l.first) as Map);
+        } catch (_) {
+          // sync audit (20 Oct, risk 4): a damaged item no longer blocks every visit after it
+          await WfRefused.add(stream: 'Visits', what: 'A visit record', message: 'Damaged on the phone');
+          await WfQueueLock.edit(kQueue, (now) => WfApi.afterSent(now, l.first));
+          continue;
+        }
         var cur = l.first;   // this action as it is kept in the queue now
         final r = await _send(a, (changed) async {
-          final now = prefs.getStringList(kQueue) ?? <String>[];
-          final i = now.indexOf(cur);
-          if (i >= 0) {
-            now[i] = cur = jsonEncode(changed);
-            await prefs.setStringList(kQueue, now);
-          }
+          final to = jsonEncode(changed);
+          await WfQueueLock.edit(kQueue, (now) {
+            final i = now.indexOf(cur);
+            if (i >= 0) now[i] = cur = to;
+            return now;
+          });
         });
         if (r == null) break;   // later
         // done or refused for good: the action leaves the queue (and its photo files)
@@ -150,7 +159,7 @@ class WfVisitActions {
           try { await File('$f').delete(); } catch (_) {}
         }
         // audit (20 Oct): only the item just sent leaves (two runs at once removed an unsent one)
-        await prefs.setStringList(kQueue, WfApi.afterSent(prefs.getStringList(kQueue) ?? <String>[], cur));
+        await WfQueueLock.edit(kQueue, (now) => WfApi.afterSent(now, cur));
         if (!r) debugPrint('⚠️ [VISIT] ${a['type']} ${a['visitId']} refused for good');
       }
     } on SocketException {
@@ -266,10 +275,7 @@ class WfVisitActions {
   }
 
   static Future<void> _enqueue(Map<String, dynamic> a) async {
-    final prefs = await SharedPreferences.getInstance();
-    final l = prefs.getStringList(kQueue) ?? <String>[];
-    l.add(jsonEncode(a));
-    await prefs.setStringList(kQueue, l);
+    await WfQueueLock.append(kQueue, jsonEncode(a));   // sync audit (20 Oct, risk 1): shared lock
   }
 
   /// The screen's old list (before 10.5) joins the queue once.

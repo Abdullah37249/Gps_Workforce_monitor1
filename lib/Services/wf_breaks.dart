@@ -21,6 +21,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'wf_queue_lock.dart';
 import 'wf_api.dart';
 import 'wf_status.dart';
 import 'wf_device_events.dart';
@@ -187,10 +188,7 @@ class WfBreaks {
       : {if (pos.accuracy > 0) 'accuracy': pos.accuracy, 'mock': pos.isMocked};
 
   static Future<void> _enqueue(Map<String, dynamic> e) async {
-    final prefs = await SharedPreferences.getInstance();
-    final l = prefs.getStringList(kQueue) ?? <String>[];
-    l.add(jsonEncode(e));
-    await prefs.setStringList(kQueue, l);
+    await WfQueueLock.append(kQueue, jsonEncode(e));   // sync audit (20 Oct, risk 1): shared lock
   }
 
   static bool _syncing = false;
@@ -207,9 +205,8 @@ class WfBreaks {
     if (_syncing) return;
     _syncing = true;
     try {
-      final prefs = await SharedPreferences.getInstance();
       while (true) {
-        final l = prefs.getStringList(kQueue) ?? <String>[];
+        final l = await WfQueueLock.read(kQueue);
         if (l.isEmpty) break;
         final Map<String, dynamic> e;
         try {
@@ -217,7 +214,7 @@ class WfBreaks {
         } catch (_) {
           // audit (20 Oct): a damaged item no longer blocks every break after it for ever
           await WfRefused.add(stream: 'Breaks', what: 'A break record', message: 'Damaged on the phone');
-          await prefs.setStringList(kQueue, WfApi.afterSent(prefs.getStringList(kQueue) ?? <String>[], l.first));
+          await WfQueueLock.edit(kQueue, (now) => WfApi.afterSent(now, l.first));
           continue;
         }
         final data = Map<String, dynamic>.from(e['data'] as Map? ?? {});
@@ -239,7 +236,7 @@ class WfBreaks {
           // overwrote a break event added meanwhile
           final first = l.first;
           l[0] = jsonEncode(e);
-          await prefs.setStringList(kQueue, replaced(prefs.getStringList(kQueue) ?? <String>[], first, l[0]));
+          await WfQueueLock.edit(kQueue, (now) => replaced(now, first, l[0]));
         }
         final r = await WfApi.sendEvents([{'type': e['type'], 'at': at, 'lat': e['lat'], 'lng': e['lng'], 'seed': e['seed'], 'data': data,
           'accuracy': e['accuracy'], 'mock': e['mock']}]);
@@ -250,7 +247,7 @@ class WfBreaks {
               status: r.statusCode, code: WfApi.codeOf(r.body), message: WfApi.messageOf(r.body), at: at);
         }
         if (e['selfie'] != null) { try { await File('${e['selfie']}').delete(); } catch (_) {} }
-        await prefs.setStringList(kQueue, WfApi.afterSent(prefs.getStringList(kQueue) ?? <String>[], l.first));
+        await WfQueueLock.edit(kQueue, (now) => WfApi.afterSent(now, l.first));
       }
     } on SocketException {
       // offline: stays queued
