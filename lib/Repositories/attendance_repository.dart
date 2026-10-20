@@ -16,6 +16,7 @@ import 'package:uuid/uuid.dart';
 
 import '../Database/db_helper.dart';
 import 'attendance_out_repository.dart';
+import '../Services/wf_queue_lock.dart';
 import '../Models/attendance_Model.dart';
 import '../Services/remote_config_service.dart';
 import '../Services/wf_server.dart';
@@ -739,6 +740,20 @@ class AttendanceRepository {
       return false;
     }
 
+    // device audit (20 Oct): one send per clock-in across the screen and the shift service — the
+    // other isolate holding its lease is sending it; under the lease, a row it sent meanwhile is
+    // not sent again
+    final leaseKey = 'in|$id';
+    final r = await WfQueueLock.withLease<bool>(leaseKey, () async {
+      final now = await _postedState(id);
+      if (now != 0) return now == 1;
+      return _postAndMark(model, id, bytesCache);
+    });
+    if (r == null) debugPrint('⏭️ [AttendanceRepo] $id sent by the other side of the app — skipped');
+    return r ?? false;
+  }
+
+  Future<bool> _postAndMark(AttendanceModel model, String id, Map<String, Uint8List> bytesCache) async {
     _InPostOutcome outcome = await _postWithRetry(model);
 
     if (outcome == _InPostOutcome.collision) {

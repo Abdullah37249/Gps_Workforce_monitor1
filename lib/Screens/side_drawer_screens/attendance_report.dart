@@ -7,7 +7,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../Database/util.dart';
 import '../../Database/db_helper.dart';
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
 import '../../Services/wf_api.dart';
+import '../../Services/wf_read_cache.dart';
 import '../SelfService/self_service_ui.dart' show errorText;
 import '../../ui/app_date_fmt.dart';
 import 'attendance_report_rules.dart';
@@ -120,26 +126,42 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
 
       // v7 (§18.9): the employee's daily attendance from OUR server
       // (GET /attendance/history, the last 62 days). Clock-ins / clock-outs still
-      // waiting on this phone are shown on top, marked "Not sent yet".
+      // waiting on this phone are shown on top, marked "Waiting to send".
       final db = await DBHelper().database;
       final local = await db.rawQuery(
         'SELECT i.attendance_in_id, i.emp_id, i.emp_name, i.attendance_in_date, i.attendance_in_time, '
         '       coalesce(o.address, i.address) AS address, o.attendance_out_time, o.total_time, o.total_distance '
         '  FROM ${DBHelper.attendanceTable} i LEFT JOIN ${DBHelper.attendanceOutTable} o ON o.attendance_out_id = i.attendance_in_id '
-        ' WHERE i.emp_id = ? AND (coalesce(i.posted, 0) = 0 OR (o.attendance_out_id IS NOT NULL AND coalesce(o.posted, 0) = 0)) '
+        ' WHERE upper(trim(i.emp_id)) = upper(?) AND (coalesce(i.posted, 0) = 0 OR (o.attendance_out_id IS NOT NULL AND coalesce(o.posted, 0) = 0)) '
         ' ORDER BY i.attendance_in_date DESC, i.attendance_in_time DESC LIMIT 100',
         [_resolvedId],
       );
       final List<Map<String, dynamic>> parsed = [
         for (final e in local)
           {...Map<String, dynamic>.from(e), 'pending': true, 'is_today': '${e['attendance_in_date'] ?? ''}'.startsWith(_fmtKey(DateTime.now())),
-            'address': 'Not sent yet${(e['address'] ?? '').toString().isNotEmpty ? ' · ${e['address']}' : ''}'},
+            'address': 'Waiting to send${(e['address'] ?? '').toString().isNotEmpty ? ' · ${e['address']}' : ''}'},
       ];
       Object? serverError;
+      final now = DateTime.now();
+      Map<String, dynamic>? h;
       try {
-        final now = DateTime.now();
+        h = await WfSelf.attendanceHistory(from: now.subtract(const Duration(days: 61)), to: now);
+        // device audit (20 Oct): the read's path carries today's date, so yesterday's kept copy was
+        // never served offline ("Nothing to show yet") — the last good reply is also kept under
+        // one fixed name
+        if (h['_cached'] != true) {
+          unawaited(WfReadCache.keep(_keptHistory, http.Response.bytes(utf8.encode(jsonEncode(h)), 200)));
+        }
+      } catch (e) {
+        serverError = e;
+        try {
+          final kept = await WfReadCache.serve(_keptHistory);   // shows "Last updated …"
+          if (kept != null) h = Map<String, dynamic>.from(jsonDecode(kept.body) as Map);
+        } catch (_) {}
+      }
+      if (h != null) {
         final todayKey = _fmtKey(now);
-        final h = await WfSelf.attendanceHistory(from: now.subtract(const Duration(days: 61)), to: now);
+        final serverRows = <Map<String, dynamic>>[];
         for (final it in (h['items'] as List? ?? const [])) {
           final d = Map<String, dynamic>.from(it as Map);
           final worked = (d['workedMinutes'] as num?)?.toInt() ?? 0;
@@ -150,7 +172,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
           // v10.10 (run 1, P1): say why the worked time is shorter than clock-in → clock-out
           final uncounted = AttendanceReportRules.uncountedNote('${d['clockIn'] ?? ''}', '${d['clockOut'] ?? ''}', worked,
               breakMinutes: (d['breakMinutes'] as num?)?.toInt());
-          parsed.add({
+          serverRows.add({
             'attendance_in_date': d['date'],
             'attendance_in_time': d['clockIn'],
             'attendance_out_time': d['clockOut'],
@@ -172,11 +194,16 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
             ].join(' · '),
           });
         }
-      } catch (e) {
-        serverError = e;
+        // a kept copy (offline): the days since it was made come from this phone — today's
+        // punches are on the phone even though the copy is older
+        final at = DateTime.tryParse('${h['_cachedAt'] ?? ''}')?.toLocal();
+        parsed.addAll(at == null && serverError == null
+            ? serverRows
+            : AttendanceReportRules.mergeKeptWithPhone(serverRows, await _phoneRows(db, now: now), keptOn: _fmtKey(at ?? now)));
+      } else {
         // Owner (17 Oct): nothing from the server and no saved copy — the clock-ins / clock-outs
         // this phone made (already sent) are the record as last synced
-        parsed.addAll(await _phoneRows(db, now: DateTime.now()));
+        parsed.addAll(await _phoneRows(db, now: now));
       }
       if (parsed.isEmpty && serverError != null) throw serverError;
         debugPrint('=== AttendanceScreen: parsed ${parsed.length} records');
@@ -204,6 +231,8 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     }
   }
 
+  static const String _keptHistory = '/attendance/history@last';
+
   /// Pure: a stored clock-in date ("17-Oct-2026", "10/17/2026" or ISO) → "2026-10-17" (null = unknown).
   static String? isoDay(dynamic v) {
     final t = '${v ?? ''}'.trim();
@@ -223,7 +252,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
         'SELECT i.attendance_in_date, i.attendance_in_time, coalesce(o.address, i.address) AS address, '
         '       o.attendance_out_time, o.total_time '
         '  FROM ${DBHelper.attendanceTable} i LEFT JOIN ${DBHelper.attendanceOutTable} o ON o.attendance_out_id = i.attendance_in_id '
-        ' WHERE i.emp_id = ? AND coalesce(i.posted, 0) = 1 '
+        ' WHERE upper(trim(i.emp_id)) = upper(?) AND coalesce(i.posted, 0) = 1 '
         ' ORDER BY i.rowid DESC LIMIT 300',
         [_resolvedId],
       ) as List;
@@ -376,7 +405,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
 
   String _formatDateHeader(String raw) {
     if (raw == '—') return '—';
-    if (raw == 'pending') return 'Not sent yet';
+    if (raw == 'pending') return 'Waiting to send';
     final d = DateTime.tryParse(raw);
     if (d == null) return raw;
     const days   = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
@@ -740,7 +769,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
           child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(row['pending'] == true ? 'Not sent yet' : _formatDateHeader(_dateOnly(_inDate(row))),
+            Text(row['pending'] == true ? 'Waiting to send' : _formatDateHeader(_dateOnly(_inDate(row))),
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
             const SizedBox(height: 10),
             Text(status, style: TextStyle(fontSize: 14, height: 1.4, color: AppColors.textPrimary)),

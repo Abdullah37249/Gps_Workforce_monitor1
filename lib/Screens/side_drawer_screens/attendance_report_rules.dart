@@ -10,6 +10,30 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 class AttendanceReportRules {
+  /// Pure (device audit 20 Oct): the kept server copy plus this phone's sent punches. Days from
+  /// [keptOn] ("yyyy-MM-dd", the copy's day) on that the phone has punches for are shown from the
+  /// phone (the copy is older than them); days the copy lacks come from the phone too.
+  static List<Map<String, dynamic>> mergeKeptWithPhone(
+      List<Map<String, dynamic>> kept, List<Map<String, dynamic>> phone, {required String keptOn}) {
+    String day(Map<String, dynamic> r) {
+      final t = '${r['attendance_in_date'] ?? ''}';
+      return t.length >= 10 ? t.substring(0, 10) : t;   // both are "yyyy-MM-dd" here
+    }
+    final phoneDays = {for (final r in phone) day(r)};
+    final keptDays = <String>{};
+    final out = <Map<String, dynamic>>[];
+    for (final r in kept) {
+      final d = day(r);
+      if (d.compareTo(keptOn) >= 0 && phoneDays.contains(d)) continue;
+      keptDays.add(d);
+      out.add(r);
+    }
+    for (final r in phone) {
+      if (!keptDays.contains(day(r))) out.add(r);
+    }
+    return out;
+  }
+
   AttendanceReportRules._();
 
   /// "13:05", "13:05:59", "1:05 PM" → minutes after midnight; null when unreadable.

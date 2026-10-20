@@ -2,6 +2,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_evidence.dart';
 import '../Services/wf_outbox.dart';
+import '../Services/wf_queue_lock.dart';
 import '../Services/wf_vault.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -117,6 +118,14 @@ class AttendanceOutRepository {
     // 16 Oct (EMP-0009): ONE clock-out per session. Two automatic paths (the native deadline and
     // the app's deadline poll) both saved one for 15 Oct (20:16 and 20:00); the second was sent a
     // day later as a new clock-out. A row for this session already kept = this one is dropped.
+    // device audit (20 Oct): the check and the insert under one lease — the screen and the shift
+    // service each made the 17:00 automatic clock-out (both saw no row yet)
+    final r = await WfQueueLock.withLease<int>('add-out|${model.attendance_out_id}', () => _addOnce(model),
+        wait: const Duration(seconds: 5));
+    return r ?? await _addOnce(model);   // never lose a clock-out to a stuck lease
+  }
+
+  Future<int> _addOnce(AttendanceOutModel model) async {
     if (await idExists(model.attendance_out_id!)) {
       debugPrint('⏭️ [OutRepo] clock-out for ${model.attendance_out_id} already kept — second one dropped');
       return 0;
@@ -465,9 +474,16 @@ class AttendanceOutRepository {
           debugPrint('⏸️ [OutRepo] $id waits for its clock-in to be sent first');
           continue;
         }
-        switch (await _postWithRetry(model)) {
+        // device audit (20 Oct): the screen and the shift service both sent the 17:00 automatic
+        // clock-out — one send per record across isolates (the other one holds it = it sends it)
+        final outcome = await sendLeased(id, () => _sendIfPending(id, model));
+        if (outcome == null) {
+          if (await isPending(id)) pending++;
+          debugPrint('⏭️ [OutRepo] $id sent by the other side of the app — skipped');
+          continue;
+        }
+        switch (outcome) {
           case _PostOutcome.success:
-            await markAsPosted(id);
             posted++;
             debugPrint('✅ [OutRepo] $id posted');
           case _PostOutcome.permanent:
@@ -500,12 +516,9 @@ class AttendanceOutRepository {
     if (!await isPending(id)) return await _isPosted(id);
     if (!_sendingOne.add(id)) return false;   // already being sent by another syncOne
     try {
-      final outcome = await _postWithRetry(model);
-      if (outcome == _PostOutcome.success) {
-        await markAsPosted(id);
-        return true;
-      }
-      return false;
+      final outcome = await sendLeased(id, () => _sendIfPending(id, model));
+      if (outcome == _PostOutcome.success) return true;
+      return outcome == null && await _isPosted(id);
     } finally {
       _sendingOne.remove(id);
     }
@@ -529,6 +542,20 @@ class AttendanceOutRepository {
     }
     return true;
   }
+
+  /// Device audit (20 Oct): runs a clock-out's send while this phone holds its lease — the UI and
+  /// the shift-service isolate never post the same clock-out at once. Null = the other one holds it.
+  /// Under the lease: still waiting (the other isolate may have sent it meanwhile) → post it and
+  /// mark it sent before the lease is let go. Null = nothing to send.
+  Future<_PostOutcome?> _sendIfPending(String id, AttendanceOutModel model) async {
+    if (!await isPending(id)) return null;
+    final outcome = await _postWithRetry(model);
+    if (outcome == _PostOutcome.success) await markAsPosted(id);
+    return outcome;
+  }
+
+  static Future<T?> sendLeased<T>(String id, Future<T?> Function() send) =>
+      WfQueueLock.withLease<T?>('out|$id', send);
 
   /// Only a clock-out whose own clock-in is already on the server (posted = 1) can go first and
   /// holds a later clock-in; one still waiting for its clock-in (or with none here) never blocks.

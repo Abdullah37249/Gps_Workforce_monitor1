@@ -1125,6 +1125,23 @@ class DBHelper {
 
   /// Phase 0 (17 Oct audit C2): the `posted` state of the clock-in [attendanceId] (null = no such
   /// row on this phone). Its clock-out waits while it is unsent (0) or to be retried (2).
+  /// Device audit (20 Oct): the newest clock-out kept on the phone and its clock-in (local times)
+  /// — includes one the shift service made at shift end, which the Home card never heard of.
+  Future<({DateTime? inAt, DateTime? outAt})> latestClockOutSession() async {
+    try {
+      final db = await database;
+      final r = await db.rawQuery(
+          'SELECT o.at_utc AS out_utc, i.at_utc AS in_utc FROM $attendanceOutTable o '
+          'LEFT JOIN $attendanceTable i ON i.attendance_in_id = o.attendance_out_id '
+          'WHERE o.at_utc IS NOT NULL ORDER BY o.at_utc DESC LIMIT 1');
+      if (r.isEmpty) return (inAt: null, outAt: null);
+      DateTime? t(Object? v) => DateTime.tryParse('${v ?? ''}')?.toLocal();
+      return (inAt: t(r.first['in_utc']), outAt: t(r.first['out_utc']));
+    } catch (_) {
+      return (inAt: null, outAt: null);
+    }
+  }
+
   Future<int?> clockInPosted(String attendanceId) async {
     final db = await database;
     final r = await db.query(attendanceTable, columns: ['posted'],

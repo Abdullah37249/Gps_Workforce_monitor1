@@ -23,6 +23,7 @@ import '../Models/attendanceOut_model.dart';
 import '../Repositories/attendance_out_repository.dart';
 import 'wf_api.dart';
 import 'wf_breaks.dart';
+import 'wf_queue_lock.dart';
 import '../ViewModels/location_tracker_bulk_viewmodel.dart' show LocationBulkTracker;
 
 class WfNativeClockOut {
@@ -52,42 +53,13 @@ class WfNativeClockOut {
       final repo = AttendanceOutRepository();
       final existing = await repo.getById(id);
       if (existing != null && existing.posted == 1) return true;   // already on the server — nothing to do
+      // device audit (20 Oct, 17:00): the screen and the shift service both ran this — the break
+      // end and the clock-out row are made once, by whichever isolate takes the lease first; the
+      // other one finds the row under the lease and only helps send it
       if (existing == null) {
-        try {
-          await WfBreaks.endForClockOut(at: at.subtract(const Duration(milliseconds: 1)));
-          await WfBreaks.syncQueue().timeout(const Duration(seconds: 8));
-        } catch (_) {}
-
-        String totalTime = '00:00:00';
-        final inAt = DateTime.tryParse(prefs.getString('clockInTime') ?? '');
-        if (inAt != null && at.isAfter(inAt)) {
-          final d = at.difference(inAt);
-          String two(int n) => n.toString().padLeft(2, '0');
-          totalTime = '${two(d.inHours)}:${two(d.inMinutes.remainder(60))}:${two(d.inSeconds.remainder(60))}';
-        }
-        final lat = prefs.getDouble('critical_event_latitude');
-        final lng = prefs.getDouble('critical_event_longitude');
-        await repo.add(AttendanceOutModel(
-          attendance_out_id: id,
-          emp_id: '${prefs.get('emp_id') ?? fd['fast_empId'] ?? ''}',
-          total_time: totalTime,
-          // Phase 0 (17 Oct audit B1): the session's on-phone distance estimate — an automatic
-          // clock-out (shift end, location off, permission removed, auto time off) sent 0.000 km,
-          // shown as "0 km travelled (phone)" in the HR day log
-          total_distance: (await LocationBulkTracker.sessionDistanceKm()).toStringAsFixed(3),
-          lat_out: (lat ?? 0.0).toString(),   // 0,0 = no position → sent as location null
-          lng_out: (lng ?? 0.0).toString(),
-          address: '',
-          location_name: prefs.getString('selected_location_name') ?? '',
-          reason: reason,
-          attendance_out_time: at.toLocal(),
-          attendance_out_date: at.toLocal(),
-          posted: 0,
-          company_code: prefs.getString('companyCode') ?? prefs.getString('company_code'),
-          attendance_mode: 'offline',   // made by the phone on its own, not a live tap
-          at_utc: at.toUtc().toIso8601String(),
-        ));
-        debugPrint('🤖 [NativeClockOut] $id saved from the background ($reason at $at)');
+        await WfQueueLock.withLease<void>('native-out|$id', () async {
+          if (await repo.getById(id) == null) await _make(repo, prefs, fd, id, at, reason);
+        }, wait: const Duration(seconds: 20));
       }
       final r = await repo.syncUnposted();
       debugPrint('🤖 [NativeClockOut] sync: posted=${r.posted} pending=${r.pending}');
@@ -98,6 +70,46 @@ class WfNativeClockOut {
     } finally {
       _busy = false;
     }
+  }
+
+  /// Ends a running break and keeps the clock-out row (the caller holds the lease).
+  static Future<void> _make(AttendanceOutRepository repo, SharedPreferences prefs,
+      Map<String, dynamic> fd, String id, DateTime at, String reason) async {
+    try {
+      await WfBreaks.endForClockOut(at: at.subtract(const Duration(milliseconds: 1)));
+      await WfBreaks.syncQueue().timeout(const Duration(seconds: 8));
+    } catch (_) {}
+
+    String totalTime = '00:00:00';
+    final inAt = DateTime.tryParse(prefs.getString('clockInTime') ?? '');
+    if (inAt != null && at.isAfter(inAt)) {
+      final d = at.difference(inAt);
+      String two(int n) => n.toString().padLeft(2, '0');
+      totalTime = '${two(d.inHours)}:${two(d.inMinutes.remainder(60))}:${two(d.inSeconds.remainder(60))}';
+    }
+    final lat = prefs.getDouble('critical_event_latitude');
+    final lng = prefs.getDouble('critical_event_longitude');
+    await repo.add(AttendanceOutModel(
+      attendance_out_id: id,
+      emp_id: '${prefs.get('emp_id') ?? fd['fast_empId'] ?? ''}',
+      total_time: totalTime,
+      // Phase 0 (17 Oct audit B1): the session's on-phone distance estimate — an automatic
+      // clock-out (shift end, location off, permission removed, auto time off) sent 0.000 km,
+      // shown as "0 km travelled (phone)" in the HR day log
+      total_distance: (await LocationBulkTracker.sessionDistanceKm()).toStringAsFixed(3),
+      lat_out: (lat ?? 0.0).toString(),   // 0,0 = no position → sent as location null
+      lng_out: (lng ?? 0.0).toString(),
+      address: '',
+      location_name: prefs.getString('selected_location_name') ?? '',
+      reason: reason,
+      attendance_out_time: at.toLocal(),
+      attendance_out_date: at.toLocal(),
+      posted: 0,
+      company_code: prefs.getString('companyCode') ?? prefs.getString('company_code'),
+      attendance_mode: 'offline',   // made by the phone on its own, not a live tap
+      at_utc: at.toUtc().toIso8601String(),
+    ));
+    debugPrint('🤖 [NativeClockOut] $id saved from the background ($reason at $at)');
   }
 
   /// v10.10: the native service reported LOCATION_OFF and (after its automatic clock-out) is no

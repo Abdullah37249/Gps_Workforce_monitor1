@@ -96,6 +96,15 @@ String? todaySessionSummary(DateTime? inAt, DateTime? outAt, DateTime now) {
   return 'Today ${fmt.format(inAt)} – ${fmt.format(outAt)} · ${cardDurationLabel(outAt.difference(inAt))} worked';
 }
 
+/// Device audit (20 Oct): the card's last session = the newest of the one the card kept and the
+/// newest clock-out on the phone (the shift service's automatic one at shift end included). The
+/// card kept 4:51–4:56 while the 5:00 automatic clock-out closed a later session.
+({DateTime? inAt, DateTime? outAt}) latestCardSession(
+    DateTime? keptIn, DateTime? keptOut, DateTime? dbIn, DateTime? dbOut) {
+  if (dbOut == null || (keptOut != null && !dbOut.isAfter(keptOut))) return (inAt: keptIn, outAt: keptOut);
+  return (inAt: dbIn, outAt: dbOut);
+}
+
 /// Run 1 (A5): "6 h 3" lost its minutes unit.
 String cardDurationLabel(Duration d) {
   final m = d.inMinutes.abs();
@@ -3881,8 +3890,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           ? DateTime.fromMillisecondsSinceEpoch(otMs) : null;
       final geo = (p.getString('geoFencing') ?? 'yes').toLowerCase().trim() != 'no';
       final site = p.getString('selected_location_name') ?? '';
-      final lastIn = DateTime.tryParse(p.getString(_kCardLastIn) ?? '');
-      final lastOut = DateTime.tryParse(p.getString(_kCardLastOut) ?? '');
+      final db = await DBHelper().latestClockOutSession();
+      final latest = latestCardSession(DateTime.tryParse(p.getString(_kCardLastIn) ?? ''),
+          DateTime.tryParse(p.getString(_kCardLastOut) ?? ''), db.inAt, db.outAt);
+      final lastIn = latest.inAt;
+      final lastOut = latest.outAt;
       if (!mounted ||
           (s == _cardShiftStart && e == _cardShiftEnd && ot == _cardOvertime && otEnd == _cardOtEnd &&
               geo == _cardGeoFencing && site == _cardSiteName &&

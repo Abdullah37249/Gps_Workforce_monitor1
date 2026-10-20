@@ -83,6 +83,65 @@ class WfQueueLock {
     }
   }
 
+  // ── Device audit (20 Oct, 17:00 shift end): one send of a clock record ─────────────────
+  // The screen and the shift service each sent the same automatic clock-out, 0.4 s apart. A
+  // record is now sent only while this phone holds its lease: one lock file per record, created
+  // exclusively (the same way as above), released when the send is over.
+
+  /// A lease older than this is taken over (an isolate killed mid-send). Longer than a send with
+  /// its retries.
+  static const Duration leaseStale = Duration(minutes: 3);
+
+  static final Set<String> _leased = <String>{};
+
+  static String _leaseName(String key) => 'wf_lease_${key.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_')}.lock';
+
+  /// Runs [body] while this phone (this isolate and every other) holds the lease [key]; waits up
+  /// to [wait] for it. Null = someone else holds it (they send it, [body] did not run).
+  static Future<T?> withLease<T>(String key, Future<T> Function() body,
+      {Duration wait = Duration.zero}) async {
+    final until = DateTime.now().add(wait);
+    while (_leased.contains(key)) {
+      if (!DateTime.now().isBefore(until)) return null;
+      await Future.delayed(const Duration(milliseconds: 25));
+    }
+    _leased.add(key);
+    File? f;
+    try {
+      try {
+        _dir ??= dirOverride ?? (await getApplicationSupportDirectory()).path;
+        f = File('$_dir/${_leaseName(key)}');
+      } catch (_) {
+        f = null;   // no folder (unit tests): the in-isolate guard still holds
+      }
+      if (f != null && !await _acquireLease(f, until)) { f = null; return null; }
+      return await body();
+    } finally {
+      if (f != null) { try { await f.delete(); } catch (_) {} }
+      _leased.remove(key);
+    }
+  }
+
+  static Future<bool> _acquireLease(File f, DateTime until) async {
+    while (true) {
+      try {
+        await f.create(exclusive: true);
+        return true;
+      } catch (_) {
+        try {
+          if (DateTime.now().difference(f.lastModifiedSync()) >= leaseStale) {
+            try { await f.delete(); } catch (_) {}
+            continue;
+          }
+        } catch (_) {
+          continue;   // released meanwhile
+        }
+        if (!DateTime.now().isBefore(until)) return false;
+        await Future.delayed(const Duration(milliseconds: 25));
+      }
+    }
+  }
+
   /// Changes the kept list [key] under the lock: [change] gets the list as it is now (other
   /// isolates' writes included) and returns the list to keep. Returns the kept list.
   static Future<List<String>> edit(String key, List<String> Function(List<String> now) change) => run(() async {
