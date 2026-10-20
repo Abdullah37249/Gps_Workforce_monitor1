@@ -489,12 +489,25 @@ class AttendanceOutRepository {
   Future<bool> syncOne(AttendanceOutModel model) async {
     final id = model.attendance_out_id?.toString() ?? '';
     if (id.isEmpty || _held.contains(id)) return false;
+    // audit (20 Oct): the Sync dialog also keeps the order — a clock-out sent before its clock-in
+    // got 409 NOT_CLOCKED_IN and was refused for good (the loop above already waited)
+    if (await _clockOutMustWait(id)) return false;
+    // …and never at the same time as the loop (the same clock-out posted twice at once)
+    await WfOutbox.waitWhile(() => _syncInProgress);
+    if (!await isPending(id)) return await _isPosted(id);
     final outcome = await _postWithRetry(model);
     if (outcome == _PostOutcome.success) {
       await markAsPosted(id);
       return true;
     }
     return false;
+  }
+
+  Future<bool> _isPosted(String id) async {
+    final db = await _dbHelper.database;
+    final res = await db.query(DBHelper.attendanceOutTable, columns: ['posted'],
+        where: 'attendance_out_id = ?', whereArgs: [id], limit: 1);
+    return res.isNotEmpty && res.first['posted'] == 1;
   }
 
   /// Is *this* record still waiting? (Callers used to check "any unposted",

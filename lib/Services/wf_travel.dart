@@ -215,8 +215,8 @@ class WfTravel {
         if (r.statusCode >= 200 && r.statusCode < 300 && item['path'] == '/travel/start' && current.value?['clientRef'] == (item['body'] as Map)['clientRef']) {
           try { await _save({...current.value!, 'id': (jsonDecode(r.body) as Map)['id'], 'pending': false}); } catch (_) {}
         }
-        final now = prefs.getStringList(kQueue) ?? <String>[];
-        if (now.isNotEmpty) await prefs.setStringList(kQueue, now.sublist(1));
+        // audit (20 Oct): only the item just sent leaves (two runs at once removed an unsent one)
+        await prefs.setStringList(kQueue, WfApi.afterSent(prefs.getStringList(kQueue) ?? <String>[], l.first));
       }
     } on SocketException {
       // offline: stays queued

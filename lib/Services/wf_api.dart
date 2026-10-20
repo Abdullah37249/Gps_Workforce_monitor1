@@ -833,13 +833,21 @@ class WfApi {
         try { e = Map<String, dynamic>.from(jsonDecode(l.first) as Map); } catch (_) { e = const {}; }
         if (e.isNotEmpty && !await _sendQueuedEvent('${e['type']}', Map<String, dynamic>.from(e['body'] as Map? ?? {}))) break;
         final now = prefs.getStringList(kEventQueue) ?? <String>[];
-        if (now.isNotEmpty) await prefs.setStringList(kEventQueue, now.sublist(1));
+        // audit (20 Oct): only the event just sent leaves — a full queue trimmed while it was being
+        // sent has another (unsent) event first, which was removed instead
+        await prefs.setStringList(kEventQueue, afterSent(now, l.first));
       }
     } catch (e) {
       debugPrint('⚠️ [WfApi] event queue: $e');
     } finally {
       _eventQueueBusy = false;
     }
+  }
+
+  /// Pure: the kept event queue [now] after [sent] (the item read first) was sent or refused.
+  static List<String> afterSent(List<String> now, String sent) {
+    final i = now.indexOf(sent);
+    return i < 0 ? now : ([...now]..removeAt(i));
   }
 
   /// Event types that describe a state (sent on change only, §9.2).
@@ -1935,7 +1943,7 @@ class WfApi {
   static Future<bool> _sendNativeSplitting(List<Map<String, dynamic>> events) async {
     if (events.isEmpty) return false;
     final r = await sendEvents(events);
-    if (r.statusCode == 200) return false;
+    if (r.statusCode >= 200 && r.statusCode < 300) return false;   // audit (20 Oct): any 2xx (a 201/202 was refused and dropped)
     if (isHold(r.statusCode, codeOf(r.body))) return true;
     if (events.length == 1) {
       debugPrint('⚠️ [WfApi] native event refused for good (${r.statusCode}): ${events.first['type']}');

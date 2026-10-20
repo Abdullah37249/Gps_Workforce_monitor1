@@ -992,8 +992,8 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
           await WfRefused.add(stream: 'Presence checks', what: 'Missed presence check', status: r.statusCode,
               code: WfApi.codeOf(r.body), message: WfApi.messageOf(r.body), at: at);
         }
-        final now = prefs.getStringList(_kMissedQueue) ?? <String>[];
-        if (now.isNotEmpty) await prefs.setStringList(_kMissedQueue, now.sublist(1));
+        // audit (20 Oct): only the item just sent leaves (two runs at once removed an unsent one)
+        await prefs.setStringList(_kMissedQueue, WfApi.afterSent(prefs.getStringList(_kMissedQueue) ?? <String>[], l.first));
       }
     } catch (_) {
       // offline: stays queued

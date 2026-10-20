@@ -195,6 +195,13 @@ class WfBreaks {
 
   static bool _syncing = false;
 
+  /// Pure: [queue] with the item [from] replaced by [to] (unchanged when [from] is gone).
+  @visibleForTesting
+  static List<String> replaced(List<String> queue, String from, String to) {
+    final i = queue.indexOf(from);
+    return i < 0 ? queue : ([...queue]..[i] = to);
+  }
+
   /// Sends the queued break events in order (selfie first). Stops at the first network problem.
   static Future<void> syncQueue() async {
     if (_syncing) return;
@@ -204,7 +211,15 @@ class WfBreaks {
       while (true) {
         final l = prefs.getStringList(kQueue) ?? <String>[];
         if (l.isEmpty) break;
-        final e = Map<String, dynamic>.from(jsonDecode(l.first) as Map);
+        final Map<String, dynamic> e;
+        try {
+          e = Map<String, dynamic>.from(jsonDecode(l.first) as Map);
+        } catch (_) {
+          // audit (20 Oct): a damaged item no longer blocks every break after it for ever
+          await WfRefused.add(stream: 'Breaks', what: 'A break record', message: 'Damaged on the phone');
+          await prefs.setStringList(kQueue, WfApi.afterSent(prefs.getStringList(kQueue) ?? <String>[], l.first));
+          continue;
+        }
         final data = Map<String, dynamic>.from(e['data'] as Map? ?? {});
         final at = DateTime.tryParse('${e['at']}') ?? DateTime.now();
         if (e['selfie'] != null && data['selfieFileId'] == null) {
@@ -220,8 +235,11 @@ class WfBreaks {
             }
           }
           e['data'] = data;
+          // audit (20 Oct): written into the queue as it is NOW — the list read before the upload
+          // overwrote a break event added meanwhile
+          final first = l.first;
           l[0] = jsonEncode(e);
-          await prefs.setStringList(kQueue, l);
+          await prefs.setStringList(kQueue, replaced(prefs.getStringList(kQueue) ?? <String>[], first, l[0]));
         }
         final r = await WfApi.sendEvents([{'type': e['type'], 'at': at, 'lat': e['lat'], 'lng': e['lng'], 'seed': e['seed'], 'data': data,
           'accuracy': e['accuracy'], 'mock': e['mock']}]);
@@ -232,8 +250,7 @@ class WfBreaks {
               status: r.statusCode, code: WfApi.codeOf(r.body), message: WfApi.messageOf(r.body), at: at);
         }
         if (e['selfie'] != null) { try { await File('${e['selfie']}').delete(); } catch (_) {} }
-        final now = prefs.getStringList(kQueue) ?? <String>[];
-        if (now.isNotEmpty) await prefs.setStringList(kQueue, now.sublist(1));
+        await prefs.setStringList(kQueue, WfApi.afterSent(prefs.getStringList(kQueue) ?? <String>[], l.first));
       }
     } on SocketException {
       // offline: stays queued

@@ -539,12 +539,22 @@ class LocationBulkTracker {
           // v10.5 (audit 13) / v10.10: one bad point must not block the queue — the batch is halved
           // until the refused points are found; they are set aside (listed), the rest is sent
           var sent = 0;
+          var kept = false;   // points the receipt left out: sent again next time (as above)
           final bad = await WfPointRules.findRefused<Map<String, dynamic>>(rows, (part) async {
             final r = await WfApi.postLocations(part).timeout(const Duration(seconds: 30));
             if (r.statusCode == 200) {
-              unawaited(WfDeviceEvents.notePoints(part));   // v10.12 (P1 device events)
-              await _dbHelper.deletePoints([for (final x in part) x['id'] as int]);
-              sent += part.length;
+              // audit (20 Oct): the receipt decides here too — before, a 200 deleted the whole part,
+              // also points the receipt refused or left out
+              final rc = WfSync.pointsReceipt(part, r.body);
+              unawaited(WfDeviceEvents.notePoints(rc.done));   // v10.12 (P1 device events)
+              await _dbHelper.deletePoints([for (final x in rc.done) x['id'] as int]);
+              for (final x in rc.refused) {
+                await _dbHelper.quarantinePoint(x.row['id'] as int, x.code);
+                await WfRefused.add(stream: 'Location', what: 'point ${x.row['seq'] ?? x.row['id']}', status: 200,
+                    code: x.code, message: 'not accepted by the server', at: WfPointRules.pointTime(x.row));
+              }
+              if (rc.keep.isNotEmpty) kept = true;
+              sent += rc.done.length;
             }
             return r.statusCode;
           });
@@ -559,6 +569,7 @@ class LocationBulkTracker {
                 code: 'VALIDATION_FAILED', message: 'refused by the server', at: WfPointRules.pointTime(r));
           }
           debugPrint('⚠️ [BULK] 400 batch split: $sent sent, ${bad.length} set aside');
+          if (kept) { failed = true; break; }
         } else if (response.statusCode == 400) {
           await _dbHelper.quarantinePoint(rows.first['id'] as int, response.body);
           await WfRefused.add(stream: 'Location', what: 'point ${rows.first['seq'] ?? rows.first['id']}', status: 400,

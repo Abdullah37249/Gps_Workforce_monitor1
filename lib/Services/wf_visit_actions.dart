@@ -135,10 +135,12 @@ class WfVisitActions {
         final l = prefs.getStringList(kQueue) ?? <String>[];
         if (l.isEmpty) break;
         final a = Map<String, dynamic>.from(jsonDecode(l.first) as Map);
+        var cur = l.first;   // this action as it is kept in the queue now
         final r = await _send(a, (changed) async {
           final now = prefs.getStringList(kQueue) ?? <String>[];
-          if (now.isNotEmpty) {
-            now[0] = jsonEncode(changed);
+          final i = now.indexOf(cur);
+          if (i >= 0) {
+            now[i] = cur = jsonEncode(changed);
             await prefs.setStringList(kQueue, now);
           }
         });
@@ -147,8 +149,8 @@ class WfVisitActions {
         for (final f in (a['photos'] as List? ?? const [])) {
           try { await File('$f').delete(); } catch (_) {}
         }
-        final now = prefs.getStringList(kQueue) ?? <String>[];
-        if (now.isNotEmpty) await prefs.setStringList(kQueue, now.sublist(1));
+        // audit (20 Oct): only the item just sent leaves (two runs at once removed an unsent one)
+        await prefs.setStringList(kQueue, WfApi.afterSent(prefs.getStringList(kQueue) ?? <String>[], cur));
         if (!r) debugPrint('⚠️ [VISIT] ${a['type']} ${a['visitId']} refused for good');
       }
     } on SocketException {
