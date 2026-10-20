@@ -51,6 +51,14 @@ String plainError(String raw) {
 class SyncStreams {
   SyncStreams._();
 
+  /// Pure: a SQLite CURRENT_TIMESTAMP ("2026-10-20 04:52:11", UTC without a zone) as a UTC time.
+  static DateTime? parseUtcNaive(Object? v) {
+    final s = (v ?? '').toString().trim();
+    if (s.isEmpty) return null;
+    final hasZone = s.endsWith('Z') || RegExp(r'[+-]\d\d:?\d\d$').hasMatch(s);
+    return DateTime.tryParse(hasZone ? s.replaceFirst(' ', 'T') : '${s.replaceFirst(' ', 'T')}Z');
+  }
+
   static DateTime? _parse(Object? v) {
     if (v == null) return null;
     final s = v.toString().trim();
@@ -98,7 +106,8 @@ class SyncStreams {
           'FROM ${DBHelper.locationTrackingTable}');
       waiting = (r.first['w'] as int?) ?? 0;
       refused = (r.first['r'] as int?) ?? 0;
-      oldest = _parse(r.first['o']);
+      // prod test (20 Oct): created_at is SQLite CURRENT_TIMESTAMP — UTC without a zone ("4:52 AM" for 9:52)
+      oldest = parseUtcNaive(r.first['o']);
     } catch (_) {}
     return SyncStream(title: 'Location points', waiting: waiting, refused: refused, oldest: oldest);
   }

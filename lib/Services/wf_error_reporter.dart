@@ -271,6 +271,8 @@ class WfErrorReporter {
   static bool _sending = false;
 
   /// Sends what waits (shared scheduler, after each report, at start). Never throws.
+  static const String kPauseUntil = 'wf_errors_pause_until';
+
   static Future<void> flush() async {
     if (_sending) return;
     _sending = true;
@@ -280,9 +282,11 @@ class WfErrorReporter {
         final token = await WfAuth.token();
         if (token == null || token.isEmpty) return;           // kept for the next sign-in
       }
+      final prefs = await SharedPreferences.getInstance();
+      final pause = DateTime.tryParse(prefs.getString(kPauseUntil) ?? '');
+      if (debugPost == null && pause != null && DateTime.now().isBefore(pause)) return;
       final items = await pending();
       if (items.isEmpty) return;
-      final prefs = await SharedPreferences.getInstance();
       final dropped = prefs.getInt(kDropped) ?? 0;
       if (dropped > 0) items.first['message'] = '(+$dropped older reports dropped on the phone) ${items.first['message']}';
       for (var i = 0; i < items.length; i += batch) {
@@ -292,6 +296,11 @@ class WfErrorReporter {
         if (r.statusCode == 400 || r.statusCode == 413 || r.statusCode == 422) {
           await _remove(part.map((e) => '${e['clientRef']}').toSet());   // never accepted: not retried forever
           continue;
+        }
+        // prod (20 Oct): a server without /errors yet answers 404 — wait 6 h, don't retry every minute
+        if (r.statusCode == 404) {
+          await prefs.setString(kPauseUntil, DateTime.now().add(const Duration(hours: 6)).toIso8601String());
+          return;
         }
         if (r.statusCode < 200 || r.statusCode >= 300) return;          // later
         Object? j;
