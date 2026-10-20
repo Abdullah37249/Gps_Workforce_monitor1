@@ -88,6 +88,8 @@ void main() {
           {'code': 'DLV-000001', 'status': 'cancelled', 'total': null, 'overBalance': false, 'lines': 1});
       expect(WfFoStock.rowDelivery({'delivery_code': 'DLV-2'})?['code'], 'DLV-2');
       expect(WfFoStock.rowDelivery({'kind': 'only_visit'}), isNull);
+      // server 20 Oct: the list row's `lines` is a count, not an array
+      expect(WfFoStock.rowDelivery({'delivery': {'code': 'DLV-3', 'status': 'valid', 'lines': 2}})?['lines'], 2);
       expect(WfFoStock.kindLabel('stock_delivery'), 'Stock delivery');
       expect(WfFoStock.kindLabel(null), 'Only visit');
     });

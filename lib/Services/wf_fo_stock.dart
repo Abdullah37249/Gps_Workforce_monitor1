@@ -555,7 +555,8 @@ class WfFoStock {
     final d = v['delivery'];
     if (d is Map) {
       return {'code': d['code'], 'status': d['status'], 'total': d['total'], 'overBalance': d['overBalance'] == true,
-        'lines': d['lines'] is List ? (d['lines'] as List).length : null};
+        // the list row's `lines` is the line COUNT (server, 20 Oct); a detail may carry the array
+        'lines': d['lines'] is List ? (d['lines'] as List).length : d['lines'] is num ? (d['lines'] as num).toInt() : null};
     }
     if (v['delivery_code'] != null) {
       return {'code': v['delivery_code'], 'status': v['delivery_status'], 'total': v['delivery_total'], 'overBalance': v['over_balance'] == true};

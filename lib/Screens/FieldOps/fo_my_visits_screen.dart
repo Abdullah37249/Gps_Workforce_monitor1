@@ -252,12 +252,12 @@ class _FoVisitDetailScreenState extends State<FoVisitDetailScreen> {
   /// Delivery lines; a price / total only when the server sent one (null = prices hidden).
   Widget _delivery(Map<String, dynamic> d, dynamic currency) {
     // rows may be snake_case (detail) or camelCase (list rows, §20.7)
-    final lines = [for (final l in (d['lines'] as List? ?? const [])) if (l is Map) {
+    final lines = [for (final l in (d['lines'] is List ? d['lines'] as List : d['deliveryLines'] is List ? d['deliveryLines'] as List : const [])) if (l is Map) {
       for (final e in l.entries) '${e.key}'.replaceAllMapped(RegExp(r'[A-Z]'), (m) => '_${m[0]!.toLowerCase()}'): e.value}];
     // the totals sit in `totals` or on the delivery itself (…totals); null = prices hidden
     final Map totals = d['totals'] is Map ? d['totals'] as Map : d;
     final cur = d['currency'] ?? totals['currency'] ?? currency;
-    return SectionCard(title: 'Delivery${d['code'] != null ? ' ${d['code']}' : ''}', trailing: Text('${lines.length}', style: AppUi.caption), children: [
+    return SectionCard(title: 'Delivery${d['code'] != null ? ' ${d['code']}' : ''}', trailing: Text('${lines.isNotEmpty ? lines.length : (d['lines'] is num ? d['lines'] : 0)}', style: AppUi.caption), children: [
       if (d['status'] == 'cancelled')
         Text('Cancelled by the office — the stock went back to you.', style: AppUi.caption.copyWith(color: AppColors.error)),
       if (d['overBalance'] == true || d['over_balance'] == true)
