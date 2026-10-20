@@ -395,7 +395,8 @@ class WfWipe {
           ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            // scrolls on a small phone / large text instead of overflowing
+            child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               IconTile(icon: Icons.cloud_off_rounded, color: AppColors.warning, background: AppColors.warningBg, size: 56),
               const SizedBox(height: 12),
               Text('Not everything is sent',
@@ -403,17 +404,24 @@ class WfWipe {
               const SizedBox(height: 8),
               Text(unsentText(n, notKept), style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondary)),
               const SizedBox(height: 16),
+              // owner (20 Oct): "Send now" first; "Sign out anyway" is the least prominent choice
               SizedBox(
                 width: double.infinity,
-                child: AppButton(label: 'Try again', height: 48, onPressed: () => closeOwnRoute<String>(ctx, 'retry')),
+                child: AppButton(label: 'Send now', icon: Icons.sync_rounded, height: 48, onPressed: () => closeOwnRoute<String>(ctx, 'retry')),
               ),
               const SizedBox(height: 10),
-              Row(children: [
-                Expanded(child: AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 48, onPressed: () => closeOwnRoute<String>(ctx))),
-                const SizedBox(width: 10),
-                Expanded(child: AppButton(label: 'Sign out anyway', kind: AppButtonKind.danger, height: 48, onPressed: () => closeOwnRoute<String>(ctx, 'anyway'))),
-              ]),
-            ]),
+              SizedBox(
+                width: double.infinity,
+                child: AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 48, onPressed: () => closeOwnRoute<String>(ctx)),
+              ),
+              const SizedBox(height: 4),
+              Center(
+                child: TextButton(
+                  onPressed: () => closeOwnRoute<String>(ctx, 'anyway'),
+                  child: Text('Sign out anyway', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                ),
+              ),
+            ])),
           ),
         ));
     return d == null ? null : await d.result;
@@ -424,8 +432,9 @@ class WfWipe {
   static String unsentText(int n, int notKept) {
     final k = notKept.clamp(0, n);
     String recs(int x) => '$x record${x == 1 ? '' : 's'}';
-    final head = '${recs(n)} ${n == 1 ? 'is' : 'are'} not sent yet. Connect to the internet to send '
-        '${n == 1 ? 'it' : 'them'} before signing out.\n\n';
+    // owner (20 Oct): the wording of the unsent-records warning
+    final head = '${recs(n)} ${n == 1 ? "hasn't" : "haven't"} been sent yet. Connect to the internet and wait for '
+        '${n == 1 ? 'it' : 'them'} to send before signing out.\n\n';
     if (k == 0) {
       return '${head}If you sign out anyway, ${n == 1 ? 'it stays' : 'they stay'} on this phone (encrypted) and '
           '${n == 1 ? 'is' : 'are'} sent automatically when it is online.';

@@ -111,6 +111,9 @@ void main() {
       expect(t, contains('2 records stay on this phone'));
       expect(t, contains('1 record (visit results or vehicle forms) can be sent only while you are signed in'));
       expect(WfWipe.unsentText(1, 1), isNot(contains('stay on this phone')));
+      // owner (20 Oct): the warning's wording
+      expect(WfWipe.unsentText(3, 0), startsWith("3 records haven't been sent yet. Connect to the internet and wait for them to send before signing out."));
+      expect(WfWipe.unsentText(1, 0), startsWith("1 record hasn't been sent yet."));
     });
   });
 
