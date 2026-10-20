@@ -23,6 +23,7 @@ import '../ui/app_ui.dart';
 import '../ui/privacy_link.dart';
 import '../ui/keep_running_guide.dart'; // v10.10 (spec X2)
 import 'sync_details_screen.dart'; // v10.10 (spec V1)
+import 'diagnostics_screen.dart'; // owner (20 Oct)
 import '../Services/attendance_sync_service.dart';
 import '../Services/wf_outbox.dart';
 import '../Services/wf_consent.dart';
@@ -287,6 +288,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             title: 'Sync details',
             status: 'What is still waiting, and why',
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SyncDetailsScreen())),
+          ),
+          _divider(),
+          // owner (20 Oct): what is unsent, in plain words, with a summary for support
+          _tile(
+            icon: Icons.support_agent_rounded,
+            title: 'Send diagnostics',
+            status: 'What is still on this phone, for support',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DiagnosticsScreen())),
           ),
           _divider(),
           _tile(

@@ -384,6 +384,18 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
                         }
                     }
 
+                    // Battery guide (20 Oct): "Background restricted" in App info (Android 9+)
+                    "isBackgroundRestricted" -> {
+                        try {
+                            val on = if (Build.VERSION.SDK_INT >= 28) {
+                                (getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isBackgroundRestricted
+                            } else false
+                            result.success(on)
+                        } catch (e: Exception) {
+                            result.success(false)
+                        }
+                    }
+
                     else -> result.notImplemented()
                 }
             }

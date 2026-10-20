@@ -19,6 +19,7 @@ import 'wf_api.dart';
 import 'wf_background_sync.dart';
 import 'wf_auth.dart';
 import 'wf_consent.dart';
+import 'wf_diagnostics.dart';
 import 'wf_refused.dart';
 import 'wf_integrity.dart';
 
@@ -179,6 +180,11 @@ class WfDeviceLogs {
     try {
       final n = await WfIntegrity.read();
       if (n != null) m['integrity'] = n;
+    } catch (_) {}
+    // owner (20 Oct, diagnostics): what is unsent per stream — counts and times only
+    try {
+      final u = await WfDiagnostics.summaryJson();
+      if (u != null) m['unsent'] = u;
     } catch (_) {}
     try {
       final prefs = await SharedPreferences.getInstance();
