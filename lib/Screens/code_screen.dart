@@ -197,6 +197,7 @@ class _CodeScreenState extends State<CodeScreen>
       await WfSavedLogin.companyChosen(companyCode);   // v10.10: no sign-in carried over from another company
       await prefs.setBool(LoginScreen.kOldIdMode, true);   // D-147: the sign-in screen asks for the old ID
       await prefs.setString(prefCompanyCode, companyCode);
+      await prefs.setString('company_code', companyCode);   // read by older screens / services
       await prefs.setString(prefCompanyName, companyName);
       await WfCompanyLogo.noteCompany(company, companyCode);   // 16 Oct: logo on the sign-in screen
       await WfPrivacy.note(company);   // Phase 0: the privacy-policy link (when Work-Force sends one)

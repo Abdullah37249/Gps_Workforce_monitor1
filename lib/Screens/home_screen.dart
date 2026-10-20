@@ -7,6 +7,8 @@ import '../Services/wf_native_clockout.dart';
 import '../Services/wf_device_logs.dart';
 import '../ui/offline_banner.dart';
 import 'dart:async';
+import '../Database/db_helper.dart';
+import '../constants.dart' show prefCompanyCode;
 import '../Database/util.dart' show loadEmployeeData;
 import 'package:GPS_Workforce_Monitor/Screens/schedule_hub_screen.dart';
 
@@ -550,6 +552,16 @@ class _HomeScreenState extends State<HomeScreen>
     unawaited(loadEmployeeData().then((_) => _loadUserData()));
   }
 
+  int _userDataRetries = 0;
+
+  static String _companyCodeOf(SharedPreferences prefs) {
+    for (final k in [prefCompanyCode, 'company_code']) {
+      final v = (prefs.getString(k) ?? '').trim();
+      if (v.isNotEmpty) return v;
+    }
+    return DBHelper.getCompanyCode() ?? '';
+  }
+
   Future<void> _loadUserData() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
@@ -563,7 +575,9 @@ class _HomeScreenState extends State<HomeScreen>
         ?? prefs.getString('emp_id')
         ?? '';
     if (empId.isEmpty) empId = _empId;
-    final String companyCode = prefs.getString('company_code') ?? '';
+    // Email sign-in fix: the company code lives under prefCompanyCode ('companyCode'); the old
+    // 'company_code' key was only written once tracking started, so Home read "" after sign-in.
+    final String companyCode = _companyCodeOf(prefs);
 
     debugPrint('');
     debugPrint('══════════════════════════════════════════════════════');
@@ -573,7 +587,12 @@ class _HomeScreenState extends State<HomeScreen>
       SelfieNotificationPolicyService.to.initialize(empId, companyCode);
       IntervalSelfieService.to.initialize(empId, companyCode);
     } else {
-      debugPrint('❌ [HOME] empId or companyCode empty — selfie service NOT initialized');
+      debugPrint('❌ [HOME] empId or companyCode empty — selfie service NOT initialized (retry ${_userDataRetries + 1})');
+      // retry once the code arrives (a few short tries; never blocks Home)
+      if (_userDataRetries < 5) {
+        _userDataRetries++;
+        Future.delayed(const Duration(seconds: 2), () { if (mounted) _loadUserData(); });
+      }
     }
     debugPrint('══════════════════════════════════════════════════════');
     debugPrint('');
@@ -633,7 +652,7 @@ class _HomeScreenState extends State<HomeScreen>
                 UpdateCheckService.postUpdateAction(
                   empId       : _empId,
                   empName     : _empName,
-                  companyCode : prefs.getString('company_code') ?? '',
+                  companyCode : _companyCodeOf(prefs),
                 );
                 final uri = Uri.parse(UpdateCheckService.playStoreUrlOr(await WfAppVersion.storeUrl()));
                 if (await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication);

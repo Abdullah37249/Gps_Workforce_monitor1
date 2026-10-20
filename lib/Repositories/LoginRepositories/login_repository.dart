@@ -334,6 +334,7 @@ class LoginRepository extends GetxService {
     if (code != null) {
       if (!oldId) await WfSavedLogin.companyChosen(code);   // no sign-in carried over from another company
       await prefs.setString(prefCompanyCode, code);
+      await prefs.setString('company_code', code);   // read by older screens / services
       await prefs.setString(prefWorkspaceName, 'gps_workforce');
       DBHelper.setCompanyCode(code);
     }
