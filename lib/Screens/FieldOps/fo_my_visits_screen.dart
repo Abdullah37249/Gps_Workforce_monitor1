@@ -72,7 +72,7 @@ class _FoMyVisitsScreenState extends State<FoMyVisitsScreen> {
             AppCard(child: Row(children: [
               IconTile(icon: Icons.schedule_send_rounded, color: AppColors.tealLight, background: AppColors.tealDarkLt, size: 36),
               const SizedBox(width: 10),
-              Expanded(child: Text('Visit made ${foWhen((q['body'] as Map?)?['at'])} · ${foCount((q['photos'] as List?)?.length ?? 0, 'photo')}', style: AppUi.body.copyWith(fontSize: 13))),
+              Expanded(child: Text('${(q['body'] as Map?)?['kind'] == 'stock_delivery' ? 'Stock delivery' : 'Visit'} made ${foWhen((q['body'] as Map?)?['at'])} · ${foCount((q['photos'] as List?)?.length ?? 0, 'photo')}', style: AppUi.body.copyWith(fontSize: 13))),
             ])),
         ],
         // Owner (17 Oct): never an error — saved copy or AppNoDataYet
@@ -98,6 +98,16 @@ class _FoMyVisitsScreenState extends State<FoMyVisitsScreen> {
                 Text('${v['code']} · ${foWhen(v['visited_at'])} · ${foDistance(v['distance_m'])} from the shop', style: AppUi.caption),
                 if (v['purpose'] != null || v['area_name'] != null)
                   Text([v['purpose'], v['area_name']].where((e) => e != null).join(' · '), style: AppUi.caption.copyWith(fontSize: 11.5)),
+                if (WfFoStock.rowDelivery(v) case final dl?)
+                  Padding(padding: const EdgeInsets.only(top: 2), child: Text([
+                    'Stock delivery',
+                    if (dl['code'] != null) '${dl['code']}',
+                    if (dl['status'] != null && '${dl['status']}' != 'active') foDeliveryStatus('${dl['status']}'),
+                    if (dl['total'] != null) money(dl['total'], v['currency']),
+                  ].join(' · '), style: AppUi.caption.copyWith(fontSize: 12, fontWeight: FontWeight.w600,
+                      color: dl['status'] == 'cancelled' ? AppColors.error : AppColors.tealLight)))
+                else if (v['kind'] == 'only_visit')
+                  Text('Only visit', style: AppUi.caption.copyWith(fontSize: 11.5)),
                 if (v['remarks'] != null) Text('${v['remarks']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: AppUi.body.copyWith(fontSize: 13)),
                 if (v['status'] == 'cancelled' && v['cancel_reason'] != null) Text('Reason: ${v['cancel_reason']}', style: AppUi.caption),
                 if ((v['flagLabels'] as List?)?.isNotEmpty == true) ...[const SizedBox(height: 6), FoFlagChips(v['flagLabels'] as List)],
@@ -151,7 +161,8 @@ class _FoVisitDetailScreenState extends State<FoVisitDetailScreen> {
     final photoList = [for (final p in (_full?['photos'] as List? ?? const [])) if (p is Map && (p['fileId'] ?? p['file_id'] ?? p['id']) != null) p];
     final photos = _full != null ? photoList.length
         : v['photo_count'] ?? v['photoCount'] ?? (v['photos'] is List ? (v['photos'] as List).length : null);
-    final delivery = _full?['delivery'] is Map ? Map<String, dynamic>.from(_full!['delivery'] as Map) : null;
+    // §20.7: the visit's delivery (the detail's, else the list row's — both carry lines)
+    final delivery = v['delivery'] is Map ? Map<String, dynamic>.from(v['delivery'] as Map) : null;
     final orders = [for (final o in (_full?['orders'] as List? ?? const [])) if (o is Map) o];
     final cancelled = v['status'] == 'cancelled';
     String? t(dynamic x) => x == null || '$x'.trim().isEmpty ? null : '$x';
@@ -187,8 +198,11 @@ class _FoVisitDetailScreenState extends State<FoVisitDetailScreen> {
                 : '${foDistance(v['distance_m'])} from the shop${v['allowed_m'] != null ? ' · allowed ${foDistance(v['allowed_m'])}' : ''}'),
             ('Purpose', t(v['purpose'])),
             ('Area', t(v['area_name'])),
-            ('Kind', v['kind'] == 'stock_delivery' ? 'Stock delivery' : null),
-            ('Delivery', t(v['delivery_code'])),
+            ('Kind', v['kind'] == null ? null : WfFoStock.kindLabel(v['kind'])),
+            ('Delivery', WfFoStock.rowDelivery(v) == null ? null : [
+              '${WfFoStock.rowDelivery(v)!['code'] ?? ''}',
+              if (WfFoStock.rowDelivery(v)!['status'] != null) foDeliveryStatus('${WfFoStock.rowDelivery(v)!['status']}'),
+            ].where((e) => e.isNotEmpty).join(' · ')),
             ('Orders', orders.isNotEmpty ? null : v['order_codes'] is List ? (v['order_codes'] as List).join(', ') : t(v['order_code'])),
             ('Photos', photos == null ? null : foCount(photos, 'photo')),
             ('Remarks', t(v['remarks'])),
@@ -237,11 +251,17 @@ class _FoVisitDetailScreenState extends State<FoVisitDetailScreen> {
 
   /// Delivery lines; a price / total only when the server sent one (null = prices hidden).
   Widget _delivery(Map<String, dynamic> d, dynamic currency) {
-    final lines = [for (final l in (d['lines'] as List? ?? const [])) if (l is Map) l];
+    // rows may be snake_case (detail) or camelCase (list rows, §20.7)
+    final lines = [for (final l in (d['lines'] as List? ?? const [])) if (l is Map) {
+      for (final e in l.entries) '${e.key}'.replaceAllMapped(RegExp(r'[A-Z]'), (m) => '_${m[0]!.toLowerCase()}'): e.value}];
     // the totals sit in `totals` or on the delivery itself (…totals); null = prices hidden
     final Map totals = d['totals'] is Map ? d['totals'] as Map : d;
     final cur = d['currency'] ?? totals['currency'] ?? currency;
-    return SectionCard(title: 'Delivery', trailing: Text('${lines.length}', style: AppUi.caption), children: [
+    return SectionCard(title: 'Delivery${d['code'] != null ? ' ${d['code']}' : ''}', trailing: Text('${lines.length}', style: AppUi.caption), children: [
+      if (d['status'] == 'cancelled')
+        Text('Cancelled by the office — the stock went back to you.', style: AppUi.caption.copyWith(color: AppColors.error)),
+      if (d['overBalance'] == true || d['over_balance'] == true)
+        Text('Delivered more than the stock held — flagged for the office.', style: AppUi.caption.copyWith(color: AppColors.warning)),
       for (final l in lines)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
@@ -309,3 +329,11 @@ class _FoVisitPhotoState extends State<_FoVisitPhoto> {
         ),
       ));
 }
+
+/// §20.7: a delivery's status in plain words (the office cancels it with its visit).
+String foDeliveryStatus(String s) => switch (s) {
+      'cancelled' => 'Cancelled',
+      'active' || 'posted' || 'done' || 'completed' => 'Delivered',
+      '' => '',
+      _ => s[0].toUpperCase() + s.substring(1).replaceAll('_', ' '),
+    };

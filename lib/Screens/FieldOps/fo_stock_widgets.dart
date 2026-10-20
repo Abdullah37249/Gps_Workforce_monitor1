@@ -300,7 +300,9 @@ class FoLineList extends StatelessWidget {
   /// Show the list price of extra lines (catalogue showPrices); order lines use the order's price.
   final bool showPrices;
   final String? currency;
-  const FoLineList({super.key, required this.lines, required this.onEdit, required this.onRemove, this.shortfall = const {}, this.showPrices = false, this.currency});
+  /// §20.7: the server's refusal of a line (400 lines.N.*), shown under it in plain words.
+  final Map<int, String> errors;
+  const FoLineList({super.key, required this.lines, required this.onEdit, required this.onRemove, this.shortfall = const {}, this.showPrices = false, this.currency, this.errors = const {}});
 
   @override
   Widget build(BuildContext context) {
@@ -311,7 +313,7 @@ class FoLineList extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: 6),
           child: AppCard(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            color: shortfall.containsKey(lines[i].productId) ? AppColors.warningBg : null,
+            color: errors.containsKey(i) ? AppColors.errorBg : shortfall.containsKey(lines[i].productId) ? AppColors.warningBg : null,
             onTap: () => onEdit(i),
             child: Row(children: [
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -324,6 +326,7 @@ class FoLineList extends StatelessWidget {
                     '≈ ${currency == null || currency!.isEmpty ? '' : '${currency!} '}${FoQty.text(lines[i].qty * lines[i].unit.price! * (1 - (lines[i].discountPct ?? 0) / 100))}',
                   if (shortfall.containsKey(lines[i].productId)) 'more than you hold',
                 ].join(' · '), style: AppUi.caption),
+                if (errors[i] != null) Text(errors[i]!, style: AppUi.caption.copyWith(color: AppColors.error)),
               ])),
               IconButton(tooltip: 'Remove', icon: const Icon(Icons.close_rounded), onPressed: () => onRemove(i)),
             ]),

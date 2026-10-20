@@ -469,4 +469,129 @@ class WfFoStock {
     final d = e.data ?? const {};   // top level (§20.6)
     return (d['productId']?.toString(), d['balance']?.toString());
   }
+
+  /// §20.7: 403 FEATURE_NOT_ENTITLED — the company has no stock deliveries (hide the choice).
+  static bool notEntitled(WfApiError e) => e.status == 403 && e.code == 'FEATURE_NOT_ENTITLED';
+
+  /// Pure (§20.7): "You only have 12 Pieces of Tea 250g." (409 OVER_BALANCE, nothing stored).
+  static String overBalanceText(String productName, String? balance, String baseUnit) {
+    final b = FoQty.parse(balance) ?? 0;
+    final name = productName.trim().isEmpty ? 'this product' : productName.trim();
+    if (b <= 1e-9) return 'You have none of $name. Nothing was saved — change the quantity.';
+    return 'You only have ${FoQty.qtyUnit(b, baseUnit)} of $name. Nothing was saved — change the quantity.';
+  }
+
+  static final RegExp _lineField = RegExp(r'(?:^|\.)lines\.(\d+)\.(\w+)$');
+
+  /// Pure (§20.7 / §20.9): the line a 400 names (`delivery.lines.2.qty`, `lines.2.orderLineId`) →
+  /// (index, field); null when the error is not about one line.
+  static (int, String)? lineErrorOf(String? field) {
+    final m = field == null ? null : _lineField.firstMatch(field.trim());
+    if (m == null) return null;
+    return (int.parse(m.group(1)!), m.group(2)!);
+  }
+
+  /// Pure: the plain words shown under a refused line (never the server's raw text).
+  static String lineErrorText(String field, {double? maxDiscount}) => switch (field) {
+        'qty' => 'More than is still open on the order, or not a valid quantity. Lower it.',
+        'orderLineId' => 'This order is closed, not confirmed yet or for another shop. Remove the line.',
+        'productId' => 'This product does not match the order line. Remove the line.',
+        'discountPct' => maxDiscount != null && maxDiscount > 0
+            ? 'Discount can be at most ${FoQty.text(maxDiscount)}%.' : 'Discounts are not allowed.',
+        'unitId' => 'This unit is not available for the product. Choose another unit.',
+        _ => 'Please check this line.',
+      };
+
+  /// Pure (§20.9): the line an open order line starts with — "Deliver" = what is still open, in the
+  /// order's unit when it divides evenly, else in the base unit.
+  static FoLine openOrderLine(Map l, List<FoUnit> units) {
+    final open = FoQty.parse(l['openBase']) ?? 0;
+    final base = units.firstWhere((u) => u.id == null, orElse: () => FoUnit(null, '${l['baseUnit'] ?? ''}', 1));
+    var unit = base;
+    final uid = l['unitId']?.toString();
+    if (uid != null) {
+      final ou = units.where((u) => u.id == uid).firstOrNull ?? FoUnit(uid, '${l['unitName'] ?? ''}', FoQty.parse(l['unitSize']) ?? 1);
+      final n = ou.size > 0 ? open / ou.size : 0;
+      if (ou.size > 0 && (n - n.roundToDouble()).abs() < 1e-9 && n > 0) unit = ou;
+    }
+    return FoLine(productId: '${l['productId']}', productName: '${l['productName'] ?? ''}', unit: unit,
+        qty: double.parse((open / unit.size).toStringAsFixed(3)), orderLineId: '${l['orderLineId']}', openBase: open);
+  }
+
+  /// Pure (§20.7): the stock snapshot after a delivery the server accepted — each product's balance
+  /// lowered by what was delivered (it may go negative; "My stock" shows it red).
+  static Map<String, dynamic> afterDelivery(Map<String, dynamic> stock, List<FoLine> lines) {
+    final need = <String, double>{};
+    for (final l in lines) {
+      need[l.productId] = (need[l.productId] ?? 0) + l.base;
+    }
+    final rows = <Map<String, dynamic>>[];
+    for (final b in balances(stock)) {
+      final id = productId(b);
+      final n = need.remove(id);
+      rows.add(n == null ? b : {...b, 'balance': FoQty.text(balanceOf(b) - n)});
+    }
+    for (final e in need.entries) {
+      final l = lines.firstWhere((x) => x.productId == e.key);
+      rows.add({'productId': e.key, 'productName': l.productName, 'balance': FoQty.text(-e.value)});
+    }
+    return {...stock, 'balances': rows, if (rows.any((r) => balanceOf(r) < -1e-9)) 'negative': true};
+  }
+
+  /// After a delivery was sent: the saved "My stock" is lowered at once, then asked again from the server.
+  static Future<void> deliverySent(List<FoLine> lines) async {
+    try {
+      final s = await cachedStock();
+      if (s != null) {
+        await (await SharedPreferences.getInstance()).setString(_kStock, jsonEncode(afterDelivery(s, lines)));
+      }
+    } catch (_) {}
+    try { await stock(); } catch (_) {}   // offline / refused: the lowered copy stays
+  }
+
+  /// Pure (§20.7): the delivery part of a visits row — {code, status, total, overBalance} from
+  /// `delivery` or the flat delivery_* fields; null for an "Only visit".
+  static Map<String, dynamic>? rowDelivery(Map v) {
+    final d = v['delivery'];
+    if (d is Map) {
+      return {'code': d['code'], 'status': d['status'], 'total': d['total'], 'overBalance': d['overBalance'] == true,
+        'lines': d['lines'] is List ? (d['lines'] as List).length : null};
+    }
+    if (v['delivery_code'] != null) {
+      return {'code': v['delivery_code'], 'status': v['delivery_status'], 'total': v['delivery_total'], 'overBalance': v['over_balance'] == true};
+    }
+    return null;
+  }
+
+  /// Pure (§20.9): an open order line's price per BASE unit and its discount — unitPrice is for the
+  /// order's unit (unitSize base units). Null when prices are hidden.
+  static (double, double)? orderLinePrice(Map l) {
+    final p = FoQty.parse(l['unitPrice']);
+    if (p == null) return null;
+    final size = FoQty.parse(l['unitSize']) ?? 1;
+    return (size > 0 ? p / size : p, FoQty.parse(l['discountPct']) ?? 0);
+  }
+
+  /// Pure (§20.7): the phone's ESTIMATE of a delivery's total — extras at the unit's list price less
+  /// their discount, order lines at the order's price ([orderPrices] by orderLineId). Null when any
+  /// line has no price (the server's total is the truth either way).
+  static double? estimateTotal(List<FoLine> lines, Map<String, (double, double)> orderPrices) {
+    if (lines.isEmpty) return null;
+    var t = 0.0;
+    for (final l in lines) {
+      if (l.orderLineId != null) {
+        final op = orderPrices[l.orderLineId];
+        if (op == null) return null;
+        t += l.base * op.$1 * (1 - op.$2 / 100);
+      } else {
+        final p = l.unit.price;
+        if (p == null) return null;
+        t += l.qty * p * (1 - (l.discountPct ?? 0) / 100);
+      }
+    }
+    return double.parse(t.toStringAsFixed(2));
+  }
+
+  /// Pure: "Only visit" / "Stock delivery".
+  static String kindLabel(dynamic kind) => kind == 'stock_delivery' ? 'Stock delivery' : 'Only visit';
 }

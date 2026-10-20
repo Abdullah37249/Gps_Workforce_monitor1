@@ -10,6 +10,8 @@
 // then extras. Online above the stock held → 409 OVER_BALANCE (the whole visit is not stored);
 // offline above the phone's ledger → a reason is required. After the visit: Book order (orders).
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -56,10 +58,14 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
   final _overReason = TextEditingController();
   Map<String, double> _short = const {};
   Map<String, List<FoUnit>> _units = const {};
+  /// §20.7: 400 lines.N.* from the server, by line index (cleared when the lines change).
+  Map<int, String> _lineErr = const {};
+  String? _currency;
 
   @override
   void initState() {
     super.initState();
+    WfFoStock.savedCurrency().then((c) { if (mounted && c != null) setState(() => _currency = c); });
     _loadPrices();
     () async {
       final h = await WfFieldOps.cachedHome() ?? await WfFieldOps.home().catchError((_) => <String, dynamic>{});
@@ -85,6 +91,7 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
   }
 
   Future<void> _recheck() async {
+    if (_lineErr.isNotEmpty && mounted) setState(() => _lineErr = const {});
     final s = _delivery ? FoLedger.shortfall(await WfFoStock.offlineBalance(), _lines) : const <String, double>{};
     if (mounted) setState(() => _short = s);
   }
@@ -163,6 +170,8 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
       }, _photos);
       if (!mounted) return;
       if (r.queued && _delivery) await WfFoStock.rememberQueuedDelivery(ref, _lines);
+      // §20.7: "My stock" goes down at once (may go negative, red), then is asked again
+      if (!r.queued && _delivery) unawaited(WfFoStock.deliverySent(List.of(_lines)));
       _clientRef = WfApi.newRef();
       _done = true;
       final book = await _result(r, ref);
@@ -174,12 +183,34 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
       if (mounted) Navigator.pop(context, true);
     } on WfApiError catch (e) {
       if (e.code == 'OVER_BALANCE') {
+        // §20.7: online above the stock held — nothing was stored (the visit neither); edit and save again
         final (pid, bal) = WfFoStock.overBalanceOf(e);
-        final name = _lines.where((l) => l.productId == pid).map((l) => l.productName).firstOrNull ?? 'A product';
+        final name = _lines.where((l) => l.productId == pid).map((l) => l.productName).firstOrNull ?? '';
+        final units = pid == null ? const <FoUnit>[] : (_units[pid] ?? const <FoUnit>[]);
+        final baseName = units.where((u) => u.id == null).map((u) => u.name).firstOrNull
+            ?? _lines.where((l) => l.productId == pid && l.unit.id == null).map((l) => l.unit.name).firstOrNull ?? '';
         if (mounted) {
-          setState(() => _short = {if (pid != null) pid: -1});
-          _fail('$name: you hold only ${FoQty.text(FoQty.parse(bal) ?? 0)}. Nothing was saved — change the quantity.');
+          setState(() => _lineErr = {
+                for (var i = 0; i < _lines.length; i++) if (_lines[i].productId == pid) i: 'More than you hold. Lower the quantity.'});
+          _fail(WfFoStock.overBalanceText(name, bal, baseName));
         }
+      } else if (WfFoStock.notEntitled(e) && _stockOn) {
+        // §20.7: no stock deliveries for this company — hide the choice, refresh the switches
+        if (mounted) {
+          setState(() { _stockOn = false; _delivery = false; _lines.clear(); _short = const {}; _lineErr = const {}; });
+          _fail('Stock delivery is not available for your company. Save it as a visit.');
+        }
+        unawaited(WfConfig.load(force: true).then((_) {}, onError: (_) {}));
+      } else if (e.status == 400 && WfFoStock.lineErrorOf(e.field) != null && _delivery) {
+        final (i, f) = WfFoStock.lineErrorOf(e.field)!;
+        final maxD = await WfFoStock.savedMaxDiscount();
+        if (mounted) {
+          setState(() => _lineErr = {if (i < _lines.length) i: WfFoStock.lineErrorText(f, maxDiscount: maxD)});
+          _fail(i < _lines.length ? '${_lines[i].productName}: ${WfFoStock.lineErrorText(f, maxDiscount: maxD)}'
+              : 'A delivered product needs a change. Please check the lines.');
+        }
+      } else if (e.status == 400 && e.field?.endsWith('overBalanceReason') == true) {
+        if (mounted) _fail('You are delivering more than the stock on record. Write the reason.', at: _reasonKey);
       } else if (e.code == 'OUTSIDE_SHOP_RADIUS') {
         await _outside(WfErrors.fieldText(e));
       } else {
@@ -222,7 +253,7 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
             if (flags.isNotEmpty) ...[const SizedBox(height: 10), FoFlagChips(flags)],
             if (dl != null) ...[
               const SizedBox(height: 10),
-              Text('Delivery ${dl['code'] ?? ''}${dl['total'] != null ? ' · total ${money(dl['total'], dl['currency'])}' : ''}',
+              Text('Delivery ${dl['code'] ?? ''}${dl['total'] != null ? ' · total ${money(dl['total'], dl['currency'] ?? _currency)}' : ''}',
                   style: AppUi.body.copyWith(fontWeight: FontWeight.w700)),
               if (dl['overBalance'] == true)
                 Text('Delivered more than the stock held — flagged for the office.', style: AppUi.caption.copyWith(color: AppColors.warning)),
@@ -346,6 +377,8 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
           FoLineList(
             lines: _lines,
             showPrices: _showPrices,
+            currency: _currency,
+            errors: _lineErr,
             shortfall: _short,
             onEdit: (i) async {
               final l = _lines[i];
@@ -359,6 +392,10 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
             },
             onRemove: (i) { setState(() => _lines.removeAt(i)); _recheck(); },
           ),
+          if (_showPrices && _estimate(orderLines) != null)
+            Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(
+                'Estimated total ≈ ${money(_estimate(orderLines), _currency)} — the office’s total is final.',
+                style: AppUi.caption.copyWith(fontWeight: FontWeight.w600))),
           TextField(controller: _receiver, maxLength: 120, decoration: fieldDecoration('Received by (optional)')),
           TextField(controller: _dNote, maxLength: 500, minLines: 1, maxLines: 3, decoration: fieldDecoration('Delivery note (optional)')),
           if (_short.isNotEmpty) ...[
@@ -372,6 +409,12 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
       ],
     ];
   }
+
+  /// §20.7: the phone's estimate only (prices shown); the server's total is the truth.
+  double? _estimate(List<(Map, Map)> orderLines) => WfFoStock.estimateTotal(_lines, {
+        for (final (_, l) in orderLines)
+          if (WfFoStock.orderLinePrice(l) != null) '${l['orderLineId']}': WfFoStock.orderLinePrice(l)!,
+      });
 
   Widget _orderLineRow(Map o, Map l) {
     final olId = '${l['orderLineId']}';
@@ -391,12 +434,12 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
         TextButton(
           onPressed: () async {
             final n = await guardSheet(() => foEditLine(context, productId: pid, productName: '${l['productName'] ?? ''}', units: units,
-                current: picked, orderLineId: olId, openBase: open));
+                current: picked ?? WfFoStock.openOrderLine(l, units), orderLineId: olId, openBase: open));
             if (n == null || !mounted) return;
             setState(() { _lines.removeWhere((x) => x.orderLineId == olId); _lines.add(n); });
             _recheck();
           },
-          child: Text(picked == null ? 'Fill' : 'Change'),
+          child: Text(picked == null ? 'Deliver' : 'Change'),
         ),
       ]),
     );
