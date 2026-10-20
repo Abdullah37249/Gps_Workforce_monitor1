@@ -12,6 +12,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import '../Services/wf_location_settings.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
@@ -642,8 +643,9 @@ class LocationBulkTracker {
     // prompt (they stacked up during the 2-minute grace) — no request, no point this time
     if (!await Geolocator.isLocationServiceEnabled()) throw const LocationServiceDisabledException();
     // Increased timeout to 12s to reduce missed ticks on slow devices
+    // device audit 20 Oct: no Wi-Fi → LocationManager (no Google settings prompt, see WfLocationSettings)
     return Geolocator.getCurrentPosition(
-      desiredAccuracy: LocationAccuracy.high,
+      locationSettings: await WfLocationSettings.get(),
     ).timeout(const Duration(seconds: 12));
   }
 

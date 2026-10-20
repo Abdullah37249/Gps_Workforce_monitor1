@@ -17,6 +17,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'wf_location_settings.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
@@ -115,7 +116,7 @@ class WfTravel {
 
   static Future<Position?> _fix() async {
     try {
-      return await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)));
+      return await Geolocator.getCurrentPosition(locationSettings: await WfLocationSettings.get(timeLimit: const Duration(seconds: 15)));
     } catch (_) {
       return Geolocator.getLastKnownPosition();
     }

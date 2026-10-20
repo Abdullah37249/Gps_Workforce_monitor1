@@ -16,6 +16,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'wf_location_settings.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -53,7 +54,7 @@ class WfBreaks {
   /// A quick position (never 0,0; null when there is none — the event is sent without one).
   static Future<Position?> _fix() async {
     try {
-      return await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 8)));
+      return await Geolocator.getCurrentPosition(locationSettings: await WfLocationSettings.get(timeLimit: const Duration(seconds: 8)));
     } catch (_) {
       try {
         final p = await Geolocator.getLastKnownPosition();

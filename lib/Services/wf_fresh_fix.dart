@@ -10,6 +10,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'wf_location_settings.dart';
 import 'package:geolocator/geolocator.dart';
 
 class WfFreshFix {
@@ -53,17 +54,20 @@ class WfFreshFix {
       }
     }
 
+    // device audit 20 Oct: no Wi-Fi → LocationManager (no Google settings prompt every 3 s)
+    final streamSettings = await WfLocationSettings.get();
+    final askSettings = await WfLocationSettings.get(timeLimit: askEvery);
     StreamSubscription<Position>? sub;
     try {
       sub = Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 0),
+        locationSettings: streamSettings,
       ).listen(offer, onError: (_) {});
     } catch (_) {}
 
     Future<void> ask() async {
       try {
         offer(await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: askEvery),
+          locationSettings: askSettings,
         ));
       } catch (_) {}
     }
