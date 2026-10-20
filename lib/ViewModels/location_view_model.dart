@@ -5,6 +5,7 @@
 // (attendance_app.db, LocationRepository) is gone.
 import 'dart:async';
 
+import '../Services/wf_location_settings.dart';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
@@ -68,7 +69,7 @@ class LocationViewModel extends GetxController {
       } else {
         if (!await Geolocator.isLocationServiceEnabled()) return;   // run 2 retest (F68): no prompt
         final pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 10)),
+          locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high, timeLimit: const Duration(seconds: 10)),
         );
         lat = pos.latitude;
         lng = pos.longitude;

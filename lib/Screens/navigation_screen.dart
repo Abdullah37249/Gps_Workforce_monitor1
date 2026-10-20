@@ -30,6 +30,7 @@
 import '../Services/wf_api.dart';
 import 'dart:async';
 import 'dart:convert';
+import '../Services/wf_location_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -332,19 +333,14 @@ class _NavigationScreenState extends State<NavigationScreen>
 
       // Get initial position
       final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-        ),
+        locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high),
       );
       _onPositionUpdate(pos);
       if (!mounted) return;  // v10.10 (audit M13): don't open a stream after dispose
 
       // Stream updates
       _locationSub = Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(
-          accuracy:          LocationAccuracy.high,
-          distanceFilter:    5,
-        ),
+        locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high, distanceFilter: 5),
       ).listen(_onPositionUpdate);
     } catch (e) {
       debugPrint('❌ [Nav] Location error: $e');

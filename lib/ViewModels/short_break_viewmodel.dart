@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../Services/wf_location_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
@@ -985,9 +986,7 @@ class ShortBreakViewModel extends GetxController {
       }
       if (perm == LocationPermission.deniedForever) return null;
 
-      return await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-      ).timeout(const Duration(seconds: 10));
+      return await Geolocator.getCurrentPosition(locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high)).timeout(const Duration(seconds: 10));
     } catch (e) {
       debugPrint('⚠️ [SB-VM] GPS error: $e');
       return null;

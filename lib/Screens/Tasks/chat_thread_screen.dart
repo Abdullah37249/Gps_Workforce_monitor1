@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../../Services/wf_location_settings.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -236,7 +237,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
           return;
         }
         final pos = await Geolocator.getCurrentPosition(
-            locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)));
+            locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high, timeLimit: const Duration(seconds: 15)));
         await _send((ref, reply) => WfTasks.send(widget.chatId, clientRef: ref, lat: pos.latitude, lng: pos.longitude, replyTo: reply));
       } catch (_) {
         if (mounted) showError(context, const WfApiError(408, 'LOCATION', 'Could not get your position. Try again in the open.'));

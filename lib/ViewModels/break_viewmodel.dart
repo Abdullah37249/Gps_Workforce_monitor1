@@ -6,6 +6,7 @@ import '../Services/wf_shift_clock.dart';
 import '../Services/wf_today.dart';
 import 'dart:async';
 import 'dart:convert';
+import '../Services/wf_location_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:intl/intl.dart';
@@ -951,7 +952,7 @@ class BreakViewModel extends GetxController {
       if (!await Geolocator.isLocationServiceEnabled()) return null;
       final perm = await Geolocator.checkPermission();
       if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) return null;
-      return await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 8)));
+      return await Geolocator.getCurrentPosition(locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high, timeLimit: const Duration(seconds: 8)));
     } catch (_) {
       return null;
     }

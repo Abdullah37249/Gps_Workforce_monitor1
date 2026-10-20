@@ -1,4 +1,5 @@
 import '../Services/wf_api.dart';
+import '../Services/wf_location_settings.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -94,7 +95,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
     try {
       final last = await geo.Geolocator.getLastKnownPosition();
       if (last != null && mounted) setState(() => _here = last);
-      final now = await geo.Geolocator.getCurrentPosition().timeout(const Duration(seconds: 8));
+      final now = await geo.Geolocator.getCurrentPosition(locationSettings: await WfLocationSettings.get()).timeout(const Duration(seconds: 8));
       if (mounted) setState(() => _here = now);
     } catch (_) {}
   }

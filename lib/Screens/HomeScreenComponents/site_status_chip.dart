@@ -9,6 +9,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:async';
 
+import '../../Services/wf_location_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -77,7 +78,7 @@ class _SiteStatusChipState extends State<SiteStatusChip> with WidgetsBindingObse
     _busy = true;
     try {
       final p = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 12)));
+          locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high, timeLimit: const Duration(seconds: 12)));
       if (mounted) setState(() => _me = p);
     } catch (_) {
     } finally {

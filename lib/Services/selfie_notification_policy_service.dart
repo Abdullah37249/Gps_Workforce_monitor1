@@ -10,6 +10,7 @@ import 'dart:io';                                    // ✅ OFFLINE: File I/O
 import 'dart:typed_data';
 import 'wf_refresh.dart';   // push audit (20 Oct)
 
+import 'wf_location_settings.dart';
 import 'package:connectivity_plus/connectivity_plus.dart'; // ✅ OFFLINE: Connectivity check
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -920,9 +921,7 @@ class SelfieNotificationPolicyService extends GetxService {
         if (perm != LocationPermission.denied && perm != LocationPermission.deniedForever) {
           final bool serviceOn = await Geolocator.isLocationServiceEnabled();
           if (serviceOn) {
-            final Position pos = await Geolocator.getCurrentPosition(
-              desiredAccuracy: LocationAccuracy.medium,
-            ).timeout(const Duration(seconds: 5));
+            final Position pos = await Geolocator.getCurrentPosition(locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.medium)).timeout(const Duration(seconds: 5));
             lat = pos.latitude;
             lng = pos.longitude;
             debugPrint('💾 [$_TAG] [LOCAL SAVE] GPS: lat=$lat  lng=$lng');
@@ -1404,9 +1403,7 @@ class SelfieNotificationPolicyService extends GetxService {
           if (!serviceEnabled) {
             debugPrint('⚠️ [$_TAG] [STEP-6] Location SERVICE is OFF — posting with lat=0 lng=0');
           } else {
-            final Position pos = await Geolocator.getCurrentPosition(
-              desiredAccuracy: LocationAccuracy.high,
-            ).timeout(const Duration(seconds: 10));
+            final Position pos = await Geolocator.getCurrentPosition(locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high)).timeout(const Duration(seconds: 10));
             latitude  = pos.latitude;
             longitude = pos.longitude;
             debugPrint('✅ [$_TAG] [STEP-6] GPS OK → lat=$latitude  lng=$longitude  accuracy=${pos.accuracy}m');

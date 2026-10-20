@@ -10,6 +10,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:async';
 
+import '../Services/wf_location_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -59,7 +60,7 @@ class _SiteMapScreenState extends State<SiteMapScreen> {
       // no position after 4 s: show the sites anyway (the dot joins when it comes)
       Future.delayed(const Duration(seconds: 4), () { if (mounted) _fitOnce(force: true); });
       _sub = Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 3),
+        locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high, distanceFilter: 3),
       ).listen((p) {
         if (!mounted) return;
         setState(() => _me = p);

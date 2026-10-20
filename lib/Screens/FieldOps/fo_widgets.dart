@@ -5,6 +5,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:async';
 
+import '../../Services/wf_location_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
@@ -51,7 +52,7 @@ class FoFix {
     if (!await Geolocator.isLocationServiceEnabled()) throw const FoFixError('Turn on location (GPS) and try again.');
     try {
       final p = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.best, timeLimit: Duration(seconds: 20)),
+        locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.best, timeLimit: const Duration(seconds: 20)),
       );
       return FoFix(p.latitude, p.longitude, p.accuracy, p.isMocked, p.timestamp);   // v10.5: the fix's own time
     } on TimeoutException {

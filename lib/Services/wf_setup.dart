@@ -8,6 +8,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 
+import 'wf_location_settings.dart';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -118,7 +119,7 @@ class WfSetup {
     try {
       if (await Geolocator.isLocationServiceEnabled()) {
         final p = await Geolocator.getCurrentPosition(
-            locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 25)));
+            locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high, timeLimit: const Duration(seconds: 25)));
         body['firstFix'] = {'at': p.timestamp.toUtc().toIso8601String(), 'accuracyM': p.accuracy, 'mock': p.isMocked};
       }
     } catch (_) {}

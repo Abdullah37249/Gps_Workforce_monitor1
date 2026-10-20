@@ -1,6 +1,7 @@
 import 'HomeScreenComponents/sidebar_drawer.dart';
 import '../Services/wf_refresh.dart';
 import 'dart:async';
+import '../Services/wf_location_settings.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 // schedule_hub_screen.dart
@@ -457,8 +458,8 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
     try {
       final pos = await WfWait.run(
         context,
-        () => Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+        () async => Geolocator.getCurrentPosition(
+          locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high),
         ).timeout(const Duration(seconds: 20)),
         what: _gpsWait,
       );

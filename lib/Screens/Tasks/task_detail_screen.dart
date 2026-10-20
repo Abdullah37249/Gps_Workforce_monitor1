@@ -9,6 +9,7 @@ import '../../Services/wf_refresh.dart';
 import 'dart:async';
 import 'dart:io';
 
+import '../../Services/wf_location_settings.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
@@ -329,7 +330,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> with WfRefreshOnCha
         final Position pos;
         try {
           pos = await Geolocator.getCurrentPosition(
-              locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)));
+              locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high, timeLimit: const Duration(seconds: 20)));
         } on TimeoutException {
           throw const WfApiError(408, 'LOCATION', 'Could not get your position. Try again in the open.');
         }

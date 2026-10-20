@@ -39,6 +39,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'wf_refresh.dart';   // push audit (20 Oct)
 
+import 'wf_location_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -1267,9 +1268,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
         return (lat: 0.0, lng: 0.0);
       }
 
-      final pos = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.medium,
-      ).timeout(const Duration(seconds: 8));
+      final pos = await Geolocator.getCurrentPosition(locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.medium)).timeout(const Duration(seconds: 8));
 
       debugPrint('📍 [SELFIE UPLOAD] Location: ${pos.latitude}, ${pos.longitude}');
       return (lat: pos.latitude, lng: pos.longitude);

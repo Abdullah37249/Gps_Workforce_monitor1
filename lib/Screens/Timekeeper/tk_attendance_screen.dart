@@ -8,6 +8,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:async';
 
+import '../../Services/wf_location_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
@@ -79,7 +80,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
     _locating = true;
     try {
       final p = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 12)));
+          locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high, timeLimit: const Duration(seconds: 12)));
       if (mounted) setState(() => _me = p);
     } catch (_) {
     } finally {
