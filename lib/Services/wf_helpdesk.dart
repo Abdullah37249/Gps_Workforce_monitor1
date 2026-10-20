@@ -859,7 +859,7 @@ class WfHelpDesk {
   }
 
   /// Field types the server knows; anything else is shown as text.
-  static const fieldTypes = {'text', 'textarea', 'number', 'money', 'date', 'checkbox', 'select', 'multi_select'};
+  static const fieldTypes = {'text', 'textarea', 'long_text', 'number', 'money', 'date', 'checkbox', 'select', 'multi_select'};
 
   static String fieldType(Map f) {
     final t = '${f['fieldType'] ?? f['field_type'] ?? 'text'}'.toLowerCase();
@@ -982,28 +982,70 @@ class WfHelpDesk {
 
   static DateTime? _time(dynamic v) => v == null ? null : DateTime.tryParse('$v');
 
-  /// The SLA pill of a ticket at [now], or null when the ticket has no SLA. state: due | late |
-  /// paused | met. Before first_response_at the response target counts, after it the resolution one.
+  /// §26.6 wording: "25 min", "2 h", "1 h 20 min", "2 d 3 h", "<1 min".
+  static String slaDuration(Duration d) {
+    final m = d.inMinutes.abs();
+    if (m < 1) return '<1 min';
+    final days = m ~/ 1440, h = (m % 1440) ~/ 60, min = m % 60;
+    if (days > 0) return h > 0 ? '$days d $h h' : '$days d';
+    if (h > 0) return min > 0 ? '$h h $min min' : '$h h';
+    return '$min min';
+  }
+
+  /// The SLA pill of a ticket at [now], or null when the ticket has no SLA (sla_policy_id null and
+  /// no targets). state: due | late | paused | met. The target that matters: the first response
+  /// until first_response_at is set, then the resolution. The phone never computes a due time —
+  /// only [now] against the server's *_due_at / *_breached_at.
   static HdSlaPill? slaPill(Map t, DateTime now) {
     final hasSla = t['sla_policy_id'] != null || t['response_target_min'] != null || t['resolution_target_min'] != null ||
         t['response_due_at'] != null || t['resolution_due_at'] != null;
     if (!hasSla) return null;
-    // v10.10 (A32 test): a finished ticket shows the outcome, not a running "Late by …"
+    // v10.10 (A32 test): a finished ticket shows the outcome, not a running "late by …"
     if (const {'resolved', 'closed', 'cancelled'}.contains('${t['status']}')) {
       final late = t['resolution_met'] == false || t['resolution_breached_at'] != null || t['is_late'] == true;
-      return late ? const HdSlaPill('Resolved late', 'late') : const HdSlaPill('On time', 'met');
+      return late ? const HdSlaPill('Resolved late', 'late') : const HdSlaPill('Met', 'met');
     }
     final response = t['first_response_at'] == null && t['response_met'] != true;
     final p = response ? 'response' : 'resolution';
+    final word = response ? 'Response' : 'Resolution';
     final met = t['${p}_met'];
     final due = _time(t['${p}_due_at']);
     final breached = _time(t['${p}_breached_at']);
-    if (met == true) return const HdSlaPill('On time', 'met');
-    if (met == false && due == null) return const HdSlaPill('Missed', 'late');   // decided: met late
-    if (t['sla_paused_since'] != null || due == null) return const HdSlaPill('Paused', 'paused');
-    final left = due.difference(now);
-    if (left > Duration.zero && breached == null) return HdSlaPill('${response ? 'Respond' : 'Resolve'} in ${shortDuration(left)}', 'due');
-    return HdSlaPill('${response ? 'Response late' : 'Late'} by ${shortDuration(left > Duration.zero ? now.difference(breached!) : left)}', 'late');
+    if (met == true) return const HdSlaPill('Met', 'met');
+    if (met == false && due == null && breached == null) return HdSlaPill('$word missed', 'late');
+    // paused: sla_paused_since set, or the server cleared the due time while paused
+    if (t['sla_paused_since'] != null || (due == null && breached == null)) return const HdSlaPill('Paused', 'paused');
+    if (breached == null && due != null && due.isAfter(now)) return HdSlaPill('$word in ${slaDuration(due.difference(now))}', 'due');
+    final since = breached ?? due!;
+    return HdSlaPill('$word late by ${slaDuration(now.isAfter(since) ? now.difference(since) : Duration.zero)}', 'late');
+  }
+
+  /// §26.6 merges: the ticket this one was merged into → (id, code), or null. `duplicate_of` may be
+  /// the id or a {id, code} map; duplicate_of_code / merged_into_code name it when sent.
+  static (String?, String)? mergedInto(Map t) {
+    final d = t['duplicate_of'];
+    if (t['merged'] != true && d == null) return null;
+    String? id;
+    String? code;
+    if (d is Map) {
+      id = d['id']?.toString();
+      code = (d['code'] ?? d['subject'])?.toString();
+    } else if (d != null) {
+      id = '$d';
+    }
+    code ??= (t['duplicate_of_code'] ?? t['merged_into_code'])?.toString();
+    if (id == null && code == null) return t['merged'] == true ? (null, 'another ticket') : null;
+    return (id, code ?? 'another ticket');
+  }
+
+  /// Pure: a merged message's source ticket (code) for "From merged ticket X"; '' when it came
+  /// from merged_messages without naming its ticket; null for the ticket's own messages.
+  static String? mergedSource(Map m) {
+    for (final k in const ['merged_from', 'merged_from_code', 'ticket_code', 'source_code']) {
+      final v = m[k];
+      if (v != null && '$v'.isNotEmpty) return '$v';
+    }
+    return m['_merged'] == true ? '' : null;
   }
 }
 

@@ -77,7 +77,7 @@ class WfRefresh {
     if (t == 'loan') return 'loans';
     if (t == 'expense_claim') return 'expenses';
     if (t.startsWith('task')) return 'tasks';
-    if (t.startsWith('hd_')) return 'helpdesk';
+    if (t.startsWith('hd_') || (event ?? '').startsWith('hd_')) return 'helpdesk';   // §26.6 hd_sla_* too
     if (t.startsWith('crm')) return 'crm';
     if (t.startsWith('fo_')) return 'fieldops';
     if (t == 'announcement') return 'news';

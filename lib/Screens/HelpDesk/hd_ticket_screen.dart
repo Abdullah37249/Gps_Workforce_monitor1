@@ -31,7 +31,6 @@ import 'hd_customers_screen.dart' show HdContactButtons;
 import 'hd_fields.dart';
 import 'hd_job_screen.dart' show hdWarrantyChip;
 import 'hd_tickets_screen.dart';
-import '../../Services/wf_errors.dart';
 
 class HdTicketScreen extends StatefulWidget {
   final String id;
@@ -86,7 +85,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   void _setHome(Map<String, dynamic> h) {
     setState(() => _home = h);
     if (WfHelpDesk.feature(h, 'sla')) {
-      _tick ??= Timer.periodic(const Duration(minutes: 1), (_) { if (mounted) setState(() {}); });
+      _tick ??= Timer.periodic(const Duration(minutes: 1), (_) { if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) setState(() {}); });
     } else {
       _tick?.cancel();
       _tick = null;
@@ -213,10 +212,13 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
       await WfHelpDesk.move(widget.id, 'resolve', reasonId: r.reasonId, text: r.text, rootCause: r.rootCause);
       if (mounted) showDone(context, 'Resolved');
     } on WfApiError catch (e) {
-      if (mounted) showError(context, e);
       if (e.status == 400 && hdCustomPath(e.field) != null) {   // custom (+ fieldId) / custom.<id>
-        fieldsMessage = WfErrors.fieldText(e);
+        // never the raw refusal: a plain line, then the details editor opens at the field
+        if (mounted) showDone(context, kHdResolveNeedsDetails);
+        fieldsMessage = kHdResolveNeedsDetails;
         fieldsId = hdCustomFieldOf(e.field, e.data);
+      } else if (mounted) {
+        showError(context, e);
       }
     } catch (e) {
       if (mounted) showError(context, e);
@@ -396,6 +398,18 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
               ]),
             ),
           ],
+          if (WfHelpDesk.mergedInto(t) case final into?) ...[
+            const SizedBox(height: 10),
+            AppCard(
+              onTap: into.$1 == null ? null : () => Get.to(() => HdTicketScreen(id: into.$1!), preventDuplicates: false),
+              child: Row(children: [
+                Icon(Icons.call_merge_rounded, size: 18, color: AppColors.warning),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Merged into ${into.$2}', style: AppUi.body.copyWith(fontWeight: FontWeight.w700))),
+                if (into.$1 != null) const Icon(Icons.chevron_right_rounded),
+              ]),
+            ),
+          ],
           if (t['_cached'] == true) ...[
             const SizedBox(height: 10),
             const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning,
@@ -453,7 +467,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   /// messages + merged_messages (by time when merged ones exist).
   List<Map<String, dynamic>> _timeline(Map t) {
     final own = [for (final m in (t['messages'] as List? ?? const [])) if (m is Map) Map<String, dynamic>.from(m)];
-    final merged = [for (final m in (t['merged_messages'] as List? ?? const [])) if (m is Map) Map<String, dynamic>.from(m)];
+    final merged = [for (final m in (t['merged_messages'] as List? ?? const [])) if (m is Map) {...Map<String, dynamic>.from(m), '_merged': true}];
     if (merged.isEmpty) return own;
     final all = [...own, ...merged];
     String at(Map m) => '${WfHelpDesk.writtenOfflineAt(m)?.toUtc().toIso8601String() ?? m['created_at'] ?? ''}';
@@ -477,6 +491,19 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     final merged = [for (final c in (t['merged_tickets'] as List? ?? const [])) if (c is Map) c];
     final links = [for (final l in (t['links'] as List? ?? const [])) if (l is Map) l];
     return [
+      if (_sla && WfHelpDesk.slaPill(t, DateTime.now()) != null) ...[
+        const SizedBox(height: 10),
+        SectionCard(title: 'Service level', children: [
+          if (t['response_target_min'] is num)
+            InfoRow('Response target', WfHelpDesk.slaDuration(Duration(minutes: (t['response_target_min'] as num).round()))),
+          if (t['resolution_target_min'] is num)
+            InfoRow('Resolution target', WfHelpDesk.slaDuration(Duration(minutes: (t['resolution_target_min'] as num).round()))),
+          if (t['sla_calendar'] != null) InfoRow('Clock', t['sla_calendar'] == '24x7' ? 'Around the clock' : 'Business hours'),
+          if (t['first_response_at'] != null) InfoRow('First response', foWhen(t['first_response_at'])),
+          if (t['sla_paused_minutes'] is num && (t['sla_paused_minutes'] as num) > 0)
+            InfoRow('Paused for', WfHelpDesk.slaDuration(Duration(minutes: (t['sla_paused_minutes'] as num).round()))),
+        ]),
+      ],
       if (fields.isNotEmpty) ...[
         const SizedBox(height: 10),
         SectionCard(title: 'Details', children: [
@@ -488,7 +515,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
       ],
       if (children.isNotEmpty) ...[
         const SizedBox(height: 10),
-        SectionCard(title: 'Linked tickets (${hdJoin(['${t['children_count'] ?? children.length} linked', if (t['children_open'] != null) '${t['children_open']} open'])})',
+        SectionCard(title: 'Tickets in this incident (${hdJoin(['${t['children_count'] ?? children.length}', if (t['children_open'] != null) '${t['children_open']} open'])})',
             children: [for (final c in children) _ticketRow(c)]),
       ],
       if (merged.isNotEmpty) ...[
@@ -600,12 +627,17 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
               else if (!customer)
                 const StatusChip(label: 'To customer', tone: ChipTone.info, icon: Icons.visibility_rounded),
             ]),
-            if (_mergedFrom(m) != null)   // v10.10 (HD 2, §26.6)
-              Text('merged from ${_mergedFrom(m)}', style: AppUi.caption.copyWith(fontSize: 11, fontStyle: FontStyle.italic)),
+            if (_mergedFrom(m) != null)   // v10.10 (HD 2, §26.6): from a ticket merged into this one
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.call_merge_rounded, size: 13, color: AppColors.textMuted),
+                const SizedBox(width: 4),
+                Flexible(child: Text(_mergedFrom(m)!.isEmpty ? 'From a merged ticket' : 'From merged ticket ${_mergedFrom(m)}',
+                    style: AppUi.caption.copyWith(fontSize: 11, fontStyle: FontStyle.italic))),
+              ]),
             if (body.isNotEmpty) ...[const SizedBox(height: 4), SelectableText(body, style: AppUi.body)],
             if (files.isNotEmpty) ...[
               const SizedBox(height: 6),
-              Wrap(spacing: 6, runSpacing: 6, children: [for (final f in files) _photo('${f['id']}', ticketId: m['merged_from_id']?.toString())]),
+              Wrap(spacing: 6, runSpacing: 6, children: [for (final f in files) _photo('${f['id']}', ticketId: (m['merged_from_id'] ?? (m['_merged'] == true ? m['ticket_id'] : null))?.toString())]),
             ],
             if (queued && (m['_photos'] as int? ?? 0) > 0)
               Text('${m['_photos']} photo${m['_photos'] == 1 ? '' : 's'}', style: AppUi.caption.copyWith(fontSize: 11)),
@@ -628,10 +660,8 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     );
   }
 
-  String? _mergedFrom(Map m) {
-    final c = m['merged_from'];
-    return c == null || '$c'.isEmpty ? null : '$c';
-  }
+  String? _mergedFrom(Map m) =>
+      m['_merged'] == true || m['merged_from'] != null ? WfHelpDesk.mergedSource(m) : null;
 
   Widget _photo(String fileId, {String? ticketId}) {
     if (_headers == null) return const SizedBox(width: 76, height: 76);
@@ -852,6 +882,9 @@ class _PassSheetState extends State<_PassSheet> {
     );
   }
 }
+
+/// §26.6: shown when the server refuses a resolve for a custom field (400 `custom`).
+const String kHdResolveNeedsDetails = 'A few details are still needed before this ticket can be resolved.';
 
 /// v10.10 (run 1, H12): a system line in plain words — "Taken from the queue to Ali by Ali" (the
 /// person took it themself) reads "Ali took it from the queue".

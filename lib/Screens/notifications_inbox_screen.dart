@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'Timekeeper/tk_hub_screen.dart';
+import '../Services/wf_refresh.dart';
 import '../Services/wf_timekeeper.dart';
 import 'Timekeeper/tk_crew_screen.dart';
 import 'Timekeeper/tk_attendance_screen.dart';
@@ -23,6 +24,7 @@ import '../ui/display_text.dart';
 import 'SelfService/self_service_ui.dart';
 import 'expense_history_screen.dart';
 import 'leave_report_get_screen.dart';
+import 'my_month_screen.dart';
 import 'loan_history_screen.dart';
 import 'complaint_screen.dart';
 import 'SelfService/announcement_screen.dart';
@@ -157,6 +159,14 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       if (mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => tk));
       return;
     }
+    // §26.6: SLA warning / breach — Help Desk lists follow, and the ticket (refId) opens
+    if (ev == 'hd_sla_warning' || ev == 'hd_sla_breached') {
+      unawaited(WfRefresh.apply(const {'helpdesk'}, source: ev));
+      final tid = n['refId']?.toString();
+      if (tid == null || tid.isEmpty || tid == 'null') return _showText(n);
+      if (mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => HdTicketScreen(id: tid)));
+      return;
+    }
     // Contract (15 Oct): payslip / attendance / shift / fleet / CRM … notices (inboxRoute, tested)
     final route = inboxRoute(ev, n['refType']?.toString());
     if (route != null) return _openRoute(route, n);
@@ -199,6 +209,8 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       'payslip' when id != null => SalarySlipDetailScreen(runId: id, month: '${n['month'] ?? ''}'),
       'payslip' => const SalarySlipScreen(),
       // no day-level entry point on the report: it opens on the list (the day is in the notice text)
+      // §7 (D-107 C): an early leave approved / rejected → My month (the day shows its status)
+      'attendance' when '${n['event']}'.startsWith('early_exit_') => const MyMonthScreen(),
       'attendance' => const AttendanceReportScreen(),
       'schedule' => ScheduleHubScreen(onNavTap: (_) => Navigator.of(context).maybePop()),
       'fleet' => const FleetHubScreen(),

@@ -116,7 +116,7 @@ class _HdFieldInputsState extends State<HdFieldInputs> {
     Widget errText() => err == null ? const SizedBox.shrink()
         : Padding(padding: const EdgeInsets.only(top: 4), child: Text(err, style: AppUi.caption.copyWith(color: AppColors.error)));
     switch (hdFieldType(f)) {
-      case 'textarea':
+      case 'textarea' || 'long_text':
         return TextField(controller: _ctl(id), minLines: 2, maxLines: 6, maxLength: 4000, textCapitalization: TextCapitalization.sentences,
             decoration: fieldDecoration(label).copyWith(errorText: err), onChanged: (s) => _set(id, s.trim()));
       case 'number':

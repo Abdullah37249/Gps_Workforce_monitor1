@@ -13,21 +13,21 @@ void main() {
     });
     test('response countdown', () {
       final p = WfHelpDesk.slaPill({'sla_policy_id': 'p', 'response_due_at': iso(const Duration(hours: 1, minutes: 20))}, now)!;
-      expect(p.text, 'Respond in 1h 20m');
+      expect(p.text, 'Response in 1 h 20 min');
       expect(p.state, 'due');
     });
     test('response late', () {
       final p = WfHelpDesk.slaPill({'sla_policy_id': 'p', 'response_due_at': iso(const Duration(minutes: -25)),
           'response_breached_at': iso(const Duration(minutes: -25))}, now)!;
-      expect(p.text, 'Response late by 25m');
+      expect(p.text, 'Response late by 25 min');
       expect(p.state, 'late');
     });
     test('after first response → resolution target', () {
       final t = {'sla_policy_id': 'p', 'first_response_at': iso(const Duration(hours: -1)), 'response_met': true,
           'resolution_due_at': iso(const Duration(hours: 3))};
-      expect(WfHelpDesk.slaPill(t, now).toString(), 'due:Resolve in 3h');
+      expect(WfHelpDesk.slaPill(t, now).toString(), 'due:Resolution in 3 h');
       t['resolution_due_at'] = iso(const Duration(hours: -2, minutes: -10));
-      expect(WfHelpDesk.slaPill(t, now).toString(), 'late:Late by 2h 10m');
+      expect(WfHelpDesk.slaPill(t, now).toString(), 'late:Resolution late by 2 h 10 min');
     });
     test('paused', () {
       expect(WfHelpDesk.slaPill({'sla_policy_id': 'p', 'first_response_at': iso(const Duration(hours: -1)),
@@ -36,7 +36,7 @@ void main() {
     });
     test('met → On time', () {
       expect(WfHelpDesk.slaPill({'sla_policy_id': 'p', 'first_response_at': iso(const Duration(hours: -1)), 'resolution_met': true}, now)
-          .toString(), 'met:On time');
+          .toString(), 'met:Met');
     });
     test('durations', () {
       expect(WfHelpDesk.shortDuration(const Duration(days: 2, hours: 3)), '2d 3h');
@@ -118,6 +118,6 @@ void main() {
     final late = {'status': 'resolved', 'sla_policy_id': 'p', 'resolution_breached_at': '2026-10-07T10:06:00Z', 'resolution_met': false};
     expect(WfHelpDesk.slaPill(late, now)!.text, 'Resolved late');
     final ok = {'status': 'resolved', 'sla_policy_id': 'p', 'resolution_met': true};
-    expect(WfHelpDesk.slaPill(ok, now)!.text, 'On time');
+    expect(WfHelpDesk.slaPill(ok, now)!.text, 'Met');
   });
 }

@@ -126,7 +126,7 @@ class _HdTicketsScreenState extends State<HdTicketsScreen> with WfRefreshOnChang
     if (on == _sla) return;
     setState(() => _sla = on);
     _tick?.cancel();
-    _tick = on ? Timer.periodic(const Duration(minutes: 1), (_) { if (mounted) setState(() {}); }) : null;
+    _tick = on ? Timer.periodic(const Duration(minutes: 1), (_) { if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) setState(() {}); }) : null;
   }
 
   @override
