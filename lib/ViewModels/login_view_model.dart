@@ -101,13 +101,15 @@ class LoginViewModel extends GetxController {
 
   // ── Password login ────────────────────────────────────────────────────────
 
-  Future<bool> login(String employeeId, String password) async {
+  /// D-147: [email] = email sign-in (default screen); without it the old-ID sign-in with
+  /// [employeeId] and the verified company code.
+  Future<bool> login(String employeeId, String password, {String? email}) async {
     try {
       isLoading.value  = true;
       loginError.value = '';
       _lastStatus      = null;
 
-      if (currentCompanyCode.value.isEmpty) {
+      if (email == null && currentCompanyCode.value.isEmpty) {
         final prefs = await SharedPreferences.getInstance();
         final fresh = prefs.getString(prefCompanyCode) ?? DBHelper.getCompanyCode();
         if (fresh != null && fresh.isNotEmpty) {
@@ -118,9 +120,9 @@ class LoginViewModel extends GetxController {
         }
       }
 
-      debugPrint('🔐 Login attempt | emp_id=$employeeId | company=${currentCompanyCode.value}');
+      debugPrint('🔐 Login attempt | ${email != null ? 'email' : 'emp_id=$employeeId | company=${currentCompanyCode.value}'}');
 
-      final result = await _loginRepository.getUserByCredentials(employeeId, password);
+      final result = await _loginRepository.getUserByCredentials(employeeId, password, email: email);
       _lastStatus = result.isSuccess ? null : result.status;
 
       if (result.isSuccess) {
@@ -128,9 +130,16 @@ class LoginViewModel extends GetxController {
         currentUser.value = employee;
 
         final prefs = await SharedPreferences.getInstance();
+        // D-147: employee code and company come from the sign-in reply (saved by the repository)
+        employeeId = prefs.getString('wf_employee_code') ?? employeeId;
+        currentCompanyCode.value = prefs.getString(prefCompanyCode) ?? currentCompanyCode.value;
         // v10.5 (audit 9): the code as the server knows it (not the typed text)
-        await prefs.setString(prefUserId,          prefs.getString('wf_employee_code') ?? employeeId);
-        await WfSavedLogin.setLastCode(employeeId);   // v9.6: filled in again after any sign-out
+        await prefs.setString(prefUserId,          employeeId);
+        if (email != null) {
+          await WfSavedLogin.setLastEmail(email);   // D-147: filled in again after any sign-out
+        } else {
+          await WfSavedLogin.setLastCode(employeeId);   // v9.6: filled in again after any sign-out
+        }
         await prefs.setString(prefUserName,        employee.emp_name ?? '');
         await prefs.setString(prefUserDesignation, employee.job ?? '');
         await prefs.setInt('emp_id',               employee.emp_id ?? 0);
@@ -225,9 +234,9 @@ class LoginViewModel extends GetxController {
               'Please check your Employee ID or contact your administrator.';
           break;
         case LoginStatus.wrongPassword:
-          loginError.value = 'Wrong employee code or password.';
+          loginError.value = result.errorMessage ?? (email != null ? 'Wrong email or password.' : 'Wrong employee code or password.');
           // v9.6: the remembered password is wrong (changed by HR / the employee) → removed at once
-          if ((await WfSavedLogin.passwordFor(employeeId)) == password) {
+          if ((await WfSavedLogin.passwordFor(email ?? employeeId)) == password) {
             await WfSavedLogin.forget();
             isBiometricEnabled.value = false;
             loginError.value = 'The saved password is no longer correct and was removed. Please type your password.';
@@ -348,7 +357,8 @@ class LoginViewModel extends GetxController {
       loginError.value        = '';
       biometricModality.value = await BiometricService.getPrimaryModality();
       _bioKind = await WfSavedLogin.biometricKind();
-      final code = await WfSavedLogin.lastCode() ?? '';
+      // D-147: fingerprint / face sign-in is for the remembered email
+      final code = await WfSavedLogin.lastEmail() ?? '';
       if (code.isEmpty || !await WfSavedLogin.biometricOn()) {
         await disableBiometricLogin();
         loginError.value = 'Please sign in with your password.';
@@ -362,7 +372,7 @@ class LoginViewModel extends GetxController {
         loginError.value = WfBioVault.messageFor(r.error, _bioKind == 'both' ? 'Fingerprint / face' : biometricLabel);
         return false;
       }
-      final ok = await login(code, r.password!);   // the stored password goes only to /auth/sign-in
+      final ok = await login('', r.password!, email: code);   // the stored password goes only to /auth/sign-in
       if (!ok && _lastStatus == LoginStatus.wrongPassword) {
         // v9.6: the vault password is wrong (changed by HR / the employee) → removed at once
         await WfSavedLogin.forget();

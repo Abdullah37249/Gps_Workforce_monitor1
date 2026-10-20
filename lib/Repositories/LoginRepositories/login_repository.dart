@@ -12,6 +12,11 @@ import '../../Models/LoginModels/login_models.dart';
 import '../../Services/remote_config_service.dart';
 import '../../Services/wf_company_check.dart';
 import '../../Services/wf_auth.dart';
+import '../../Services/wf_saved_login.dart';
+import '../../Services/wf_company_logo.dart';
+import '../../Services/wf_privacy.dart';
+import '../../Services/wf_login_email_notice.dart';
+import '../../Database/db_helper.dart';
 import '../../constants.dart';
 
 import '../../Services/wf_wipe.dart';
@@ -207,24 +212,29 @@ class LoginRepository extends GetxService {
     }
   }
 
-  Future<LoginResult> getUserByCredentials(String userId, String password) async {
+  /// D-147: [email] = email sign-in (the company comes from the reply); without it the old
+  /// company code + employee code sign-in of the legacy window ([userId] + the saved company).
+  Future<LoginResult> getUserByCredentials(String userId, String password, {String? email}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final savedCompanyCode = prefs.getString(prefCompanyCode) ?? '';
+      var savedCompanyCode = email != null ? '' : prefs.getString(prefCompanyCode) ?? '';
 
-      if (savedCompanyCode.isEmpty) {
-        return LoginResult.noCompany();
-      }
+      if (email == null) {
+        if (savedCompanyCode.isEmpty) {
+          return LoginResult.noCompany();
+        }
 
-      final versionCheck = await isCompanyVersionValid(savedCompanyCode);
-      if (!versionCheck.isValid) {
-        return LoginResult.versionMismatch(versionCheck.message);
+        final versionCheck = await isCompanyVersionValid(savedCompanyCode);
+        if (!versionCheck.isValid) {
+          return LoginResult.versionMismatch(versionCheck.message);
+        }
       }
 
       // ── POST /auth/sign-in (Mobile API v1 §4.2) ─────────────────────────
       // The server checks the password and returns a token; the phone no
       // longer downloads employees or compares passwords.
       final signIn = await WfAuth.signIn(
+        email: email,
         companyCode: savedCompanyCode,
         employeeCode: userId,
         password: password,
@@ -237,8 +247,16 @@ class LoginRepository extends GetxService {
         }
         // v10.5 (audit 9, D-96): a wrong code / password is its own result (a remembered password is removed)
         if (signIn.code == 'INVALID_CREDENTIALS') return LoginResult.wrongPassword();
+        if (signIn.code == 'PASSWORD_INCORRECT') return LoginResult.wrongPassword(signIn.message);   // D-147
         return LoginResult.serverMessage(signIn.message);
       }
+
+      // D-147: the company and employee code come from the reply — stored where the company-code
+      // step stored them, so every record keeps its company tag
+      final reply = signIn.reply;
+      if (reply.employeeCode != null) userId = reply.employeeCode!;
+      if (reply.companyCode != null) savedCompanyCode = reply.companyCode!;
+      await saveCompanyFromReply(prefs, reply, oldId: email == null);
 
       final emp = signIn.employee!;
 
@@ -255,6 +273,8 @@ class LoginRepository extends GetxService {
       // GET /config right after sign-in (guide B.3.5): shift, overtime,
       // geofencing, tracking — written to the old cached_* prefs as well.
       final cfg = await WfConfig.load(force: true);
+      final cfgEmail = WfSignInReply.loginEmailOfConfig(cfg);   // D-147: /config employee.loginEmail
+      if (cfgEmail != null) await prefs.setString(kLoginEmail, cfgEmail);
       final Map<String, dynamic> legacy = cfg != null
           ? WfConfig.legacyItems('employee', cfg).first
           : <String, dynamic>{};
@@ -305,6 +325,40 @@ class LoginRepository extends GetxService {
       return LoginResult.serverMessage(WfErrors.text(e));
     }
   }
+
+  /// D-147: company code / id / name of the sign-in reply into the company-code step's places,
+  /// then (email sign-in) POST /company once for the sign-in choices, logo and privacy link.
+  /// After an old-ID sign-in the login email (or that it is missing) is noted for Home.
+  Future<void> saveCompanyFromReply(SharedPreferences prefs, WfSignInReply reply, {required bool oldId}) async {
+    final code = reply.companyCode;
+    if (code != null) {
+      if (!oldId) await WfSavedLogin.companyChosen(code);   // no sign-in carried over from another company
+      await prefs.setString(prefCompanyCode, code);
+      await prefs.setString(prefWorkspaceName, 'gps_workforce');
+      DBHelper.setCompanyCode(code);
+    }
+    if (reply.companyName != null) await prefs.setString(prefCompanyName, reply.companyName!);
+    if (reply.companyId != null) await prefs.setString(kCompanyId, reply.companyId!);
+    if (reply.loginEmail != null) await prefs.setString(kLoginEmail, reply.loginEmail!);
+    if (oldId) {
+      await WfLoginEmailNotice.note(prefs, reply);
+    } else if (code != null) {
+      try {
+        final r = await WfCompanyCheck.check(code);   // saves the sign-in choices (WfSignInPolicy)
+        if (r.ok && r.company != null) {
+          await WfCompanyLogo.noteCompany(r.company!, code);
+          await WfPrivacy.note(r.company!);
+          if (reply.companyName == null && r.company!['name'] != null) {
+            await prefs.setString(prefCompanyName, '${r.company!['name']}');
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  /// D-147: company.id of the sign-in reply, and the email the employee signs in with.
+  static const kCompanyId = 'wf_company_id';
+  static const kLoginEmail = 'wf_login_email';
 
   Future<void> fetchAndCacheLocations(String empId, String companyCode) async {
     try {
@@ -735,8 +789,8 @@ class LoginResult {
   factory LoginResult.notInCompany(String code) =>
       LoginResult._(status: LoginStatus.notInCompany, companyCode: code);
 
-  factory LoginResult.wrongPassword() =>
-      LoginResult._(status: LoginStatus.wrongPassword);
+  factory LoginResult.wrongPassword([String? message]) =>
+      LoginResult._(status: LoginStatus.wrongPassword, errorMessage: message);
 
   factory LoginResult.noCompany() =>
       LoginResult._(status: LoginStatus.noCompany);

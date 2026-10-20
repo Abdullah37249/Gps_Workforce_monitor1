@@ -44,6 +44,8 @@ class WfSessionEnd {
       'access_off' || 'moved_to_timekeeper' =>
         (serverMessage != null && serverMessage.trim().isNotEmpty) ? serverMessage.trim() : 'Your company turned off app access for you.',
       'token_expired' => 'You were signed out because the app was not used for a long time. Please sign in again.',
+      // D-147: the 3-day window for old employee IDs is over
+      'LEGACY_WINDOW_ENDED' || 'legacy_window_ended' => 'Old employee IDs can no longer be used. Please sign in with your email.',
       _ => (serverMessage != null && serverMessage.trim().isNotEmpty) ? serverMessage.trim() : 'Your session has ended. Please sign in again.',
     };
     if (!clockOut) return base;

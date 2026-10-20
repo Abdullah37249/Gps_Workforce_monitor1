@@ -29,7 +29,6 @@ import 'package:sqflite/sqflite.dart';
 
 import '../Database/db_helper.dart';
 import '../Database/util.dart';
-import '../Screens/code_screen.dart';
 import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import '../app_bindings.dart';
 import '../constants.dart';
@@ -61,7 +60,7 @@ class WfWipe {
 
   /// Kept across a wipe (not the employee's data).
   static const keepKeys = {'install_id', prefCompanyCode, 'company_code', prefCompanyName, prefWorkspaceName,
-    WfSavedLogin.kLastCode, WfSavedLogin.kLastCodeCompany, WfSignInPolicy.kPolicy,   // v9.6: the last employee code + the company's sign-in choices
+    WfSavedLogin.kLastCode, WfSavedLogin.kLastCodeCompany, WfSavedLogin.kLastEmail, WfSignInPolicy.kPolicy,   // v9.6: the last employee code + the company's sign-in choices
     'login_api_url', 'company_api_url', WfCompanyLogo.kUrl, WfCompanyLogo.kBytes, WfCompanyLogo.kAt,   // owner 16 Oct: sign-out → sign-in screen of the same company
     DBHelper.pointSeqLastPref,   // v10.2: point seq numbers continue on this install (never reused)
     WfEventChain.kHead, WfEventChain.kLinks, WfPrivacy.kUrl,   // v10.12 (§9.7): the event chain is per install
@@ -79,6 +78,8 @@ class WfWipe {
     final keepOld = WfServerSwitch.keepOldRecords(saved: p0.getString(WfServerSwitch.kHost), hasData: WfServerSwitch.hasData(p0));
     // the old store app saved the employee's OLD numeric id (emp_id int / the typed userId)
     final legacyEmp = '${p0.get('emp_id') ?? p0.get(prefUserId) ?? p0.get('wf_employee_code') ?? ''}'.trim();
+    // owner (20 Oct): and its company code (old ids repeat across companies)
+    final legacyCompany = '${p0.get(prefCompanyCode) ?? p0.get('company_code') ?? ''}'.trim();
     await _quiet(() => BackgroundTracker().clockOut());   // stops recording (no clock-out is sent)
     await _quiet(() => FlutterForegroundTask.stopService());
     await _quiet(() => FlutterLocalNotificationsPlugin().cancelAll());
@@ -101,6 +102,7 @@ class WfWipe {
     await _quiet(() => WfOutbox.deleteAllStores());
     if (keepOld && legacyEmp.isNotEmpty) {
       await prefs.setString(WfServerSwitch.kLegacyEmp, legacyEmp);
+      if (legacyCompany.isNotEmpty) await prefs.setString(WfServerSwitch.kLegacyCompany, legacyCompany);
       debugPrint('🔀 [SERVER] unsent records kept for $legacyEmp (sent after the same employee signs in)');
       try { await prefs.setString(WfServerSwitch.kSince, DateTime.now().toUtc().toIso8601String()); } catch (_) {}
       await WfServerSwitch.settle();
@@ -139,15 +141,23 @@ class WfWipe {
     final prefs = await SharedPreferences.getInstance();
     final kept = prefs.getString(WfServerSwitch.kLegacyEmp);
     if (kept == null) return;
+    final keptCompany = prefs.getString(WfServerSwitch.kLegacyCompany);
     await prefs.remove(WfServerSwitch.kLegacyEmp);
+    await prefs.remove(WfServerSwitch.kLegacyCompany);
     // workforce-26 (20 Oct): the server returns the old id as employee.legacyEmpId (optional)
     String? legacyId;
+    final companies = <String?>[];
     try {
       final cfg = await WfConfig.load(force: true);
       final e = cfg?['employee'];
       if (e is Map && e['legacyEmpId'] != null) legacyId = '${e['legacyEmpId']}';
+      final c = cfg?['company'];
+      if (c is Map) companies..add(c['legacyCode']?.toString())..add(c['code']?.toString());
     } catch (_) {}
-    if (WfServerSwitch.sameEmployee(kept, legacyId) || WfServerSwitch.sameEmployee(kept, employeeCode)) {
+    // the company this sign-in belongs to (from the sign-in reply / the verified company code)
+    companies.add(prefs.getString(prefCompanyCode));
+    if (shouldSendKept(keptEmp: kept, keptCompany: keptCompany, legacyId: legacyId,
+        employeeCode: employeeCode, companies: companies)) {
       debugPrint('🔀 [SERVER] same employee — the kept unsent records are sent now');
       unawaited(WfOutbox.syncAll());
       return;
@@ -163,6 +173,13 @@ class WfWipe {
       if (await selfies.exists()) await selfies.delete(recursive: true);
     });
   }
+
+  /// Pure (owner 20 Oct): the kept old-app records go out only for the same employee id AND
+  /// the same company; no kept company code → never sent.
+  static bool shouldSendKept({required String keptEmp, required String? keptCompany, String? legacyId,
+      String? employeeCode, required List<String?> companies}) =>
+      WfServerSwitch.sameCompany(keptCompany, companies) &&
+      (WfServerSwitch.sameEmployee(keptEmp, legacyId) || WfServerSwitch.sameEmployee(keptEmp, employeeCode));
 
   /// The local databases of the app (every table, unsent records included).
   static const databases = ['employee_portal.db', 'attendance_app.db', 'offline_queue.db'];
@@ -307,12 +324,8 @@ class WfWipe {
     //     the background sender starts uploading the kept records whenever there is internet
     // owner 16 Oct: the sign-in screen of the same company (employee code + password); the
     // company-code screen only when no company is kept ("Switch company" on the sign-in screen)
-    final cp = await SharedPreferences.getInstance();
-    if ((cp.getString(prefCompanyCode) ?? '').isNotEmpty) {
-      Get.offAll(() => const LoginScreen());
-    } else {
-      Get.offAll(() => const CodeScreen());
-    }
+    // D-147: the email sign-in screen (the old-ID path is a link on it)
+    Get.offAll(() => const LoginScreen());
     WfOutbox.startSender();
     if (message != null) {
       final more = (kept > 0 && keptRecords > 0

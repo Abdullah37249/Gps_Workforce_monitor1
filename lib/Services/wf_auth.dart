@@ -14,6 +14,7 @@ import 'package:intl/intl.dart';
 import 'device_info_service.dart';
 import 'session_beacon_service.dart';
 import 'wf_company_check.dart';
+import 'wf_errors.dart';
 import 'wf_api.dart' show WfIds;
 import 'wf_setup.dart';
 import 'wf_server.dart';
@@ -26,11 +27,70 @@ class WfSignInResult {
   final Map<String, dynamic>? employee;    // present on 200
   final bool mustChangePassword;
   final bool consentRequired;
+  final WfSignInReply reply;               // D-147: company / employee code / loginEmail
 
   const WfSignInResult(this.status, this.code, this.message,
-      {this.employee, this.mustChangePassword = false, this.consentRequired = false});
+      {this.employee, this.mustChangePassword = false, this.consentRequired = false,
+      this.reply = const WfSignInReply()});
 
   bool get ok => status == 200 && employee != null;
+}
+
+/// D-147 (email sign-in): the new fields of the sign-in reply, read in ONE place — the server
+/// contract is still a draft, so a renamed field is changed only here.
+class WfSignInReply {
+  final String? companyCode;    // company.code
+  final String? companyId;      // company.id
+  final String? companyName;    // company.name
+  final String? employeeCode;   // employee.code
+  final String? loginEmail;     // the email to sign in with from now on
+  final bool emailMissing;      // old-ID sign-in: the company has not added the email yet
+
+  const WfSignInReply({this.companyCode, this.companyId, this.companyName, this.employeeCode,
+      this.loginEmail, this.emailMissing = false});
+
+  static String? _s(dynamic v) => (v == null || '$v'.trim().isEmpty) ? null : '$v'.trim();
+
+  static WfSignInReply fromJson(Map? d) {
+    final c = d?['company'];
+    final e = d?['employee'];
+    return WfSignInReply(
+      companyCode: c is Map ? _s(c['code'])?.toUpperCase() : null,
+      companyId: c is Map ? _s(c['id']) : null,
+      companyName: c is Map ? _s(c['name']) : null,
+      employeeCode: e is Map ? _s(e['code']) : null,
+      loginEmail: _s(d?['loginEmail'] ?? (e is Map ? e['loginEmail'] : null))?.toLowerCase(),
+      emailMissing: d?['emailMissing'] == true,
+    );
+  }
+
+  /// /config: employee.loginEmail.
+  static String? loginEmailOfConfig(Map? cfg) {
+    final e = cfg?['employee'];
+    return e is Map ? _s(e['loginEmail'])?.toLowerCase() : null;
+  }
+
+  /// The body of POST /auth/sign-in: {email, password} (D-147), or the old
+  /// {companyCode, employeeCode, password} during the legacy window. [device] is added by the caller.
+  static Map<String, dynamic> body({String? email, String? companyCode, String? employeeCode, required String password}) =>
+      email != null
+          ? {'email': email.trim().toLowerCase(), 'password': password}
+          : {'companyCode': (companyCode ?? '').trim().toUpperCase(), 'employeeCode': (employeeCode ?? '').trim(), 'password': password};
+
+  /// The text shown for a refused sign-in (never the raw server text for these codes).
+  static String? messageFor(String code, Map? d) {
+    final base = WfErrors.serverTexts[code];
+    switch (code) {
+      case 'PASSWORD_INCORRECT':
+        final left = int.tryParse('${d?['attemptsLeft'] ?? ''}');
+        if (left == null) return base;
+        return '$base ${left == 1 ? '1 try' : '$left tries'} left.';
+      case 'LEGACY_ID_USED':
+        final n = _s(d?['newEmployeeCode']);
+        return n == null ? base : '$base Your new employee code is $n.';
+    }
+    return base;
+  }
 }
 
 /// Token + auth for the new server.
@@ -154,18 +214,19 @@ class WfAuth {
   }
 
   // ── POST /auth/sign-in ────────────────────────────────────────────────────
+  /// D-147: [email] signs in with email + password; without it the old company code + employee
+  /// code body is sent (legacy window).
   static Future<WfSignInResult> signIn({
-    required String companyCode,
-    required String employeeCode,
+    String? email,
+    String companyCode = '',
+    String employeeCode = '',
     required String password,
   }) async {
     const unreachable = 'Could not connect to the server. Please check your internet connection and try again.';
     http.Response r;
     try {
       final body = {
-        'companyCode': companyCode.trim().toUpperCase(),
-        'employeeCode': employeeCode.trim(),
-        'password': password,
+        ...WfSignInReply.body(email: email, companyCode: companyCode, employeeCode: employeeCode, password: password),
         'device': await _deviceBlock(),
       };
       // Sign-in carries no token (§3.1).
@@ -229,13 +290,17 @@ class WfAuth {
               ? Map<String, dynamic>.from(data['employee'] as Map)
               : <String, dynamic>{},
           mustChangePassword: data['mustChangePassword'] == true,
-          consentRequired: data['consentRequired'] == true);
+          consentRequired: data['consentRequired'] == true,
+          reply: WfSignInReply.fromJson(data));
     }
 
     final code = (data is Map && data['code'] is String) ? data['code'] as String : 'ERROR';
     final serverMsg = (data is Map && data['message'] is String) ? data['message'] as String : null;
 
     // Messages per guide B.3 step 2 and Mobile API §4.2
+    // D-147: email sign-in and old-ID codes — the app's own words (wf_errors)
+    final own = WfSignInReply.messageFor(code, data is Map ? data : null);
+    if (own != null) return WfSignInResult(r.statusCode, code, own);
     switch (code) {
       case 'INVALID_CREDENTIALS':
         return WfSignInResult(r.statusCode, code, 'Wrong employee code or password.');

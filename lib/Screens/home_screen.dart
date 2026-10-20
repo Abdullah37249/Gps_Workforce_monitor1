@@ -1,3 +1,4 @@
+import '../Services/wf_login_email_notice.dart';
 import '../Services/wf_unsent_warning.dart';
 import '../Services/wf_refresh.dart';
 import '../Services/power_off_service.dart';
@@ -406,10 +407,12 @@ class _HomeScreenState extends State<HomeScreen>
       } catch (_) {}
     });
     // v8.1: a password given by HR must be changed before using the app (POST /auth/password)
-    SharedPreferences.getInstance().then((p) {
+    // D-147: then, after an old-ID sign-in, once: the email to sign in with from now on
+    SharedPreferences.getInstance().then((p) async {
       if ((p.getBool('wf_must_change_password') ?? false) && mounted) {
-        Get.to(() => const ChangePasswordScreen(required: true));
+        await Get.to(() => const ChangePasswordScreen(required: true));
       }
+      if (mounted) await WfLoginEmailNotice.showIfAny();
     });
 
     WfAuthState.onUpdateRequired = () { if (mounted) _checkForUpdate(); };   // v10.5: a 426 from any call

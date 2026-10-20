@@ -20,6 +20,7 @@ import '../Database/db_helper.dart';
 import '../Services/wf_company_check.dart';
 
 import '../ui/app_toast.dart';
+import 'login_screen.dart';
 /// Company code input: upper-case, no spaces, no automatic dashes.
 class CompanyCodeFormatter extends TextInputFormatter {
   @override
@@ -39,6 +40,37 @@ class CompanyCodeFormatter extends TextInputFormatter {
   }
 }
 
+/// D-147 (email sign-in): the app's first screen when signed out — no company-code step any more.
+/// The three permission screens when something is not allowed yet, then the email sign-in.
+class SignInStart extends StatefulWidget {
+  const SignInStart({super.key});
+
+  @override
+  State<SignInStart> createState() => _SignInStartState();
+}
+
+class _SignInStartState extends State<SignInStart> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      bool allGranted = false;
+      try {
+        allGranted = await Permission.location.isGranted &&
+            await Permission.camera.isGranted &&
+            await Permission.notification.isGranted;
+      } catch (_) {}
+      if (!mounted) return;
+      allGranted ? Get.offAllNamed(routeLogin) : Get.offAllNamed(routePermissions);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const AuthBackdrop(child: SizedBox.expand());
+}
+
+/// D-147: the company-code step of the OLD-ID sign-in (legacy window), opened from the
+/// "Use old ID" link on the email sign-in screen.
 class CodeScreen extends StatefulWidget {
   const CodeScreen({super.key});
 
@@ -163,6 +195,7 @@ class _CodeScreenState extends State<CodeScreen>
       const String workspaceName = 'gps_workforce';
 
       await WfSavedLogin.companyChosen(companyCode);   // v10.10: no sign-in carried over from another company
+      await prefs.setBool(LoginScreen.kOldIdMode, true);   // D-147: the sign-in screen asks for the old ID
       await prefs.setString(prefCompanyCode, companyCode);
       await prefs.setString(prefCompanyName, companyName);
       await WfCompanyLogo.noteCompany(company, companyCode);   // 16 Oct: logo on the sign-in screen
@@ -214,7 +247,7 @@ class _CodeScreenState extends State<CodeScreen>
           const AuthHero(
             stepIndex: 0,
             title: 'Find your workspace',
-            subtitle: 'Enter your company code from HR (not the tenant ID)',   // v10.10: testers typed T-00001
+            subtitle: 'Old ID sign-in: enter your company code (e.g. PK-PUN-SKT-MX01)',   // D-147
           ),
           Expanded(
             child: Padding(
@@ -398,7 +431,19 @@ class _CodeScreenState extends State<CodeScreen>
                             message: 'No internet connection. Connect to Wi-Fi or mobile data to verify.',
                           ),
                         ],
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 8),
+                        // D-147: back to the email sign-in
+                        Center(
+                          child: TextButton(
+                            onPressed: () async {
+                              try { (await SharedPreferences.getInstance()).remove(LoginScreen.kOldIdMode); } catch (_) {}
+                              Get.offAllNamed(routeLogin);
+                            },
+                            child: const Text('Use email instead', textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textOnDark)),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           child: Text(

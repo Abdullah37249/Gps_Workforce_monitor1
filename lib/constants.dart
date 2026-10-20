@@ -31,7 +31,8 @@ const String prefIsTimekeeper = 'isTimekeeper';
 // Role-based routes
 const String routeLogin = '/login';
 const String routeHome = '/home';
-const String routeCodeScreen = '/CodeScreen';
+const String routeCodeScreen = '/CodeScreen';   // D-147: the old-ID company-code step
+const String routeSignInStart = '/start';      // D-147: permissions (if needed) → email sign-in
 const String routePermissions = '/permissions';
 
 // Version

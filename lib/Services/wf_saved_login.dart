@@ -74,6 +74,22 @@ class WfSavedLogin {
     if (company != null && company.isNotEmpty) await prefs.setString(kLastCodeCompany, company.toUpperCase());
   }
 
+  /// D-147: the email last signed in with on this phone (kept by the sign-out wipe). The
+  /// remembered password / fingerprint vault is keyed by this email now; a login remembered
+  /// for an employee code by an older version simply does not match — the next sign-in is the
+  /// email screen with the password typed once.
+  static const kLastEmail = 'wf_last_login_email';
+  static Future<String?> lastEmail() async => (await SharedPreferences.getInstance()).getString(kLastEmail);
+  static Future<void> setLastEmail(String email) async =>
+      (await SharedPreferences.getInstance()).setString(kLastEmail, normalizeEmail(email));
+
+  /// Pure: the email as it is sent and stored (trimmed, lower-case; the server compares case-insensitively).
+  static String normalizeEmail(String raw) => raw.trim().toLowerCase();
+
+  /// Pure: a plausible email (one @, something before it, a dot after it, no spaces).
+  static bool looksLikeEmail(String raw) =>
+      RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(normalizeEmail(raw));
+
   /// The company the remembered employee code belongs to.
   static const kLastCodeCompany = 'wf_last_employee_company';
 
@@ -341,10 +357,11 @@ class EmployeeCodeFormatter extends TextInputFormatter {
   }
 
   /// On leaving the field: "7" → "EMP-0007", "EMP-7" → "EMP-0007"; anything else unchanged.
-  static String normalize(String raw, String prefix, int digits) {
+  /// D-147 [oldId] (the old-ID sign-in): an old numeric id ("4711", "1") is sent exactly as typed.
+  static String normalize(String raw, String prefix, int digits, {bool oldId = false}) {
     final t = raw.trim().toUpperCase().replaceAll(' ', '');
     final onlyDigits = RegExp(r'^\d+$').firstMatch(t);
-    if (onlyDigits != null) return '$prefix-${t.padLeft(digits, '0')}';
+    if (onlyDigits != null) return oldId ? t : '$prefix-${t.padLeft(digits, '0')}';
     final m = RegExp('^${RegExp.escape(prefix)}-?(\\d+)\$').firstMatch(t);
     if (m != null) return '$prefix-${m.group(1)!.padLeft(digits, '0')}';
     return t;

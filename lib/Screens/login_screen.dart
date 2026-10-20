@@ -21,6 +21,9 @@ import '../ui/app_toast.dart';
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
+  /// D-147: set by the old-ID company-code step; the sign-in screen then asks for the old ID.
+  static const kOldIdMode = 'wf_signin_old_id';
+
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -54,6 +57,11 @@ class _LoginScreenState extends State<LoginScreen>
   String companyCode = '';
   final Future<List<int>?> _logo = WfCompanyLogo.bytes();
 
+  /// D-147: false = email + password (default); true = the old company code + employee code
+  /// sign-in of the legacy window (chosen with "Use old ID", company verified on the code screen).
+  bool _oldId = false;
+  static const kOldIdMode = LoginScreen.kOldIdMode;
+
   late AnimationController _animationController;
   late Animation<double>   _fadeAnimation;
   late Animation<Offset>   _slideAnimation;
@@ -63,6 +71,7 @@ class _LoginScreenState extends State<LoginScreen>
     super.initState();
     // Display only: which company this sign-in is for (saved by the company-code step).
     SharedPreferences.getInstance().then((p) {
+      if (mounted && (p.getBool(kOldIdMode) ?? false)) setState(() => _oldId = true);
       final name = (p.getString(prefCompanyName) ?? '').trim();
       final code = (p.getString(prefCompanyCode) ?? '').trim();
       final label = name.isNotEmpty ? name : code;
@@ -104,8 +113,10 @@ class _LoginScreenState extends State<LoginScreen>
 
   Future<void> _loadSavedCredentials() async {
     // v9.6: the last employee code used on this phone, and the remembered password for it
+    // D-147: the last EMAIL (an employee code remembered by an older version is not offered)
     _policy = await WfSignInPolicy.load();
-    final code = await WfSavedLogin.lastCode();
+    _oldId = (await SharedPreferences.getInstance()).getBool(kOldIdMode) ?? false;
+    final code = _oldId ? null : await WfSavedLogin.lastEmail();
     if (code != null && code.isNotEmpty) _userIdController.text = code;
     // owner (19 Oct, MASVS auth): a password in the fingerprint vault counts as remembered too
     final saved = code != null && _policy.rememberPassword && await WfSavedLogin.hasPasswordFor(code);
@@ -118,8 +129,9 @@ class _LoginScreenState extends State<LoginScreen>
       // fingerprint / face prompt when that is turned on); a typed password always wins.
     });
     _codeFocus.addListener(() {
-      if (!_codeFocus.hasFocus) {
-        final n = EmployeeCodeFormatter.normalize(_userIdController.text, _policy.prefix, _policy.digits);
+      if (!_codeFocus.hasFocus && _oldId) {
+        // D-147: an old numeric id ("1", "4711") stays as typed
+        final n = EmployeeCodeFormatter.normalize(_userIdController.text, _policy.prefix, _policy.digits, oldId: true);
         if (n != _userIdController.text) _userIdController.value = TextEditingValue(text: n, selection: TextSelection.collapsed(offset: n.length));
       }
     });
@@ -176,7 +188,7 @@ class _LoginScreenState extends State<LoginScreen>
     }
     if (!_formKey.currentState!.validate()) return;
 
-    if (companyCode.isEmpty) {
+    if (_oldId && companyCode.isEmpty) {
       _showSnackbar(
         title:   'Error',
         message: 'Company not verified. Please go back and enter company code.',
@@ -189,27 +201,38 @@ class _LoginScreenState extends State<LoginScreen>
     if (!await OnlineGate.begin(context, isLoading, (v) => setState(() => isLoading = v))) return;
 
     try {
-      final code = EmployeeCodeFormatter.normalize(_userIdController.text, _policy.prefix, _policy.digits);
+      // D-147: the email (trimmed, lower-case) or, on the old-ID path, the old id as typed
+      final code = _oldId
+          ? EmployeeCodeFormatter.normalize(_userIdController.text, _policy.prefix, _policy.digits, oldId: true)
+          : WfSavedLogin.normalizeEmail(_userIdController.text);
       _userIdController.text = code;
       // v10.5: the server does not trim passwords. Phase 0 (audit H2): an empty field uses the
       // password remembered for THIS code (never shown); none remembered → it is required.
       final typed = _passwordController.text;
-      final password = typed.isNotEmpty ? typed : (_policy.rememberPassword ? await WfSavedLogin.passwordFor(code) ?? '' : '');
+      final password = typed.isNotEmpty ? typed : (_policy.rememberPassword && !_oldId ? await WfSavedLogin.passwordFor(code) ?? '' : '');
       if (password.isEmpty) {
         _showSnackbar(title: 'Password required', message: 'Please type your password.', isError: true);
         return;
       }
       if (!mounted) return;
-      final success = await WfWait.run(context, () => loginViewModel.login(code, password), what: WfWait.connecting);
+      final success = await WfWait.run(context,
+          () => _oldId ? loginViewModel.login(code, password) : loginViewModel.login('', password, email: code),
+          what: WfWait.connecting);
 
       if (success) {
+        // D-147: the next sign-in is the email screen again
+        await (await SharedPreferences.getInstance()).remove(kOldIdMode);
         // v9.6: remembered only when the company allows it and the employee ticked it
-        if (isChecked && _policy.rememberPassword) {
-          await WfSavedLogin.save(code, password);
-        } else {
-          await WfSavedLogin.forget();
+        // D-147: remembered for the email only (the old-ID path remembers nothing)
+        if (!_oldId) {
+          _policy = await WfSignInPolicy.load();   // first sign-in on this phone: just saved
+          if (isChecked && _policy.rememberPassword) {
+            await WfSavedLogin.save(code, password);
+          } else {
+            await WfSavedLogin.forget();
+          }
+          await _offerBiometric(code);
         }
-        await _offerBiometric(code);
 
         _showSnackbar(
           title:   'Welcome Back!',
@@ -275,8 +298,9 @@ class _LoginScreenState extends State<LoginScreen>
     // fingerprint / face, the employee opted in and a password is remembered for the last code
     final policy  = await WfSignInPolicy.load();
     _bioKind      = await WfSavedLogin.biometricKind();
-    final code    = await WfSavedLogin.lastCode() ?? '';
-    final enabled = policy.biometric && policy.rememberPassword && _bioKind != null &&
+    final oldId   = (await SharedPreferences.getInstance()).getBool(kOldIdMode) ?? false;
+    final code    = await WfSavedLogin.lastEmail() ?? '';   // D-147: for the email only
+    final enabled = !oldId && code.isNotEmpty && policy.biometric && policy.rememberPassword && _bioKind != null &&
         await WfSavedLogin.biometricOn() && await WfSavedLogin.hasPasswordFor(code);
 
     // Detect face vs fingerprint so we can show the right icon & label
@@ -389,9 +413,11 @@ class _LoginScreenState extends State<LoginScreen>
           AuthHero(
             stepIndex: 4,
             title: 'Welcome back',
-            subtitle: _companyLabel.isEmpty
-                ? 'Sign in to start your workday'
-                : 'Signing in to $_companyLabel',
+            subtitle: !_oldId
+                ? 'Sign in with your work email'
+                : _companyLabel.isEmpty
+                    ? 'Sign in to start your workday'
+                    : 'Signing in to $_companyLabel',
           ),
           Expanded(
             child: Padding(
@@ -432,7 +458,7 @@ class _LoginScreenState extends State<LoginScreen>
 
   // ── Main Form ─────────────────────────────────────────────────────────────
   Widget _buildForm(bool isSmallScreen) {
-    return Form(
+    return AutofillGroup(child: Form(
       key: _formKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -451,18 +477,33 @@ class _LoginScreenState extends State<LoginScreen>
                   ),
           ),
 
-          // Employee ID
-          _buildLabel('EMPLOYEE CODE'),
-          const SizedBox(height: 8),
-          _buildTextField(
-            controller: _userIdController,
-            hint:       'e.g. ${_policy.prefix}-${'7'.padLeft(_policy.digits, '0')}',
-            icon:       Icons.person_outline_rounded,
-            focusNode:  _codeFocus,
-            inputFormatters: [EmployeeCodeFormatter(_policy.prefix)],   // v9.6: EMP-0007 while typing
-            validator:  (v) =>
-            (v == null || v.trim().isEmpty) ? 'Employee ID is required' : null,
-          ),
+          // D-147: Email (default) or, on the old-ID path, the old employee ID
+          if (_oldId) ...[
+            _buildLabel('OLD EMPLOYEE ID'),
+            const SizedBox(height: 8),
+            _buildTextField(
+              controller: _userIdController,
+              hint:       'e.g. 1',
+              icon:       Icons.person_outline_rounded,
+              focusNode:  _codeFocus,
+              inputFormatters: [EmployeeCodeFormatter(_policy.prefix)],   // digits stay as typed
+              validator:  (v) =>
+              (v == null || v.trim().isEmpty) ? 'Employee ID is required' : null,
+            ),
+          ] else ...[
+            _buildLabel('EMAIL'),
+            const SizedBox(height: 8),
+            _buildTextField(
+              controller: _userIdController,
+              hint:       'name@company.com',
+              icon:       Icons.alternate_email_rounded,
+              focusNode:  _codeFocus,
+              email:      true,
+              validator:  (v) => (v == null || v.trim().isEmpty)
+                  ? 'Email is required'
+                  : WfSavedLogin.looksLikeEmail(v) ? null : 'Enter a valid email',
+            ),
+          ],
 
           const SizedBox(height: 18),
 
@@ -493,7 +534,7 @@ class _LoginScreenState extends State<LoginScreen>
           const SizedBox(height: 16),
 
           // v9.6: "Remember password" only when the company allows it (off by default)
-          if (_policy.rememberPassword)
+          if (_policy.rememberPassword && !_oldId)
             Row(
               children: [
                 SizedBox(
@@ -539,16 +580,20 @@ class _LoginScreenState extends State<LoginScreen>
 
           const SizedBox(height: 20),
 
-          // Switch Company
-          Center(
-            child: AppButton(   // UI (15 Oct)
-              kind: AppButtonKind.ghost,
-              height: 40,
-              icon: Icons.swap_horiz_rounded,
-              label: 'Switch company',
-              onPressed: () => Get.offAllNamed(routeCodeScreen),
+          // D-147: the old-ID sign-in (legacy window) ↔ back to the email
+          if (_oldId) ...[
+            Center(
+              child: AppButton(   // UI (15 Oct)
+                kind: AppButtonKind.ghost,
+                height: 40,
+                icon: Icons.swap_horiz_rounded,
+                label: 'Switch company',
+                onPressed: () => Get.offAllNamed(routeCodeScreen),
+              ),
             ),
-          ),
+            _textLink('Use email instead', _useEmail),
+          ] else
+            _textLink('Signed in with an old ID before? Use old ID', () => Get.offAllNamed(routeCodeScreen)),
 
           // Phase 0 (17 Oct audit, Play policy): the privacy policy, when its address is known
           const Center(child: PrivacyPolicyLink()),
@@ -576,7 +621,7 @@ class _LoginScreenState extends State<LoginScreen>
           ),
         ],
       ),
-    );
+    ));
   }
 
   // ── Biometric button widget ───────────────────────────────────────────────
@@ -618,6 +663,28 @@ class _LoginScreenState extends State<LoginScreen>
 
   // ── Helper Widgets ────────────────────────────────────────────────────────
 
+  /// D-147: back from the old-ID path to the email sign-in.
+  Future<void> _useEmail() async {
+    await (await SharedPreferences.getInstance()).remove(kOldIdMode);
+    _userIdController.clear();
+    _passwordController.clear();
+    if (mounted) setState(() => _oldId = false);
+    await _loadSavedCredentials();
+    await _loadBiometricState();
+  }
+
+  /// D-147: a small text link that wraps on narrow phones / large text.
+  Widget _textLink(String text, VoidCallback onTap) => Center(
+    child: TextButton(
+      onPressed: onTap,
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.tealLight),
+      ),
+    ),
+  );
+
 
   Widget _buildLabel(String text) => Text(
     text,
@@ -635,6 +702,7 @@ class _LoginScreenState extends State<LoginScreen>
     required IconData icon,
     bool obscure = false,
     bool password = false,
+    bool email = false,
     Widget? suffix,
     String? Function(String?)? validator,
     FocusNode? focusNode,
@@ -649,7 +717,9 @@ class _LoginScreenState extends State<LoginScreen>
       autocorrect: false,
       // owner (19 Oct, MASVS): the keyboard must not learn or suggest the password
       enableSuggestions: !password,
-      keyboardType: password ? TextInputType.visiblePassword : null,
+      keyboardType: password ? TextInputType.visiblePassword : email ? TextInputType.emailAddress : null,
+      // D-147: the password manager fills email + password
+      autofillHints: password ? const [AutofillHints.password] : email ? const [AutofillHints.email, AutofillHints.username] : null,
       style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
       decoration: InputDecoration(
         hintText:  hint,

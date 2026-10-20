@@ -490,8 +490,9 @@ class MyApp extends StatelessWidget {
       transitionDuration: const Duration(milliseconds: 220),
       initialRoute: loginVM.currentUser.value != null
           ? loginVM.getHomeRoute()
-          : routeCodeScreen,
+          : routeSignInStart,   // D-147: email sign-in (the company-code step only for an old ID)
       getPages: [
+        GetPage(name: routeSignInStart, page: () => const SignInStart()),
         GetPage(name: routeCodeScreen, page: () => const CodeScreen()),
         GetPage(name: '/permissions', page: () => const PermissionsFlow()),
         GetPage(name: routeLogin, page: () => const LoginScreen()),

@@ -60,6 +60,17 @@ class WfServerSwitch {
     return n(kept).isNotEmpty && n(kept) == n(signedIn);
   }
 
+  /// Owner (20 Oct): old ids (1, 2, 3) repeat across companies — the old app's company code is
+  /// kept too, and the records go out only when the company matches as well.
+  static const String kLegacyCompany = 'wf_legacy_unsent_company';
+
+  /// Pure: the kept old company code equals one of [signedIn] (company.legacyCode / company.code),
+  /// trimmed and case-insensitive. No kept code → no match (the records are deleted, never sent).
+  static bool sameCompany(String? kept, Iterable<String?> signedIn) {
+    String n(String? s) => (s ?? '').trim().toUpperCase();
+    return n(kept).isNotEmpty && signedIn.any((c) => n(c) == n(kept));
+  }
+
   static bool? _blocked;
 
   /// True while this phone's data belongs to another server (checked once per process).

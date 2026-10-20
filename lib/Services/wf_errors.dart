@@ -79,6 +79,12 @@ class WfErrors {
     'HTTP_408': offline,
     'HTTP_429': 'Too many tries. Please wait a moment and try again.',
     'LOG_REQUEST_EXPIRED': 'This request has expired.',
+    // D-147: email sign-in and the old-ID window
+    'EMAIL_INCORRECT': 'No account uses this email. Check the email or ask your admin which email to use.',
+    'PASSWORD_INCORRECT': 'Wrong password.',
+    'LEGACY_ID_USED': 'This old ID is no longer used. Please sign in with your email.',
+    'LEGACY_ID_EXPIRED': 'Old employee IDs can no longer be used. Please sign in with your email.',
+    'EMAIL_MISSING': 'Your company has not added your email yet. Please contact your admin.',
   };
 
   /// Business refusals whose server `message` is written for the employee (validation, balances,
