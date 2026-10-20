@@ -76,6 +76,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart' show Flutt
 import '../../Repositories/attendance_out_repository.dart';
 import '../../ui/app_ui.dart' show AppDialog, AppButton, AppButtonKind, ChipTone;
 import '../../Services/wf_errors.dart';
+import '../../ui/battery_guide.dart' show BatteryGuide; // owner (20 Oct)
 import '../sync_status_card_screen.dart'; // ✅ GPS Fraud Detection
 
 
@@ -3247,6 +3248,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
       // ── 13. BACKGROUND TASKS ───────────────────────────────────────────────
       _runPostClockInTasks(filePath);
+
+      // owner (20 Oct): battery guide after the clock-in is done (never blocks it; weekly at most)
+      Future.delayed(const Duration(seconds: 4), () {
+        if (!mounted) return;
+        unawaited(BatteryGuide.maybeShow(context, busy: () => !mounted || !(ModalRoute.of(context)?.isCurrent ?? false)));
+      });
     } catch (e) {
       debugPrint('❌ [CLOCK-IN] Error: $e');
       _closeLoading();

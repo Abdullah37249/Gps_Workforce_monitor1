@@ -40,6 +40,7 @@ import 'SelfService/change_password_screen.dart';
 import 'HomeScreenComponents/DeviceHealthWidget.dart';
 import 'device_health_screen.dart' show maybeAutoShowHealth;
 import '../ui/keep_running_guide.dart' show maybeShowKeepRunningOnce; // v10.12 (P1 keep running)
+import '../ui/battery_guide.dart' show BatteryGuide; // owner (20 Oct)
 import 'HomeScreenComponents/app_bottom_navbar.dart';
 import 'actions_screen.dart';
 import 'attendance_sync_dialog_screen.dart';
@@ -444,6 +445,12 @@ class _HomeScreenState extends State<HomeScreen>
       Future.delayed(const Duration(seconds: 45), () {
         if (!mounted) return;
         unawaited(maybeShowKeepRunningOnce(context,
+            busy: () => !mounted || _isDialogShowing || attendanceViewModel.isLoading.value || !(ModalRoute.of(context)?.isCurrent ?? false)));
+      });
+      // owner (20 Oct): the battery guide when a restriction is found later (weekly at most)
+      Future.delayed(const Duration(seconds: 75), () {
+        if (!mounted) return;
+        unawaited(BatteryGuide.maybeShow(context,
             busy: () => !mounted || _isDialogShowing || attendanceViewModel.isLoading.value || !(ModalRoute.of(context)?.isCurrent ?? false)));
       });
     });
