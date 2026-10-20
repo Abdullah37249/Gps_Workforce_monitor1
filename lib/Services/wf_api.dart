@@ -1594,7 +1594,10 @@ class WfApi {
     }
 
     final prefs = await SharedPreferences.getInstance();
-    final sessionId = prefs.getString('wf_session_in_$id') ?? prefs.getString(kSessionId);
+    // Device audit (20 Oct): only the session of THIS clock-out's own clock-in ack. The current
+    // session may already be a later shift's (offline out → in), so it is never used as a guess;
+    // without one the server pairs by the clock-out's own time.
+    final sessionId = prefs.getString('wf_session_in_$id');
     final loc = await WfConfig.locationByName((p['location_name'] ?? '').toString());
     // Phase 0 (17 Oct audit C2): like the clock-in, a clock-out sent more than 2 min after it was
     // made is offline (the server decides from this flag only). A queued one went out as online.
