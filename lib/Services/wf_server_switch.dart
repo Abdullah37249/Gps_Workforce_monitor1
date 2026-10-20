@@ -20,6 +20,12 @@ class WfServerSwitch {
   WfServerSwitch._();
 
   static const String kHost = 'wf_server_host';
+  /// When this phone moved to the current server (set by the wipe): anything dated before it
+  /// belongs to the old server and is never sent (prod test 20 Oct: an old NET_STATE survived).
+  static const String kSince = 'wf_server_since';
+
+  /// Pure: may a record made at [at] be sent, given the switch time [since]?
+  static bool sendable(DateTime? at, DateTime? since) => since == null || at == null || !at.isBefore(since);
   static const String legacyHost = WfServer.devHost;
 
   /// Pure: the server this phone's data belongs to — the saved host, else (data from a build

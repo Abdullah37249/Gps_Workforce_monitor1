@@ -9,6 +9,7 @@
 //   coalesced. Sent by WfReliability.drain() only while WfPolicy.reliabilityV1 is on (v10.12 P1 send).
 // • currentSnapshot() is for the heartbeat.
 // ═════════════════════════════════════════════════════════════════════════════
+import 'wf_server_switch.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -191,7 +192,11 @@ class WfNetMonitor {
     final prefs = await SharedPreferences.getInstance();
     final q = prefs.getStringList(kQueue) ?? const <String>[];
     if (clear) await prefs.remove(kQueue);
-    return q.map((e) => Map<String, dynamic>.from(jsonDecode(e) as Map)).toList();
+    // prod test (20 Oct): an event from before a server switch belongs to the old server
+    final since = DateTime.tryParse(prefs.getString(WfServerSwitch.kSince) ?? '');
+    return q.map((e) => Map<String, dynamic>.from(jsonDecode(e) as Map))
+        .where((m) => WfServerSwitch.sendable(DateTime.tryParse('${m['at'] ?? m['occurredAt'] ?? ''}'), since))
+        .toList();
   }
 
   /// v10.12 (P1 send): THE heartbeat `network` object (Work-Force §9.5: the NET_STATE fields).

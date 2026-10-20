@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../Timekeeper/tk_hub_screen.dart';
 import 'package:get/get.dart';
+import '../../Services/wf_refresh.dart';
 import '../actions_screen.dart';
 import '../break_screen.dart';
 import '../schedule_hub_screen.dart';
@@ -29,6 +31,10 @@ import '../../ui/app_ui.dart' show AppGrid;
 
 /// Run 1 (G1, G9, C3): the "More" slot's name and badge (pure, tested).
 class AppBottomNavBarLabels {
+  /// Pure (prod, 20 Oct): is the "More" slot needed? More than 5 tabs, or any module that lives
+  /// only in the More sheet (Help desk, Field Ops, Fleet) — then the 5th tab moves into More too.
+  static bool needsMore(int tabCount, {required bool extraModules}) => tabCount > 5 || extraModules;
+
   AppBottomNavBarLabels._();
 
   /// Always "More" — never the name of the item last opened from it.
@@ -131,9 +137,11 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
   void initState() {
     super.initState();
     // v10.10 (D-109): the "More" sheet has a Help Desk tile when /config.features.helpdesk
-    WfHelpDesk.enabled().then((on) { if (mounted && on != _helpDeskOn) setState(() => _helpDeskOn = on); }).catchError((_) {});
-    WfFeatures.on('fieldOps').then((on) { if (mounted && on != _fieldOpsOn) setState(() => _fieldOpsOn = on); }).catchError((_) {});
-    WfFeatures.on('fleet').then((on) { if (mounted && on != _fleetOn) setState(() => _fleetOn = on); }).catchError((_) {});
+    _readModules();
+    // prod (20 Oct): a module switched on / off by the company shows without restarting the app
+    _modulesSub = WfRefresh.changes.listen((t) {
+      if (WfRefresh.matches(t, const {'features', 'config'})) _readModules();
+    });
 
     _pressControllers = List.generate(
       _maxTabs,
@@ -190,8 +198,17 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     }
   }
 
+  StreamSubscription<Set<String>>? _modulesSub;
+
+  void _readModules() {
+    WfHelpDesk.enabled().then((on) { if (mounted && on != _helpDeskOn) setState(() => _helpDeskOn = on); }).catchError((_) {});
+    WfFeatures.on('fieldOps').then((on) { if (mounted && on != _fieldOpsOn) setState(() => _fieldOpsOn = on); }).catchError((_) {});
+    WfFeatures.on('fleet').then((on) { if (mounted && on != _fleetOn) setState(() => _fleetOn = on); }).catchError((_) {});
+  }
+
   @override
   void dispose() {
+    _modulesSub?.cancel();
     for (final c in _pressControllers) {
       c.dispose();
     }
@@ -504,7 +521,9 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Row(
             children: [
-              if (tabs.length <= 5)
+              // prod (20 Oct): Field Ops / Help desk / Fleet live only in "More" — with exactly 5 tabs
+              // there was no More slot, so a company with Field Operations never saw it
+              if (!AppBottomNavBarLabels.needsMore(tabs.length, extraModules: _helpDeskOn || _fieldOpsOn || _fleetOn))
                 for (var i = 0; i < tabs.length; i++) Expanded(child: _buildTab(i, tabs))
               else ...[
                 for (var i = 0; i < 4; i++) Expanded(child: _buildTab(i, tabs)),

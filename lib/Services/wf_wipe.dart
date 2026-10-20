@@ -111,6 +111,7 @@ class WfWipe {
         if (f is File && p.basename(f.path).startsWith('selfie_pending_')) await f.delete();
       }
     });
+    try { await prefs.setString(WfServerSwitch.kSince, DateTime.now().toUtc().toIso8601String()); } catch (_) {}
     await WfServerSwitch.settle();
   }
 

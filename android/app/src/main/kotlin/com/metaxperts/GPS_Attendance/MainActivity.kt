@@ -313,6 +313,14 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
                         try { IntervalSelfieAlarmReceiver.cancelAll(ctx) } catch (_: Exception) {}
                         // Phase 0 (17 Oct audit H3): the 15-min native send job is stopped too
                         try { WfEventSendWorker.cancel(ctx) } catch (_: Exception) {}
+                        // prod test (20 Oct, A32): keys the native side wrote WITHOUT the "flutter."
+                        // prefix (emp_name, company_code, user_name …) — the Dart wipe can't see them
+                        try {
+                            val p = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                            val e = p.edit()
+                            for (k in p.all.keys) if (!k.startsWith("flutter.")) e.remove(k)
+                            e.apply()
+                        } catch (_: Exception) {}
                         result.success(true)
                     }
 

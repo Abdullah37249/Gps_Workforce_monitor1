@@ -117,6 +117,9 @@ class WfApi {
       unawaited(WfAuthState.consentNeeded());
       return consentHoldResponse();
     }
+    // prod test (20 Oct, A32): while the admin-set password must still be changed the server answers
+    // 409 to everything else — hold on the phone (no request, no refusal) until it is changed
+    if (!consentFreePath(path) && await passwordChangePending()) return passwordHoldResponse();
     final h = await WfAuth.headers();
     if (extra != null) h.addAll(extra);
     final uri = Uri.parse('$base$path');
@@ -192,6 +195,19 @@ class WfApi {
   static http.Response consentHoldResponse() => http.Response(
       '{"code":"CONSENT_REQUIRED","message":"Please accept the location and selfie notice to continue.","local":true}', 409,
       headers: {'content-type': 'application/json'});
+
+  static http.Response passwordHoldResponse() => http.Response(
+      '{"code":"PASSWORD_CHANGE_REQUIRED","message":"Please change the password your company gave you to continue.","local":true}', 409,
+      headers: {'content-type': 'application/json'});
+
+  static Future<bool> passwordChangePending() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      return p.getBool('wf_must_change_password') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   static Future<bool> consentPending() async {
     try {
