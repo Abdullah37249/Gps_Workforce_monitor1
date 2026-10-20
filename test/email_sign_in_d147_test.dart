@@ -71,6 +71,10 @@ void main() {
     });
     test('other codes keep the existing handling', () {
       expect(WfSignInReply.messageFor('DEVICE_NOT_AUTHORIZED', {}), isNull);
+      // review: codes with their own sign-in handling are not taken over
+      for (final c in ['APP_ACCESS_OFF', 'APP_UPDATE_REQUIRED', 'HTTP_429', 'ACCOUNT_FROZEN']) {
+        expect(WfSignInReply.messageFor(c, {}), isNull);
+      }
     });
     test('push SIGN_OUT {reason: LEGACY_WINDOW_ENDED}', () {
       expect(WfSessionEnd.messageOf({'reason': 'LEGACY_WINDOW_ENDED'}), contains('sign in with your email'));

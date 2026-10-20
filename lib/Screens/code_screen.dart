@@ -247,7 +247,7 @@ class _CodeScreenState extends State<CodeScreen>
           const AuthHero(
             stepIndex: 0,
             title: 'Find your workspace',
-            subtitle: 'Old ID sign-in: enter your company code (e.g. PK-PUN-SKT-MX01)',   // D-147
+            subtitle: 'Old ID: enter your company code, e.g. PK-PUN-SKT-MX01',   // D-147
           ),
           Expanded(
             child: Padding(
