@@ -25,6 +25,7 @@ import 'SelfService/self_service_ui.dart';
 import 'expense_history_screen.dart';
 import 'leave_report_get_screen.dart';
 import 'my_month_screen.dart';
+import 'my_month_screen.dart';
 import 'loan_history_screen.dart';
 import 'complaint_screen.dart';
 import 'SelfService/announcement_screen.dart';
@@ -209,6 +210,8 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       'payslip' when id != null => SalarySlipDetailScreen(runId: id, month: '${n['month'] ?? ''}'),
       'payslip' => const SalarySlipScreen(),
       // no day-level entry point on the report: it opens on the list (the day is in the notice text)
+      // §7 (D-107 C): an early leave approved / rejected → My month (the day shows its status)
+      'attendance' when '${n['event']}'.startsWith('early_exit_') => const MyMonthScreen(),
       // §7 (D-107 C): an early leave approved / rejected → My month (the day shows its status)
       'attendance' when '${n['event']}'.startsWith('early_exit_') => const MyMonthScreen(),
       'attendance' => const AttendanceReportScreen(),

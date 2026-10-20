@@ -23,6 +23,10 @@ class AttendanceOutModel {
   /// v10.6 (audit 2): the exact instant, UTC ISO — written when the record is made; sent as `at`.
   /// Rows saved before 10.6 have none (the local date / time text is read as before).
   String? at_utc;
+  /// §7 (D-107 C): {minutesEarly, reasonCode, reasonText} as JSON when the employee left before
+  /// the shift end and gave a reason; sent as `earlyOut` (also when the row is sent later).
+  // ignore: non_constant_identifier_names
+  String? early_out;
 
   AttendanceOutModel({
     this.attendance_out_id,
@@ -42,6 +46,7 @@ class AttendanceOutModel {
     this.battery_used,     // ✅ NEW
     this.attendance_mode,
     this.at_utc,
+    this.early_out,
   });
 
   factory AttendanceOutModel.fromMap(Map<dynamic, dynamic> json) {
@@ -63,6 +68,7 @@ class AttendanceOutModel {
       battery_used: json['battery_used'] as int?,           // ✅ NEW
       attendance_mode: json['attendance_mode'] as String?,
       at_utc: json['at_utc'] as String?,
+      early_out: json['early_out'] as String?,
     );
   }
 
@@ -113,6 +119,7 @@ class AttendanceOutModel {
       'battery_used': battery_used,          // ✅ NEW
       'attendance_mode': attendance_mode,
       'at_utc': at_utc ?? (attendance_out_time is DateTime ? (attendance_out_time as DateTime).toUtc().toIso8601String() : null),
+      if (early_out != null) 'early_out': early_out,   // only when given (older tables lack nothing then)
     };
   }
 }

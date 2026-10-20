@@ -264,6 +264,8 @@ class AttendanceOutRepository {
       'attendance_mode'    : m.attendance_mode ?? 'online',
       // v10.6 (audit 2): the exact instant (rows from before 10.6: null → the date / time text)
       'at_utc'             : m.at_utc ?? (m.attendance_out_time is DateTime ? (m.attendance_out_time as DateTime).toUtc().toIso8601String() : null),
+      // §7 (D-107 C): the early-leave reason kept on the row
+      if (m.early_out != null) 'early_out': m.early_out,
     };
   }
 

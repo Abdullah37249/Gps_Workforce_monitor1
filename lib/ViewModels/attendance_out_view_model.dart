@@ -411,6 +411,7 @@ class AttendanceOutViewModel extends GetxController {
     String? customAddress,
     Uint8List? photoBytes,
     String? clockInTimeStr,
+    Map<String, dynamic>? earlyOut,   // §7 (D-107 C): kept on the row, sent as earlyOut
   }) async {
     debugPrint('⚡ [OutVM] Fast clock-out started');
     final prefs = await SharedPreferences.getInstance();
@@ -484,6 +485,7 @@ class AttendanceOutViewModel extends GetxController {
       clock_out_image: null,
       battery_used: fastBatteryUsed,
       attendance_mode: await _modeNow(prefs).catchError((_) => 'offline'),
+      early_out: earlyOut == null ? null : jsonEncode(earlyOut),
     );
     // Hold BEFORE insert so a concurrent sync (timer_card._triggerAutoSync)
     // cannot post the row without its selfie. Released after Phase 2.

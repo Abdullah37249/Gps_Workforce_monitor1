@@ -37,7 +37,9 @@ String? inboxRoute(String? event, String? refType) {
   switch (e) {
     case 'payslip_ready' || 'salary_paid':
       return 'payslip';
-    case 'overtime_approved' || 'overtime_rejected' || 'attendance_corrected' || 'attendance_correction_rejected':
+    // §7 (D-107 C): an early leave approved / rejected (opens My month)
+    case 'overtime_approved' || 'overtime_rejected' || 'attendance_corrected' || 'attendance_correction_rejected' ||
+        'early_exit_approved' || 'early_exit_rejected':
       return 'attendance';
     case 'shift_changed':
       return 'shift';

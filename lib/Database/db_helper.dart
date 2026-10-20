@@ -263,7 +263,7 @@ class DBHelper {
     return await openDatabase(
       path,
       password: password,
-      version: 28, // v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
+      version: 29, // v29: early_out on clock-outs (§7, D-107 C); v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
     );
@@ -639,6 +639,17 @@ class DBHelper {
       }
     }
     // ── v28 (run 2, F62): screen on/off when the point was taken (1/0, null = unknown) ──
+    // ── v29 (§7, D-107 C): the early-leave reason of a clock-out (JSON), sent as earlyOut ──
+    if (oldVersion < 29) {
+      try {
+        if (!await _hasColumn(db, attendanceOutTable, 'early_out')) {
+          await _safeAlter(db, 'ALTER TABLE $attendanceOutTable ADD COLUMN early_out TEXT',
+              '✅ [DB] v29 — early_out added to $attendanceOutTable');
+        }
+      } catch (e) {
+        debugPrint('❌ [DB] v29 — early_out not added: $e');
+      }
+    }
     if (oldVersion < 28) {
       try {
         if (!await _hasColumn(db, locationTrackingTable, 'screen_on')) {
@@ -759,7 +770,8 @@ class DBHelper {
       sync_attempts       INTEGER DEFAULT 0,
       verified_at         TEXT,
       server_time         TEXT,
-      attendance_mode     TEXT DEFAULT 'online'
+      attendance_mode     TEXT DEFAULT 'online',
+      early_out           TEXT
     )
     ''');
 

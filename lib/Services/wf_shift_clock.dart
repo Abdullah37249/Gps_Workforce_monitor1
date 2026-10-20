@@ -55,18 +55,7 @@ class WfShiftClock {
         : (haveConfig ? null : fallbackMaxOpenHours);
     final ci = clockIn.toUtc();
 
-    DateTime? shiftEnd;
-    if (atShiftEnd) {
-      for (final s in shifts) {
-        if (s is! Map) continue;
-        final start = DateTime.tryParse('${s['start'] ?? ''}')?.toUtc();
-        final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
-        if (start == null || end == null || !end.isAfter(start)) continue;
-        // the shift this clock-in belongs to: before its end, and not earlier than 12 h before its start
-        if (!ci.isBefore(end) || ci.isBefore(start.subtract(const Duration(hours: 12)))) continue;
-        if (shiftEnd == null || end.isBefore(shiftEnd)) shiftEnd = end;
-      }
-    }
+    final DateTime? shiftEnd = atShiftEnd ? shiftEndFor(ci, shifts) : null;
 
     DateTime? at;
     String reason = '';
@@ -93,6 +82,22 @@ class WfShiftClock {
       }
     }
     return at == null ? null : WfAutoClockOut(at.toLocal(), reason);
+  }
+
+  /// Pure: the end (UTC) of the /config shift a clock-in at [clockIn] belongs to — before its end,
+  /// and not earlier than 12 h before its start; null when none (also used by §7 earlyOut).
+  static DateTime? shiftEndFor(DateTime clockIn, List<dynamic> shifts) {
+    final ci = clockIn.toUtc();
+    DateTime? shiftEnd;
+    for (final s in shifts) {
+      if (s is! Map) continue;
+      final start = DateTime.tryParse('${s['start'] ?? ''}')?.toUtc();
+      final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
+      if (start == null || end == null || !end.isAfter(start)) continue;
+      if (!ci.isBefore(end) || ci.isBefore(start.subtract(const Duration(hours: 12)))) continue;
+      if (shiftEnd == null || end.isBefore(shiftEnd)) shiftEnd = end;
+    }
+    return shiftEnd;
   }
 
   /// The deadline for [clockIn] from the cached /config.

@@ -65,6 +65,8 @@ import '../../Services/time_sync_service.dart';
 import '../../Services/wf_time_check.dart';  // ✅ Server Time Sync
 import '../../Services/gps_fraud_detection_service.dart';
 import '../../ui/app_toast.dart';
+import '../../Services/wf_early_out.dart';
+import 'early_out_sheet.dart';
 import '../../ui/app_feedback.dart';
 import '../../ui/owned_dialog.dart';
 import '../../Services/session_recovery_dialog.dart';
@@ -3450,8 +3452,25 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // used to run here too and blocked it.
 
     // ── Check if clocking out early ───────────────────────────────────────
-    final DateTime? endTime = await _fetchEmployeeEndTime();
-    if (endTime != null && DateTime.now().isBefore(endTime)) {
+    // §7 earlyOut (D-107 C): the shift end of THIS session from /config (WfShiftClock), else the
+    // cached end time. With reasons in /config the sheet asks why (sent as earlyOut); without
+    // any, the old confirmation stays. Automatic clock-outs never come here.
+    Map<String, dynamic>? earlyOut;
+    final cfg = await WfConfig.cached();
+    final ciAt = DateTime.tryParse((await SharedPreferences.getInstance()).getString('clockInTime') ?? '') ?? _localClockInTime;
+    final DateTime? endTime = (ciAt == null ? null : WfShiftClock.shiftEndFor(ciAt, (cfg?['shifts'] as List?) ?? const []))?.toLocal() ??
+        await _fetchEmployeeEndTime();
+    final int minutesEarly = WfEarlyOut.minutesEarly(endTime, DateTime.now());
+    final earlyReasons = WfEarlyOut.reasons(cfg);
+    if (minutesEarly > 0 && earlyReasons.isNotEmpty) {
+      if (!context.mounted) return;
+      earlyOut = await EarlyOutSheet.show(context,
+          minutesEarly: minutesEarly, reasons: earlyReasons, approvalMinutes: WfEarlyOut.approvalMinutes(cfg));
+      if (earlyOut == null) {
+        debugPrint('🚫 [CLOCK-OUT] User cancelled early clockout');
+        return;
+      }
+    } else if (endTime != null && minutesEarly > 0) {
       debugPrint('⏰ [CLOCK-OUT] Early clockout detected — showing dialog');
       if (!context.mounted) return;
       final proceed = await _showEarlyClockOutDialog(context, endTime);
@@ -3581,6 +3600,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         reason: clockOutWithoutPhoto ? kClockOutReasonNoPhoto : 'User - Clockout',
         photoBytes: clockOutPhotoBytes,
         clockInTimeStr: clockInTimeStr,
+        earlyOut: earlyOut,   // §7 (D-107 C)
       );
       // §30.5: a clock-out that carries its own selfie needs no post-shift one (no alert either)
       if (clockOutPhotoBytes == null || clockOutPhotoBytes.isEmpty) {

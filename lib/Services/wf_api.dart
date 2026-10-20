@@ -34,6 +34,8 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'wf_diagnostics.dart';
+import 'wf_early_out.dart';
+import 'wf_company_demo.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1624,6 +1626,8 @@ class WfApi {
       'batteryPct': await _battery(),
       'offline': offline,
       'distanceKm': _d(p['total_distance']),
+      // §7 earlyOut (D-107 C): the reason chosen when leaving before the shift end (kept on the row)
+      if (WfEarlyOut.fromStored(p['early_out']) != null) 'earlyOut': WfEarlyOut.fromStored(p['early_out']),
       // Contract (15 Oct): checks as clock-in
       'checks': {
         ...await lastChecks(when),
@@ -1645,6 +1649,7 @@ class WfApi {
           bytes: base64Decode(b64), at: when);
     }
     r = await _confirmIfDuplicate(r, body['clientRef']?.toString());   // v9.5
+    if (r.statusCode == 200 && body['earlyOut'] != null) WfEarlyOut.afterReply(r.body);   // §7: pending → quiet note
     if (r.statusCode == 200) {
       // §30.1: stored but refused (e.g. the clock-out of a refused clock-in) → "Not accepted"
       final rc = WfSync.clockReceipt(r.body);
@@ -2642,6 +2647,7 @@ class WfConfig {
       await prefs.setString('cached_shift_type', e['SHIFT'] == 'Night' ? 'Night Shift' : 'Day Shift');
       await prefs.setString('cached_allow_check_in_before_shift', e['ALLOW_CHECK_IN_BEFORE_SHIFT'] as String);
       await prefs.setString('geoFencing', e['geo_fencing'] as String);
+      await WfCompanyDemo.note(cfg['company']);   // §33: /config.company.demo
 
       final interval = legacyItems('gps_interval', cfg).first['post_interval_seconds'];
       // v10.2 (D-100): never below 10 s
