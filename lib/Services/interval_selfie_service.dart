@@ -36,6 +36,7 @@ import 'wf_shift_clock.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'wf_refresh.dart';   // push audit (20 Oct)
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -181,6 +182,10 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
     await _fetchPolicyFromApi();
     _startPolling();
     _startForegroundCheck();
+    // push audit (20 Oct): a policy change (push / heartbeat / resume) applies at once, not at the next 1-min poll
+    _configSub ??= WfRefresh.changes.listen((t) {
+      if (WfRefresh.matches(t, WfRefresh.configTopics)) unawaited(_fetchPolicyFromApi());
+    });
 
     // ✅ FIX: Check for pending notification immediately on initialize
     await _checkPendingOnResume();
@@ -319,6 +324,8 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
   // POLLING — every 10 seconds
   // ═══════════════════════════════════════════════════════════════════════════
 
+  StreamSubscription<Set<String>>? _configSub;   // push audit (20 Oct)
+
   void _startPolling() {
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(minutes: 1), (_) async {
@@ -359,7 +366,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
     try {
       final url = RemoteConfigService.getPresenceCheckGetUrl(_empId, _companyCode);
 
-      debugPrint('🌐 [INTERVAL SELFIE] GET $url');
+      debugPrint('📦 [INTERVAL SELFIE] policy from the saved /config (fetched at most every 5 min)');   // 20 Oct: was a misleading 'GET <old url>' log
 
       final response = await WfApi.legacyGet('presence', Uri.parse(url), headers: {'Accept': 'application/json'})
           .timeout(const Duration(seconds: 8));

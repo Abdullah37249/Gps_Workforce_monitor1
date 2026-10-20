@@ -6,6 +6,10 @@ import 'wf_isolate_init.dart';
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+import '../ui/notification_tap.dart';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/widgets.dart';
@@ -196,6 +200,11 @@ class FcmService extends GetxService with WidgetsBindingObserver {
     _listenersInstalled = true;
 
     WidgetsBinding.instance.addObserver(this);
+    WfPush.onTap = openFromNotificationPayload;   // push audit (20 Oct): NOTIFY shown on screen keeps the tap
+
+    // push audit (20 Oct): app started by tapping a local notification (NOTIFY shown while the
+    // app was closed) — open its screen once the first screen is up. Only that launch counts.
+    unawaited(_openLaunchNotification());
 
     try {
       // Android 13+ notification permission (data-only messages still arrive
@@ -237,6 +246,19 @@ class FcmService extends GetxService with WidgetsBindingObserver {
 
     // Session restored at cold start? Make sure token + data are current.
     await onAppStart();
+  }
+
+  Future<void> _openLaunchNotification() async {
+    try {
+      final d = await FlutterLocalNotificationsPlugin().getNotificationAppLaunchDetails();
+      final payload = d?.notificationResponse?.payload;
+      if (!(d?.didNotificationLaunchApp ?? false) || notificationRoute(payload) == null) return;
+      if (!await _isLoggedIn()) return;
+      await Future<void>.delayed(const Duration(seconds: 2));   // the home screen is shown first
+      await openFromNotificationPayload(payload);
+    } catch (e) {
+      debugPrint('⚠️ [FCM] launch notification: $e');
+    }
   }
 
   @override

@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';                                    // ✅ OFFLINE: File I/O
 import 'dart:typed_data';
+import 'wf_refresh.dart';   // push audit (20 Oct)
 
 import 'package:connectivity_plus/connectivity_plus.dart'; // ✅ OFFLINE: Connectivity check
 import 'package:flutter/material.dart';
@@ -191,6 +192,18 @@ class SelfieNotificationPolicyService extends GetxService {
     _initKey = key;
     await fetchPolicy(empId, companyCode);
     _startPolicyRefreshTimer();
+    _followConfigChanges();
+  }
+
+  // push audit (20 Oct): a policy changed by HR (push REFRESH / RELOAD_CONFIG, heartbeat, resume)
+  // applies at once — the timer alone left it up to /config.refreshSec (5 min) late
+  StreamSubscription<Set<String>>? _configSub;
+  void _followConfigChanges() {
+    _configSub ??= WfRefresh.changes.listen((t) {
+      if (_lastEmpId.isEmpty || _lastCompanyCode.isEmpty) return;
+      if (!WfRefresh.matches(t, WfRefresh.configTopics)) return;
+      unawaited(_fetchAndStorePolicyCategory(_lastEmpId, _lastCompanyCode));
+    });
   }
 
   // ── Policy category live refresh (every ~1 minute) ────────────────────────
@@ -218,7 +231,7 @@ class SelfieNotificationPolicyService extends GetxService {
 
     try {
       final Uri uri = Uri.parse(RemoteConfigService.getSelfiePolicyUrl(empId, companyCode));
-      debugPrint('🌐 [$_TAG] [POLICY REFRESH] GET $uri');
+      debugPrint('📦 [$_TAG] [POLICY REFRESH] policy from the saved /config');   // 20 Oct: no network call per tick
 
       final response = await WfApi.legacyGet('selfie_policy', uri, headers: {'Accept': 'application/json'})
           .timeout(const Duration(seconds: 15));

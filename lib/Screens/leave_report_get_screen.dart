@@ -54,7 +54,7 @@ class LeaveHistoryScreen extends StatefulWidget {
 class _LeaveHistoryScreenState extends State<LeaveHistoryScreen> with WfRefreshOnChange<LeaveHistoryScreen> {
   // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
   @override
-  Set<String> get refreshTopics => const {'leave'};
+  Set<String> get refreshTopics => const {'leave', 'config'};   // 20 Oct: a leave-POLICY change arrives as {shift, config}
   @override
   void onServerChange() => _load();
 
@@ -197,7 +197,7 @@ class LeaveDetailScreen extends StatefulWidget {
 class _LeaveDetailScreenState extends State<LeaveDetailScreen> with WfRefreshOnChange<LeaveDetailScreen> {
   // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
   @override
-  Set<String> get refreshTopics => const {'leave'};
+  Set<String> get refreshTopics => const {'leave', 'config'};   // 20 Oct: a leave-POLICY change arrives as {shift, config}
   @override
   void onServerChange() => _load();
 

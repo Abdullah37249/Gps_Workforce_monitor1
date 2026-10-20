@@ -22,6 +22,7 @@ import 'wf_api.dart';
 import 'wf_background_sync.dart';
 import 'wf_outbox.dart';
 import 'wf_refresh.dart';
+import 'wf_shift_clock.dart';
 
 /// Commands already run (push and heartbeat share the id) — the last 100.
 class WfCommandSeen {
@@ -96,11 +97,24 @@ class WfPush {
         try { await WfOutbox.syncAll(); } catch (_) {}   // awaited: the isolate may end afterwards
         return true;
       }
+      // push audit (20 Oct): with no screen the reload is awaited — handleCommand starts it
+      // unawaited, and the FCM background isolate could end before /config was saved
+      if (background && (m.type == 'REFRESH' || m.type == 'RELOAD_CONFIG')) {
+        final topics = m.type == 'REFRESH' ? WfRefresh.topicsOf(m.payload) : WfRefresh.configTopics;
+        try { await WfRefresh.apply(topics, source: 'push'); } catch (_) {}
+        // the new shift end is saved before the isolate ends (the /config load re-arms unawaited)
+        if (WfRefresh.matches(topics, WfRefresh.configTopics)) {
+          try { await WfShiftClock.arm(); } catch (_) {}
+        }
+        return true;
+      }
       await WfApi.handleCommand(m.type, {...m.payload, 'id': m.id, 'source': 'push'});
       return true;
     }
     if (m.type == 'NOTIFY') {
-      await _show(m.id, m.payload);
+      await _show(m.id, m.payload, background: background);
+      // push audit (20 Oct): the bell follows at once on screen (the next heartbeat sets the exact count)
+      if (!background && shows(m.payload)) WfInbox.unread.value = WfInbox.unread.value + 1;
       // owner (17 Oct): a decision / payslip / correction notice also refreshes what it is about
       final topic = WfRefresh.topicOfNotice(m.payload['event']?.toString(), m.payload['refType']?.toString());
       if (topic != null) await WfRefresh.apply({topic}, source: 'NOTIFY');
@@ -109,10 +123,21 @@ class WfPush {
     return true;   // a newer type this build does not know: ignored (the heartbeat / inbox has it)
   }
 
-  static Future<void> _show(String id, Map<String, dynamic> p) async {
+  /// push audit (20 Oct): the tap handler of the open app (set by FcmService). The plugin keeps
+  /// only the LAST initialize() handler — initialising here without it made every later tap
+  /// (inbox, CRM, surveys) do nothing while the app stayed open.
+  static Future<void> Function(String? payload)? onTap;
+
+  /// Pure: a NOTIFY with neither title nor body is not shown (it is still in the inbox).
+  static bool shows(Map<String, dynamic> p) =>
+      '${p['title'] ?? ''}'.trim().isNotEmpty || '${p['body'] ?? ''}'.trim().isNotEmpty;
+
+  static Future<void> _show(String id, Map<String, dynamic> p, {bool background = false}) async {
     try {
       final plugin = FlutterLocalNotificationsPlugin();
-      await plugin.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
+      final tap = background ? null : onTap;
+      await plugin.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')),
+          onDidReceiveNotificationResponse: tap == null ? null : (r) => tap(r.payload));
       await plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(
           const AndroidNotificationChannel(_channel, 'Messages from your company',
               description: 'Leave, loan and expense decisions, tasks, tickets, chats and notices', importance: Importance.high));

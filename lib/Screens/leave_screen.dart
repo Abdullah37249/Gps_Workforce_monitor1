@@ -60,7 +60,7 @@ class LeaveScreen extends StatefulWidget {
 class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveScreen> {
   // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
   @override
-  Set<String> get refreshTopics => const {'leave'};
+  Set<String> get refreshTopics => const {'leave', 'config'};   // 20 Oct: a leave-POLICY change arrives as {shift, config}
   @override
   void onServerChange() => _load();
 
