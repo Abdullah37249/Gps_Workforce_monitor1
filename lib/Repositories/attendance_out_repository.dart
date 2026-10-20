@@ -503,6 +503,30 @@ class AttendanceOutRepository {
     return false;
   }
 
+  /// Device audit (20 Oct): a clock-in is never sent before an EARLIER shift's clock-out that is
+  /// still on the phone. Offline "clock out, clock in again" was sent as clock-in first; the
+  /// server then closed the NEW session with the old clock-out (its time before that session even
+  /// began) and left the old session open. Sends every other waiting clock-out that can go now
+  /// (its own clock-in already sent); false = one could not be sent, the clock-in waits.
+  Future<bool> sendEarlierClockOutsFirst(String clockInId) async {
+    try {
+      for (final m in await getUnposted()) {
+        final oid = m.attendance_out_id?.toString() ?? '';
+        if (oid.isEmpty || oid == clockInId) continue;
+        if (!earlierClockOutGoesFirst(clockInPosted: await DBHelper().clockInPosted(oid))) continue;
+        if (!await syncOne(m)) return false;
+      }
+    } catch (e) {
+      debugPrint('⚠️ [OutRepo] earlier clock-outs: $e');
+    }
+    return true;
+  }
+
+  /// Only a clock-out whose own clock-in is already on the server (posted = 1) can go first and
+  /// holds a later clock-in; one still waiting for its clock-in (or with none here) never blocks.
+  @visibleForTesting
+  static bool earlierClockOutGoesFirst({required int? clockInPosted}) => clockInPosted == 1;
+
   Future<bool> _isPosted(String id) async {
     final db = await _dbHelper.database;
     final res = await db.query(DBHelper.attendanceOutTable, columns: ['posted'],

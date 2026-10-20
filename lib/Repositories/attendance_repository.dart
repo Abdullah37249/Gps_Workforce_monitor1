@@ -15,6 +15,7 @@ import 'package:sqflite/sqflite.dart' show Sqflite;
 import 'package:uuid/uuid.dart';
 
 import '../Database/db_helper.dart';
+import 'attendance_out_repository.dart';
 import '../Models/attendance_Model.dart';
 import '../Services/remote_config_service.dart';
 import '../Services/wf_server.dart';
@@ -729,6 +730,13 @@ class AttendanceRepository {
     if (bytes != null && bytes.isNotEmpty) {
       model.profile = base64Encode(bytes);
       debugPrint('📸 [AttendanceRepo] Using stored selfie for $id (${bytes.length} B)');
+    }
+
+    // device audit (20 Oct): an earlier shift's clock-out still on the phone goes first — sent
+    // after this clock-in, the server closed THIS new session with it
+    if (!await AttendanceOutRepository().sendEarlierClockOutsFirst(id)) {
+      debugPrint('⏸️ [AttendanceRepo] $id waits for the earlier clock-out to be sent first');
+      return false;
     }
 
     _InPostOutcome outcome = await _postWithRetry(model);
