@@ -47,6 +47,9 @@ class AttendanceOutRepository {
 
   // ── Rows being enriched (image/GPS) — sync must not post them half-done ──
   static final Set<String> _held = <String>{};
+  /// Device audit (20 Oct): clock-outs [syncOne] is sending right now — the loop skips them
+  /// (both posted the same clock-out at once; the server answered the second "duplicate").
+  static final Set<String> _sendingOne = <String>{};
   static void hold(String id)    => _held.add(id);
   static void release(String id) => _held.remove(id);
 
@@ -444,8 +447,8 @@ class AttendanceOutRepository {
       for (final r in unposted) {
         final id = r.attendance_out_id?.toString() ?? '';
         if (id.isEmpty) continue;
-        if (_held.contains(id)) {
-          debugPrint('⏭️ [OutRepo] $id held (enrichment in progress) — skipped this pass');
+        if (_held.contains(id) || _sendingOne.contains(id)) {
+          debugPrint('⏭️ [OutRepo] $id held (enrichment / being sent) — skipped this pass');
           pending++;
           continue;
         }
@@ -495,12 +498,17 @@ class AttendanceOutRepository {
     // …and never at the same time as the loop (the same clock-out posted twice at once)
     await WfOutbox.waitWhile(() => _syncInProgress);
     if (!await isPending(id)) return await _isPosted(id);
-    final outcome = await _postWithRetry(model);
-    if (outcome == _PostOutcome.success) {
-      await markAsPosted(id);
-      return true;
+    if (!_sendingOne.add(id)) return false;   // already being sent by another syncOne
+    try {
+      final outcome = await _postWithRetry(model);
+      if (outcome == _PostOutcome.success) {
+        await markAsPosted(id);
+        return true;
+      }
+      return false;
+    } finally {
+      _sendingOne.remove(id);
     }
-    return false;
   }
 
   /// Device audit (20 Oct): a clock-in is never sent before an EARLIER shift's clock-out that is
