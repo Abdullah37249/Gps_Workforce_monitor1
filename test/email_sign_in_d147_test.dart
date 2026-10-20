@@ -3,6 +3,7 @@
 // and old-app punches matched on employee id AND company.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:GPS_Workforce_Monitor/Screens/code_screen.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_auth.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_errors.dart';
@@ -134,6 +135,17 @@ void main() {
           companies: ['PK-PUN-SKT-MX01']), isFalse);
       // no kept company code → deleted, not sent
       expect(WfWipe.shouldSendKept(keptEmp: '1', keptCompany: null, legacyId: '1', companies: ['PK-PUN-SKT-MX01']), isFalse);
+    });
+  });
+
+  group('login email added later', () {
+    test('old-ID sign-in without email waits for the admin; with email it does not', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      await WfLoginEmailNotice.note(prefs, const WfSignInReply(emailMissing: true));
+      expect(prefs.getString(WfLoginEmailNotice.kAwaiting), '1');
+      await WfLoginEmailNotice.note(prefs, const WfSignInReply(loginEmail: 'ali@x.com'));
+      expect(prefs.getString(WfLoginEmailNotice.kAwaiting), isNull);
     });
   });
 }

@@ -2,7 +2,7 @@
 // D-147 (email sign-in): after a sign-in with an OLD ID (company code + employee code, legacy
 // window) Home tells the employee once which email to use from now on — after the
 // PASSWORD_CHANGE_REQUIRED screen when that runs. With emailMissing the company has not added
-// the email yet.
+// the email yet; Home then checks /config each start and shows the email once the admin adds it.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 
@@ -11,12 +11,14 @@ import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ui/app_ui.dart';
+import 'wf_api.dart';
 import 'wf_auth.dart';
 
 class WfLoginEmailNotice {
   WfLoginEmailNotice._();
 
   static const kPending = 'wf_login_email_notice';   // {email, missing}
+  static const kAwaiting = 'wf_login_email_awaiting'; // '1' = signed in before the admin added the email
 
   /// Pure: the notice text ('' = nothing to say).
   static String text({String? email, bool missing = false}) {
@@ -27,6 +29,11 @@ class WfLoginEmailNotice {
 
   /// After an old-ID sign-in: kept until Home shows it once.
   static Future<void> note(SharedPreferences prefs, WfSignInReply reply) async {
+    if (reply.emailMissing && (reply.loginEmail ?? '').trim().isEmpty) {
+      await prefs.setString(kAwaiting, '1');
+    } else {
+      await prefs.remove(kAwaiting);
+    }
     if (text(email: reply.loginEmail, missing: reply.emailMissing).isEmpty) {
       await prefs.remove(kPending);
       return;
@@ -39,10 +46,18 @@ class WfLoginEmailNotice {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(kPending);
-      if (raw == null) return;
-      await prefs.remove(kPending);
-      final m = jsonDecode(raw) as Map;
-      final t = text(email: m['email'] as String?, missing: m['missing'] == true);
+      String t = '';
+      if (raw != null) {
+        await prefs.remove(kPending);
+        final m = jsonDecode(raw) as Map;
+        t = text(email: m['email'] as String?, missing: m['missing'] == true);
+      } else if (prefs.getString(kAwaiting) == '1') {
+        // the admin may have added the email since: tell the employee once it appears
+        final email = WfSignInReply.loginEmailOfConfig(await WfConfig.load());
+        if (email == null || email.isEmpty) return;
+        await prefs.remove(kAwaiting);
+        t = text(email: email);
+      }
       if (t.isEmpty) return;
       await Get.dialog<void>(AlertDialog(
         title: const Text('Sign in with your email'),
