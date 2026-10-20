@@ -146,6 +146,8 @@ class SyncReportService {
       debugPrint('📊 [SYNC REPORT] → $url  ${response.statusCode}  ${response.body}');
       if (response.statusCode >= 200 && response.statusCode < 300) {
         await prefs.setString(kLastReported, syncKey);
+        // Diagnostics "Last sync": a finished sync run counts, even with 0 records
+        await prefs.setString('wf_last_sync_any_at', DateTime.now().toIso8601String());
       } else {
         _inFlight.remove(syncKey);   // not sent: the next sync may report it
       }

@@ -168,6 +168,10 @@ class WfApi {
       rethrow;
     }
     WfNetwork.noteOk(r.statusCode);   // v10.12 (P1 net): a 5xx means Work-Force, not the internet
+    // Diagnostics "Last sync": a heartbeat / config answered by the server counts as a sync
+    if (r.statusCode >= 200 && r.statusCode < 400 && (path.startsWith('/heartbeat') || path.startsWith('/device/heartbeat') || path.startsWith('/config'))) {
+      unawaited(SharedPreferences.getInstance().then((p) => p.setString('wf_last_sync_any_at', DateTime.now().toIso8601String())).then((_) {}, onError: (_) {}));
+    }
     unawaited(WfDeviceEvents.noteRequestTime(path, rttMs: sw.elapsedMilliseconds));
     await _afterResponse(r, path);
     // owner (19 Oct, errors): every 5xx is reported (path without query / ids, the server's ERR-…)

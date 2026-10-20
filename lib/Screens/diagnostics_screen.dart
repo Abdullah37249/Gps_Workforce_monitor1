@@ -35,7 +35,12 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     setState(() => _sending = true);
     try { await WfOutbox.syncAll(); } catch (_) {}   // owner: never show raw errors
     await _load();
-    if (mounted) setState(() => _sending = false);
+    // then the summary itself to Work-Force (POST /device/diagnostics); quiet when not possible
+    final sent = await WfDiagnostics.upload(_r);
+    if (!mounted) return;
+    setState(() => _sending = false);
+    AppToast.show(WfDiagnostics.sendText(sent),
+        tone: sent == DiagSendResult.sent ? ToastTone.success : ToastTone.info);
   }
 
   Future<void> _copy() async {
@@ -104,15 +109,13 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
             ]),
           ),
           const SizedBox(height: 14),
-          if (!ok) ...[
-            AppButton(
-              label: _sending ? 'Sending…' : 'Send now',
-              icon: Icons.sync_rounded,
-              height: 48,
-              onPressed: _sending ? null : _sendNow,
-            ),
-            const SizedBox(height: 8),
-          ],
+          AppButton(
+            label: _sending ? 'Sending…' : 'Send now',
+            icon: Icons.sync_rounded,
+            height: 48,
+            onPressed: _sending ? null : _sendNow,
+          ),
+          const SizedBox(height: 8),
           AppButton(
             label: 'Copy summary',
             icon: Icons.copy_rounded,

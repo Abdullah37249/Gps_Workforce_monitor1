@@ -18,9 +18,10 @@
 // needs a request id the SERVER issued (an unknown id is answered 404 and dropped). So this
 // summary rides inside the SEND_LOGS file (WfDeviceLogs' summary, key 'unsent') — the same
 // route and multipart body — whenever an admin asks for logs.
-// TODO(server contract): a user-started upload needs a route from Work-Force (e.g. a
-// requestId the phone may create, or POST /device/diagnostics). Until then the screen offers
-// "Copy summary".
+// "Send now" (owner, 20 Oct; route agreed with Work-Force, live after server v1.8.4):
+// POST {mobile}/device/diagnostics with toUploadJson() → 200 {receivedAt}. Server limit 6/h per
+// install; the phone keeps its own 6/h limit. 404 (not live yet) or any failure is quiet:
+// "Couldn't send right now; your records are safe on this phone". "Copy summary" stays.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:io';
 
@@ -30,7 +31,10 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:battery_plus/battery_plus.dart';
+
 import '../Database/db_helper.dart';
+import 'wf_api.dart';
 import '../ui/sync_streams.dart';
 import 'wf_outbox.dart';
 import 'wf_refused.dart';
@@ -55,6 +59,8 @@ class DiagReport {
   final DateTime? lastSync;
   final bool? batteryOptimised;     // null = unknown
   final bool? backgroundRestricted; // null = unknown / not Android 9+
+  final int? batteryLevel;          // percent, null = unknown
+  final bool? batterySaver;         // null = unknown
 
   const DiagReport({
     required this.at,
@@ -68,6 +74,8 @@ class DiagReport {
     this.lastSync,
     this.batteryOptimised,
     this.backgroundRestricted,
+    this.batteryLevel,
+    this.batterySaver,
   });
 
   int get unsent => streams.fold(0, (a, s) => a + s.count);
@@ -85,7 +93,44 @@ class DiagReport {
         if (batteryOptimised != null) 'batteryOptimised': batteryOptimised,
         if (backgroundRestricted != null) 'backgroundRestricted': backgroundRestricted,
       };
+
+  /// Which upload bucket a stream belongs to (clock / points / events / files / requests).
+  static String bucketOf(String name) {
+    if (name == WfDiagnostics.attendanceStream) return 'clock';
+    if (name == 'Location points') return 'points';
+    if (name.startsWith('Photos')) return 'files';
+    if (name == 'Events and breaks' || name.startsWith('Phone checks')) return 'events';
+    return 'requests';
+  }
+
+  /// The body of POST /device/diagnostics (the shape agreed with Work-Force). Counts and times only.
+  Map<String, dynamic> toUploadJson() {
+    final unsentMap = <String, Map<String, dynamic>>{
+      for (final k in const ['clock', 'points', 'events', 'files', 'requests']) k: {'count': 0, 'oldestAt': null},
+    };
+    final oldestOf = <String, DateTime>{};
+    for (final s in streams) {
+      final b = bucketOf(s.name);
+      unsentMap[b]!['count'] = (unsentMap[b]!['count'] as int) + s.count;
+      final o = s.oldest;
+      if (s.count > 0 && o != null && (oldestOf[b] == null || o.isBefore(oldestOf[b]!))) oldestOf[b] = o;
+    }
+    oldestOf.forEach((b, o) => unsentMap[b]!['oldestAt'] = o.toUtc().toIso8601String());
+    return {
+      'at': at.toUtc().toIso8601String(),
+      'appVersion': version,
+      'build': build,
+      'flavour': flavour,
+      'lastSyncAt': lastSync?.toUtc().toIso8601String(),
+      'battery': {'level': batteryLevel, 'saver': batterySaver, 'optimized': batteryOptimised},
+      'unsent': unsentMap,
+      'refused': refused,
+      'damaged': damaged,
+    };
+  }
 }
+
+enum DiagSendResult { sent, tooSoon, notNow }
 
 class WfDiagnostics {
   WfDiagnostics._();
@@ -218,11 +263,71 @@ class WfDiagnostics {
       version: pkg?.version ?? '',
       build: pkg?.buildNumber ?? '',
       flavour: appFlavor ?? 'prod',
-      lastSync: DateTime.tryParse(prefs?.getString(kLastSync) ?? ''),
+      lastSync: latestSync(prefs),
       batteryOptimised: await batteryOptimised(),
       backgroundRestricted: await backgroundRestricted(),
+      batteryLevel: await _try(() => Battery().batteryLevel),
+      batterySaver: await _try(() => Battery().isInBatterySaveMode),
     );
   }
+
+  /// Coordinator (20 Oct, Pixel): the last successful sync of ANY kind — a punch upload, a finished
+  /// sync run (even 0 records), a heartbeat or /config answered by the server.
+  static const String kLastSyncAny = 'wf_last_sync_any_at';
+  static DateTime? latestSync(SharedPreferences? prefs) {
+    DateTime? best;
+    for (final k in [kLastSync, kLastSyncAny, 'wf_config_fetched_at']) {
+      final t = DateTime.tryParse(prefs?.getString(k) ?? '');
+      if (t != null && (best == null || t.isAfter(best))) best = t;
+    }
+    return best;
+  }
+
+  // ── send ────────────────────────────────────────────────────────────────
+
+  static const String kSentTimes = 'wf_diag_sent_times';
+  static const int maxPerHour = 6;   // the server's limit per install, kept on the phone too
+  static const String notNowText = "Couldn't send right now; your records are safe on this phone";
+  static const String tooSoonText = 'Diagnostics were sent several times this hour. Try again later; your records are safe on this phone';
+  static const String sentText = 'Diagnostics sent. Thank you.';
+
+  /// Pure: sends in the last hour (of [times]) below the limit?
+  static bool mayUpload(List<DateTime> times, DateTime now) =>
+      times.where((t) => now.difference(t) < const Duration(hours: 1)).length < maxPerHour;
+
+  @visibleForTesting
+  static Future<int> Function(Map<String, dynamic> body)? debugPost;
+
+  /// POST /device/diagnostics. Never throws, never shows a raw error. 404 (route not live yet),
+  /// 429, offline or anything else → [DiagSendResult.notNow].
+  static Future<DiagSendResult> upload([DiagReport? report]) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final now = DateTime.now();
+      final times = (prefs.getStringList(kSentTimes) ?? const <String>[])
+          .map(DateTime.tryParse).whereType<DateTime>()
+          .where((t) => now.difference(t) < const Duration(hours: 1)).toList();
+      if (!mayUpload(times, now)) return DiagSendResult.tooSoon;
+      // counted at the try (the server counts requests, not successes)
+      await prefs.setStringList(kSentTimes, [...times.map((t) => t.toIso8601String()), now.toIso8601String()]);
+      final body = (report ?? await collect()).toUploadJson();
+      final status = debugPost != null
+          ? await debugPost!(body)
+          : (await WfApi.post('/device/diagnostics', body).timeout(const Duration(seconds: 20))).statusCode;
+      if (status >= 200 && status < 300) return DiagSendResult.sent;
+      debugPrint('ℹ️ [DIAG] upload answered $status (quiet)');
+      return DiagSendResult.notNow;
+    } catch (e) {
+      debugPrint('ℹ️ [DIAG] upload not sent (quiet): ${e.runtimeType}');
+      return DiagSendResult.notNow;
+    }
+  }
+
+  static String sendText(DiagSendResult r) => switch (r) {
+        DiagSendResult.sent => sentText,
+        DiagSendResult.tooSoon => tooSoonText,
+        DiagSendResult.notNow => notNowText,
+      };
 
   /// For the SEND_LOGS file: the summary as JSON, or null.
   static Future<Map<String, dynamic>?> summaryJson() async {
