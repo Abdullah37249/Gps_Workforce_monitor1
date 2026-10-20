@@ -295,6 +295,7 @@ void _installFirebaseHooks() {
       error: errorDetails.exception.toString(),
       stack: errorDetails.stack.toString(),
       errorType: 'flutter_error',
+      kind: errorDetails.exception.runtimeType.toString(),
       details: _errorDetailsText(errorDetails),
       // v10.10: where it happened — route + the widget Flutter names (e.g. "while laying out Row")
       screenName: '${Get.currentRoute}${errorDetails.context != null ? ' · ${errorDetails.context}' : ''}'
@@ -307,6 +308,7 @@ void _installFirebaseHooks() {
       error: error.toString(),
       stack: stack.toString(),
       errorType: 'async_error',
+      kind: error.runtimeType.toString(),
     );
     return true;
   };

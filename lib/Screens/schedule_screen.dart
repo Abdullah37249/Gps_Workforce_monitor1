@@ -172,6 +172,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
   // ── API call ───────────────────────────────────────────────────────────
   Future<void> _fetchRoutes() async {
+    if (!mounted) return;
     setState(() {
       _isLoading = true;
       _error     = null;
@@ -209,15 +210,15 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         List<dynamic> items = [];
         if (decoded is List) {
           items = decoded;
-        } else if (decoded is Map && decoded.containsKey('items')) {
+        } else if (decoded is Map && decoded['items'] is List) {
           items = decoded['items'] as List<dynamic>;
-        } else if (decoded is Map && decoded.containsKey('routes')) {
+        } else if (decoded is Map && decoded['routes'] is List) {
           items = decoded['routes'] as List<dynamic>;
         }
 
         if (!mounted) return;   // Audit (15 Oct): the screen may be closed by now
         setState(() {
-          _routes    = items.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+          _routes    = items.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
           _isLoading = false;
         });
         widget.onRoutesLoaded?.call(_routes);

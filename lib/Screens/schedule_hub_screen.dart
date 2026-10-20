@@ -121,6 +121,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
         prefs.getString('user_name') ??
         prefs.getString('empName') ??
         'Employee';
+    if (!mounted) return;   // the tab may be left before prefs load (setState after dispose)
     setState(() {
       _empName = name;
       _empInitials = _getInitials(name);
@@ -177,6 +178,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
 
 
   Future<void> _fetchLocations() async {
+    if (!mounted) return;
     setState(() {
       _isLoadingLocations = true;
       _locationsNotLoaded = false;
@@ -207,13 +209,13 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
         List<dynamic> items = [];
         if (decoded is List) {
           items = decoded;
-        } else if (decoded is Map && decoded.containsKey('items')) {
-          items = decoded['items'] as List<dynamic>;
+        } else if (decoded is Map && decoded['items'] is List) {
+          items = decoded['items'] as List<dynamic>;   // null / missing items = no visits, not a crash
         }
 
         if (!mounted) return;   // Audit (15 Oct): the screen may be closed by now
         setState(() {
-          _locations = items.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+          _locations = items.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
           _isLoadingLocations = false;
         });
 
@@ -653,6 +655,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
     final scheduleNo = _getScheduleNo(loc);
     _savedStatus[scheduleNo] = newStatus;
     unawaited(WfVisitActions.setStatus(scheduleNo, newStatus));
+    if (!mounted) return;
     setState(() {
       final index = _locations.indexWhere(
             (item) => _getScheduleNo(item) == scheduleNo,

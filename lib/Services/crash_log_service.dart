@@ -18,6 +18,7 @@ class CrashLogService {
     required String errorType,  // 'flutter_error' | 'async_error' | 'non_fatal'
     String screenName = '',
     String details = '',   // v10.10: FlutterErrorDetails.toString() — names the error-causing widget
+    String kind = '',      // the exception's type (e.g. FlutterError, RangeError) — for the log line
   }) async {
     try {
       final prefs       = await SharedPreferences.getInstance();
@@ -32,7 +33,7 @@ class CrashLogService {
       stack   = WfErrors.sanitizeStack(stack, name: name);
       details = WfErrors.sanitize(details, name: name);
       if (screenName.isNotEmpty) screenName = WfErrors.sanitize(screenName, name: name);
-      final String companyCode = prefs.getString('company_code')      ?? '';
+      final String companyCode = prefs.getString('companyCode') ?? prefs.getString('company_code') ?? '';
       final String appVersion  = packageInfo.version;
       final String deviceModel = '${androidInfo.manufacturer} ${androidInfo.model}';
       final String osVersion   = 'Android ${androidInfo.version.release}';
@@ -71,7 +72,10 @@ class CrashLogService {
         'screen'       : screenName.isNotEmpty ? screenName : _currentScreen(),
       };
 
-      debugPrint('📡 [CrashLog] Posting crash report: $errorType');
+      // the type and the (already sanitized) first line, so a phone log says what failed — no PII
+      final firstLine = error.split('\n').first;
+      debugPrint('📡 [CrashLog] Posting crash report: $errorType'
+          '${kind.isNotEmpty ? ' [$kind]' : ''} ${firstLine.length > 120 ? firstLine.substring(0, 120) : firstLine}');
 
       // owner (19 Oct, errors): also to POST /errors (send to both for now)
       unawaited(WfErrorReporter.report(error, type: errorType,

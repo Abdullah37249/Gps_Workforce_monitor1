@@ -63,10 +63,10 @@ class WfErrorReporter {
       FlutterError.onError = (d) {
         if (!kReleaseMode) FlutterError.presentError(d);
         unawaited(CrashLogService.postCrashToServer(error: d.exception.toString(), stack: d.stack?.toString() ?? '',
-            errorType: 'flutter_error', screenName: d.context?.toString() ?? ''));
+            errorType: 'flutter_error', kind: d.exception.runtimeType.toString(), screenName: d.context?.toString() ?? ''));
       };
       PlatformDispatcher.instance.onError = (e, s) {
-        unawaited(CrashLogService.postCrashToServer(error: e.toString(), stack: s.toString(), errorType: 'async_error'));
+        unawaited(CrashLogService.postCrashToServer(error: e.toString(), stack: s.toString(), errorType: 'async_error', kind: e.runtimeType.toString()));
         return true;
       };
     } catch (_) {}
