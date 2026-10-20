@@ -26,7 +26,7 @@ class CrashLogService {
       final deviceInfo  = DeviceInfoPlugin();
       final androidInfo = await deviceInfo.androidInfo;
 
-      final String empId       = prefs.getInt('emp_id')?.toString()  ?? prefs.getString('emp_id')  ?? '';
+      final String empId       = prefs.getString('wf_employee_code') ?? prefs.getInt('emp_id')?.toString() ?? prefs.getString('emp_id') ?? '';
       // owner (19 Oct, errors): no names / tokens / CNIC / phones / positions / paths in reports
       final String name        = prefs.getString('emp_name')          ?? prefs.getString('userName') ?? '';
       error   = WfErrors.sanitize(error, name: name);

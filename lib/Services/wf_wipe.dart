@@ -77,7 +77,10 @@ class WfWipe {
     final p0 = await SharedPreferences.getInstance();
     final keepOld = WfServerSwitch.keepOldRecords(saved: p0.getString(WfServerSwitch.kHost), hasData: WfServerSwitch.hasData(p0));
     // the old store app saved the employee's OLD numeric id (emp_id int / the typed userId)
-    final legacyEmp = '${p0.get('emp_id') ?? p0.get(prefUserId) ?? p0.get('wf_employee_code') ?? ''}'.trim();
+    // A build that already signed in on the new API has wf_employee_code; its int emp_id is only
+    // that code's digits (EMP-0001 → 1), never an old id — so then the code is kept, not "1".
+    final newCode = '${p0.get('wf_employee_code') ?? ''}'.trim();
+    final legacyEmp = newCode.isNotEmpty ? newCode : '${p0.get('emp_id') ?? p0.get(prefUserId) ?? ''}'.trim();
     // owner (20 Oct): and its company code (old ids repeat across companies)
     final legacyCompany = '${p0.get(prefCompanyCode) ?? p0.get('company_code') ?? ''}'.trim();
     await _quiet(() => BackgroundTracker().clockOut());   // stops recording (no clock-out is sent)

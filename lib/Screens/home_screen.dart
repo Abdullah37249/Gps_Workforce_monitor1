@@ -571,9 +571,10 @@ class _HomeScreenState extends State<HomeScreen>
       _empId   = prefs.getString('userId')      ?? '--';
     });
 
-    String empId = prefs.getInt('emp_id')?.toString()
-        ?? prefs.getString('emp_id')
-        ?? '';
+    // keyed on the server's employee code (EMP-0001), never the int emp_id: that one is only the
+    // code's digits ("1"), filled by the sign-in for older code (the reply has no numeric id)
+    String empId = (prefs.getString('wf_employee_code') ?? '').trim();
+    if (empId.isEmpty) empId = prefs.getInt('emp_id')?.toString() ?? prefs.getString('emp_id') ?? '';
     if (empId.isEmpty) empId = _empId;
     // Email sign-in fix: the company code lives under prefCompanyCode ('companyCode'); the old
     // 'company_code' key was only written once tracking started, so Home read "" after sign-in.
