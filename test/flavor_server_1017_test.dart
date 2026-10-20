@@ -73,7 +73,7 @@ void main() {
   test('the wipe for a new server sends nothing (no sync, no sign-out call)', () {
     final src = File('lib/Services/wf_wipe.dart').readAsStringSync();
     final start = src.indexOf('static Future<void> forNewServer()');
-    final end = src.indexOf('static const databases');
+    final end = src.indexOf('static Future<void> afterSignInOnNewServer');   // 20 Oct: the after-sign-in send is separate
     final body = src.substring(start, end);
     for (final banned in ['syncAll', 'postLogout', 'WfAuth.signOut', 'keepUnsent', 'sendStores']) {
       expect(body.contains(banned), isFalse, reason: banned);

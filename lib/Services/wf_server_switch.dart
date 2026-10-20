@@ -45,6 +45,21 @@ class WfServerSwitch {
       (p.getString(prefCompanyCode) ?? '').isNotEmpty ||
       (p.getString('wf_employee_id') ?? '').isNotEmpty;
 
+  /// Owner (20 Oct): a phone updated from the OLD store app (no saved host) keeps its unsent
+  /// clock-ins / outs / GPS points; they are sent to the new server after the SAME employee signs
+  /// in again (else deleted). The old employee code is kept here until then.
+  static const String kLegacyEmp = 'wf_legacy_unsent_emp';
+
+  /// Pure: keep the old unsent records? Only for an old-app install (no saved host) with data.
+  static bool keepOldRecords({required String? saved, required bool hasData}) =>
+      (saved == null || saved.isEmpty) && hasData;
+
+  /// Pure: after sign-in — send the kept records only when the same employee signed in.
+  static bool sameEmployee(String? kept, String signedIn) {
+    String n(String? s) => (s ?? '').trim().toUpperCase().replaceAll(RegExp(r'^0+'), '');
+    return n(kept).isNotEmpty && n(kept) == n(signedIn);
+  }
+
   static bool? _blocked;
 
   /// True while this phone's data belongs to another server (checked once per process).

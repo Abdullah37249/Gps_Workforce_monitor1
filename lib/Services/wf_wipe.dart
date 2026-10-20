@@ -1,3 +1,4 @@
+import 'dart:async';
 // ═════════════════════════════════════════════════════════════════════════════
 // WfWipe — sign out and delete everything of the employee on this phone
 // (v9.3, D-93, MOBILE_API.md §19.8). ONE function for both paths:
@@ -72,6 +73,11 @@ class WfWipe {
   /// request. Kept: the install id and the display settings. Then the company-code screen.
   static Future<void> forNewServer() async {
     debugPrint('🔀 [SERVER] new server ${WfServer.host}: clearing the old server\'s data on this phone');
+    // Owner (20 Oct): an old-store-app install keeps its UNSENT clock records and GPS points (and
+    // the keys / photos they need) for the same employee's first sign-in on the new server
+    final p0 = await SharedPreferences.getInstance();
+    final keepOld = WfServerSwitch.keepOldRecords(saved: p0.getString(WfServerSwitch.kHost), hasData: WfServerSwitch.hasData(p0));
+    final legacyEmp = '${p0.get('wf_employee_code') ?? p0.get(prefUserId) ?? p0.get('emp_code') ?? ''}'.trim();
     await _quiet(() => BackgroundTracker().clockOut());   // stops recording (no clock-out is sent)
     await _quiet(() => FlutterForegroundTask.stopService());
     await _quiet(() => FlutterLocalNotificationsPlugin().cancelAll());
@@ -79,8 +85,12 @@ class WfWipe {
       await _quiet(() => const MethodChannel('com.metaxperts.GPS_Workforce_Monitor/location_monitor')
           .invokeMethod('cancelAllScheduled'));
     }
-    await WfAuth.wipeEverything();
-    WfVault.forget();
+    if (keepOld) {
+      await WfAuth.wipeExcept({DBHelper.dbKeyName, WfVault.keyName});   // the kept records stay readable
+    } else {
+      await WfAuth.wipeEverything();
+      WfVault.forget();
+    }
     final prefs = await SharedPreferences.getInstance();
     const keep = {'install_id', 'app_installed_flag', 'wf_theme_mode', 'wf_text_scale'};
     for (final k in prefs.getKeys().toList()) {
@@ -88,6 +98,13 @@ class WfWipe {
     }
     await _quiet(() => WfReadCache.clear());
     await _quiet(() => WfOutbox.deleteAllStores());
+    if (keepOld && legacyEmp.isNotEmpty) {
+      await prefs.setString(WfServerSwitch.kLegacyEmp, legacyEmp);
+      debugPrint('🔀 [SERVER] unsent records kept for $legacyEmp (sent after the same employee signs in)');
+      try { await prefs.setString(WfServerSwitch.kSince, DateTime.now().toUtc().toIso8601String()); } catch (_) {}
+      await WfServerSwitch.settle();
+      return;   // databases, selfies and pending photos stay
+    }
     await _quiet(() => DBHelper.closeForWipe());
     for (final name in databases) {
       await _quiet(() async => deleteDatabase(p.join(await getDatabasesPath(), name)));
@@ -113,6 +130,30 @@ class WfWipe {
     });
     try { await prefs.setString(WfServerSwitch.kSince, DateTime.now().toUtc().toIso8601String()); } catch (_) {}
     await WfServerSwitch.settle();
+  }
+
+  /// Owner (20 Oct): first sign-in after an old-app update — the kept unsent records go to the new
+  /// server only when the SAME employee signed in; otherwise they are deleted (never someone else's).
+  static Future<void> afterSignInOnNewServer(String employeeCode) async {
+    final prefs = await SharedPreferences.getInstance();
+    final kept = prefs.getString(WfServerSwitch.kLegacyEmp);
+    if (kept == null) return;
+    await prefs.remove(WfServerSwitch.kLegacyEmp);
+    if (WfServerSwitch.sameEmployee(kept, employeeCode)) {
+      debugPrint('🔀 [SERVER] same employee — the kept unsent records are sent now');
+      unawaited(WfOutbox.syncAll());
+      return;
+    }
+    debugPrint('🔀 [SERVER] another employee signed in — the kept records of the old app are deleted');
+    await _quiet(() => DBHelper.closeForWipe());
+    for (final name in databases) {
+      await _quiet(() async => deleteDatabase(p.join(await getDatabasesPath(), name)));
+    }
+    await _quiet(() async {
+      final docs = await getApplicationDocumentsDirectory();
+      final selfies = Directory(p.join(docs.path, 'selfies'));
+      if (await selfies.exists()) await selfies.delete(recursive: true);
+    });
   }
 
   /// The local databases of the app (every table, unsent records included).

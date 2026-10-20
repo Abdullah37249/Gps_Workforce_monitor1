@@ -87,6 +87,16 @@ class WfAuth {
   /// unsent-records stores of earlier sign-outs (keys starting with `wf_outbox_`).
   /// Owner (17 Oct, dev / prod split): everything in the secure store — token, saved sign-in,
   /// unsent-records keys, DB and media keys — when the phone moves to another server.
+  /// Owner (20 Oct): everything except [keys] (the DB / photo keys of records kept for sending).
+  static Future<void> wipeExcept(Set<String> keys) async {
+    try {
+      final all = await _storage.readAll();
+      for (final k in all.keys) {
+        if (!keys.contains(k)) await _storage.delete(key: k);
+      }
+    } catch (_) {}
+  }
+
   static Future<void> wipeEverything() async {
     try { await _storage.deleteAll(); } catch (_) {}
   }

@@ -171,6 +171,8 @@ class LoginViewModel extends GetxController {
         // ─────────────────────────────────────────────────────────────────
 
         debugPrint('✅ Login success: ${employee.emp_name} (${employee.job})');
+        // owner (20 Oct): records kept from the old store app go out only for the same employee
+        unawaited(WfWipe.afterSignInOnNewServer(prefs.getString(prefUserId) ?? employeeId));
         debugPrint('📦 end_time=${employee.end_time}  over_time=${employee.over_time}  shift=${employee.shift}');
         debugPrint('📦 allow_check_in_before_shift=${employee.allow_check_in_before_shift}  entry_time=${employee.entry_time}');
 
