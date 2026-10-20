@@ -77,7 +77,8 @@ class WfWipe {
     // the keys / photos they need) for the same employee's first sign-in on the new server
     final p0 = await SharedPreferences.getInstance();
     final keepOld = WfServerSwitch.keepOldRecords(saved: p0.getString(WfServerSwitch.kHost), hasData: WfServerSwitch.hasData(p0));
-    final legacyEmp = '${p0.get('wf_employee_code') ?? p0.get(prefUserId) ?? p0.get('emp_code') ?? ''}'.trim();
+    // the old store app saved the employee's OLD numeric id (emp_id int / the typed userId)
+    final legacyEmp = '${p0.get('emp_id') ?? p0.get(prefUserId) ?? p0.get('wf_employee_code') ?? ''}'.trim();
     await _quiet(() => BackgroundTracker().clockOut());   // stops recording (no clock-out is sent)
     await _quiet(() => FlutterForegroundTask.stopService());
     await _quiet(() => FlutterLocalNotificationsPlugin().cancelAll());
@@ -139,7 +140,14 @@ class WfWipe {
     final kept = prefs.getString(WfServerSwitch.kLegacyEmp);
     if (kept == null) return;
     await prefs.remove(WfServerSwitch.kLegacyEmp);
-    if (WfServerSwitch.sameEmployee(kept, employeeCode)) {
+    // workforce-26 (20 Oct): the server returns the old id as employee.legacyEmpId (optional)
+    String? legacyId;
+    try {
+      final cfg = await WfConfig.load(force: true);
+      final e = cfg?['employee'];
+      if (e is Map && e['legacyEmpId'] != null) legacyId = '${e['legacyEmpId']}';
+    } catch (_) {}
+    if (WfServerSwitch.sameEmployee(kept, legacyId) || WfServerSwitch.sameEmployee(kept, employeeCode)) {
       debugPrint('🔀 [SERVER] same employee — the kept unsent records are sent now');
       unawaited(WfOutbox.syncAll());
       return;

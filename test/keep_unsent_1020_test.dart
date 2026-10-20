@@ -18,6 +18,10 @@ void main() {
     expect(WfServerSwitch.sameEmployee('EMP-0001', 'EMP-0002'), isFalse);
     expect(WfServerSwitch.sameEmployee('', 'EMP-0001'), isFalse);
     expect(WfServerSwitch.sameEmployee(null, 'EMP-0001'), isFalse);
+    // old store app id "1" vs the server's legacyEmpId "1" (EMP-code differs)
+    expect(WfServerSwitch.sameEmployee('1', '1'), isTrue);
+    expect(WfServerSwitch.sameEmployee('1', null), isFalse);
+    expect(WfServerSwitch.sameEmployee('1', 'EMP-0001'), isFalse);
   });
 
   test('the switch wipe keeps the databases and their key when kept', () {

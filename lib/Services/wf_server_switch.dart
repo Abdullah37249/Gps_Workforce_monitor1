@@ -55,7 +55,7 @@ class WfServerSwitch {
       (saved == null || saved.isEmpty) && hasData;
 
   /// Pure: after sign-in — send the kept records only when the same employee signed in.
-  static bool sameEmployee(String? kept, String signedIn) {
+  static bool sameEmployee(String? kept, String? signedIn) {
     String n(String? s) => (s ?? '').trim().toUpperCase().replaceAll(RegExp(r'^0+'), '');
     return n(kept).isNotEmpty && n(kept) == n(signedIn);
   }
