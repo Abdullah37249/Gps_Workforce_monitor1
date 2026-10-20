@@ -17,6 +17,7 @@ import 'package:latlong2/latlong.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_refresh.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_my_visits_screen.dart';
@@ -31,7 +32,13 @@ class FoPlanScreen extends StatefulWidget {
   State<FoPlanScreen> createState() => _FoPlanScreenState();
 }
 
-class _FoPlanScreenState extends State<FoPlanScreen> {
+class _FoPlanScreenState extends State<FoPlanScreen> with WfRefreshOnChange<FoPlanScreen> {
+  // server batch: fo_beat_assigned / changed / ended refresh the beats
+  @override
+  Set<String> get refreshTopics => const {'fieldops'};
+  @override
+  void onServerChange() => _load();
+
   DateTime _date = foToday();
   Map<String, dynamic>? _r;
   FoFix? _fix;

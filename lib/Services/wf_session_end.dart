@@ -9,6 +9,10 @@
 // The phone sends everything unsent (send-only pass), closes the shift locally at closedAt and
 // NEVER sends a clock-out of its own, stops GPS and the shift alarms, wipes, and the sign-in
 // screen says why — "Your company signed you out and ended your shift at 3:42 PM".
+// Server batch (next release): an inbox NOTIFY (account_deactivated, app_access_off,
+// password_reset_by_admin, phone_revoked; refType employee) arrives JUST BEFORE the SIGN_OUT.
+// Its body is kept (noteNotice) and is the sign-in screen's text: the following SIGN_OUT or a
+// later 401 only adds the server's clock-out sentence, never a generic text of its own.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 
@@ -34,8 +38,9 @@ class WfSessionEnd {
 
   /// Pure: what the sign-in screen says. [serverMessage] is used for app access off / moved to a
   /// timekeeper (the company's own words); the shift sentence is added when the server ended it.
-  static String message({String? reason, bool clockOut = false, DateTime? closedAt, String? serverMessage}) {
-    final base = switch (reason) {
+  static String message({String? reason, bool clockOut = false, DateTime? closedAt, String? serverMessage, String? notice}) {
+    final n = notice?.trim() ?? '';
+    final base = n.isNotEmpty ? n : switch (reason) {
       'signed_in_elsewhere' => 'You signed in on another phone, so this phone was signed out.',
       'admin_signout' || 'device_reset' => 'Your company signed you out on this phone.',
       'device_revoked' => 'This phone is no longer allowed for your account. Please contact your administrator.',
@@ -49,13 +54,15 @@ class WfSessionEnd {
       _ => (serverMessage != null && serverMessage.trim().isNotEmpty) ? serverMessage.trim() : 'Your session has ended. Please sign in again.',
     };
     if (!clockOut) return base;
+    if (base.contains('ended your shift')) return base;   // the notice already says it
     final at = closedAt == null ? '' : ' at ${DateFormat('h:mm a').format(closedAt.toLocal())}';
     final again = reason == 'signed_in_elsewhere' ? ' Clock in again on the new phone.' : '';
     return '$base Your company ended your shift$at.$again';
   }
 
   /// Pure: the message for a command / error body map ({reason | code, clockOut, closedAt, message}).
-  static String messageOf(Map? m, {String? code}) => message(
+  static String messageOf(Map? m, {String? code, String? notice}) => message(
+        notice: notice,
         reason: '${m?['reason'] ?? ''}'.isNotEmpty ? '${m!['reason']}' : (code == null ? null : reasonOfCode(code)),
         clockOut: m?['clockOut'] == true,
         closedAt: DateTime.tryParse('${m?['closedAt'] ?? ''}'),
@@ -72,6 +79,41 @@ class WfSessionEnd {
     return nextStrong || !keptStrong;
   }
 
+  /// Inbox events that come just before a SIGN_OUT → the reason they stand for.
+  static const Map<String, String> noticeReasons = {
+    'account_deactivated': 'employee_inactive',
+    'app_access_off': 'access_off',
+    'password_reset_by_admin': 'password_reset',
+    'phone_revoked': 'device_revoked',
+  };
+
+  /// A kept notice older than this is not carried into a sign-out (it was about another one).
+  static const Duration noticeFresh = Duration(minutes: 30);
+
+  /// Pure: the kept notice text that still applies at [now], or null.
+  static String? freshNotice(Map? kept, DateTime now) {
+    final text = '${kept?['notice'] ?? ''}'.trim();
+    final at = DateTime.tryParse('${kept?['noticeAt'] ?? ''}');
+    if (text.isEmpty || at == null) return null;
+    final age = now.toUtc().difference(at.toUtc());
+    return age > noticeFresh || age.isNegative && age.abs() > const Duration(minutes: 5) ? null : text;
+  }
+
+  /// Pure: what is kept after [next] ({reason, clockOut, closedAt, message} of a command / 401
+  /// body, already decided to replace) arrives on top of [kept] — the notice text stays the message.
+  static Map<String, dynamic> merged(Map? kept, Map? m, {String? code, DateTime? now}) {
+    final notice = freshNotice(kept, now ?? DateTime.now());
+    final reason = m?['reason'] ?? (code == null ? null : reasonOfCode(code));
+    return {
+      'reason': reason ?? (notice != null ? kept!['reason'] : null),
+      'clockOut': m?['clockOut'] == true,
+      'closedAt': m?['closedAt'],
+      'message': messageOf(m, code: code, notice: notice),
+      if (notice != null) 'notice': notice,
+      if (notice != null) 'noticeAt': kept!['noticeAt'],
+    };
+  }
+
   /// Keeps what the server said, for the sign-out that may run later (app opened after a push).
   static Future<void> note(Map? m, {String? code}) async {
     try {
@@ -81,12 +123,38 @@ class WfSessionEnd {
       Map? kept;
       try { kept = jsonDecode(p.getString(kInfo) ?? 'null') as Map?; } catch (_) {}
       if (!replaces(kept, next)) return;
-      await p.setString(kInfo, jsonEncode({
-        'reason': m?['reason'] ?? (code == null ? null : reasonOfCode(code)),
-        'clockOut': m?['clockOut'] == true,
-        'closedAt': m?['closedAt'],
-        'message': messageOf(m, code: code),
-      }));
+      await p.setString(kInfo, jsonEncode(merged(kept, m, code: code)));
+    } catch (_) {}
+  }
+
+  /// Pure: the kept state after a session-end inbox notice ([event] in [noticeReasons], text
+  /// [body]); null = not such a notice. A clock-out already kept (SIGN_OUT came first) stays.
+  static Map<String, dynamic>? withNotice(Map? kept, String? event, String? body, DateTime now) {
+    final reason = noticeReasons[event ?? ''];
+    final text = (body ?? '').trim();
+    if (reason == null || text.isEmpty) return null;
+    final clockOut = kept?['clockOut'] == true;
+    final closedAt = kept?['closedAt'];
+    return {
+      'reason': '${kept?['reason'] ?? ''}'.isNotEmpty ? kept!['reason'] : reason,
+      'clockOut': clockOut,
+      'closedAt': closedAt,
+      'message': message(reason: reason, clockOut: clockOut, closedAt: DateTime.tryParse('${closedAt ?? ''}'), notice: text),
+      'notice': text,
+      'noticeAt': now.toUtc().toIso8601String(),
+    };
+  }
+
+  /// A NOTIFY push: keeps the text of a session-end notice for the sign-in screen. Never throws.
+  static Future<void> noteNotice(String? event, String? body) async {
+    try {
+      if (!noticeReasons.containsKey(event ?? '')) return;
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      Map? kept;
+      try { kept = jsonDecode(p.getString(kInfo) ?? 'null') as Map?; } catch (_) {}
+      final next = withNotice(kept, event, body, DateTime.now());
+      if (next != null) await p.setString(kInfo, jsonEncode(next));
     } catch (_) {}
   }
 

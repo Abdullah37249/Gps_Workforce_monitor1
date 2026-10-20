@@ -146,7 +146,17 @@ class _MyReviewsScreenState extends State<MyReviewsScreen> {
 class ReviewDetailScreen extends StatefulWidget {
   final String id;
   final Map<String, dynamic> summary;
-  const ReviewDetailScreen({super.key, required this.id, this.summary = const {}});
+  /// Server batch: the push / inbox notice ({title, body}) shown when the review cannot be loaded
+  /// by id (a published review may be missing from the list).
+  final Map<String, dynamic>? notice;
+  const ReviewDetailScreen({super.key, required this.id, this.summary = const {}, this.notice});
+  /// Pure: the notice's title and body as one text, or null when both are empty.
+  static String? noticeText(Map<String, dynamic>? n) {
+    final parts = [for (final k in const ['title', 'body']) '${n?[k] ?? ''}'.trim()]
+      ..removeWhere((t) => t.isEmpty || t == 'null');
+    return parts.isEmpty ? null : parts.join('\n\n');
+  }
+
   @override
   State<ReviewDetailScreen> createState() => _ReviewDetailScreenState();
 }
@@ -305,6 +315,8 @@ class _ReviewDetailScreenState extends State<ReviewDetailScreen> {
           if (_loading)
             const AppLoadingList()
           // Owner (17 Oct): a review on screen stays on a failed refresh (read only until a reload works)
+          else if (_error != null && _review.isEmpty && ReviewDetailScreen.noticeText(widget.notice) != null)
+            AppCard(child: Text(ReviewDetailScreen.noticeText(widget.notice)!, style: const TextStyle(fontSize: 14)))
           else if (_error != null && _review.isEmpty)
             _errorState(_error!, 'this review', _load)
           else ...[

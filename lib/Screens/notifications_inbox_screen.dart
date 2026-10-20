@@ -46,6 +46,8 @@ import 'Crm/crm_deal_screen.dart';
 import 'Crm/crm_quotation_screen.dart';
 import 'Crm/crm_target_screen.dart';
 import 'SelfService/surveys_screen.dart';
+import 'Crm/crm_activities_screen.dart';
+import 'Performance/my_reviews_screen.dart';
 
 /// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
 /// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
@@ -205,6 +207,10 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
       'crm_deal' when id != null => CrmDealScreen(id: id),
       'crm_quotation' when id != null => CrmQuotationScreen(id: id),
       'crm_target' => const CrmTargetScreen(),
+      'crm_activity' => const CrmActivitiesScreen(),   // no single-activity screen: My activities
+      // a published review may be missing from the list: the detail loads by id, the notice
+      // text shows if it cannot
+      'review' when id != null => ReviewDetailScreen(id: id, notice: {'title': n['title'], 'body': n['body']}),
       'survey' => SurveysScreen(openId: id),   // Surveys (16 Oct)
       'tk_attendance' => const TkAttendanceScreen(),   // Contract (16 Oct): tk_open_after_shift
       _ => null,

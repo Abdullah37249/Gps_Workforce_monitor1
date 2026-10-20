@@ -22,6 +22,7 @@ import 'wf_api.dart';
 import 'wf_background_sync.dart';
 import 'wf_outbox.dart';
 import 'wf_refresh.dart';
+import 'wf_session_end.dart';
 import 'wf_shift_clock.dart';
 
 /// Commands already run (push and heartbeat share the id) — the last 100.
@@ -112,6 +113,9 @@ class WfPush {
       return true;
     }
     if (m.type == 'NOTIFY') {
+      // server batch: account_deactivated / app_access_off / password_reset_by_admin /
+      // phone_revoked come just before SIGN_OUT — their text is what the sign-in screen says
+      await WfSessionEnd.noteNotice(m.payload['event']?.toString(), m.payload['body']?.toString());
       await _show(m.id, m.payload, background: background);
       // push audit (20 Oct): the bell follows at once on screen (the next heartbeat sets the exact count)
       if (!background && shows(m.payload)) WfInbox.unread.value = WfInbox.unread.value + 1;

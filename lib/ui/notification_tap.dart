@@ -24,6 +24,9 @@ String? notificationRoute(String? payload) {
 // Contract (15 Oct): inbox events the server added on 15 Oct → a route key. Pure (tested).
 //   payslip · attendance · shift · home (allocations) · schedule · fleet · fo_visits · fo_plan ·
 //   crm_deal · crm_quotation · crm_target · message (phone authorisation: text only).
+// Server batch (next release): crm_activity (CRM · My activities; no single-activity screen) ·
+//   fo_beat_changed → fo_plan · review (performance review by its refId) · account_deactivated /
+//   app_access_off / password_reset_by_admin → message (the sign-out follows; WfSessionEnd).
 //   null = not one of these (the inbox keeps its own mapping / the text dialog).
 /// Keys whose screen needs a fresh /config first.
 const Set<String> kInboxRoutesReloadConfig = {'shift', 'home', 'fleet'};
@@ -46,7 +49,7 @@ String? inboxRoute(String? event, String? refType) {
       return 'fleet';
     case 'fo_visit_cancelled':
       return 'fo_visits';
-    case 'fo_beat_assigned' || 'fo_beat_ended':
+    case 'fo_beat_assigned' || 'fo_beat_changed' || 'fo_beat_ended':
       return 'fo_plan';
     case 'crm_deal_assigned' || 'crm_deal_reassigned':
       return 'crm_deal';
@@ -54,6 +57,12 @@ String? inboxRoute(String? event, String? refType) {
       return 'crm_quotation';
     case 'crm_target_set':
       return 'crm_target';
+    case 'crm_activity_assigned':
+      return 'crm_activity';
+    case 'performance_review_opened' || 'performance_review_published':
+      return 'review';
+    case 'account_deactivated' || 'app_access_off' || 'password_reset_by_admin':
+      return 'message';   // the SIGN_OUT right after it signs out; the text is kept for sign-in
     case 'survey_open':
       return 'survey';   // Surveys (16 Oct): opens the survey (refId)
     case 'tk_open_after_shift':
@@ -74,6 +83,8 @@ String? inboxRoute(String? event, String? refType) {
     'crm_deal' => 'crm_deal',
     'crm_quotation' => 'crm_quotation',
     'crm_target' => 'crm_target',
+    'crm_activity' => 'crm_activity',
+    'performance_review' => 'review',
     'employee_device' => 'message',
     'survey' => 'survey',
     _ => null,

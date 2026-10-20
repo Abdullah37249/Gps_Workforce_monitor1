@@ -65,9 +65,11 @@ class WfRefresh {
       case 'attendance': return 'attendance';
       case 'shift': return 'shift';
       case 'home': return 'sites';   // allocation added / ended
-      case 'schedule' || 'fo_visits' || 'fo_plan': return 'schedule';
+      case 'schedule' || 'fo_visits': return 'schedule';
+      case 'fo_plan': return 'fieldops';   // server batch: beats assigned / changed / ended
       case 'fleet': return 'features';
-      case 'crm_deal' || 'crm_quotation' || 'crm_target': return 'crm';
+      case 'crm_deal' || 'crm_quotation' || 'crm_target' || 'crm_activity': return 'crm';
+      case 'review': return 'performance';
       case 'tk_attendance': return 'timekeeper';
     }
     final t = refType ?? '';

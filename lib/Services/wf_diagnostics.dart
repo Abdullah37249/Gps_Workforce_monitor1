@@ -22,10 +22,15 @@
 // POST {mobile}/device/diagnostics with toUploadJson() → 200 {receivedAt}. Server limit 6/h per
 // install; the phone keeps its own 6/h limit. 404 (not live yet) or any failure is quiet:
 // "Couldn't send right now; your records are safe on this phone". "Copy summary" stays.
+// Server batch (next release): 429 RATE_LIMITED + Retry-After → the wait is stored and "Send
+// now" answers the try-later text until it passes; 400 → the same quiet "couldn't send".
+// Heartbeat: the same `unsent` object (counts + oldest times) rides on POST /heartbeat at most
+// once per 15 min per install (heartbeatUnsent); old servers drop unknown keys.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter/services.dart' show MethodChannel, appFlavor;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -297,6 +302,25 @@ class WfDiagnostics {
 
   @visibleForTesting
   static Future<int> Function(Map<String, dynamic> body)? debugPost;
+  /// Test hook with headers (Retry-After); wins over [debugPost].
+  @visibleForTesting
+  static Future<http.Response> Function(Map<String, dynamic> body)? debugPostResponse;
+
+  /// The server's Retry-After (429), as the time "Send now" may try again.
+  static const String kRetryAfterUntil = 'wf_diag_retry_after_until';
+
+  /// Pure: Retry-After (delta seconds or an HTTP date) → the time it ends, or null.
+  static DateTime? retryAfterUntil(String? header, DateTime now) {
+    final h = header?.trim() ?? '';
+    if (h.isEmpty) return null;
+    final secs = int.tryParse(h);
+    if (secs != null) return secs < 0 ? null : now.add(Duration(seconds: secs));
+    try {
+      return HttpDate.parse(h);
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// POST /device/diagnostics. Never throws, never shows a raw error. 404 (route not live yet),
   /// 429, offline or anything else → [DiagSendResult.notNow].
@@ -307,19 +331,61 @@ class WfDiagnostics {
       final times = (prefs.getStringList(kSentTimes) ?? const <String>[])
           .map(DateTime.tryParse).whereType<DateTime>()
           .where((t) => now.difference(t) < const Duration(hours: 1)).toList();
+      final wait = DateTime.tryParse(prefs.getString(kRetryAfterUntil) ?? '');
+      if (wait != null && now.isBefore(wait)) return DiagSendResult.tooSoon;
       if (!mayUpload(times, now)) return DiagSendResult.tooSoon;
       // counted at the try (the server counts requests, not successes)
       await prefs.setStringList(kSentTimes, [...times.map((t) => t.toIso8601String()), now.toIso8601String()]);
       final body = (report ?? await collect()).toUploadJson();
-      final status = debugPost != null
-          ? await debugPost!(body)
-          : (await WfApi.post('/device/diagnostics', body).timeout(const Duration(seconds: 20))).statusCode;
+      final http.Response? res = debugPostResponse != null
+          ? await debugPostResponse!(body)
+          : debugPost != null
+              ? null
+              : await WfApi.post('/device/diagnostics', body).timeout(const Duration(seconds: 20));
+      final status = res?.statusCode ?? await debugPost!(body);
       if (status >= 200 && status < 300) return DiagSendResult.sent;
+      if (status == 429) {
+        // RATE_LIMITED: respect the server's Retry-After, then the try-later text
+        final until = retryAfterUntil(res?.headers['retry-after'], now);
+        if (until != null) await prefs.setString(kRetryAfterUntil, until.toIso8601String());
+        debugPrint('ℹ️ [DIAG] upload rate limited until $until (quiet)');
+        return DiagSendResult.tooSoon;
+      }
+      // 400 (body not accepted), 404 (not live), 5xx … → the same quiet "couldn't send"
       debugPrint('ℹ️ [DIAG] upload answered $status (quiet)');
       return DiagSendResult.notNow;
     } catch (e) {
       debugPrint('ℹ️ [DIAG] upload not sent (quiet): ${e.runtimeType}');
       return DiagSendResult.notNow;
+    }
+  }
+
+  // ── heartbeat ───────────────────────────────────────────────────────────
+
+  static const String kHeartbeatUnsentAt = 'wf_diag_heartbeat_unsent_at';
+  static const Duration heartbeatUnsentEvery = Duration(minutes: 15);
+
+  /// Pure: is the heartbeat's `unsent` object due (none sent yet, or 15 min since the last)?
+  static bool heartbeatUnsentDue(DateTime? last, DateTime now) =>
+      last == null || now.difference(last) >= heartbeatUnsentEvery || now.isBefore(last);
+
+  @visibleForTesting
+  static Future<DiagReport> Function()? debugCollect;
+
+  /// The `unsent` object (toUploadJson's: counts and oldest times only) for POST /heartbeat, at
+  /// most once per 15 min per install; null otherwise. Never throws.
+  static Future<Map<String, dynamic>?> heartbeatUnsent([DateTime? at]) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final now = at ?? DateTime.now();
+      if (!heartbeatUnsentDue(DateTime.tryParse(prefs.getString(kHeartbeatUnsentAt) ?? ''), now)) return null;
+      final unsent = (await (debugCollect ?? collect)()).toUploadJson()['unsent'];
+      if (unsent is! Map<String, dynamic>) return null;
+      await prefs.setString(kHeartbeatUnsentAt, now.toIso8601String());
+      return unsent;
+    } catch (e) {
+      debugPrint('ℹ️ [DIAG] heartbeat unsent skipped: ${e.runtimeType}');
+      return null;
     }
   }
 

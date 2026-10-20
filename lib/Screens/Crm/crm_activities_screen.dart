@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../Services/wf_crm.dart';
+import '../../Services/wf_refresh.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'crm_visit_screen.dart';
@@ -18,7 +19,13 @@ class CrmActivitiesScreen extends StatefulWidget {
   State<CrmActivitiesScreen> createState() => _CrmActivitiesScreenState();
 }
 
-class _CrmActivitiesScreenState extends State<CrmActivitiesScreen> {
+class _CrmActivitiesScreenState extends State<CrmActivitiesScreen> with WfRefreshOnChange<CrmActivitiesScreen> {
+  // server batch: crm_activity_assigned refreshes the list
+  @override
+  Set<String> get refreshTopics => const {'crm'};
+  @override
+  void onServerChange() => _load();
+
   static const _tabs = ['today', 'overdue', 'upcoming', 'done'];
   int _tab = 0;
   Map<String, dynamic>? _data;

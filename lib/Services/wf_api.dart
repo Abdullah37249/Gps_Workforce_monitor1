@@ -33,6 +33,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'wf_diagnostics.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1803,6 +1804,7 @@ class WfApi {
     final cfgVersion = heartbeatConfigVersion(cfg?['configVersion'], prefs.getString(WfConfig.kEtag));
     debugPrint('💓 [HEARTBEAT] configVersion=$cfgVersion');
     final loc = (lat != null && lng != null) ? {'lat': lat, 'lng': lng, 'accuracyM': null} : null;
+    final unsent = await WfDiagnostics.heartbeatUnsent();
     final r = await post('/heartbeat', {
       'at': utcIso(DateTime.now()),
       'sessionId': clockedIn ? prefs.getString(kSessionId) : null,
@@ -1820,6 +1822,8 @@ class WfApi {
       // §30.2: the five agreed kinds (0 when empty) + refused records the employee has seen
       'pending': WfSync.pendingBody(await WfOutbox.pendingCounts()),
       'refusedAck': await WfSync.refusedAck(),
+      // Server batch: the diagnostics `unsent` summary, at most once per 15 min (old servers drop it)
+      if (unsent != null) 'unsent': unsent,
     });
     if (r.statusCode != 200) return null;
     final j = jsonDecode(r.body);
