@@ -656,7 +656,7 @@ List<DevEvent> gpsGapEvents(List<Map> points, List<Map> facts, {int gapMs = WfDe
     if (ta == null || tb == null || tb.difference(ta).inMilliseconds < gapMs) continue;
     final c = classifyGpsGap(start: ta, end: tb, facts: facts,
         mockAround: _i(a['mock']) == 1 || _i(p['mock']) == 1);
-    out.add(DevEvent('GPS_GAP', ta.toIso8601String(), endedAt: tb.toIso8601String(),
+    out.add(DevEvent('GPS_GAP', ta.toUtc().toIso8601String(), endedAt: tb.toUtc().toIso8601String(),
         source: '${c['source']}', confidence: '${c['confidence']}',
         data: {'durationMs': tb.difference(ta).inMilliseconds, 'seqBefore': a['seq'], 'seqAfter': p['seq'], ...c}));
   }

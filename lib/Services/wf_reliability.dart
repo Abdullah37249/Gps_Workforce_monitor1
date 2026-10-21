@@ -72,6 +72,18 @@ Map<String, dynamic> eventFromEnvelope(Map<String, dynamic> env) {
   };
 }
 
+/// Pure (21 Oct): a refused batch split by the positions a 400 named — null when the answer
+/// names none (or only bad / out-of-range ones), so the whole batch is refused as before.
+({List<Map<String, dynamic>> good, List<Map<String, dynamic>> bad})? splitRefused(
+    List<Map<String, dynamic>> batch, Set<int> badIndexes) {
+  final known = badIndexes.where((i) => i >= 0 && i < batch.length).toSet();
+  if (known.isEmpty || known.length != badIndexes.length || known.length == batch.length) return null;
+  return (
+    good: [for (var i = 0; i < batch.length; i++) if (!known.contains(i)) batch[i]],
+    bad: [for (final i in known) batch[i]],
+  );
+}
+
 class WfReliability {
   WfReliability._();
 
@@ -136,17 +148,30 @@ class WfReliability {
       }
     }
     try {
-      for (final batch in WfApi.splitBySize(items)) {
-        final refs = batch.map(_refOf).toSet();
-        final r = await WfApi.sendEvents(batch.map(eventFromEnvelope).toList());
-        if (r.statusCode >= 200 && r.statusCode < 300) {
-          await q.remove(prefs, refs);
-          continue;
+      for (var batch in WfApi.splitBySize(items)) {
+        // 21 Oct: one bad event refused the whole batch (400) and every event in it was lost.
+        // A 400 naming batch positions (fields[].path) removes just those and sends the rest once
+        // more; clientRefs are stable, so nothing is doubled.
+        for (var round = 0;; round++) {
+          final refs = batch.map(_refOf).toSet();
+          final r = await WfApi.sendEvents(batch.map(eventFromEnvelope).toList());
+          if (r.statusCode >= 200 && r.statusCode < 300) {
+            await q.remove(prefs, refs);
+            break;
+          }
+          if (WfApi.isHold(r.statusCode, WfApi.codeOf(r.body))) return false;
+          final bad = WfApi.badEventPaths(r.body);
+          if (bad.paths.isNotEmpty) debugPrint('⚠️ [Reliability] ${q.name} ${r.statusCode}: ${bad.paths.join(', ')}');
+          final split = r.statusCode == 400 && round == 0 ? splitRefused(batch, bad.indexes) : null;
+          final refused = split?.bad ?? batch;
+          await WfRefused.add(stream: 'Phone status', what: '${refused.length} ${q.name} event(s)',
+              status: r.statusCode, code: WfApi.codeOf(r.body),
+              message: [WfApi.messageOf(r.body), if (bad.paths.isNotEmpty) 'fields: ${bad.paths.join(', ')}']
+                  .where((x) => x.isNotEmpty).join(' — '));
+          await q.remove(prefs, refused.map(_refOf).toSet());
+          if (split == null) break;
+          batch = split.good;
         }
-        if (WfApi.isHold(r.statusCode, WfApi.codeOf(r.body))) return false;
-        await WfRefused.add(stream: 'Phone status', what: '${batch.length} ${q.name} event(s)',
-            status: r.statusCode, code: WfApi.codeOf(r.body), message: WfApi.messageOf(r.body));
-        await q.remove(prefs, refs);
       }
       return true;
     } on SocketException {

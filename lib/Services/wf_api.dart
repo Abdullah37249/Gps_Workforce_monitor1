@@ -602,6 +602,80 @@ class WfApi {
     };
   }
 
+  static const Set<String> wireSources = {'os_callback', 'poll', 'inferred', 'user'};
+  static const Set<String> wireConfidences = {'verified', 'estimated', 'unverified'};
+  static const Set<String> wireNetStates = {
+    'wifi', 'mobile', 'ethernet', 'connected_no_internet', 'internet_off', 'no_signal', 'unstable', 'server_unreachable',
+  };
+  static const Set<String> wireStrengths = {'strong', 'moderate', 'weak'};
+  static const Set<String> wireReasons = {
+    'dns', 'tls', 'timeout', '5xx', 'refused', 'captive', 'not_validated', 'airplane', 'data_off', 'wifi_off', 'flapping',
+  };
+  /// Older / native source names → the server's words (anything else unknown is left off and
+  /// [eventDefaults] fills it).
+  static const Map<String, String> _sourceAlias = {'app_measured': 'poll', 'measured': 'poll', 'os': 'os_callback'};
+  static final RegExp _typeRe = RegExp(r'^[A-Z][A-Z0-9_]{1,40}$');
+
+  /// Pure (21 Oct, 400 VALIDATION_FAILED): makes one /events item fit the server schema in place —
+  /// type upper-cased, null top-level fields and `data` left off / made {}, `endedAt` parsed and
+  /// sent in the same UTC form as `at` (or left off when it is "null" / not a time), and any
+  /// source / confidence / state / strength / reason the server does not know mapped or left off.
+  /// Only optional fields are changed; the event itself is always kept.
+  static Map<String, dynamic> wireSafeEvent(Map<String, dynamic> m, {bool chainIso = false}) {
+    final t = '${m['type'] ?? ''}'.trim().toUpperCase();
+    if (_typeRe.hasMatch(t)) m['type'] = t;
+    if (m['data'] is! Map) m['data'] = <String, dynamic>{};
+    m.removeWhere((_, v) => v == null);
+    if (m.containsKey('endedAt')) {
+      final d = DateTime.tryParse('${m['endedAt']}');
+      if (d == null) {
+        m.remove('endedAt');
+      } else {
+        m['endedAt'] = chainIso ? WfEventChain.jsIso(utcIso(d)) : utcIso(d);
+      }
+    }
+    void only(String k, Set<String> ok, [Map<String, String> alias = const {}]) {
+      if (!m.containsKey(k)) return;
+      final v = '${m[k]}'.trim().toLowerCase();
+      final w = alias[v] ?? v;
+      if (ok.contains(w)) {
+        m[k] = w;
+      } else {
+        m.remove(k);
+      }
+    }
+    only('source', wireSources, _sourceAlias);
+    only('confidence', wireConfidences);
+    only('state', wireNetStates);
+    only('strength', wireStrengths);
+    only('reason', wireReasons);
+    final eh = m['evidenceHash'];
+    if (eh is String && RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(eh)) m['evidenceHash'] = eh.toLowerCase();
+    return m;
+  }
+
+  /// Pure (21 Oct): the batch positions a 400 answer's `fields[].path` names ("events.3.endedAt",
+  /// "events[3].endedAt", "/events/3/source"), and the paths themselves for the refusal note.
+  static ({Set<int> indexes, List<String> paths}) badEventPaths(String body) {
+    final idx = <int>{};
+    final paths = <String>[];
+    try {
+      final j = jsonDecode(body);
+      final err = j is Map && j['error'] is Map ? j['error'] as Map : j;
+      final fields = err is Map ? err['fields'] : null;
+      if (fields is List) {
+        for (final f in fields) {
+          final p = f is Map ? '${f['path'] ?? ''}' : '$f';
+          if (p.isEmpty) continue;
+          paths.add(p);
+          final mt = RegExp(r'^/?events[.\[/](\d+)').firstMatch(p);
+          if (mt != null) idx.add(int.parse(mt.group(1)!));
+        }
+      }
+    } catch (_) {}
+    return (indexes: idx, paths: paths);
+  }
+
   /// Sends events in the new shape. [events] items: {type, at?(local DateTime),
   /// lat?, lng?, data, seed}.
   static Future<http.Response> sendEvents(List<Map<String, dynamic>> events) async {
@@ -663,6 +737,9 @@ class WfApi {
       }
       // Run 2 (F54/F65): the older event senders put no source / confidence / bootId on the
       // envelope, so the timeline called this build's events "older app version, no source".
+      // 21 Oct (400 VALIDATION_FAILED, a whole batch dropped): the envelope is made wire-safe in
+      // one place before the defaults and the chain hash (endedAt "null", source app_measured …)
+      wireSafeEvent(m, chainIso: WfPolicy.reliabilityV1);
       if (WfPolicy.reliabilityV1) m.addAll(eventDefaults(m, prefsB.getString(kLastBootId)));
       list.add(m);
     }
