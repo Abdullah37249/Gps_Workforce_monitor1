@@ -11,6 +11,7 @@ import '../../ui/secure_screen.dart';   // owner (19 Oct, MASVS): no screenshots
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../Services/wf_api.dart';
+import '../../Services/wf_errors.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_wipe.dart';
 import '../../ui/app_ui.dart';
@@ -60,7 +61,9 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> with Secure
       showDone(context, 'Password changed');
       Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) showError(context, e);
+      // Owner (21 Oct, Pixel): a refused password showed "could not save" — show the server's reason
+      // (its field message first: the top message is only "Some fields are invalid").
+      if (mounted) showError(context, refusalReason(e) ?? e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -131,4 +134,15 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> with Secure
       ),
     );
   }
+}
+
+/// Pure: the server's plain reason for a refused password (400 / 422), as an app error that shows
+/// its text; null = let the normal error text speak.
+WfApiError? refusalReason(Object e) {
+  if (e is! WfApiError || (e.status != 400 && e.status != 422)) return null;
+  final fields = e.data?['fields'];
+  final first = fields is List && fields.isNotEmpty && fields.first is Map ? '${(fields.first as Map)['message'] ?? ''}'.trim() : '';
+  final msg = first.isNotEmpty ? first : e.message.trim();
+  if (msg.isEmpty || msg == 'Some fields are invalid' || !WfErrors.safeText(msg)) return null;
+  return WfApiError(e.status, 'V', msg);
 }
