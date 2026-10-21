@@ -303,8 +303,8 @@ class AttendanceOutViewModel extends GetxController {
 
     // If no custom address, get from geocoding
     // v10.10 (audit S1): a fresh fix or no position (sent as location null) — never a cached one
-    double currentLat = WfFreshFix.recent()?.latitude ?? 0.0;
-    double currentLng = WfFreshFix.recent()?.longitude ?? 0.0;
+    double currentLat = WfFreshFix.checkFix()?.latitude ?? 0.0;   // 21 Oct: the check's fix ≤ 5 min
+    double currentLng = WfFreshFix.checkFix()?.longitude ?? 0.0;
     if (humanAddress.isEmpty) {
       try {
         final currentPosition = await WfFreshFix.get(wait: Duration(seconds: WfPolicy.clockOutFixWaitSec));
@@ -464,8 +464,9 @@ class AttendanceOutViewModel extends GetxController {
     // reverse-geocoding + addPostFrameCallback, and the POST behind a 10 s
     // Timer. Killing the app in that window lost the clock-out. Now the row
     // exists before this method yields to anything slow.
-    double latOut = WfFreshFix.recent()?.latitude ?? 0.0;   // v10.10 (S1): never a cached position
-    double lngOut = WfFreshFix.recent()?.longitude ?? 0.0;
+    // v10.10 (S1): never a cached position; 21 Oct: the check's own fix (≤ 5 min) still counts
+    double latOut = WfFreshFix.checkFix()?.latitude ?? 0.0;
+    double lngOut = WfFreshFix.checkFix()?.longitude ?? 0.0;
     String humanAddress = customAddress ?? _locVM.shopAddress.value;
 
     final model = AttendanceOutModel(

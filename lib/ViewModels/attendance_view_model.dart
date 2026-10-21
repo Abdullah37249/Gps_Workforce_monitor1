@@ -470,7 +470,7 @@ class AttendanceViewModel extends GetxController {
 
       // v10.10 (audit S1): the fresh fix of the pre-clock-in check, or no position (0,0 → sent
       // as location null) — never a cached or last-known one from somewhere else
-      final fresh = WfFreshFix.recent();
+      final fresh = WfFreshFix.checkFix();   // 21 Oct: the check's fix, even after the selfie
       final double phLat = fresh?.latitude ?? 0.0;
       final double phLng = fresh?.longitude ?? 0.0;
 
@@ -952,7 +952,8 @@ class AttendanceViewModel extends GetxController {
   /// 0,0, which the online clock-in refuses ("No GPS position yet") and an offline one sends
   /// as "no location" (§3.5).
   Future<Map<String, double>> _getValidGPS() async {
-    final pos = await WfFreshFix.get(wait: Duration(seconds: WfPolicy.clockInFixWaitSec));   // /config clockIn.freshFixWaitSec, else 15
+    // 21 Oct: no fresh fix in time → the pre-clock-in check's own fix (≤ 5 min), not 0,0
+    final pos = await WfFreshFix.forPunch(wait: Duration(seconds: WfPolicy.clockInFixWaitSec));   // /config clockIn.freshFixWaitSec, else 15
     if (pos != null) {
       debugPrint('✅ [GPS] Fresh: ${pos.latitude}, ${pos.longitude} ±${pos.accuracy.toStringAsFixed(0)} m');
       return {'lat': pos.latitude, 'lng': pos.longitude};
