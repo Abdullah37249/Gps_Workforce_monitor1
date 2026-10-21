@@ -102,6 +102,36 @@ class WfApi {
   /// D-127: + clock-out id → the server's distance block of that session (JSON).
   static const String kServerDistancePrefix = 'wf_server_distance_';
   static const String kPendingSignOutAt = 'wf_pending_sign_out_at';
+  /// 21 Oct (iPhone, signed out right after an app update): why the flag was set and by which
+  /// build. A flag without both, or from another build, is stale and is dropped — never a sign-out.
+  static const String kPendingSignOutWhy = 'wf_pending_sign_out_why';
+  static const String kPendingSignOutBuild = 'wf_pending_sign_out_build';
+
+  /// Pure: does a kept "sign out when the app opens" flag still count? Only with a reason and
+  /// when it was set by THIS build (an app update never signs out; a real session end is told
+  /// again by the server — 401 / heartbeat sendOnly / command).
+  static bool pendingSignOutValid({String? why, String? build, String? currentBuild}) =>
+      (why ?? '').isNotEmpty && (build ?? '').isNotEmpty && build == currentBuild;
+
+  static Future<String?> _buildNumber() async {
+    try { return (await PackageInfo.fromPlatform()).buildNumber; } catch (_) { return null; }
+  }
+
+  /// The server ended the session while no screen was up: the screen signs out when opened.
+  static Future<void> markPendingSignOut(SharedPreferences prefs, String why) async {
+    debugPrint('🚪 [SIGN-OUT] pending (no screen): $why');
+    await prefs.setBool(kPendingSignOut, true);
+    await prefs.setString(kPendingSignOutAt, DateTime.now().toUtc().toIso8601String());
+    await prefs.setString(kPendingSignOutWhy, why);
+    final b = await _buildNumber();
+    if (b != null) await prefs.setString(kPendingSignOutBuild, b);
+  }
+
+  static Future<void> clearPendingSignOut(SharedPreferences prefs) async {
+    for (final k in [kPendingSignOut, kPendingSignOutAt, kPendingSignOutWhy, kPendingSignOutBuild]) {
+      await prefs.remove(k);
+    }
+  }
   static const String kLastHeartbeat  = 'wf_last_heartbeat_at';
   static const String kLastServerTime = 'wf_last_server_time';
   /// v7: the server signed this phone out (another authorized phone signed in,
@@ -646,7 +676,13 @@ class WfApi {
         m.remove(k);
       }
     }
-    only('source', wireSources, _sourceAlias);
+    // 21 Oct (iPhone, 400 events.N.source invalid_value): an unknown source is MAPPED to a valid
+    // one (the same rule as [eventDefaults]), never sent as it is
+    if (m.containsKey('source')) {
+      final v = '${m['source']}'.trim().toLowerCase();
+      final w = _sourceAlias[v] ?? v;
+      m['source'] = wireSources.contains(w) ? w : (userActionTypes.contains('${m['type']}') ? 'user' : 'poll');
+    }
     only('confidence', wireConfidences);
     only('state', wireNetStates);
     only('strength', wireStrengths);
@@ -2170,8 +2206,7 @@ class WfApi {
         // D-132 (19 Oct, §5.6): the server already clocked the shift out at closedAt — the phone
         // never sends a clock-out; it sends what is unsent, closes locally, wipes and says why
         await WfSessionEnd.note(cmd, code: type.toUpperCase());
-        await prefs.setBool(kPendingSignOut, true);
-        await prefs.setString(kPendingSignOutAt, DateTime.now().toUtc().toIso8601String());
+        await markPendingSignOut(prefs, 'command ${type.toUpperCase()} (${cmd?['source'] ?? 'heartbeat'})');
         if (WfBackgroundSync.inBackground) {
           await WfBackgroundSync.stopRecording('signed_out');
           break;
@@ -2183,7 +2218,8 @@ class WfApi {
         final msg = await WfSessionEnd.keptMessage();
         Timer(const Duration(milliseconds: 300), () async {
           try {
-            await WfWipe.signOutAndWipe(message: msg, tellServer: !ended, askUnsent: false);
+            await WfWipe.signOutAndWipe(message: msg, tellServer: !ended, askUnsent: false,
+                reason: 'command ${type.toUpperCase()} (${cmd?['source'] ?? 'heartbeat'})');
           } finally {
             _wiping = false;
           }
@@ -2197,8 +2233,7 @@ class WfApi {
       case 'WIPE':   // Contract (15 Oct): like SIGN_OUT, with the wipe (unsent records are kept and sent)
         if (WfBackgroundSync.inBackground) {
           // no screen here: the wipe runs when the app is opened (the sign-out check sees the flag)
-          await prefs.setBool(kPendingSignOut, true);
-          await prefs.setString(kPendingSignOutAt, DateTime.now().toUtc().toIso8601String());
+          await markPendingSignOut(prefs, 'command WIPE (${cmd?['source'] ?? 'heartbeat'})');
           await WfBackgroundSync.stopRecording('wipe');
           break;
         }
@@ -2206,7 +2241,8 @@ class WfApi {
         _wiping = true;
         Timer(const Duration(milliseconds: 300), () async {
           try {
-            await WfWipe.signOutAndWipe(message: 'Your administrator signed this phone out and removed your data from it.');
+            await WfWipe.signOutAndWipe(message: 'Your administrator signed this phone out and removed your data from it.',
+                reason: 'command WIPE (${cmd?['source'] ?? 'heartbeat'})');
           } finally {
             _wiping = false;
           }
@@ -2238,6 +2274,14 @@ class WfApi {
     await heartbeat();
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(kPendingSignOut) ?? false) {
+      final why = prefs.getString(kPendingSignOutWhy);
+      final build = prefs.getString(kPendingSignOutBuild);
+      if (!pendingSignOutValid(why: why, build: build, currentBuild: await _buildNumber())) {
+        // 21 Oct (iPhone): a flag kept from before an app update / without a reason never signs out
+        debugPrint('🚪 [SIGN-OUT] stale pending sign-out dropped (why=$why build=$build) — staying signed in');
+        await clearPendingSignOut(prefs);
+        return _ok({'items': []});
+      }
       final ts = prefs.getString(kPendingSignOutAt) ?? DateTime.now().toUtc().toIso8601String();
       return _ok({
         'items': [
@@ -2251,7 +2295,7 @@ class WfApi {
   /// Old updatelogout/put → nothing to send any more; clears the local flag.
   static Future<http.Response> legacyLogoutAck(Uri _, {Map<String, String>? headers, Object? body, Encoding? encoding}) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(kPendingSignOut);
+    await clearPendingSignOut(prefs);
     return http.Response('', 204);
   }
 

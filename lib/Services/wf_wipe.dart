@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 // ═════════════════════════════════════════════════════════════════════════════
 // WfWipe — sign out and delete everything of the employee on this phone
 // (v9.3, D-93, MOBILE_API.md §19.8). ONE function for both paths:
@@ -65,7 +66,10 @@ class WfWipe {
     DBHelper.pointSeqLastPref,   // v10.2: point seq numbers continue on this install (never reused)
     WfEventChain.kHead, WfEventChain.kLinks, WfPrivacy.kUrl,   // v10.12 (§9.7): the event chain is per install
     WfApi.kRefV2Since,   // 17 Oct: made again after a sign-out, it moved past an open clock-in (duplicate clock-in)
-    WfEvidence.kChain};   // 17 Oct (Work-Force): the punch chain is per install — restarted at seq 1 after a sign-out it read seq_reused + prev_mismatch
+    WfEvidence.kChain,
+    kLastAutoSignOut};   // 21 Oct: why the last automatic sign-out happened (diagnostics)
+
+  static const String kLastAutoSignOut = 'wf_last_auto_sign_out';   // 17 Oct (Work-Force): the punch chain is per install — restarted at seq 1 after a sign-out it read seq_reused + prev_mismatch
 
   /// Owner (17 Oct, dev / prod split): the app now talks to ANOTHER server — forget everything of
   /// the old one, locally, and send nothing anywhere (WfServerSwitch). Runs at start-up, before any
@@ -193,9 +197,18 @@ class WfWipe {
   /// null = normal Logout.
   /// [tellServer]: normal Logout — upload everything, ask if something is left, then
   /// POST /auth/sign-out { pending }.
-  static Future<void> signOutAndWipe({String? message, bool tellServer = false, bool askUnsent = true}) async {
+  /// [reason]: set for every AUTOMATIC sign-out (server session end, command, pending flag) — logged
+  /// and kept in [kLastAutoSignOut] (survives the wipe) so a sign-out nobody asked for can be traced.
+  static Future<void> signOutAndWipe({String? message, bool tellServer = false, bool askUnsent = true, String? reason}) async {
     if (_running) return;
     _running = true;
+    if (reason != null) {
+      debugPrint('🚪 [SIGN-OUT] automatic: $reason');
+      try {
+        final p = await SharedPreferences.getInstance();
+        await p.setString(kLastAutoSignOut, jsonEncode({'reason': reason, 'at': DateTime.now().toUtc().toIso8601String()}));
+      } catch (_) {}
+    }
     var kept = 0, keptRecords = 0, lostRecords = 0;
     try {
       final prefs = await SharedPreferences.getInstance();

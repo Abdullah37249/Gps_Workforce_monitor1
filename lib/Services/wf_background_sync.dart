@@ -81,6 +81,9 @@ class WfBackgroundSync {
       !uiAlive(uiAliveMs, nowMs, markPid: markPid, myPid: myPid) &&
       (nowMs - lastBeatMs >= beatEvery.inMilliseconds || (sendNowMs != null && sendNowMs > lastBeatMs));
 
+  /// True in the screen isolate once Home started its alive mark.
+  static bool get hasScreen => _uiMark != null;
+
   /// The screen isolate: once, after runApp.
   static void startUiMark() {
     if (inBackground || _uiMark != null) return;

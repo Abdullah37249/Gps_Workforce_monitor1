@@ -469,6 +469,17 @@ class WfOutbox {
     }
   }
 
+  /// Pure: a kept `/events` body with every item made wire-safe ([WfApi.wireSafeEvent]).
+  static Object? wireSafeEventsBody(Object? body) {
+    if (body is! Map || body['events'] is! List) return body;
+    final out = Map<String, dynamic>.from(body);
+    out['events'] = [
+      for (final e in body['events'] as List)
+        e is Map ? WfApi.wireSafeEvent(Map<String, dynamic>.from(e)) : e,
+    ];
+    return out;
+  }
+
   static Future<_Res> _send(Map<String, dynamic> item, String token, Map<String, String> map) async {
     final h = await WfAuth.headers();
     h['Authorization'] = 'Bearer $token';
@@ -489,7 +500,9 @@ class WfOutbox {
         req.files.add(http.MultipartFile.fromBytes('file', base64Decode(item['bytes'] as String), filename: '${item['fileName']}'));
         r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
       } else {
-        var body = jsonEncode(item['body']);
+        // 21 Oct (iPhone, 400 events.N.source): a store kept by an older build replays its body
+        // as it was — the /events items are made wire-safe here too
+        var body = jsonEncode(item['path'] == '/events' ? wireSafeEventsBody(item['body']) : item['body']);
         map.forEach((ph, real) => body = body.replaceAll(ph, real));
         if (body.contains('"{ref:')) {
           await WfRefused.add(stream: 'Signed-out phone', what: _what(item), message: 'The record it belongs to was not accepted');
