@@ -121,13 +121,19 @@ class DiagReport {
       if (s.count > 0 && o != null && (oldestOf[b] == null || o.isBefore(oldestOf[b]!))) oldestOf[b] = o;
     }
     oldestOf.forEach((b, o) => unsentMap[b]!['oldestAt'] = o.toUtc().toIso8601String());
+    // Server fields are optional, not nullable: leave unknown values out instead of sending null.
+    for (final m in unsentMap.values) {
+      m.removeWhere((_, v) => v == null);
+    }
+    final battery = <String, dynamic>{'level': batteryLevel, 'saver': batterySaver, 'optimized': batteryOptimised}
+      ..removeWhere((_, v) => v == null);
     return {
       'at': at.toUtc().toIso8601String(),
       'appVersion': version,
       'build': int.tryParse(build.trim()) ?? 0,   // prod v1.9.0 (Work-Force 21 Oct): build is an INT
       'flavour': flavour,
-      'lastSyncAt': lastSync?.toUtc().toIso8601String(),
-      'battery': {'level': batteryLevel, 'saver': batterySaver, 'optimized': batteryOptimised},
+      if (lastSync != null) 'lastSyncAt': lastSync!.toUtc().toIso8601String(),
+      if (battery.isNotEmpty) 'battery': battery,
       'unsent': unsentMap,
       'refused': refused,
       'damaged': damaged,

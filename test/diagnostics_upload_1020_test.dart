@@ -23,7 +23,7 @@ void main() {
     expect(u['clock'], {'count': 3, 'oldestAt': now.subtract(const Duration(hours: 2)).toIso8601String()});
     expect(u['points']['count'], 40);
     expect(u['events'], {'count': 3, 'oldestAt': now.subtract(const Duration(hours: 9)).toIso8601String()});
-    expect(u['files'], {'count': 0, 'oldestAt': null});
+    expect(u['files'], {'count': 0});
     expect(u['requests']['count'], 4);
     expect(j['refused'], 2);
     expect(j['damaged'], 1);
