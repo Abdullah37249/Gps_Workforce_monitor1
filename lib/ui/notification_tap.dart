@@ -75,7 +75,8 @@ String? inboxRoute(String? event, String? refType) {
   // by refType when the event name is new / missing
   return switch (t) {
     'payslip' => 'payslip',
-    'overtime' || 'attendance_correction' || 'manual_attendance' => 'attendance',
+    // prod v1.9.0 (Work-Force 21 Oct): early_exit_* rows carry refType early_exit
+    'overtime' || 'attendance_correction' || 'manual_attendance' || 'early_exit' => 'attendance',
     'roster' || 'policy' => 'shift',
     'geo_allocation' => 'home',
     'geo_schedule' => 'schedule',
@@ -87,7 +88,7 @@ String? inboxRoute(String? event, String? refType) {
     'crm_target' => 'crm_target',
     'crm_activity' => 'crm_activity',
     'performance_review' => 'review',
-    'employee_device' => 'message',
+    'employee_device' || 'employee' => 'message',   // prod v1.9.0: account / password notices
     'survey' => 'survey',
     _ => null,
   };

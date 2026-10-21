@@ -60,6 +60,11 @@ class WfHelpDesk {
   static bool disabled(Object e) =>
       e is WfApiError && e.status == 403 && const {'MODULE_DISABLED', 'FEATURE_NOT_ENTITLED', 'HTTP_403'}.contains(e.code);
 
+  /// Pure. prod v1.9.0 (Work-Force 21 Oct): non-empty `custom` without the customFields feature →
+  /// 403 FEATURE_NOT_ENTITLED. Only then (custom was sent) it is about the fields, not Help Desk.
+  static bool customRefused(Object e, Map body) =>
+      e is WfApiError && e.status == 403 && e.code == 'FEATURE_NOT_ENTITLED' && body['custom'] is Map && (body['custom'] as Map).isNotEmpty;
+
   /// Contract (15 Oct): Help Desk sub-features come from GET /helpdesk/home `features` (cached
   /// with the home), not /config.
   static Future<bool> slaOn() async => feature(await cachedHome(), 'sla');
@@ -1015,7 +1020,14 @@ class WfHelpDesk {
     if (met == false && due == null && breached == null) return HdSlaPill('$word missed', 'late');
     // paused: sla_paused_since set, or the server cleared the due time while paused
     if (t['sla_paused_since'] != null || (due == null && breached == null)) return const HdSlaPill('Paused', 'paused');
-    if (breached == null && due != null && due.isAfter(now)) return HdSlaPill('$word in ${slaDuration(due.difference(now))}', 'due');
+    if (breached == null && due != null && due.isAfter(now)) {
+      // prod v1.9.0 (Work-Force 21 Oct): past sla_warn_pct (null → 75) of the target → warn
+      final target = num.tryParse('${t['${p}_target_min'] ?? ''}');
+      final pct = num.tryParse('${t['sla_warn_pct'] ?? ''}') ?? 75;
+      final left = due.difference(now);
+      final warn = target != null && target > 0 && left.inMinutes <= target * (100 - pct) / 100;
+      return HdSlaPill('$word in ${slaDuration(left)}', warn ? 'warn' : 'due');
+    }
     final since = breached ?? due!;
     return HdSlaPill('$word late by ${slaDuration(now.isAfter(since) ? now.difference(since) : Duration.zero)}', 'late');
   }
@@ -1024,7 +1036,11 @@ class WfHelpDesk {
   /// the id or a {id, code} map; duplicate_of_code / merged_into_code name it when sent.
   static (String?, String)? mergedInto(Map t) {
     final d = t['duplicate_of'];
-    if (t['merged'] != true && d == null) return null;
+    // prod v1.9.0 (Work-Force 21 Oct): rows say flags[] (merged, possible_duplicate) + duplicate_code
+    final fl = t['flags'];
+    final merged = t['merged'] == true || (fl is List && fl.contains('merged'));
+    // a possible_duplicate also carries duplicate_of — it is not merged
+    if (!merged && (d == null || fl is List)) return null;
     String? id;
     String? code;
     if (d is Map) {
@@ -1033,8 +1049,8 @@ class WfHelpDesk {
     } else if (d != null) {
       id = '$d';
     }
-    code ??= (t['duplicate_of_code'] ?? t['merged_into_code'])?.toString();
-    if (id == null && code == null) return t['merged'] == true ? (null, 'another ticket') : null;
+    code ??= (t['duplicate_code'] ?? t['duplicate_of_code'] ?? t['merged_into_code'])?.toString();
+    if (id == null && code == null) return merged ? (null, 'another ticket') : null;
     return (id, code ?? 'another ticket');
   }
 
@@ -1049,7 +1065,7 @@ class WfHelpDesk {
   }
 }
 
-/// v10.10 (HD 2, §26.6): what the SLA pill says; [state] due | late | paused | met.
+/// v10.10 (HD 2, §26.6): what the SLA pill says; [state] due | warn | late | paused | met.
 class HdSlaPill {
   final String text, state;
   const HdSlaPill(this.text, this.state);

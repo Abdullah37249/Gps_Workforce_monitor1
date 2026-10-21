@@ -24,6 +24,7 @@ Widget hdSlaChip(Map t, DateTime now, {bool compact = false}) {
   final (tone, icon) = switch (p.state) {
     'late' => (ChipTone.danger, Icons.alarm_rounded),
     'paused' => (ChipTone.neutral, Icons.pause_rounded),
+    'warn' => (ChipTone.warning, Icons.timer_outlined),   // prod v1.9.0: past sla_warn_pct
     'met' => (ChipTone.success, Icons.check_rounded),
     _ => (ChipTone.info, Icons.timer_outlined),
   };
@@ -117,7 +118,8 @@ class _HdFieldInputsState extends State<HdFieldInputs> {
         : Padding(padding: const EdgeInsets.only(top: 4), child: Text(err, style: AppUi.caption.copyWith(color: AppColors.error)));
     switch (hdFieldType(f)) {
       case 'textarea' || 'long_text':
-        return TextField(controller: _ctl(id), minLines: 2, maxLines: 6, maxLength: 4000, textCapitalization: TextCapitalization.sentences,
+        return TextField(controller: _ctl(id), minLines: 2, maxLines: 6, maxLength: 5000,   // prod v1.9.0: long_text ≤ 5000
+            textCapitalization: TextCapitalization.sentences,
             decoration: fieldDecoration(label).copyWith(errorText: err), onChanged: (s) => _set(id, s.trim()));
       case 'number':
         return TextField(controller: _ctl(id), keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
@@ -167,17 +169,27 @@ class _HdFieldInputsState extends State<HdFieldInputs> {
           errText(),
         ]);
       default:   // text and any type this app does not know
-        return TextField(controller: _ctl(id), maxLength: 500,
+        return TextField(controller: _ctl(id), maxLength: 300,   // prod v1.9.0: text ≤ 300
+           
             decoration: fieldDecoration(label).copyWith(errorText: err), onChanged: (s) => _set(id, s.trim()));
     }
   }
 }
 
 /// Required fields of [fields] for [stage] (create | resolve) that are still empty → errors.
+/// prod v1.9.0 (Work-Force 21 Oct): a resolve is blocked by EVERY empty field whose requiredOn is
+/// not never — a field required on create is required on resolve too.
 Map<String, String> hdMissing(List<Map<String, dynamic>> fields, Map<String, dynamic> values, String stage) => {
       for (final f in fields)
-        if (WfHelpDesk.requiredOn(f) == stage && WfHelpDesk.emptyValue(values['${f['id']}'])) '${f['id']}': 'Required',
+        if (hdRequiredAt(f, stage) && WfHelpDesk.emptyValue(values['${f['id']}'])) '${f['id']}': 'Required',
     };
+
+/// Pure: is [f] required at [stage]? create → requiredOn create; resolve → create or resolve.
+bool hdRequiredAt(Map f, String stage) {
+  final r = WfHelpDesk.requiredOn(f);
+  if (stage == 'resolve') return r == 'create' || r == 'resolve';
+  return r == stage;
+}
 
 /// { fieldId: value } as the server wants it (number → number, money → string, empty → null).
 Map<String, dynamic> hdWireValues(List<Map<String, dynamic>> fields, Map<String, dynamic> values) =>
@@ -287,7 +299,7 @@ class _FieldsSheetState extends State<_FieldsSheet> {
             const SizedBox(height: 8),
           ],
           HdFieldInputs(fields: widget.fields, values: widget.values, errors: _errors,
-              requiredOn: {if (widget.stage == 'resolve') 'resolve'}, onChanged: _recheck),
+              requiredOn: {if (widget.stage == 'resolve') ...{'create', 'resolve'}}, onChanged: _recheck),
           AppButton(label: 'Save', icon: Icons.check_rounded, loading: _saving, onPressed: _save),
         ])),
       ),

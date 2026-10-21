@@ -124,7 +124,7 @@ class DiagReport {
     return {
       'at': at.toUtc().toIso8601String(),
       'appVersion': version,
-      'build': build,
+      'build': int.tryParse(build.trim()) ?? 0,   // prod v1.9.0 (Work-Force 21 Oct): build is an INT
       'flavour': flavour,
       'lastSyncAt': lastSync?.toUtc().toIso8601String(),
       'battery': {'level': batteryLevel, 'saver': batterySaver, 'optimized': batteryOptimised},

@@ -466,8 +466,9 @@ class WfFoStock {
 
   /// 409 OVER_BALANCE {productId, balance} from an online refusal (top level or under details).
   static (String?, String?) overBalanceOf(WfApiError e) {
-    final d = e.data ?? const {};   // top level (§20.6)
-    return (d['productId']?.toString(), d['balance']?.toString());
+    final top = e.data ?? const {};   // prod v1.9.0 (Work-Force 21 Oct): top level, balance "58.000"
+    final det = top['details'] is Map ? top['details'] as Map : const {};
+    return ((top['productId'] ?? det['productId'])?.toString(), (top['balance'] ?? det['balance'])?.toString());
   }
 
   /// §20.7: 403 FEATURE_NOT_ENTITLED — the company has no stock deliveries (hide the choice).
@@ -554,7 +555,8 @@ class WfFoStock {
   static Map<String, dynamic>? rowDelivery(Map v) {
     final d = v['delivery'];
     if (d is Map) {
-      return {'code': d['code'], 'status': d['status'], 'total': d['total'], 'overBalance': d['overBalance'] == true,
+      // prod v1.9.0: GET /visits/:id sends the delivery snake_case (over_balance); total is a string or null
+      return {'code': d['code'], 'status': d['status'], 'total': d['total'], 'overBalance': d['overBalance'] == true || d['over_balance'] == true,
         // the list row's `lines` is the line COUNT (server, 20 Oct); a detail may carry the array
         'lines': d['lines'] is List ? (d['lines'] as List).length : d['lines'] is num ? (d['lines'] as num).toInt() : null};
     }
@@ -592,6 +594,10 @@ class WfFoStock {
     }
     return double.parse(t.toStringAsFixed(2));
   }
+
+  /// Pure. prod v1.9.0 (Work-Force 21 Oct): a re-send of the same clientRef answers replay:true
+  /// (the first send was stored) — a success, not a duplicate; it has no allowed_m.
+  static bool isReplay(Map? reply) => reply?['replay'] == true;
 
   /// Pure: "Only visit" / "Stock delivery".
   static String kindLabel(dynamic kind) => kind == 'stock_delivery' ? 'Stock delivery' : 'Only visit';

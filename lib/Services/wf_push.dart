@@ -113,6 +113,9 @@ class WfPush {
       return true;
     }
     if (m.type == 'NOTIFY') {
+      // prod v1.9.0 (Work-Force 21 Oct): an approval sends NOTIFY + REFRESH by design; only NOTIFY is
+      // shown, and once per inbox row (a repeat push / heartbeat copy is not shown or counted again)
+      if (!await WfCommandSeen.claim(notifyKey(m.id, m.payload))) return true;
       // server batch: account_deactivated / app_access_off / password_reset_by_admin /
       // phone_revoked come just before SIGN_OUT — their text is what the sign-in screen says
       await WfSessionEnd.noteNotice(m.payload['event']?.toString(), m.payload['body']?.toString());
@@ -131,6 +134,13 @@ class WfPush {
   /// only the LAST initialize() handler — initialising here without it made every later tap
   /// (inbox, CRM, surveys) do nothing while the app stayed open.
   static Future<void> Function(String? payload)? onTap;
+
+  /// Pure: the dedupe key of a shown NOTIFY — its inbox row id, else the push id ('' = no dedupe).
+  static String notifyKey(String id, Map<String, dynamic> p) {
+    final inbox = '${p['inboxId'] ?? ''}'.trim();
+    final k = inbox.isNotEmpty ? inbox : id.trim();
+    return k.isEmpty ? '' : 'notify:$k';
+  }
 
   /// Pure: a NOTIFY with neither title nor body is not shown (it is still in the inbox).
   static bool shows(Map<String, dynamic> p) =>

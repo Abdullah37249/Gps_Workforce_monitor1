@@ -232,6 +232,13 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
         }
         return;
       }
+      // prod v1.9.0 (Work-Force 21 Oct): custom fields sent after the company lost the feature → 403
+      // FEATURE_NOT_ENTITLED; the ticket is sent again without them (same clientRef)
+      if (WfHelpDesk.customRefused(e, body)) {
+        WfHelpDesk.home().then((h) { if (mounted) setState(() => _home = h); }).catchError((_) {});
+        await _send({...body}..remove('custom'));
+        return;
+      }
       final fid = hdCustomFieldOf(e.field, e.data);   // v10.10 (HD 2, §26.6): 400 at custom / custom.<id>
       if (e.status == 400 && fid != null) {
         setState(() { if (fid.isEmpty) { _errors['server'] = WfErrors.fieldText(e); } else { _fieldErrors[fid] = WfErrors.fieldText(e); } });

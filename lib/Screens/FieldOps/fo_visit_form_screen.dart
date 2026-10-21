@@ -249,7 +249,11 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
           ]),
           if (!r.queued) ...[
             const SizedBox(height: 12),
-            Text('${foDistance(a['distance_m'])} from the shop · allowed ${foDistance(a['allowed_m'])}', style: AppUi.body),
+            // prod v1.9.0 (Work-Force 21 Oct): replay:true = already stored by an earlier send (no allowed_m)
+            if (WfFoStock.isReplay(a))
+              Text('Already sent earlier — nothing was saved twice.', style: AppUi.body)
+            else
+              Text('${foDistance(a['distance_m'])} from the shop · allowed ${foDistance(a['allowed_m'])}', style: AppUi.body),
             if (flags.isNotEmpty) ...[const SizedBox(height: 10), FoFlagChips(flags)],
             if (dl != null) ...[
               const SizedBox(height: 10),

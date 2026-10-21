@@ -160,19 +160,24 @@ class WfErrorReporter {
       'build': m['build'] ?? 0,
       'flavour': appFlavor ?? 'prod',
       'device': m['device'] ?? const {'model': '', 'os': 'android', 'sdk': 0},
-      'screen': WfErrors.sanitize(screen ?? '', name: name),
-      'module': module ?? _moduleOf(screen ?? apiPath ?? ''),
+      // prod v1.9.0 (Work-Force 21 Oct): one value over its limit refuses the whole batch (400) —
+      // every text is cut to the server's limit
+      'screen': clip(WfErrors.sanitize(screen ?? '', name: name), 200),
+      'module': clip(module ?? _moduleOf(screen ?? apiPath ?? ''), 60),
       'category': category,
       'severity': severity,
-      if (code != null) 'code': code,
-      if (apiPath != null) 'apiPath': apiPath,
+      if (code != null) 'code': clip(code, 80),
+      if (apiPath != null) 'apiPath': clip(apiPath, 300),
       if (httpStatus != null) 'httpStatus': httpStatus,
-      if (serverReferenceId != null) 'serverReferenceId': serverReferenceId,
+      if (serverReferenceId != null && serverReferenceId.startsWith('ERR-')) 'serverReferenceId': clip(serverReferenceId, 40),
       'message': msg,
-      'stack': st,
+      'stack': clip(st, 20000),
       'fingerprint': WfErrors.fingerprint(category: category, type: t, code: code, message: msg, stack: st, apiPath: apiPath),
     };
   }
+
+  /// Pure: [s] cut to at most [max] characters.
+  static String clip(String s, int max) => s.length > max ? s.substring(0, max) : s;
 
   static String _moduleOf(String s) {
     final p = s.split('/').where((x) => x.isNotEmpty && !x.startsWith(':')).toList();
@@ -200,7 +205,7 @@ class WfErrorReporter {
     } catch (_) {}
     try {
       final a = await DeviceInfoPlugin().androidInfo;
-      m['device'] = {'model': '${a.manufacturer} ${a.model}', 'os': 'Android ${a.version.release}', 'sdk': a.version.sdkInt};
+      m['device'] = {'model': clip('${a.manufacturer} ${a.model}', 100), 'os': clip('Android ${a.version.release}', 100), 'sdk': a.version.sdkInt};
     } catch (_) {}
     return _metaCache = m;
   }
