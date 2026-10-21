@@ -41,6 +41,7 @@ import '../../Services/wf_shift_clock.dart';
 import '../../Services/wf_loc_off_grace.dart';
 import '../../Services/wf_worked_today.dart';
 import '../../Services/wf_today.dart';
+import '../../Services/wf_day_sessions.dart' show DaySpan, mergeDaySpans, todayFromSpans;
 import '../../Services/wf_recovery.dart';
 import '../../Services/wf_clockin_blocked.dart';
 import '../../ui/notification_tap.dart';
@@ -188,6 +189,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   Map<String, dynamic>? _todayShift;          // null = no /me/shift copy → old cache
   Map<String, dynamic>? _serverDay;           // null = offline → phone ledger "(estimated)"
   DateTime? _serverDayAt;
+  // 21 Oct: today's /me/day for the clocked-out summary — the live reply, else the kept copy (offline)
+  Map<String, dynamic>? _summaryDay;
   Timer? _serverDayTimer;
   String _hm(DateTime d) => DateFormat('h:mm a').format(d);
 
@@ -195,7 +198,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   Future<void> _refreshServerToday() async {
     final shift = await WfToday.todayShift();
     final d = await WfToday.today();
+    final kept = d == null ? await WfToday.cachedToday() : null;
     if (!mounted) return;
+    _summaryDay = d?.day ?? kept?.day ?? _summaryDay;
     setState(() {
       if (shift != null) _todayShift = shift;
       if (d != null) {
@@ -207,6 +212,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         _serverDay = null;
       }
     });
+    _refreshCardShiftInfo(force: true);   // 21 Oct: the clocked-out summary from the server's sessions
   }
   Timer? _wallClockTimer;
   // v10.12 (P2 distance): today's live estimate on the card (null = hidden / clocked out)
@@ -3926,6 +3932,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   String _cardSiteName = '';
   DateTime? _cardLastIn;
   DateTime? _cardLastOut;
+  String? _cardDayLine;   // 21 Oct: "Today 42 m · 5 sessions" while clocked out (server sessions)
 
   /// Reads the card's display values from prefs (never from build()): at start, on the card's
   /// 20-s tick and after a site is picked. [force] skips the 30-s throttle.
@@ -3952,12 +3959,18 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final db = await DBHelper().latestClockOutSession();
       final latest = latestCardSession(DateTime.tryParse(p.getString(_kCardLastIn) ?? ''),
           DateTime.tryParse(p.getString(_kCardLastOut) ?? ''), db.inAt, db.outAt);
-      final lastIn = latest.inAt;
-      final lastOut = latest.outAt;
+      // 21 Oct (iPhone, re-sign-in): the phone's tables were empty → no "Today …" line although
+      // the server had five sessions. Server sessions + the phone's own (unsent), no duplicates.
+      final day = todayFromSpans(mergeDaySpans(DaySpan.fromServerDay(_summaryDay), [
+        if (latest.inAt != null) DaySpan(inAt: latest.inAt!, outAt: latest.outAt),
+      ]), DateTime.now());
+      final lastIn = day?.lastOut != null ? day!.lastIn : latest.inAt;
+      final lastOut = day?.lastOut ?? latest.outAt;
+      final dayLine = (day == null || _summaryDay == null) ? null : WfWorkedToday.todayLine(day.minutes * 60, day.count);
       if (!mounted ||
           (s == _cardShiftStart && e == _cardShiftEnd && ot == _cardOvertime && otEnd == _cardOtEnd &&
               geo == _cardGeoFencing && site == _cardSiteName &&
-              lastIn == _cardLastIn && lastOut == _cardLastOut)) {
+              lastIn == _cardLastIn && lastOut == _cardLastOut && dayLine == _cardDayLine)) {
         return;
       }
       setState(() {
@@ -3969,6 +3982,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         _cardSiteName = site;
         _cardLastIn = lastIn;
         _cardLastOut = lastOut;
+        _cardDayLine = dayLine;
       });
     });
   }
@@ -4223,6 +4237,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                 const SizedBox(height: 4),
                                 Text(_autoOutLine!, maxLines: 2, overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFFDE68A))),
+                              ],
+                              if (!isClockedIn && _cardDayLine != null) ...[
+                                const SizedBox(height: 4),
+                                Text(_cardDayLine!, maxLines: 2, overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
                               ],
                               if (todaySummary != null) ...[
                                 const SizedBox(height: 4),
