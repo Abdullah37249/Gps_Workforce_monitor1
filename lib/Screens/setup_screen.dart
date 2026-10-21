@@ -12,7 +12,15 @@ class SetupScreen extends StatefulWidget {
   /// Opens the screen; true when the phone is ready afterwards.
   static Future<bool> open(BuildContext context) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SetupScreen()));
-    return !await WfSetup.required();
+    // Owner (21 Oct, Pixel): left before the check answered → wait for it (it may still clear the gate)
+    final running = WfSetup.inFlight;
+    if (running != null && await WfSetup.required()) {
+      debugPrint('📋 [SETUP] screen closed while checking — waiting for the answer');
+      try { await running.timeout(const Duration(seconds: 40)); } catch (_) {}
+    }
+    final ready = !await WfSetup.required();
+    debugPrint('📋 [SETUP] screen closed — ready=$ready');
+    return ready;
   }
 
   @override
@@ -54,7 +62,16 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
       _failed = r == null;
       if (r != null) _result = r;
     });
-    if (r?.ready == true && mounted) Navigator.of(context).maybePop();
+    if (r?.ready == true && mounted) {
+      // Owner (21 Oct, Pixel): close THIS screen — a dialog shown above it (the start-up set-up
+      // dialog) was popped instead, leaving the screen open
+      final route = ModalRoute.of(context);
+      if (route == null || route.isCurrent) {
+        Navigator.of(context).maybePop();
+      } else if (route.isActive) {
+        Navigator.of(context).removeRoute(route);
+      }
+    }
   }
 
   @override

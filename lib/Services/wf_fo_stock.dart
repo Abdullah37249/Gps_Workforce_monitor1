@@ -369,6 +369,37 @@ class WfFoStock {
     return l;
   }
 
+  /// Owner (21 Oct, Pixel): the product's default sale unit (Carton for PRD-0002 / PRD-0003),
+  /// preselected in the order / delivery sheet — it opened on the base unit. The catalogue key is
+  /// not named in MOBILE_API yet, so the common shapes are read: item defaultSaleUnitId /
+  /// default_sale_unit_id / saleUnitId / sale_unit_id / defaultUnitId (an id, or a unit name),
+  /// then units[].isDefaultSale / is_default_sale / isDefault / is_default / default. None → [units].first.
+  static FoUnit? defaultUnitOf(Map item, List<FoUnit> units) {
+    if (units.isEmpty) return null;
+    for (final k in const ['defaultSaleUnitId', 'default_sale_unit_id', 'saleUnitId', 'sale_unit_id', 'defaultUnitId', 'default_unit_id',
+        'defaultSaleUnit', 'default_sale_unit']) {
+      var v = item[k];
+      if (v is Map) v = v['id'] ?? v['name'];
+      final key = v?.toString().trim() ?? '';
+      if (key.isEmpty) continue;
+      for (final u in units) {
+        if (u.id == key) return u;
+      }
+      for (final u in units) {
+        if (u.name.toLowerCase() == key.toLowerCase()) return u;
+      }
+    }
+    for (final u in (item['units'] as List? ?? const [])) {
+      if (u is! Map) continue;
+      if (!const ['isDefaultSale', 'is_default_sale', 'isDefault', 'is_default', 'default'].any((k) => u[k] == true)) continue;
+      final id = u['id']?.toString();
+      for (final x in units) {
+        if (id != null ? x.id == id : x.name == '${u['name'] ?? u['unitName'] ?? ''}') return x;
+      }
+    }
+    return units.first;
+  }
+
   /// Units of [productId] from the saved catalogue (for "2 Carton + 10").
   static Future<List<FoUnit>> savedUnits(String productId) async {
     final raw = (await SharedPreferences.getInstance()).getString(_kCatalog);

@@ -95,8 +95,23 @@ class WfSetup {
   static String locationValue({required bool always, required bool whileUsing}) =>
       always ? 'always' : (whileUsing ? 'while_using' : 'denied');
 
+  /// Owner (21 Oct, Pixel): the check still running (null = none). The first clock-in after a
+  /// fresh start left the set-up screen before its check (a GPS fix of up to 25 s) had answered;
+  /// the check then cleared the gate in the background, but the tap had already given up silently.
+  /// [SetupScreen.open] waits for it, and a second check while one runs joins it.
+  static Future<SetupResult?>? inFlight;
+
   /// Reads what the phone can tell now and sends it. Null = not sent (no internet / error).
-  static Future<SetupResult?> check() async {
+  static Future<SetupResult?> check() {
+    final running = inFlight;
+    if (running != null) return running;
+    final f = _check();
+    inFlight = f;
+    f.whenComplete(() { if (identical(inFlight, f)) inFlight = null; });
+    return f;
+  }
+
+  static Future<SetupResult?> _check() async {
     final body = <String, dynamic>{};
     try {
       final always = (await Permission.locationAlways.status).isGranted;

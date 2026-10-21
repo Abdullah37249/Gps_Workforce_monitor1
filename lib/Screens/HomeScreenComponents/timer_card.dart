@@ -2862,13 +2862,42 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // ── 0. SHIFT END BLOCK CHECK ──────────────────────────────────────────
     // ══════════════════════════════════════════════════════════════════════
     // §30.4: after a sign-in, no clock-in until the server confirms the set-up
+    // Owner (21 Oct, Pixel): every stop below names its reason in the log and tells the user —
+    // the first tap after a fresh start ended here with nothing on screen.
     if (await WfSetup.required()) {
-      if (!context.mounted || !await SetupScreen.open(context)) return;
+      debugPrint('📋 [CLOCK-IN] set-up not finished — opening the set-up screen');
+      if (!context.mounted) {
+        debugPrint('🚫 [CLOCK-IN] stopped: Home left before the set-up screen opened');
+        return;
+      }
+      if (!await SetupScreen.open(context)) {
+        final why = await WfSetup.firstFailedText();
+        debugPrint('🚫 [CLOCK-IN] stopped: set-up not finished ($why)');
+        AppToast.getSnackbar(
+          'Finish set-up to clock in',
+          why == null || why == 'not checked yet'
+              ? 'The phone is not ready yet. Connect to the internet and tap Clock in again.'
+              : why,
+          snackPosition: SnackPosition.TOP,
+          backgroundColor: Colors.orange.shade800,
+          colorText: Colors.white,
+          duration: const Duration(seconds: 5),
+          icon: const Icon(Icons.pending_actions_rounded, color: Colors.white),
+        );
+        return;
+      }
+      debugPrint('✅ [CLOCK-IN] set-up finished — continuing');
     }
-    if (await _isShiftEndBlocked()) return;
+    if (await _isShiftEndBlocked()) {
+      debugPrint('🚫 [CLOCK-IN] stopped: shift-end rule');
+      return;
+    }
 
     // ── 0b. BEFORE SHIFT BLOCK CHECK ──────────────────────────────────────
-    if (await _isBeforeShiftBlocked()) return;
+    if (await _isBeforeShiftBlocked()) {
+      debugPrint('🚫 [CLOCK-IN] stopped: before-shift rule');
+      return;
+    }
 
     // ══════════════════════════════════════════════════════════════════════
     // ✅ PRE-CLOCK-IN VALIDATION — animated checklist, all existing gates in
@@ -2877,7 +2906,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     // ══════════════════════════════════════════════════════════════════════
     _preflightOk = false;
     _preflightAccuracy = 999.0;
-    if (!context.mounted) return;
+    if (!context.mounted) {
+      debugPrint('🚫 [CLOCK-IN] stopped: Home left before the device check');
+      return;
+    }
     // Run 2 (F15): each step's latest result, so a clock-in the app stopped is reported
     final failed = <String, String>{};
     final checks = [

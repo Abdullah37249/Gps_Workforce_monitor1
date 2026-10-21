@@ -23,6 +23,7 @@ import 'schedule_screen.dart';
 import 'SelfService/visit_result_sheet.dart';
 import 'schedule_filter.dart';
 import '../Services/wf_server.dart';
+import '../Services/wf_field_ops.dart';
 
 import '../ui/app_toast.dart';
 import '../ui/online_gate.dart';
@@ -80,6 +81,9 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
   String _empInitials = '??';
 
   List<Map<String, dynamic>> _locations = [];
+  // Owner (21 Oct, Pixel): the Field Ops beat plan's shops per day (yyyy-MM-dd), shown with the visits
+  final Map<String, List<Map<String, dynamic>>> _beatDays = {};
+  List<Map<String, dynamic>> get _allRows => [..._locations, for (final l in _beatDays.values) ...l];
   bool _isLoadingLocations = true;
   bool _locationsNotLoaded = false;   // Owner (17 Oct): the load failed — rows on screen stay, none → AppNoDataYet
 
@@ -132,6 +136,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
 
     _savedStatus = await WfVisitActions.statuses();
     await _fetchLocations();
+    await _fetchBeatDay(null);
     await _fetchLocationStatuses();
     await WfVisitActions.syncQueue();   // v10.5: the outbox / heartbeat send it too
   }
@@ -234,6 +239,23 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
         _locationsNotLoaded = true;   // Owner (17 Oct): never an error
         _isLoadingLocations = false;
       });
+    }
+  }
+
+  /// Owner (21 Oct, Pixel): the beat plan for [day] (null = today) when Field Operations is on.
+  /// GET /field-ops/plan serves any date (fo_plan_screen); a week / month shows today's beats
+  /// plus any tapped day's, never one call per day. Not loaded → the visits alone, no error.
+  Future<void> _fetchBeatDay(DateTime? day) async {
+    try {
+      if (!await WfFeatures.on('fieldOps')) return;
+      final plan = await WfFieldOps.plan(day).timeout(const Duration(seconds: 15));
+      final rows = beatPlanRows(plan);
+      final key = '${plan['date'] ?? (day == null ? '' : WfFieldOps.day(day))}';
+      debugPrint('📍 [ScheduleHubScreen] beat plan $key: ${rows.length} shops');
+      if (!mounted || key.isEmpty) return;
+      setState(() => _beatDays[key] = rows);
+    } catch (e) {
+      debugPrint('⚠️ [ScheduleHubScreen] beat plan not loaded (visits only): $e');
     }
   }
 
@@ -811,7 +833,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
   // row, 25–31 Oct, was cut off by a 260 px box); the calendar scrolls with the list.
   Widget _buildCalendarPicker() {
     final markedDates = <DateTime>{};
-    for (final loc in _locations) {
+    for (final loc in _allRows) {
       final d = _getRawScheduleDate(loc);
       if (d != null) markedDates.add(DateTime(d.year, d.month, d.day));
     }
@@ -836,6 +858,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
           _selectedFilterDate = date;
           // tapping the picked day again shows the whole week / month again
           _pickedDay = (_pickedDay != null && _isSameDay(_pickedDay!, date)) ? null : date;
+          if (_pickedDay != null && !_beatDays.containsKey(WfFieldOps.day(_pickedDay!))) _fetchBeatDay(_pickedDay);
         }),
         // the arrows move the week / month the list shows, not only the grid
         onReferenceChanged: (date) => setState(() {
@@ -880,6 +903,8 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
 
   Future<void> _refreshList() async {
     await _fetchLocations();
+    await _fetchBeatDay(null);
+    if (_pickedDay != null) await _fetchBeatDay(_pickedDay);
     await _fetchLocationStatuses();
   }
 
@@ -906,16 +931,17 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
 
     // UI (15 Oct): shared AppEmptyState for error / empty.
     // Owner (17 Oct): never an error — saved copy or AppNoDataYet; rows on screen stay on a failed refresh
-    if (_locationsNotLoaded && _locations.isEmpty) {
+    final all = _allRows;   // Owner (21 Oct, Pixel): visits + the beat plan's shops
+    if (_locationsNotLoaded && all.isEmpty) {
       return _scrollWrap(AppNoDataYet(what: 'your visits', onRefresh: _loadEmployeeAndFetchLocations));
     }
 
-    if (_locations.isEmpty) {
+    if (all.isEmpty) {
       return _scrollWrap(AppEmptyState(icon: Icons.location_off_outlined, title: 'Nothing scheduled', message: _emptyText()));
     }
 
     // v9.1: Locations shows location visits; route visits are listed under Routes
-    final filtered = _applyPeriodFilter(_locations.where((r) => r['target'] != 'route').toList());
+    final filtered = _applyPeriodFilter(all.where((r) => r['target'] != 'route').toList());
 
     if (filtered.isEmpty) {
       return _scrollWrap(AppEmptyState(icon: Icons.event_busy_rounded, title: 'Nothing scheduled', message: _emptyText()));
@@ -941,8 +967,11 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
           final scheduleNo = _getScheduleNo(loc);
 
           // ✅ Get status from cache using SCHEDULE_NO
+          final isBeat = loc['target'] == 'beat';
           String status = 'Pending';
-          if (_statusCache.containsKey(scheduleNo)) {
+          if (isBeat) {
+            status = loc['_beat_visited'] == true ? 'Completed' : 'Pending';   // Owner (21 Oct, Pixel): from the beat plan
+          } else if (_statusCache.containsKey(scheduleNo)) {
             status = _statusCache[scheduleNo]!['label'] ?? 'Pending';   // Audit (15 Oct): the server's status
           } else {
             // ✅ Fallback to local status
@@ -959,8 +988,9 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
           // reported can still be given a result (Not done / Rescheduled only); a future day: nothing
           final dayRel = visitDayRelation(_getRawScheduleDate(loc), _companyToday);
           final reported = isCompleted || isApproved || kVisitOutcomes.values.contains(status) || status.toLowerCase() == 'cancelled';
-          final showStart = dayRel == 0 && !isStarted && !reported;
-          final showComplete = !reported && (dayRel == 0 ? isStarted : dayRel < 0);
+          // Owner (21 Oct, Pixel): a beat shop is visited through Field Ops → Log visit, not here
+          final showStart = !isBeat && dayRel == 0 && !isStarted && !reported;
+          final showComplete = !isBeat && !reported && (dayRel == 0 ? isStarted : dayRel < 0);
 
           // Approved timeline rail: status node + connector beside each site card
           final Color nodeColor = isCompleted

@@ -28,8 +28,9 @@ Future<FoLine?> foPickLine(BuildContext context, {Set<String>? onlyProducts, boo
   );
   if (item == null || !context.mounted) return null;
   final id = '${item['id']}';
+  final units = WfFoStock.unitsOf(item);
   return foEditLine(context, productId: id, productName: '${item['name'] ?? ''}',
-      units: WfFoStock.unitsOf(item), maxDiscount: allowDiscount ? (FoQty.parse(item['_maxDiscount']) ?? 0) : 0,
+      units: units, defaultUnit: WfFoStock.defaultUnitOf(item, units), maxDiscount: allowDiscount ? (FoQty.parse(item['_maxDiscount']) ?? 0) : 0,
       showPrices: held == null && item['_showPrices'] == true, currency: item['_currency']?.toString(), maxBase: held?[id]);
 }
 
@@ -37,12 +38,13 @@ Future<FoLine?> foPickLine(BuildContext context, {Set<String>? onlyProducts, boo
 /// [maxBase] caps a return at the stock held (base units).
 Future<FoLine?> foEditLine(BuildContext context, {required String productId, required String productName,
     required List<FoUnit> units, double maxDiscount = 0, bool showPrices = false, FoLine? current,
-    String? orderLineId, double? openBase, String? currency, double? maxBase}) {
+    String? orderLineId, double? openBase, String? currency, double? maxBase, FoUnit? defaultUnit}) {
   return showModalBottomSheet<FoLine>(
     context: context,
     isScrollControlled: true,
     builder: (_) => _LineSheet(productId: productId, productName: productName, units: units, maxDiscount: maxDiscount,
-        showPrices: showPrices, current: current, orderLineId: orderLineId, openBase: openBase, currency: currency, maxBase: maxBase),
+        showPrices: showPrices, current: current, orderLineId: orderLineId, openBase: openBase, currency: currency, maxBase: maxBase,
+        defaultUnit: defaultUnit),
   );
 }
 
@@ -204,14 +206,15 @@ class _LineSheet extends StatefulWidget {
   final double? openBase;
   final String? currency;
   final double? maxBase;
+  final FoUnit? defaultUnit;   // Owner (21 Oct, Pixel): the product's default sale unit
   const _LineSheet({required this.productId, required this.productName, required this.units, required this.maxDiscount,
-      required this.showPrices, this.current, this.orderLineId, this.openBase, this.currency, this.maxBase});
+      required this.showPrices, this.current, this.orderLineId, this.openBase, this.currency, this.maxBase, this.defaultUnit});
   @override
   State<_LineSheet> createState() => _LineSheetState();
 }
 
 class _LineSheetState extends State<_LineSheet> {
-  late FoUnit _unit = widget.current?.unit ?? widget.units.first;
+  late FoUnit _unit = widget.current?.unit ?? widget.defaultUnit ?? widget.units.first;
   late final _qty = TextEditingController(text: widget.current == null ? '' : FoQty.text(widget.current!.qty));
   late final _disc = TextEditingController(text: widget.current?.discountPct == null ? '' : FoQty.text(widget.current!.discountPct!));
   String? _error;

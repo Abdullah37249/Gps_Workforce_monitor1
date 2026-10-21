@@ -32,3 +32,29 @@ List<Map<String, dynamic>> filterSchedule(List<Map<String, dynamic>> items,
     };
   }).toList();
 }
+
+/// Owner (21 Oct, Pixel): the Schedule tab said "Nothing scheduled" while Field Ops showed a
+/// beat (BT-001, 5 shops) for today — the tab read only /config visits. The beat plan
+/// (GET /field-ops/plan, WfFieldOps.plan) as Schedule rows: target 'beat' (listed under
+/// Locations, never Routes), no SCHEDULE_NO (no Start / Done here — visits are logged in Field Ops).
+/// An off day, no date or no shops → none.
+List<Map<String, dynamic>> beatPlanRows(Map? plan) {
+  if (plan == null || plan['off'] != null) return const [];
+  final date = '${plan['date'] ?? ''}';
+  final shops = plan['shops'];
+  if (date.isEmpty || DateTime.tryParse(date) == null || shops is! List) return const [];
+  return [
+    for (final s in shops.whereType<Map>())
+      {
+        'target': 'beat',
+        'SCHEDULE_DATE': date,
+        'LOCATION_NAME': '${s['name'] ?? s['code'] ?? 'Shop'}',
+        'schedule_code': '${s['code'] ?? ''}',
+        'title': [s['beat_code'], s['beat_name']].where((v) => v != null && '$v'.trim().isNotEmpty).join(' · '),
+        'notes': '${s['area_name'] ?? ''}',
+        'lat_in': s['latitude'],
+        'lng_in': s['longitude'],
+        '_beat_visited': s['visited'] == true,
+      }
+  ];
+}
