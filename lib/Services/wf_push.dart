@@ -88,7 +88,10 @@ class WfPush {
   /// Handles one push. [background] = no screen (FCM background isolate).
   /// Returns true when it was a Work-Force push (handled or deduped).
   static Future<bool> handle(Map<String, dynamic> data, {required bool background}) async {
-    if (background) WfBackgroundSync.inBackground = true;
+    // 21 Oct (iPhone): on iOS the FCM background handler can run in the SCREEN isolate — it must
+    // not mark that isolate "no screen" for good (later server replies were then parked as a
+    // pending sign-out instead of being handled on screen)
+    if (background && !WfBackgroundSync.hasScreen) WfBackgroundSync.inBackground = true;
     final m = parse(data, await _myEmployeeId());
     if (m == null) return false;
     if (commands.contains(m.type)) {

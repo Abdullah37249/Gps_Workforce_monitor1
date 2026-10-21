@@ -299,7 +299,7 @@ class LoginRepository extends GetxService {
         timekeeper: 'no',
       );
       await prefs.remove(WfApi.kAuthExpired);
-      await prefs.remove(WfApi.kPendingSignOut);
+      await WfApi.clearPendingSignOut(prefs);
 
       await prefs.setString('wf_employee_id', emp['id']?.toString() ?? '');
       await prefs.setString('wf_employee_code', emp['code']?.toString() ?? userId);
@@ -765,7 +765,8 @@ class LoginRepository extends GetxService {
   Future<void> _performForcedLogout() async => WfWipe.signOutAndWipe(
       // D-132 (19 Oct): the server's own reason and "ended your shift at …" when it clocked out
       message: await WfSessionEnd.keptMessage() ?? 'Your administrator signed you out on this phone.',
-      tellServer: true, askUnsent: false);
+      tellServer: true, askUnsent: false,
+      reason: 'pending sign-out: ${(await SharedPreferences.getInstance()).getString(WfApi.kPendingSignOutWhy) ?? 'server request'}');
 
   /// v7: the server ended this phone's session (401 SIGNED_IN_ELSEWHERE /
   /// DEVICE_REVOKED). Tracking stops and the phone signs out locally; NO
@@ -773,7 +774,7 @@ class LoginRepository extends GetxService {
   /// continues on the other phone (or is closed by HR).
   static Future<void> performDeviceSignOut(String message) =>
       // v9.3 (§19.8): stop everything and delete everything of the employee, then the message
-      WfWipe.signOutAndWipe(message: message);
+      WfWipe.signOutAndWipe(message: message, reason: 'device signed out (401 SIGNED_IN_ELSEWHERE / DEVICE_REVOKED / APP_ACCESS_OFF)');
 }
 
 enum LoginStatus { success, notInCompany, wrongPassword, noCompany, networkError, versionMismatch, deviceConflict, serverMessage }

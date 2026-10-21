@@ -113,8 +113,7 @@ class WfAuthState {
       if (WfBackgroundSync.inBackground) {
         // no screen here: recording stops now; the sign-out runs when the app is opened
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setBool(WfApi.kPendingSignOut, true);
-        await prefs.setString(WfApi.kPendingSignOutAt, DateTime.now().toUtc().toIso8601String());
+        await WfApi.markPendingSignOut(prefs, '${r.statusCode} $code on $path');
         await WfBackgroundSync.stopRecording('session_ended');
         return;
       }
@@ -123,7 +122,7 @@ class WfAuthState {
       final msg = await WfSessionEnd.keptMessage() ?? WfSessionEnd.messageOf(body, code: code);
       // after the current call returns (the caller may still be writing its own state)
       Timer(const Duration(milliseconds: 300), () async {
-        try { await WfWipe.signOutAndWipe(message: msg); } finally { _signingOut = false; }
+        try { await WfWipe.signOutAndWipe(message: msg, reason: '${r.statusCode} $code on $path'); } finally { _signingOut = false; }
       });
       return;
     }
@@ -150,15 +149,14 @@ class WfAuthState {
       if (WfBackgroundSync.inBackground) {
         // no screen here: recording stops now; the sign-out runs when the app is opened
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setBool(WfApi.kPendingSignOut, true);
-        await prefs.setString(WfApi.kPendingSignOutAt, DateTime.now().toUtc().toIso8601String());
+        await WfApi.markPendingSignOut(prefs, '${r.statusCode} $code on $path');
         await WfBackgroundSync.stopRecording('access_stopped');
         return;
       }
       _signingOut = true;
       try { await LocationBulkTracker.instance.stopWithoutSending(); } catch (_) {}
       Timer(const Duration(milliseconds: 300), () async {
-        try { await WfWipe.signOutAndWipe(message: msg); } finally { _signingOut = false; }
+        try { await WfWipe.signOutAndWipe(message: msg, reason: '${r.statusCode} $code on $path'); } finally { _signingOut = false; }
       });
       return;
     }
