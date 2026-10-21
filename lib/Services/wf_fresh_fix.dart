@@ -36,6 +36,34 @@ class WfFreshFix {
     return (p != null && isFresh(p, DateTime.now())) ? p : null;
   }
 
+  /// 21 Oct (iPhone 12, Airplane mode): how long the fix the pre-clock-in / pre-clock-out check
+  /// took stays good for the punch itself. The selfie and the Continue tap come after the check,
+  /// so the 10 s [maxAge] had passed by the time the record was built; offline indoors iOS gave no
+  /// second fix within 15 s, and the punch was saved at 0,0 although the check had a fix.
+  static const Duration punchMaxAge = Duration(minutes: 5);
+
+  /// True when [p] (a fix this app took itself) is real and at most [punchMaxAge] old.
+  @visibleForTesting
+  static bool isUsableForPunch(Position p, DateTime now) {
+    if (p.latitude == 0 && p.longitude == 0) return false;
+    final age = now.difference(p.timestamp);
+    return !age.isNegative ? age <= punchMaxAge : age.abs() <= maxAge;
+  }
+
+  /// The fix the check took (fresh or up to [punchMaxAge] old) — never the phone's last-known
+  /// position. Null → no position (the existing "no location" rule applies).
+  static Position? checkFix() {
+    final p = _last;
+    return (p != null && isUsableForPunch(p, DateTime.now())) ? p : null;
+  }
+
+  /// The position for a punch: a fresh fix if one comes within [wait], else [checkFix].
+  static Future<Position?> forPunch({Duration wait = maxWait}) async =>
+      (await get(wait: wait)) ?? checkFix();
+
+  @visibleForTesting
+  static set lastForTest(Position? p) => _last = p;
+
   /// Waits for a fresh fix. [secondsLeft] counts down once a second for the screen.
   static Future<Position?> get({Duration wait = maxWait, ValueNotifier<int>? secondsLeft}) async {
     final ready = recent();
