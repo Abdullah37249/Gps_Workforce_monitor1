@@ -82,6 +82,9 @@ class BackgroundTracker {
   // Channel name kept as it is registered in MainActivity.kt.
   static const _serviceChannel = MethodChannel('com.metaxperts.gps_workforce/service');
 
+  /// iOS only: the location access the native tracker reported at the last clock-in.
+  static String? iosLocationAccess;
+
   Future<void> initialize() async {}
 
   Future<void> dispose() async {}
@@ -104,7 +107,11 @@ class BackgroundTracker {
       debugPrint('⚠️ [BackgroundTracker] battery exemption request failed: $e');
     }
     try {
-      await _serviceChannel.invokeMethod('startService', {'deviceId': deviceId, 'companyCode': companyCode, 'empName': empName});
+      final r = await _serviceChannel.invokeMethod('startService', {'deviceId': deviceId, 'companyCode': companyCode, 'empName': empName,
+        // iOS (WfShiftTracker): metres between background fixes — the tracker's own min distance
+        if (defaultTargetPlatform == TargetPlatform.iOS) 'distanceFilter': prefs.getDouble('wf_tracking_min_distance_m') ?? 10.0});
+      // iOS: "always" | "asking" | "whenInUse" | "denied" (Android returns nothing)
+      if (defaultTargetPlatform == TargetPlatform.iOS) iosLocationAccess = r is String ? r : null;
       return true;
     } catch (e) {
       debugPrint('⚠️ [BackgroundTracker] could not start the background service: $e');

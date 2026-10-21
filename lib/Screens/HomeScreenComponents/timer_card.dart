@@ -2472,6 +2472,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             final m = WfTimeCheck.message(tc);
             return CheckOutcome.fail(m.title, m.fix);
           }
+          // iOS has no API for this setting (always automatic unless changed by hand, which the
+          // server time-mismatch row below catches) — never a warning or a settings nag there.
+          if (tc.autoTime == null && Platform.isIOS) return const CheckOutcome.pass('Set by iOS');
           if (tc.autoTime == null) return const CheckOutcome.warn('Could not read the setting');
           final by = tc.timeSource == TimeSource.gnss ? ' · set by GPS'
               : tc.timeSource == TimeSource.network ? ' · set by network' : '';
@@ -3260,6 +3263,18 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         companyCode: prefs.getString(prefCompanyCode) ?? '',
         empName: empName,
       );
+      // iOS: only "While Using" location → tracking while the app is open; a quiet note, no error
+      if (Platform.isIOS && serviceOk &&
+          (BackgroundTracker.iosLocationAccess == 'whenInUse' || BackgroundTracker.iosLocationAccess == 'denied')) {
+        AppToast.getSnackbar(
+          'Tracking while the app is open',
+          'To keep recording your shift in the background, set Location to "Always" in Settings.',
+          snackPosition: SnackPosition.TOP,
+          backgroundColor: const Color(0xFF1C43A8),
+          colorText: Colors.white,
+          duration: const Duration(seconds: 4),
+        );
+      }
       if (!serviceOk) {
         debugPrint('⚠️ Background service not started — locations are queued on the phone');
         AppToast.getSnackbar(

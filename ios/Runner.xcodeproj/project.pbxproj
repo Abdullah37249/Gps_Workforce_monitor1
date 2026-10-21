@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		140061FA4CA837801281055E /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 79475072560AEB57F324630F /* Pods_RunnerTests.framework */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
+		A1B2C3D4E5F60718293A4B5C /* WfShiftTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5D /* WfShiftTracker.swift */; };
 		2FF40158F56D6C2BB850CF83 /* WfNetMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC1395E7578B639AA123CD44 /* WfNetMonitor.swift */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
@@ -73,6 +74,7 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A1B2C3D4E5F60718293A4B5D /* WfShiftTracker.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WfShiftTracker.swift; sourceTree = "<group>"; };
 		CC1395E7578B639AA123CD44 /* WfNetMonitor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WfNetMonitor.swift; sourceTree = "<group>"; };
 		D97EAA4A3DE5B0E60B9A6888 /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
 		EBEB43338EBA0CEEACD2D396 /* Pods-RunnerTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.release.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.release.xcconfig"; sourceTree = "<group>"; };
@@ -165,6 +167,7 @@
 				10044B5369AAB6AE22952D53 /* WfChannels.swift */,
 				EC4AFC76B45F30657892DDDC /* WfClock.swift */,
 				CC1395E7578B639AA123CD44 /* WfNetMonitor.swift */,
+				A1B2C3D4E5F60718293A4B5D /* WfShiftTracker.swift */,
 				14B90E78646DB0E35DE253E8 /* WfBioVault.swift */,
 				1C92B08BAA4DD589D8850303 /* GoogleService-Info.plist */,
 				4B9F8B55586B36B4C620129D /* Runner.entitlements */,
@@ -426,6 +429,7 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				9FAB0EEBB18DA72FD2F96572 /* WfChannels.swift in Sources */,
+				A1B2C3D4E5F60718293A4B5C /* WfShiftTracker.swift in Sources */,
 				D372F010D7A762485B7C2326 /* WfClock.swift in Sources */,
 				2FF40158F56D6C2BB850CF83 /* WfNetMonitor.swift in Sources */,
 				A97E871F2C33855D835A9C09 /* WfBioVault.swift in Sources */,

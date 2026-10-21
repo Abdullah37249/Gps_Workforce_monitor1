@@ -18,6 +18,8 @@ import UserNotifications
       WfChannels.register(messenger: controller.binaryMessenger, app: self)
     }
     WfNetMonitor.shared.start()
+    // still clocked in (also a background relaunch by a significant location change): go on tracking
+    WfShiftTracker.shared.restore()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

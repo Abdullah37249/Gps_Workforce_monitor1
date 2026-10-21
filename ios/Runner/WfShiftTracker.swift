@@ -1,0 +1,137 @@
+import CoreLocation
+import Foundation
+
+/// iOS shift tracking (Android twin: the native LocationMonitorService + the "Shift Active"
+/// foreground service). Runs ONLY between clock-in and clock-out.
+///
+/// - Standard updates with allowsBackgroundLocationUpdates keep the app process running while it
+///   is in the background, so the Dart tracker loop (LocationBulkTracker) and the upload timers
+///   keep working. Each fix is also written here as a JSON line (wf_track/points.jsonl) which
+///   Dart drains into the SAME points queue (dedup, seq / clientRef, upload).
+/// - Significant-change monitoring is the fallback: after the employee swipes the app away (or
+///   iOS ends it), iOS relaunches the app in the background on a ~500 m move; restore() then
+///   starts the standard updates again and the fix is written for Dart.
+/// Needs "Always" location for the background; with "When In Use" only it works while open.
+final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
+  static let shared = WfShiftTracker()
+
+  private let manager = CLLocationManager()
+  private let lock = NSLock()
+  private let maxBytes = 2_000_000
+  private let kOn = "wf_shift_tracking_on"
+  private let kFilter = "wf_shift_tracking_filter_m"
+  private let kAskedAlways = "wf_shift_asked_always"
+
+  private override init() {
+    super.init()
+    manager.delegate = self
+    manager.activityType = .otherNavigation
+    manager.pausesLocationUpdatesAutomatically = false
+    manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+  }
+
+  var isOn: Bool { UserDefaults.standard.bool(forKey: kOn) }
+
+  /// Clock-in (or the Dart tracker making sure it runs). Returns the location access:
+  /// "always" | "asking" | "whenInUse" | "denied".
+  func start(distanceFilter: Double?) -> String {
+    let d = UserDefaults.standard
+    d.set(true, forKey: kOn)
+    if let f = distanceFilter, f > 0 { d.set(f, forKey: kFilter) }
+    let status = manager.authorizationStatus
+    var access = "always"
+    switch status {
+    case .notDetermined:
+      manager.requestAlwaysAuthorization(); access = "asking"
+    case .authorizedWhenInUse:
+      if d.bool(forKey: kAskedAlways) { access = "whenInUse" } else {
+        d.set(true, forKey: kAskedAlways)
+        manager.requestAlwaysAuthorization()   // iOS shows the "Change to Always Allow" prompt once
+        access = "asking"
+      }
+    case .denied, .restricted: access = "denied"
+    default: break
+    }
+    begin()
+    return access
+  }
+
+  /// Clock-out (every path: manual, shift end, remote / server stop).
+  func stop() {
+    UserDefaults.standard.set(false, forKey: kOn)
+    manager.stopUpdatingLocation()
+    manager.stopMonitoringSignificantLocationChanges()
+    manager.allowsBackgroundLocationUpdates = false
+    manager.showsBackgroundLocationIndicator = false
+  }
+
+  /// App launch (also a background relaunch by a significant change): still clocked in → go on.
+  func restore() { if isOn { begin() } }
+
+  private func begin() {
+    let status = manager.authorizationStatus
+    guard status == .authorizedAlways || status == .authorizedWhenInUse else { return }
+    let f = UserDefaults.standard.double(forKey: kFilter)
+    manager.distanceFilter = f > 0 ? f : 10
+    let always = status == .authorizedAlways
+    // background updates only with "Always" — with "When In Use" iOS would show the blue pill
+    // and stop at suspension anyway
+    manager.allowsBackgroundLocationUpdates = always
+    manager.showsBackgroundLocationIndicator = always
+    manager.startUpdatingLocation()
+    if always && CLLocationManager.significantLocationChangeMonitoringAvailable() {
+      manager.startMonitoringSignificantLocationChanges()
+    }
+  }
+
+  func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
+    if isOn { begin() }
+  }
+
+  func locationManager(_ m: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+    guard isOn else { stop(); return }
+    for l in locations where l.horizontalAccuracy >= 0 {
+      var p: [String: Any] = [
+        "lat": l.coordinate.latitude, "lng": l.coordinate.longitude,
+        "acc": l.horizontalAccuracy, "alt": l.altitude,
+        "atMs": Int64(l.timestamp.timeIntervalSince1970 * 1000),
+      ]
+      if l.speed >= 0 { p["speed"] = l.speed }
+      if l.speedAccuracy >= 0 { p["speedAcc"] = l.speedAccuracy }
+      if l.course >= 0 { p["course"] = l.course }
+      if l.courseAccuracy >= 0 { p["courseAcc"] = l.courseAccuracy }
+      if let d = try? JSONSerialization.data(withJSONObject: p), let s = String(data: d, encoding: .utf8) {
+        append(s)
+      }
+    }
+  }
+
+  func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {}
+
+  // ── points.jsonl (WfNetMonitor's pattern) ──
+  private func file() -> URL {
+    let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("wf_track")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir.appendingPathComponent("points.jsonl")
+  }
+
+  private func append(_ line: String) {
+    lock.lock(); defer { lock.unlock() }
+    let f = file()
+    var text = (try? String(contentsOf: f, encoding: .utf8)) ?? ""
+    if text.utf8.count > maxBytes {
+      let lines = text.split(separator: "\n")
+      text = lines.suffix(lines.count / 2).joined(separator: "\n") + "\n"
+    }
+    text += line + "\n"
+    try? text.write(to: f, atomically: true, encoding: .utf8)
+  }
+
+  func drain() -> [String] {
+    lock.lock(); defer { lock.unlock() }
+    let f = file()
+    guard let text = try? String(contentsOf: f, encoding: .utf8) else { return [] }
+    try? FileManager.default.removeItem(at: f)
+    return text.split(separator: "\n").map(String.init).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+  }
+}

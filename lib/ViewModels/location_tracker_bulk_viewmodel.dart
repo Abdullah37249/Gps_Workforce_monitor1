@@ -10,6 +10,8 @@ import 'dart:async';
 
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import '../Services/wf_ios_points.dart';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import '../Services/wf_location_settings.dart';
@@ -125,6 +127,13 @@ class LocationBulkTracker {
     WfLive.instance.start(owner: 'app');   // v10.3: live feed while clocked in (§22.2)
     final int myGeneration = ++_loopGeneration;
     debugPrint('✅ [BULK] Tracker started | interval=${await _currentIntervalSeconds()}s');
+    // iOS: the native tracker keeps the app alive in the background (also after a relaunch)
+    if (Platform.isIOS) {
+      final prefs = await SharedPreferences.getInstance();
+      if (_readClockInState(prefs)) {
+        unawaited(_iosNative('startService', {'distanceFilter': prefs.getDouble(_prefMinDistanceKey) ?? _defaultMinDistanceM}));
+      }
+    }
     // Points left from an earlier session (offline, killed, reboot) go first.
     unawaited(_syncFromDb(reason: 'tracker-start'));
     _runLoop(myGeneration);
@@ -225,6 +234,10 @@ class LocationBulkTracker {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       final bool isClockedIn = _readClockInState(prefs);
+      if (Platform.isIOS && WfIosPoints.shouldStopNative(clockedIn: isClockedIn || !_wasClockedIn,
+          serverStopped: WfBackgroundSync.stopped(prefs.getString(WfBackgroundSync.kServerStop)))) {
+        unawaited(_iosNative('stopService'));   // iOS: no location updates after the shift (battery)
+      }
       if (!isClockedIn) {
         if (_wasClockedIn) unawaited(_syncFromDb(reason: 'clockout-detected-in-tick'));
         _wasClockedIn = false;
@@ -238,6 +251,7 @@ class LocationBulkTracker {
       if (prefs.getBool('isOnBreak') ?? false) return;
       // v10.10 (D-86): nothing is recorded while the consent notice is not accepted
       if (!WfConsent.allowed(prefs)) return;
+      if (Platform.isIOS) await _drainIosNative(prefs);
       final int interval = await _currentIntervalSeconds();
       // this isolate records; the other one leaves it alone until the lease runs out
       await prefs.setString(_prefLease, jsonEncode({'owner': _owner, 'until': DateTime.now().millisecondsSinceEpoch + interval * 2500}));
@@ -250,71 +264,103 @@ class LocationBulkTracker {
         await _saveWeak(prefs, null);
         return;
       }
-      if (position.latitude.abs() < 0.001 && position.longitude.abs() < 0.001) {   // no fix
-        await _saveWeak(prefs, null);
-        return;
-      }
-      final double maxAccuracy = prefs.getDouble(_prefMaxAccuracyKey) ?? _defaultMaxAccuracyMeters;
-      if (position.accuracy == 0.0 || position.accuracy > maxAccuracy) {
-        debugPrint('⚠️ [BULK] weak GPS ${position.accuracy.toStringAsFixed(1)} m (limit $maxAccuracy m) — weak point');
-        await _saveWeak(prefs, position.accuracy > 0 ? position.accuracy : null);
-        return;
-      }
-      // v10.5 (audit 12): the last good fix for the screens and the live feed (no second GPS stream)
-      await prefs.setString(prefLastFix, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
-        'acc': position.accuracy, 'mock': position.isMocked, 'atMs': position.timestamp.millisecondsSinceEpoch}));
-      // Run 1 S6: the distance bookkeeping can never cost the point
-      if (!position.isMocked) {
-        try {
-          await _addDistance(prefs, position);
-        } catch (e) {
-          debugPrint('⚠️ [BULK] distance not updated: $e');
-        }
-      }
-
-      // moving / turning → a point every interval; standing still → a heartbeat every heartbeatSeconds
-      final last = _readLast(prefs);
-      final at = position.timestamp.toUtc();
-      final minDist = prefs.getDouble(_prefMinDistanceKey) ?? _defaultMinDistanceM;
-      final turnDeg = prefs.getDouble(_prefTurnKey) ?? _defaultTurnDegrees;
-      // v10.3 (§22.1): network.stationarySeconds wins over tracking.heartbeatSeconds
-      final heartbeat = WfNetwork.stationarySeconds ?? prefs.getInt(_prefHeartbeatKey) ?? _defaultHeartbeatSeconds;
-      String kind = position.isMocked ? 'mock' : 'move';
-      if (last != null && !position.isMocked) {
-        final moved = Geolocator.distanceBetween(last.lat, last.lng, position.latitude, position.longitude);
-        final turned = position.heading >= 0 && last.bearing != null && position.speed >= 1 && _angle(position.heading, last.bearing!) >= turnDeg;
-        final moving = moved >= minDist || position.speed >= 1.0;
-        if (!moving && !turned) {
-          if (DateTime.now().millisecondsSinceEpoch - last.atMs < (heartbeat - 2) * 1000) return;   // still: wait for the heartbeat
-          kind = 'heartbeat';
-        }
-      }
-
-      final Map<String, dynamic>? record = await _buildRecord(prefs, position);
-      if (record == null) return;
-      record['at_utc'] = at.toIso8601String();
-      record['kind'] = kind;
-      // v10.12 (P1 send): the fix's speed accuracy (m/s) when the phone reports one; stored only
-      // if the column exists (DBHelper.insertPoint), sent only with reliabilityV1 on
-      if (position.speedAccuracy > 0) record['speed_accuracy'] = position.speedAccuracy;
-
-      // §21.2: saved on the phone BEFORE any sending
-      final int seq = await _dbHelper.insertPoint(record);
-      await prefs.setString(_prefLastPoint, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
-        'bearing': knownBearing(position.heading, position.headingAccuracy), 'atMs': DateTime.now().millisecondsSinceEpoch}));
-      debugPrint('💾 [BULK] point seq=$seq $kind acc=${position.accuracy.toStringAsFixed(1)}m at=${record['at_utc']}');
-
-      // …then sent with the next history upload (every network.historyUploadSeconds, v10.3 §22.1;
-      // at once when the phone comes back online). A failed send keeps it and retries with back-off.
-      if (historyUploadDue(now: DateTime.now(), lastUpload: _lastUpload, uploadSeconds: WfNetwork.historyUploadSeconds, holdUntil: WfNetwork.holdUntil)) {
-        unawaited(_syncFromDb(reason: 'upload-interval'));
-      }
+      await _recordPosition(prefs, position);
     } catch (e) {
       debugPrint('❌ [BULK] Tick error: $e');
     } finally {
       _tickInProgress = false;
       unawaited(WfStatus.refresh());   // v10.3: "On duty · tracking every 30 s · N waiting"
     }
+  }
+
+  /// One fix → the points queue (same rules for the loop's own fix and, on iOS, the native
+  /// tracker's drained fixes). [weak]: a bad fix saves a "weak" point (only for the loop's own).
+  Future<void> _recordPosition(SharedPreferences prefs, Position position, {bool weak = true}) async {
+    if (position.latitude.abs() < 0.001 && position.longitude.abs() < 0.001) {   // no fix
+      if (weak) await _saveWeak(prefs, null);
+      return;
+    }
+    final double maxAccuracy = prefs.getDouble(_prefMaxAccuracyKey) ?? _defaultMaxAccuracyMeters;
+    if (position.accuracy == 0.0 || position.accuracy > maxAccuracy) {
+      debugPrint('⚠️ [BULK] weak GPS ${position.accuracy.toStringAsFixed(1)} m (limit $maxAccuracy m) — weak point');
+      if (weak) await _saveWeak(prefs, position.accuracy > 0 ? position.accuracy : null);
+      return;
+    }
+    // v10.5 (audit 12): the last good fix for the screens and the live feed (no second GPS stream)
+    await prefs.setString(prefLastFix, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
+      'acc': position.accuracy, 'mock': position.isMocked, 'atMs': position.timestamp.millisecondsSinceEpoch}));
+    // Run 1 S6: the distance bookkeeping can never cost the point
+    if (!position.isMocked) {
+      try {
+        await _addDistance(prefs, position);
+      } catch (e) {
+        debugPrint('⚠️ [BULK] distance not updated: $e');
+      }
+    }
+
+    // moving / turning → a point every interval; standing still → a heartbeat every heartbeatSeconds
+    final last = _readLast(prefs);
+    final at = position.timestamp.toUtc();
+    final minDist = prefs.getDouble(_prefMinDistanceKey) ?? _defaultMinDistanceM;
+    final turnDeg = prefs.getDouble(_prefTurnKey) ?? _defaultTurnDegrees;
+    // v10.3 (§22.1): network.stationarySeconds wins over tracking.heartbeatSeconds
+    final heartbeat = WfNetwork.stationarySeconds ?? prefs.getInt(_prefHeartbeatKey) ?? _defaultHeartbeatSeconds;
+    String kind = position.isMocked ? 'mock' : 'move';
+    if (last != null && !position.isMocked) {
+      final moved = Geolocator.distanceBetween(last.lat, last.lng, position.latitude, position.longitude);
+      final turned = position.heading >= 0 && last.bearing != null && position.speed >= 1 && _angle(position.heading, last.bearing!) >= turnDeg;
+      final moving = moved >= minDist || position.speed >= 1.0;
+      if (!moving && !turned) {
+        if (DateTime.now().millisecondsSinceEpoch - last.atMs < (heartbeat - 2) * 1000) return;   // still: wait for the heartbeat
+        kind = 'heartbeat';
+      }
+    }
+
+    final Map<String, dynamic>? record = await _buildRecord(prefs, position);
+    if (record == null) return;
+    record['at_utc'] = at.toIso8601String();
+    record['kind'] = kind;
+    // v10.12 (P1 send): the fix's speed accuracy (m/s) when the phone reports one; stored only
+    // if the column exists (DBHelper.insertPoint), sent only with reliabilityV1 on
+    if (position.speedAccuracy > 0) record['speed_accuracy'] = position.speedAccuracy;
+
+    // §21.2: saved on the phone BEFORE any sending
+    final int seq = await _dbHelper.insertPoint(record);
+    await prefs.setString(_prefLastPoint, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
+      'bearing': knownBearing(position.heading, position.headingAccuracy), 'atMs': DateTime.now().millisecondsSinceEpoch}));
+    debugPrint('💾 [BULK] point seq=$seq $kind acc=${position.accuracy.toStringAsFixed(1)}m at=${record['at_utc']}');
+
+    // …then sent with the next history upload (every network.historyUploadSeconds, v10.3 §22.1;
+    // at once when the phone comes back online). A failed send keeps it and retries with back-off.
+    if (historyUploadDue(now: DateTime.now(), lastUpload: _lastUpload, uploadSeconds: WfNetwork.historyUploadSeconds, holdUntil: WfNetwork.holdUntil)) {
+      unawaited(_syncFromDb(reason: 'upload-interval'));
+    }
+  }
+
+  // ── iOS only: the native shift tracker (WfShiftTracker.swift) ─────────────────────────────
+  static const MethodChannel _iosService = MethodChannel('com.metaxperts.gps_workforce/service');
+
+  Future<dynamic> _iosNative(String method, [Object? args]) async {
+    try {
+      return await _iosService.invokeMethod(method, args);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The fixes iOS delivered while this loop slept (background / relaunch) → the same queue.
+  Future<void> _drainIosNative(SharedPreferences prefs) async {
+    final raw = await _iosNative('drainPoints');
+    if (raw is! List || raw.isEmpty) return;
+    final fixes = WfIosPoints.parseAll(raw.whereType<String>().toList(), afterMs: prefs.getInt('flutter.clockInTimeMs'));
+    for (final f in fixes) {
+      try {
+        await _recordPosition(prefs, f, weak: false);
+      } catch (e) {
+        debugPrint('⚠️ [BULK] iOS native fix not saved: $e');
+      }
+    }
+    if (fixes.isNotEmpty) debugPrint('📥 [BULK] iOS native fixes drained: ${fixes.length}');
   }
 
   /// Field test (F76): no usable fix (indoors, timeout, location off, accuracy over the limit) —

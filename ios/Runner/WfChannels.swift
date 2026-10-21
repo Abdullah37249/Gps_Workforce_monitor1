@@ -80,11 +80,17 @@ enum WfChannels {
     channel("com.metaxperts.gwm/exit_reason", m) { call, r in
       call.method == "getExitReasons" ? r([Any]()) : r(FlutterMethodNotImplemented)
     }
-    // v1: no native background service on iOS (location updates come from the Dart side while open)
+    // Shift tracking (WfShiftTracker): started at clock-in, stopped at every clock-out
     channel("com.metaxperts.gps_workforce/service", m) { call, r in
       switch call.method {
       case "getBatteryMode": r("UNRESTRICTED")
-      case "requestBatteryOptimization", "startService", "stopService": r(nil)
+      case "requestBatteryOptimization": r(nil)
+      case "startService":
+        let a = call.arguments as? [String: Any]
+        r(WfShiftTracker.shared.start(distanceFilter: (a?["distanceFilter"] as? NSNumber)?.doubleValue))
+      case "stopService": WfShiftTracker.shared.stop(); r(nil)
+      case "isTracking": r(WfShiftTracker.shared.isOn)
+      case "drainPoints": r(WfShiftTracker.shared.drain())
       default: r(FlutterMethodNotImplemented)
       }
     }
