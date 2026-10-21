@@ -200,7 +200,9 @@ List<HealthCheck> buildHealthChecks(HealthInputs i) {
   out.add(HealthCheck('auto_time', timeOk, t == null ? const {} : WfTimeCheck.toWire(t),
       timeOk == false ? (t!.verdict == TimeVerdict.autoTimeOff ? 'turn_on_auto_time' : 'fix_clock') : null,
       title: 'Date & time',
-      explain: t == null ? 'Not checked yet.' : (timeOk == true ? 'Automatic and correct.' : WfTimeCheck.message(t).title +
+      // iOS (21 Oct): apps can't read the automatic-time setting; iOS sets it, the server offset is the guard
+      explain: t == null ? 'Not checked yet.' : (timeOk == true ? 'Automatic and correct.'
+          : timeOk == null && defaultTargetPlatform == TargetPlatform.iOS ? 'Set by iOS.' : WfTimeCheck.message(t).title +
           (WfTimeCheck.message(t).fix == null ? '' : '. ${WfTimeCheck.message(t).fix}')),
       fix: timeOk == false ? HealthFix.dateSettings : HealthFix.none));
 
@@ -287,7 +289,8 @@ List<HealthCheck> withServerText(List<HealthCheck> local, List<ServerCheck> serv
   final by = {for (final s in server) s.key: s};
   return [
     for (final c in local)
-      by[c.key] == null
+      // iOS (21 Oct): the server's auto-time wording ("could not check") doesn't apply to iPhones
+      by[c.key] == null || (c.key == 'auto_time' && c.ok != false && defaultTargetPlatform == TargetPlatform.iOS)
           ? c
           : HealthCheck(c.key, c.ok, c.observed, c.fixHint,
               title: by[c.key]!.title ?? c.title,
