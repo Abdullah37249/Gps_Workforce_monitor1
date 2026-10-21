@@ -346,7 +346,8 @@ class WfHealth {
           (await _loc.invokeMethod<bool>('isBatteryOptimizationIgnored')) ?? (await Permission.ignoreBatteryOptimizations.status).isGranted),
       gpsOn: await _try(() => geo.Geolocator.isLocationServiceEnabled()),
       notifications: await _try(() async => (await Permission.notification.status).isGranted),
-      time: await _try<TimeCheck?>(() => WfTimeCheck.last()),
+      // 21 Oct (iPhone): right after a sign-in no check is kept yet ("Not checked yet") — run one now
+      time: await _try<TimeCheck?>(() async => await WfTimeCheck.last() ?? await WfTimeCheck.run()),
       freeMb: await freeMb(),
       pendingRecords: await _try(() => pendingRecords()),
     ));
