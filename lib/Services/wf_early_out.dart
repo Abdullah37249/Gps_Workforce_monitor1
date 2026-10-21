@@ -57,10 +57,11 @@ class WfEarlyOut {
     for (final r in raw) {
       if (r is! Map) continue;
       final code = '${r['code'] ?? ''}'.trim();
-      final name = '${r['name'] ?? ''}'.trim();
+      // prod v1.9.0 sends label / labelAr (device test 21 Oct); name / nameAr kept for older servers
+      final name = '${r['label'] ?? r['name'] ?? ''}'.trim();
       if (code.isEmpty || name.isEmpty) continue;
       out.add(EarlyOutReason(code, name,
-          nameAr: r['nameAr']?.toString(), needsText: r['needsText'] == true));
+          nameAr: (r['labelAr'] ?? r['nameAr'])?.toString(), needsText: r['needsText'] == true));
     }
     return out;
   }

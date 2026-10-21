@@ -44,6 +44,17 @@ void main() {
       expect(WfEarlyOut.approvalMinutes(cfg), 30);
     });
 
+    test('prod v1.9.0 shape: label / labelAr (device test 21 Oct)', () {
+      final r = WfEarlyOut.reasons(const {'earlyOutReasons': [
+        {'code': 'personal', 'label': 'Personal / family matter', 'labelAr': null, 'needsText': false},
+        {'code': 'other', 'label': 'Other', 'labelAr': 'أخرى', 'needsText': true},
+      ]});
+      expect(r.map((e) => e.code), ['personal', 'other']);
+      expect(r[0].label(arabic: false), 'Personal / family matter');
+      expect(r[1].label(arabic: true), 'أخرى');
+      expect(r[1].needsText, isTrue);
+    });
+
     test('minutes early, rounded up; at or after the end = 0', () {
       final end = DateTime(2026, 10, 20, 17);
       expect(WfEarlyOut.minutesEarly(end, DateTime(2026, 10, 20, 16, 15)), 45);
