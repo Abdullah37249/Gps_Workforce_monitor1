@@ -152,6 +152,8 @@ class WfFoStock {
   static const String _kStock = 'wf_fo_stock';
   static const String _kCatalog = 'wf_fo_catalog';
   static const String _kPending = 'wf_fo_stock_pending';
+  // Pixel offline test (21 Oct): order lines this phone has filled ({shopId, orderLineId, base, at, clientRef, queued})
+  static const String _kFilled = 'wf_fo_filled_lines';
 
   // ── switches ──────────────────────────────────────────────────────────────
 
@@ -455,8 +457,109 @@ class WfFoStock {
   // ── orders ────────────────────────────────────────────────────────────────
 
   /// §20.9: the shop's confirmed orders with open lines (oldest first); offline → empty.
-  static Future<List<Map<String, dynamic>>> openOrderLines(String shopId) async =>
-      _items(_ok(await WfApi.get('/field-ops/shops/$shopId/open-order-lines')), 'orders');
+  /// Pixel offline test (21 Oct): offline the kept copy (WfReadCache) listed an order that was
+  /// fully delivered that morning — the copy is now lowered by every line this phone filled after
+  /// the copy was made, and by deliveries still waiting in the queue.
+  static Future<List<Map<String, dynamic>>> openOrderLines(String shopId) async {
+    final j = _ok(await WfApi.get('/field-ops/shops/$shopId/open-order-lines'));
+    final cached = j['_cached'] == true;
+    final all = await _filled();
+    final waiting = all.any((e) => e['queued'] == true)
+        ? {for (final q in await WfFieldOps.queuedItems()) '${(q['body'] as Map?)?['clientRef']}'}
+        : const <String>{};
+    final use = filledToApply(all, shopId: shopId, cachedAt: cached ? DateTime.tryParse('${j['_cachedAt']}') : null,
+        cached: cached, waiting: waiting);
+    if (!cached) {
+      // a fresh reply already counts every sent delivery: only the queued ones are kept
+      final keep = keepFilled(all, shopId: shopId, waiting: waiting, now: DateTime.now().toUtc());
+      if (keep.length != all.length) await _saveFilled(keep);
+    }
+    return applyFilled(_items(j, 'orders'), use);
+  }
+
+  /// Pixel offline test (21 Oct): a delivery that fills order lines was sent ([queued] false) or
+  /// saved for later ([queued] true) — the shop's open lines go down at once on this phone; online
+  /// the kept copy is then asked again from the server.
+  static Future<void> rememberFilled(String shopId, String clientRef, List<FoLine> lines, {required bool queued}) async {
+    final at = DateTime.now().toUtc().toIso8601String();
+    final add = [
+      for (final l in lines)
+        if (l.orderLineId != null && l.base > 0)
+          {'shopId': shopId, 'orderLineId': l.orderLineId, 'base': l.base, 'at': at, 'clientRef': clientRef, 'queued': queued},
+    ];
+    if (add.isEmpty) return;
+    try { await _saveFilled([...await _filled(), ...add]); } catch (_) {}
+    if (!queued) {
+      try { await openOrderLines(shopId); } catch (_) {}   // offline / refused: the lowered lines stay
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> _filled() async {
+    try {
+      final l = (await SharedPreferences.getInstance()).getStringList(_kFilled) ?? const <String>[];
+      return [for (final e in l) Map<String, dynamic>.from(jsonDecode(e) as Map)];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> _saveFilled(List<Map<String, dynamic>> l) async =>
+      (await SharedPreferences.getInstance()).setStringList(_kFilled, [for (final e in l) jsonEncode(e)]);
+
+  /// Pure (Pixel offline test, 21 Oct): the filled lines that still lower [shopId]'s open lines.
+  /// A fresh reply ([cached] false) already counts every sent delivery → only those still in the
+  /// queue ([waiting] clientRefs). A kept copy → also everything filled after [cachedAt] (the copy's
+  /// time; unknown = all of them).
+  static List<Map<String, dynamic>> filledToApply(List<Map<String, dynamic>> all,
+      {required String shopId, required bool cached, DateTime? cachedAt, Set<String> waiting = const {}}) {
+    return [
+      for (final e in all)
+        if ('${e['shopId']}' == shopId &&
+            ((e['queued'] == true && waiting.contains('${e['clientRef']}')) ||
+                (cached && (cachedAt == null || (DateTime.tryParse('${e['at']}')?.isAfter(cachedAt) ?? true)))))
+          e,
+    ];
+  }
+
+  /// Pure (Pixel offline test, 21 Oct): after a fresh reply for [shopId], only its queued fills
+  /// stay; other shops' fills stay for two days (their kept copy may still be older).
+  static List<Map<String, dynamic>> keepFilled(List<Map<String, dynamic>> all,
+      {required String shopId, required Set<String> waiting, required DateTime now}) {
+    return [
+      for (final e in all)
+        if (e['queued'] == true && waiting.contains('${e['clientRef']}'))
+          e
+        else if ('${e['shopId']}' != shopId &&
+            now.difference(DateTime.tryParse('${e['at']}') ?? now) < const Duration(days: 2))
+          e,
+    ];
+  }
+
+  /// Pure (Pixel offline test, 21 Oct): [orders] with each line's openBase lowered by what was
+  /// filled; a line with nothing left is dropped, and an order with no line left too — never more
+  /// is offered than what is still open.
+  static List<Map<String, dynamic>> applyFilled(List<Map<String, dynamic>> orders, List<Map<String, dynamic>> filled) {
+    if (filled.isEmpty) return orders;
+    final done = <String, double>{};
+    for (final e in filled) {
+      final id = '${e['orderLineId']}';
+      done[id] = (done[id] ?? 0) + (FoQty.parse(e['base']) ?? 0);
+    }
+    final out = <Map<String, dynamic>>[];
+    for (final o in orders) {
+      final lines = <Map<String, dynamic>>[];
+      for (final l in (o['lines'] as List? ?? const [])) {
+        if (l is! Map) continue;
+        final m = Map<String, dynamic>.from(l);
+        final d = done['${m['orderLineId']}'];
+        if (d == null) { lines.add(m); continue; }
+        final left = (FoQty.parse(m['openBase']) ?? 0) - d;
+        if (left > 1e-9) lines.add({...m, 'openBase': FoQty.text(left)});
+      }
+      if (lines.isNotEmpty) out.add({...o, 'lines': lines});
+    }
+    return out;
+  }
 
   /// The shop's open orders, shown before booking a new one.
   static Future<List<Map<String, dynamic>>> shopOrders(String shopId) async =>
