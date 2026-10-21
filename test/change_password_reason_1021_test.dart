@@ -12,5 +12,9 @@ void main() {
         'The current password is wrong');
     expect(refusalReason(const WfApiError(400, 'VALIDATION_FAILED', 'Some fields are invalid', fromServer: true)), isNull);
     expect(refusalReason(const WfApiError(500, 'X', 'boom')), isNull);
+    expect(refusalReason(const WfApiError(400, 'PASSWORD_POLICY', 'Password must have at least 8 characters, at least one digit', fromServer: true))?.message,
+        'Password must have at least 8 characters, at least one digit');
+    expect(refusalReason(const WfApiError(401, 'INVALID_CREDENTIALS', 'The current password is not correct.', fromServer: true))?.message,
+        'The current password is not correct.');
   });
 }

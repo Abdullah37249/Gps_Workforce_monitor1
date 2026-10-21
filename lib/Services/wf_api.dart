@@ -256,7 +256,9 @@ class WfApi {
     debugPrint('⚠️ [WfApi] $path → ${r.statusCode} ${r.body.length > 300 ? r.body.substring(0, 300) : r.body}');
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (r.statusCode == 401) {
+      // Work-Force (21 Oct): a wrong current password on /auth/password is 401 INVALID_CREDENTIALS —
+      // a refusal for the form, not a session end.
+      if (r.statusCode == 401 && errorCode(r) != 'INVALID_CREDENTIALS') {
         await prefs.setBool(kAuthExpired, true);
         final code = errorCode(r);
         // v9.6 (D-96): a revoked phone or "Reset device" removes the remembered password at once

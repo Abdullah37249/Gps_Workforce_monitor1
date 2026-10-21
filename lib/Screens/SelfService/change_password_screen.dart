@@ -69,7 +69,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> with Secure
     }
   }
 
-  Widget _field(TextEditingController c, String label) => TextField(
+  Widget _field(TextEditingController c, String label, {String? helper}) => TextField(
         controller: c,
         obscureText: !_show,
         // owner (19 Oct, MASVS): the keyboard must not learn or suggest the password
@@ -78,6 +78,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> with Secure
         keyboardType: TextInputType.visiblePassword,
         decoration: InputDecoration(
           labelText: label,
+          helperText: helper,
+          helperMaxLines: 2,
           suffixIcon: IconButton(icon: Icon(_show ? Icons.visibility_off_rounded : Icons.visibility_rounded), onPressed: () => setState(() => _show = !_show)),
         ),
       );
@@ -99,7 +101,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> with Secure
             const AppInfoBanner(icon: Icons.info_outline_rounded, message: 'You signed in with a password from your HR. Choose your own password to continue.'),
           SectionCard(title: 'Passwords', children: [
             _field(_current, 'Current password'),
-            _field(_next, 'New password'),
+            // Work-Force (21 Oct): v1.9.0 rules (security.password_min_length = 8)
+            _field(_next, 'New password', helper: 'At least 8 characters, with a letter and a digit; not your employee code.'),
             _field(_again, 'New password again'),
           ]),
           AppCard(
@@ -139,7 +142,13 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> with Secure
 /// Pure: the server's plain reason for a refused password (400 / 422), as an app error that shows
 /// its text; null = let the normal error text speak.
 WfApiError? refusalReason(Object e) {
-  if (e is! WfApiError || (e.status != 400 && e.status != 422)) return null;
+  if (e is! WfApiError) return null;
+  // Work-Force (21 Oct): 401 INVALID_CREDENTIALS = wrong current password; 400 PASSWORD_POLICY has
+  // no fields in v1.9.0 ("Password must have at least 8 characters, …").
+  if (e.status == 401 && e.code == 'INVALID_CREDENTIALS') {
+    return WfApiError(401, 'V', WfErrors.safeText(e.message) ? e.message.trim() : 'The current password is not correct.');
+  }
+  if (e.status != 400 && e.status != 422) return null;
   final fields = e.data?['fields'];
   final first = fields is List && fields.isNotEmpty && fields.first is Map ? '${(fields.first as Map)['message'] ?? ''}'.trim() : '';
   final msg = first.isNotEmpty ? first : e.message.trim();
