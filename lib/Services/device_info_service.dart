@@ -34,6 +34,16 @@ class DeviceInfoService {
   /// The Android ID of this phone (null when it cannot be read).
   static Future<String?> androidId() async {
     if (_androidIdCache != null) return _androidIdCache;
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      // iPhone: identifierForVendor stands in for the Android ID.
+      try {
+        final v = (await DeviceInfoPlugin().iosInfo.timeout(const Duration(seconds: 3))).identifierForVendor;
+        if (v != null && v.trim().length >= 4) _androidIdCache = v.trim();
+      } catch (e) {
+        debugPrint('[DeviceInfo] identifierForVendor not available: $e');
+      }
+      return _androidIdCache;
+    }
     // Run 2 (F39): the channel lives on the screen's engine only; the background engine got
     // MissingPluginException every time. The id is kept in prefs once read and used from there.
     SharedPreferences? prefs;
@@ -72,6 +82,24 @@ class DeviceInfoService {
     }
   }
 
+  /// Pure: the `os` value the server gets ('ios' on iPhone, else 'android').
+  static String osName({required bool ios}) => ios ? 'ios' : 'android';
+
+  /// Pure: the iPhone's identity fields. deviceId = identifierForVendor (same
+  /// phone after a reinstall while another app of ours stays); no SDK level on iOS.
+  static Map<String, dynamic> iosFields({
+    required String model, required String osVersion, required bool isPhysicalDevice,
+    String? identifierForVendor,
+  }) => {
+        'model': model,
+        'brand': 'Apple',
+        'manufacturer': 'Apple',
+        'osVersion': osVersion,
+        'sdkInt': null,
+        'androidSdk': null,
+        if (identifierForVendor != null && identifierForVendor.trim().length >= 4) 'deviceId': identifierForVendor.trim(),
+      };
+
   static String _cut(Object? v, [int n = 300]) {
     final s = (v ?? '').toString();
     return s.length > n ? s.substring(0, n) : s;
@@ -80,7 +108,8 @@ class DeviceInfoService {
   /// Everything the server keeps about this phone (Mobile API §4.2 `device`,
   /// POST /device). `details` holds at most 60 plain values.
   static Future<Map<String, dynamic>> identity() async {
-    final out = <String, dynamic>{'os': 'android'};
+    final ios = defaultTargetPlatform == TargetPlatform.iOS;
+    final out = <String, dynamic>{'os': osName(ios: ios)};
     try {
       final info = await PackageInfo.fromPlatform();
       out['appVersion'] = info.version;
@@ -100,12 +129,21 @@ class DeviceInfoService {
           'build_id': _cut(a.id), 'security_patch': _cut(a.version.securityPatch), 'is_physical_device': a.isPhysicalDevice,
           'abis': _cut(a.supportedAbis.join(',')), 'fingerprint': _cut(a.fingerprint),
         });
+      } else if (ios) {
+        final i = await DeviceInfoPlugin().iosInfo.timeout(const Duration(seconds: 5));
+        final f = iosFields(
+            model: i.utsname.machine, osVersion: i.systemVersion, isPhysicalDevice: i.isPhysicalDevice,
+            identifierForVendor: i.identifierForVendor);
+        out.addAll(f);
+        details['is_physical_device'] = i.isPhysicalDevice;
       }
     } catch (e) {
       debugPrint('[DeviceInfo] device_info_plus: $e');
     }
-    final id = await androidId();
-    if (id != null) out['deviceId'] = id;
+    if (!out.containsKey('deviceId')) {
+      final id = await androidId();
+      if (id != null) out['deviceId'] = id;
+    }
     details.addAll(await _hardware());
     try {
       final v = ui.PlatformDispatcher.instance.views.first;

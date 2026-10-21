@@ -7,6 +7,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -23,6 +24,7 @@ class WfIntegrity {
   /// The native answer {root, emulator, clone, androidSdk, *Signals}; null off Android / on error.
   /// Cached 5 minutes (the tests read files and package lists).
   static Future<Map<String, dynamic>?> read() async {
+    if (Platform.isIOS) return _readIos();
     if (!Platform.isAndroid) return null;
     final at = _cachedAt;
     if (_cache != null && at != null && DateTime.now().difference(at) < const Duration(minutes: 5)) return _cache;
@@ -37,6 +39,39 @@ class WfIntegrity {
     }
     return _cache;
   }
+
+  static const List<String> _jailbreakPaths = [
+    '/Applications/Cydia.app', '/Applications/Sileo.app', '/var/jb', '/bin/bash',
+    '/usr/sbin/sshd', '/etc/apt', '/private/var/lib/apt/', '/Library/MobileSubstrate/MobileSubstrate.dylib',
+  ];
+
+  /// iPhone: cheap jailbreak file test (root) and simulator (emulator). Clone is not sent.
+  static Future<Map<String, dynamic>?> _readIos() async {
+    final at = _cachedAt;
+    if (_cache != null && at != null && DateTime.now().difference(at) < const Duration(minutes: 5)) return _cache;
+    try {
+      final info = await DeviceInfoPlugin().iosInfo.timeout(const Duration(seconds: 3));
+      final found = <String>[];
+      for (final p in _jailbreakPaths) {
+        try {
+          if (FileSystemEntity.typeSync(p) != FileSystemEntityType.notFound) found.add(p);
+        } catch (_) {}
+      }
+      _cache = iosAnswer(isPhysicalDevice: info.isPhysicalDevice, jailbreakSignals: found);
+      _cachedAt = DateTime.now();
+    } catch (e) {
+      debugPrint('⚠️ [INTEGRITY] ios: $e');
+    }
+    return _cache;
+  }
+
+  /// Pure: the iPhone's answer in the native shape (no clone, no androidSdk).
+  static Map<String, dynamic> iosAnswer({required bool isPhysicalDevice, required List<String> jailbreakSignals}) => {
+        'root': jailbreakSignals.isNotEmpty,
+        'rootSignals': jailbreakSignals,
+        'emulator': !isPhysicalDevice,
+        'emulatorSignals': isPhysicalDevice ? const <String>[] : const ['simulator'],
+      };
 
   /// Pure: the contract's `checks` fields from the native answer and the punch's own fix.
   /// Only known tests are sent (the server judges only what it gets).

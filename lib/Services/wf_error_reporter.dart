@@ -159,7 +159,7 @@ class WfErrorReporter {
       'appVersion': m['appVersion'] ?? '',
       'build': m['build'] ?? 0,
       'flavour': appFlavor ?? 'prod',
-      'device': m['device'] ?? const {'model': '', 'os': 'android', 'sdk': 0},
+      'device': m['device'] ?? (defaultTargetPlatform == TargetPlatform.iOS ? const {'model': '', 'os': 'ios', 'sdk': 0} : const {'model': '', 'os': 'android', 'sdk': 0}),
       // prod v1.9.0 (Work-Force 21 Oct): one value over its limit refuses the whole batch (400) —
       // every text is cut to the server's limit
       'screen': clip(WfErrors.sanitize(screen ?? '', name: name), 200),
@@ -203,6 +203,13 @@ class WfErrorReporter {
       m['appVersion'] = p.version;
       m['build'] = int.tryParse(p.buildNumber) ?? 0;
     } catch (_) {}
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      try {
+        final i = await DeviceInfoPlugin().iosInfo;
+        m['device'] = {'model': clip(i.utsname.machine, 100), 'os': clip('iOS ${i.systemVersion}', 100), 'sdk': 0};
+      } catch (_) {}
+      return _metaCache = m;
+    }
     try {
       final a = await DeviceInfoPlugin().androidInfo;
       m['device'] = {'model': clip('${a.manufacturer} ${a.model}', 100), 'os': clip('Android ${a.version.release}', 100), 'sdk': a.version.sdkInt};
