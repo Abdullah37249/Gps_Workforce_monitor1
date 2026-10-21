@@ -102,3 +102,75 @@ class ClockSession {
 
 /// Pure: "1 h 05 m" / "14 m".
 String sessionMinutes(int m) => m >= 60 ? '${m ~/ 60} h ${(m % 60).toString().padLeft(2, '0')} m' : '$m m';
+
+// ── 21 Oct (iPhone, EMP-0009): after a sign-out + sign-in the phone's tables were empty, so Home's
+// "Today 5:34 PM – 5:58 PM · 23 min worked" and "5 sessions" vanished although the server had all
+// five. Home now merges today's server sessions with the phone's own (unsent included). ──
+
+/// One session of today, from the server or from the phone.
+class DaySpan {
+  final String? id, ref;
+  final DateTime inAt;
+  final DateTime? outAt;
+  final int? workedMinutes;   // the server's figure (breaks taken off); null → out − in
+  const DaySpan({this.id, this.ref, required this.inAt, this.outAt, this.workedMinutes});
+
+  int get minutes => workedMinutes ?? (outAt == null ? 0 : outAt!.difference(inAt).inMinutes.clamp(0, 2880));
+
+  /// Today's server sessions (GET /me/day clockSessions[]) as spans; the ones without a clock-in time are left out.
+  static List<DaySpan> fromServerDay(dynamic day) {
+    final l = day is Map ? day['clockSessions'] : null;
+    if (l is! List) return const [];
+    final out = <DaySpan>[];
+    for (final m in l) {
+      if (m is! Map) continue;
+      final s = ClockSession.from(m);
+      final at = s.inP?.at;
+      if (at == null) continue;
+      String? str(dynamic v) => v == null || '$v'.trim().isEmpty ? null : '$v';
+      final inMap = m['in'];
+      out.add(DaySpan(
+        id: str(m['id']),
+        ref: str(m['clientRef']) ?? (inMap is Map ? str(inMap['clientRef']) : null),
+        inAt: at, outAt: s.open ? null : s.outP?.at, workedMinutes: s.workedMinutes,
+      ));
+    }
+    return out;
+  }
+}
+
+/// Pure: the server's sessions plus the phone's ones the server does not have yet. Same session =
+/// same id, same clientRef, or (the phone rarely knows either) clock-ins within 2 minutes. The
+/// server's copy wins; a phone copy fills in a clock-out the server has not received. Oldest first.
+List<DaySpan> mergeDaySpans(List<DaySpan> server, List<DaySpan> local) {
+  final out = [...server];
+  bool same(DaySpan a, DaySpan b) =>
+      (a.id != null && a.id == b.id) || (a.ref != null && a.ref == b.ref) ||
+      a.inAt.difference(b.inAt).inSeconds.abs() <= 120;
+  for (final l in local) {
+    final i = out.indexWhere((s) => same(s, l));
+    if (i < 0) {
+      out.add(l);
+    } else if (out[i].outAt == null && l.outAt != null) {
+      final s = out[i];
+      out[i] = DaySpan(id: s.id, ref: s.ref, inAt: s.inAt, outAt: l.outAt);
+    }
+  }
+  out.sort((a, b) => a.inAt.compareTo(b.inAt));
+  return out;
+}
+
+/// Pure: today's spans only (clock-in or clock-out on [now]'s date), the latest finished one,
+/// the count and the minutes worked — null when there is none today.
+({DateTime inAt, DateTime? lastOut, DateTime? lastIn, int count, int minutes})? todayFromSpans(
+    List<DaySpan> spans, DateTime now) {
+  bool today(DateTime? d) => d != null && d.year == now.year && d.month == now.month && d.day == now.day;
+  final t = spans.where((s) => today(s.inAt) || today(s.outAt)).toList();
+  if (t.isEmpty) return null;
+  DaySpan? last;
+  for (final s in t) {
+    if (s.outAt != null && (last == null || s.outAt!.isAfter(last.outAt!))) last = s;
+  }
+  return (inAt: t.first.inAt, lastIn: last?.inAt, lastOut: last?.outAt, count: t.length,
+      minutes: t.fold(0, (a, s) => a + s.minutes));
+}

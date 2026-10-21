@@ -304,8 +304,29 @@ class WfToday {
   /// Contract (15 Oct): today's day from the server with the moment it was fetched; null offline.
   static Future<({Map<String, dynamic> day, DateTime fetchedAt})?> today() async {
     try {
-      final d = await WfSelf.attendanceDay(await companyToday()).timeout(const Duration(seconds: 15));
-      return (day: d, fetchedAt: DateTime.now());
+      final date = await companyToday();
+      final d = await WfSelf.attendanceDay(date).timeout(const Duration(seconds: 15));
+      final at = DateTime.now();
+      // 21 Oct: kept so Home can show today's sessions offline / after a restart
+      try {
+        final p = await SharedPreferences.getInstance();
+        await p.setString(kDayCache, jsonEncode({'date': dayKey(date), 'at': at.toIso8601String(), 'day': d}));
+      } catch (_) {}
+      return (day: d, fetchedAt: at);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static const String kDayCache = 'wf_me_day_today';
+
+  /// 21 Oct: the last /me/day reply kept on the phone, only when it is for today's company date.
+  static Future<({Map<String, dynamic> day, DateTime fetchedAt})?> cachedToday() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final m = jsonDecode(p.getString(kDayCache) ?? '');
+      if (m is! Map || m['date'] != dayKey(await companyToday()) || m['day'] is! Map) return null;
+      return (day: Map<String, dynamic>.from(m['day'] as Map), fetchedAt: DateTime.parse('${m['at']}'));
     } catch (_) {
       return null;
     }
