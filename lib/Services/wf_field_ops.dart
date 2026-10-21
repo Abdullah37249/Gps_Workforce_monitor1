@@ -302,6 +302,17 @@ class WfFieldOps {
       }
       if (await WfFoStock.stockOn()) {
         try { await WfFoStock.stock(); } catch (_) {}
+        // Pixel offline test (21 Oct): today's planned shops' open order lines are kept fresh too —
+        // offline the form showed an order delivered that morning from an older copy
+        if (await WfFoStock.ordersOn()) {
+          try {
+            final p = await plan();
+            for (final s in (p['shops'] as List? ?? const []).whereType<Map>().take(50)) {
+              if (s['shop_id'] == null) continue;
+              try { await WfFoStock.openOrderLines('${s['shop_id']}'); } catch (_) {}
+            }
+          } catch (_) {}
+        }
       }
       await prefs.setString(_kWarm, '$emp|${now.toIso8601String()}');
     } catch (e) {

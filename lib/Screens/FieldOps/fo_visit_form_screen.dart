@@ -170,6 +170,8 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
       }, _photos);
       if (!mounted) return;
       if (r.queued && _delivery) await WfFoStock.rememberQueuedDelivery(ref, _lines);
+      // Pixel offline test (21 Oct): the filled order lines go down on this phone (online: asked again)
+      if (_delivery) unawaited(WfFoStock.rememberFilled('${widget.shop['id']}', ref, List.of(_lines), queued: r.queued));
       // §20.7: "My stock" goes down at once (may go negative, red), then is asked again
       if (!r.queued && _delivery) unawaited(WfFoStock.deliverySent(List.of(_lines)));
       _clientRef = WfApi.newRef();
