@@ -1,5 +1,4 @@
-# Uncomment this line to define a global platform for your project
-# platform :ios, '15.0'
+platform :ios, '15.5'   # google_mlkit_* (face capture) needs 15.5
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
@@ -39,5 +38,26 @@ end
 post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
+    target.build_configurations.each do |config|
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.5' if config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 15.5
+      # permission_handler: only the permissions this app asks for are compiled in (App Store review)
+      config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= ['$(inherited)']
+      config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] += [
+        'PERMISSION_LOCATION=1',
+        'PERMISSION_CAMERA=1',
+        'PERMISSION_NOTIFICATIONS=1',
+        'PERMISSION_MICROPHONE=1',
+        'PERMISSION_PHOTOS=1',
+      ]
+    end
+  end
+  # sqflite_sqlcipher: the app must link SQLCipher's sqlite3, never the system libsqlite3 that
+  # sqflite / FMDB pull in (-l"sqlite3"), or the encrypted DB can open unencrypted / fail to key.
+  installer.aggregate_targets.each do |agg|
+    agg.xcconfigs.each do |name, xc|
+      path = agg.xcconfig_path(name)
+      text = File.read(path)
+      File.write(path, text.gsub(' -l"sqlite3"', ''))
+    end
   end
 end

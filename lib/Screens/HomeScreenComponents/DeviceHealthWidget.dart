@@ -1,5 +1,6 @@
 
 import 'dart:async';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart' as geo;
@@ -179,7 +180,7 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
   String get _internetSubtitle => _isOnline ? 'Connected' : 'Disconnected';
 
   Future<void> _openLocationSettings() async {
-    if (!_gpsEnabled) {
+    if (!_gpsEnabled && defaultTargetPlatform != TargetPlatform.iOS) {
       const AndroidIntent(action: 'android.settings.LOCATION_SOURCE_SETTINGS').launch();
     } else {
       await openAppSettings();

@@ -15,6 +15,7 @@ import 'package:GPS_Workforce_Monitor/Screens/schedule_hub_screen.dart';
 import 'package:GPS_Workforce_Monitor/Screens/sync_status_card_screen.dart';
 import 'package:GPS_Workforce_Monitor/Screens/task_screen.dart';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import '../ui/app_ui.dart';
 import 'package:flutter/services.dart';
@@ -1091,6 +1092,7 @@ class _HomeScreenState extends State<HomeScreen>
 /// while it runs) and starts again after a reboot. Before 10.2 it was never initialised,
 /// so startService() always failed quietly.
 void startShiftForegroundTask() {
+  if (defaultTargetPlatform == TargetPlatform.iOS) return;   // iOS v1: no foreground-service notification (Android only)
   FlutterForegroundTask.init(
     // v10.3 (§22.4): the same channel and id as the native service — ONE notification
     androidNotificationOptions: AndroidNotificationOptions(
