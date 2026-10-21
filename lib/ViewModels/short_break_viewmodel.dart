@@ -256,7 +256,10 @@ class ShortBreakViewModel extends GetxController {
     isLoading.value = false;
 
     if (policies.isEmpty) {
-      statusMessage.value = ShortBreakRepository.lastLoadOk
+      // D-157 (Work-Force 21 Oct): the day says no break → a quiet note, no policy breaks
+      statusMessage.value = ShortBreakRepository.noBreakToday
+          ? 'No break today'
+          : ShortBreakRepository.lastLoadOk
           ? "No short breaks in your company's break policy."
           : 'Could not load your break policy. Check your internet and pull down to retry.';
     }

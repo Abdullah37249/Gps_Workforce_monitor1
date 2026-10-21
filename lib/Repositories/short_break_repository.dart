@@ -1,6 +1,7 @@
 // lib/Repositories/short_break_repository.dart
 
 import '../Services/wf_api.dart';
+import '../Services/wf_day_breaks.dart';
 import 'package:flutter/foundation.dart';
 
 import '../Models/short_break_model.dart';
@@ -10,6 +11,8 @@ class ShortBreakRepository {
   static int? maxBreaksPerDay;
   /// v7.1: whether /config could be read at the last fetch (false = offline / error, not "no breaks").
   static bool lastLoadOk = false;
+  /// D-157 (Work-Force 21 Oct): today's entry says no break at all ([] or breaksFrom none).
+  static bool noBreakToday = false;
 
 
   // ── Break policy ─────────────────────────────────────────────────────────
@@ -26,22 +29,22 @@ class ShortBreakRepository {
       final now = DateTime.now();
       final today = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
       final out = <ShortBreakModel>[];
-      maxBreaksPerDay = null;
-      for (final d in (cfg?['shifts'] as List? ?? const [])) {
-        if (d is! Map || d['date'] != today) continue;
-        // §18.11: the day's limit for all breaks together (null = no limit)
-        maxBreaksPerDay = (d['maxBreaksPerDay'] as num?)?.toInt();
-        for (final b in (d['breaks'] as List? ?? const [])) {
-          if (b is! Map || b['start'] != null) continue;
-          final minutes = (b['minutes'] as num?)?.toInt() ?? 15;
-          out.add(ShortBreakModel(breakType: (b['name'] ?? 'Break').toString(), countLimit: maxBreaksPerDay ?? 99,
-              shortBreakTime: '${minutes.toString().padLeft(2, '0')}:00'));
-        }
+      // D-157 (Work-Force 21 Oct): the day's own effective breaks ([] / breaksFrom none = no break
+      // today); the top-level policy list only when the day has no `breaks` key (old server).
+      final day = WfDayBreaks.fromConfig(cfg, today);
+      maxBreaksPerDay = day.maxBreaksPerDay;   // §18.11: the day's limit for all breaks together
+      noBreakToday = cfg != null && day.noBreak;
+      for (final b in day.breaks) {
+        if (b['start'] != null) continue;
+        final minutes = (b['minutes'] as num?)?.toInt() ?? 15;
+        out.add(ShortBreakModel(breakType: (b['name'] ?? 'Break').toString(), countLimit: maxBreaksPerDay ?? 99,
+            shortBreakTime: '${minutes.toString().padLeft(2, '0')}:00'));
       }
       debugPrint('🟡 [SHORT BREAK] ${out.length} short break(s) from /config');
       return out;
     } catch (e) {
       lastLoadOk = false;
+      noBreakToday = false;
       debugPrint('❌ [SHORT BREAK] /config read failed: $e');
       return [];
     }

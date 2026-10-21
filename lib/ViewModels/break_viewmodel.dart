@@ -2,6 +2,7 @@ import '../ui/app_strings.dart';
 import '../ui/app_feedback.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
+import '../Services/wf_day_breaks.dart';
 import '../Services/wf_shift_clock.dart';
 import '../Services/wf_today.dart';
 import 'dart:async';
@@ -384,7 +385,9 @@ class BreakViewModel extends GetxController {
       final cfg = await WfConfig.cached();
       final shift = WfShiftClock.runningShift(DateTime.now(), (cfg?['shifts'] as List?) ?? const []);
       if (shift == null) return false;
-      final breaks = (shift['breaks'] as List? ?? const []).whereType<Map>().toList();
+      // D-157 (Work-Force 21 Oct): the running day's own breaks (top-level only on an old server)
+      final breaks = WfDayBreaks.select(shift, fallback: cfg?['breaks'] as List?).breaks
+          .where((b) => b['start'] != null && b['end'] != null).toList();
       if (breaks.isEmpty) return false;
       final w = WfShiftClock.breakWindow(shift, breaks.first);
       if (w == null) return false;
@@ -417,7 +420,9 @@ class BreakViewModel extends GetxController {
       if (today == null) return null;
       final times = WfToday.entryTimes(today);
       if (times == null) return false;
-      final brk = (me['breaks'] as List? ?? const []).whereType<Map>()
+      // D-157 (Work-Force 21 Oct): today's week[] day's breaks, not the top-level policy list
+      // (that only when the day has no `breaks` key — old server). [] / none = no break today.
+      final brk = WfDayBreaks.fromMeShift(me, today).breaks
           .where((b) => b['start'] != null && b['end'] != null).toList();
       if (brk.isEmpty) return false;
       final w = WfShiftClock.breakWindow({'start': times.start.toIso8601String()}, brk.first);
@@ -552,14 +557,13 @@ class BreakViewModel extends GetxController {
       String breakEndStr = '';
       final cfg = await WfConfig.load();
       final today = DateFormat('yyyy-MM-dd').format(await WfToday.companyToday());   // Contract (15 Oct)
-      for (final d in (cfg?['shifts'] as List? ?? const [])) {
-        if (d is! Map || d['date'] != today) continue;
-        for (final b in (d['breaks'] as List? ?? const [])) {
-          if (b is Map && b['start'] != null && b['end'] != null) {
-            breakStartStr = b['start'].toString();
-            breakEndStr = b['end'].toString();
-            break;
-          }
+      // D-157 (Work-Force 21 Oct): the day's own breaks; [] / breaksFrom none = no break today
+      final dayBreaks = WfDayBreaks.fromConfig(cfg, today);
+      for (final b in dayBreaks.breaks) {
+        if (b['start'] != null && b['end'] != null) {
+          breakStartStr = b['start'].toString();
+          breakEndStr = b['end'].toString();
+          break;
         }
       }
 
@@ -588,7 +592,7 @@ class BreakViewModel extends GetxController {
           scheduledBreakInfo.value = 'Invalid time format';
         }
       } else {
-        scheduledBreakInfo.value = 'Break time not found';
+        scheduledBreakInfo.value = dayBreaks.noBreak ? 'No break today' : 'Break time not found';
       }
     } catch (e, stack) {
       scheduledBreakInfo.value = 'Error loading schedule';
