@@ -65,10 +65,12 @@ class WfNetMonitor {
   static Future<void> start() async {
     if (_sub != null) return;
     WfDeviceEvents.startTimer();   // run 2 (F42): device facts classified offline too
+    // Prod ERR-ZN323C etc. (20 Oct): the channels live only on MainActivity's engine. In a background
+    // engine listen() fails inside Flutter and is reported as a crash, so listen only if 'drain' answers.
+    if (!await _drain()) return;
     try {
       _sub = _ev.receiveBroadcastStream().listen((_) => _drain(), onError: (_) {});
     } catch (_) {}
-    await _drain();
     if (_facts.transport == 'none' && _facts.at == null) {
       try {
         final m = await _ch.invokeMapMethod<String, dynamic>('snapshot');
@@ -77,8 +79,9 @@ class WfNetMonitor {
     }
   }
 
-  static Future<void> _drain() async {
-    if (_draining) return;
+  /// False only when this engine has no native handler (a background engine).
+  static Future<bool> _drain() async {
+    if (_draining) return true;
     _draining = true;
     try {
       final lines = await _ch.invokeListMethod<String>('drain') ?? const [];
@@ -92,10 +95,13 @@ class WfNetMonitor {
           unawaited(WfDeviceEvents.onNetFacts(m));   // v10.12 (P1 device events): signal intervals
         } catch (_) {}
       }
+    } on MissingPluginException {
+      return false;
     } catch (_) {
     } finally {
       _draining = false;
     }
+    return true;
   }
 
   static void _onFacts(NetFacts f, {required String source}) {
