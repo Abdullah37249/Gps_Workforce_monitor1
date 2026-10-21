@@ -68,8 +68,9 @@ class WfEarlyOut {
 
   /// Pure: company.earlyOutApprovalMinutes (null = not set).
   static int? approvalMinutes(Map? cfg) {
+    // prod v1.9.0 sends it top-level (device test 21 Oct); company.* kept for older servers
     final c = cfg?['company'];
-    final v = c is Map ? c['earlyOutApprovalMinutes'] : null;
+    final v = cfg?['earlyOutApprovalMinutes'] ?? (c is Map ? c['earlyOutApprovalMinutes'] : null);
     return v is num ? v.toInt() : int.tryParse('${v ?? ''}');
   }
 

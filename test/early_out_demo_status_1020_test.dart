@@ -53,6 +53,7 @@ void main() {
       expect(r[0].label(arabic: false), 'Personal / family matter');
       expect(r[1].label(arabic: true), 'أخرى');
       expect(r[1].needsText, isTrue);
+      expect(WfEarlyOut.approvalMinutes(const {'earlyOutApprovalMinutes': 30}), 30);
     });
 
     test('minutes early, rounded up; at or after the end = 0', () {
