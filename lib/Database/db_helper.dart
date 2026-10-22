@@ -10,6 +10,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart' show getApplicationSupportDirectory;
 
+import '../Services/wf_auth.dart' show WfAuth;
 import '../Services/app_usage_service.dart';
 class DBHelper {
 
@@ -70,7 +71,7 @@ class DBHelper {
   // ── Security (15 Oct): DB encryption key + one-time plain → encrypted migration ──
   /// Secure-storage key name of the DB passphrase (same store / options as WfAuth, like `wf_vault_key`).
   static const String dbKeyName = 'wf_db_key';
-  static const _secure = FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true));
+  static const _secure = FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true), iOptions: WfAuth.iosKeychain);
   static String? _dbKey;
   /// True while this isolate still uses the old unencrypted file (migration pending or failed).
   static bool _openedPlain = false;
@@ -250,6 +251,8 @@ class DBHelper {
         password = await _key(create: false);
       } on StateError catch (e) {
         if (!e.message.contains('no DB key')) rethrow;
+        // iPhone (22 Oct): the key is there but the locked phone cannot read it yet — not gone
+        if (await WfAuth.iosKeyLocked(dbKeyName)) throw StateError('DB key unavailable: iPhone locked');
         // the key is definitely gone (secure store reset): the file can never be read again —
         // keep it aside (not deleted) and start a new encrypted DB
         debugPrint('⚠️ [DB] encrypted DB without key — moved aside');

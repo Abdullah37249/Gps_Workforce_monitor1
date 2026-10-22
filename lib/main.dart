@@ -76,7 +76,7 @@ void main() {
     unawaited(firebaseInit.then((_) {}, onError: (_) {}));   // a failure is handled where it is awaited
     // v10.10: the sign-in token is read from secure storage ONCE, started here so it runs while
     // Firebase and the settings load (each read takes 0.6–0.9 s; start-up used to read it twice, in turn)
-    final Future<String?> startToken = WfAuth.token();
+    final Future<String?> startToken = WfAuth.bootToken();
     final Future<void> themeInit = ThemeController.instance.init() // Settings › Appearance (dark mode, text size)
         .catchError((Object e) => debugPrint('⚠️ [BOOT] theme: $e'));
     // Portrait only: the screens and pop-ups are designed for a phone held upright
@@ -358,6 +358,7 @@ Future<({String? token, bool known})> _bootToken(Future<String?> read) async {
   try {
     return (token: await read.timeout(const Duration(seconds: 5)), known: true);
   } on TimeoutException {
+    // also: iPhone locked and the token not readable yet (22 Oct)
     debugPrint('⏱️ [BOOT] secure storage did not answer in 5 s — the saved sign-in flag is used');
     return (token: null, known: false);
   } catch (_) {
