@@ -1,3 +1,4 @@
+import 'dart:io';
 // ═════════════════════════════════════════════════════════════════════════════
 // v10.12 (P3): Device Health Check screen.
 //
@@ -182,7 +183,8 @@ class _DeviceHealthScreenState extends State<DeviceHealthScreen> with WidgetsBin
 
   @override
   Widget build(BuildContext context) {
-    final checks = _checks;
+    // 22 Oct (iPhone): battery optimisation is an Android setting — still reported, not shown on iOS
+    final checks = Platform.isIOS ? _checks?.where((c) => c.key != 'battery_optimisation').toList() : _checks;
     final bad = checks == null ? 0 : healthNeedsAttention(checks);
     final sorted = checks == null
         ? const <HealthCheck>[]
