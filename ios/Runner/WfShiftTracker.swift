@@ -21,6 +21,11 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
   private let kOn = "wf_shift_tracking_on"
   private let kFilter = "wf_shift_tracking_filter_m"
   private let kAskedAlways = "wf_shift_asked_always"
+  /// 22 Oct (trip test): a parked phone got no fix (distance filter) and the shift showed 20-min
+  /// gaps. iOS now reports every fix; one is kept when it moved [minMove] m or [stillSeconds] passed.
+  private var minMove: Double = 10
+  private let stillSeconds: TimeInterval = 60
+  private var lastKept: CLLocation?
 
   private override init() {
     super.init()
@@ -72,7 +77,8 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
     let status = manager.authorizationStatus
     guard status == .authorizedAlways || status == .authorizedWhenInUse else { return }
     let f = UserDefaults.standard.double(forKey: kFilter)
-    manager.distanceFilter = f > 0 ? f : 10
+    minMove = f > 0 ? f : 10
+    manager.distanceFilter = kCLDistanceFilterNone
     let always = status == .authorizedAlways
     // background updates only with "Always" — with "When In Use" iOS would show the blue pill
     // and stop at suspension anyway
@@ -91,6 +97,8 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
   func locationManager(_ m: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
     guard isOn else { stop(); return }
     for l in locations where l.horizontalAccuracy >= 0 {
+      if let k = lastKept, l.distance(from: k) < minMove, l.timestamp.timeIntervalSince(k.timestamp) < stillSeconds { continue }
+      lastKept = l
       var p: [String: Any] = [
         "lat": l.coordinate.latitude, "lng": l.coordinate.longitude,
         "acc": l.horizontalAccuracy, "alt": l.altitude,
