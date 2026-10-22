@@ -85,7 +85,8 @@ String? stateMismatchNotice(Object? mismatch, {required bool phoneClockedIn}) {
   final server = mismatch['serverClockedIn'];
   if (server is! bool || server == phoneClockedIn) return null;
   final r = mismatch['reason']?.toString().trim();
-  final why = (r == null || r.isEmpty || r == 'null') ? '' : ' ($r)';
+  // 22 Oct: a server code (server_clocked_in) is never shown — only a reason in words
+  final why = (r == null || r.isEmpty || r == 'null' || RegExp(r'^[a-z0-9_]+$').hasMatch(r)) ? '' : ' ($r)';
   return server
       ? 'The server shows you clocked in$why — open Attendance to check'
       : 'The server shows you clocked out$why — open Attendance to check';

@@ -142,7 +142,11 @@ class SessionBeaconService {
 
       final myInstall = await installId();
       if (s.status != 'OPEN') return null;
-      if (s.installId == myInstall) return null; // same install; local state is authoritative
+      // same install: local state is authoritative — unless it was lost (22 Oct, iPhone: a wipe
+      // after clock-in left "Not clocked in" while the server held the shift). Records still
+      // waiting to be sent may be that clock-out, so then nothing is offered.
+      if (s.installId == myInstall && (prefs.getBool('isClockedIn') ?? false)) return null;
+      if (s.installId == myInstall && await WfOutbox.storedCount() > 0) return null;
       // v10.5 (audit 5): a session with no install id was not started by the app (biometric device,
       // HR entry, import) — it is never offered for closing here.
       if (s.installId.isEmpty) return null;
