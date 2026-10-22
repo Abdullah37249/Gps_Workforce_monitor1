@@ -3280,6 +3280,17 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           colorText: Colors.white,
           duration: const Duration(seconds: 4),
         );
+      } else if (Platform.isIOS && serviceOk) {
+        // owner (22 Oct): iOS stops tracking a swiped-away app until the phone moves — a reminder
+        // after the clock-in toast
+        unawaited(Future.delayed(const Duration(milliseconds: 2500), () => AppToast.getSnackbar(
+          'Keep the app open in the background',
+          'Please don\'t swipe the app away during your shift. iPhone pauses tracking until you move.',
+          snackPosition: SnackPosition.TOP,
+          backgroundColor: const Color(0xFF1C43A8),
+          colorText: Colors.white,
+          duration: const Duration(seconds: 5),
+        )));
       }
       if (!serviceOk) {
         debugPrint('⚠️ Background service not started — locations are queued on the phone');

@@ -37,7 +37,7 @@ enum WfChannels {
       switch call.method {
       case "snapshot": r(WfNetMonitor.shared.snapshot())
       case "drain": r(WfNetMonitor.shared.drain())
-      case "devDrain": r([String]())
+      case "devDrain": r(WfDevFacts.drain())
       case "freeStorageMb": r(freeBytes().map { $0 / 1_048_576 })
       default: r(FlutterMethodNotImplemented)        // integrity: Android only
       }

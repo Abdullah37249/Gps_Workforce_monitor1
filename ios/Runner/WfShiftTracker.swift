@@ -26,6 +26,11 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
   private var minMove: Double = 10
   private let stillSeconds: TimeInterval = 60
   private var lastKept: CLLocation?
+  /// 22 Oct (owner): after a swipe-away iOS wakes the app only on a ~500 m move. A 150 m region
+  /// around the last kept fix wakes it on leaving (works with the app swiped away, no extra GPS).
+  private let fenceId = "wf_shift_fence"
+  private let fenceRadius: CLLocationDistance = 150
+  private var fenceCenter: CLLocation?
 
   private override init() {
     super.init()
@@ -66,6 +71,7 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
     UserDefaults.standard.set(false, forKey: kOn)
     manager.stopUpdatingLocation()
     manager.stopMonitoringSignificantLocationChanges()
+    clearFence()
     manager.allowsBackgroundLocationUpdates = false
     manager.showsBackgroundLocationIndicator = false
   }
@@ -99,6 +105,7 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
     for l in locations where l.horizontalAccuracy >= 0 {
       if let k = lastKept, l.distance(from: k) < minMove, l.timestamp.timeIntervalSince(k.timestamp) < stillSeconds { continue }
       lastKept = l
+      moveFence(to: l)
       var p: [String: Any] = [
         "lat": l.coordinate.latitude, "lng": l.coordinate.longitude,
         "acc": l.horizontalAccuracy, "alt": l.altitude,
@@ -115,6 +122,35 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
   }
 
   func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {}
+
+  // ── 150 m wake-up fence ──
+  private func moveFence(to l: CLLocation) {
+    guard manager.authorizationStatus == .authorizedAlways,
+          CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self),
+          l.horizontalAccuracy <= 100 else { return }
+    if let c = fenceCenter, l.distance(from: c) < 50 { return }   // still inside: keep it
+    let r = CLCircularRegion(center: l.coordinate, radius: min(fenceRadius, manager.maximumRegionMonitoringDistance), identifier: fenceId)
+    r.notifyOnExit = true
+    r.notifyOnEntry = false
+    manager.startMonitoring(for: r)   // same id: replaces the old fence
+    fenceCenter = l
+  }
+
+  private func clearFence() {
+    for r in manager.monitoredRegions where r.identifier == fenceId { manager.stopMonitoring(for: r) }
+    fenceCenter = nil
+  }
+
+  /// Left the fence (iOS relaunches a swiped-away app in the background for this): go on tracking.
+  func locationManager(_ m: CLLocationManager, didExitRegion region: CLRegion) {
+    guard region.identifier == fenceId else { return }
+    fenceCenter = nil
+    if isOn { begin() } else { clearFence() }
+  }
+
+  func locationManager(_ m: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: Error) {
+    if region?.identifier == fenceId { fenceCenter = nil }
+  }
 
   // ── points.jsonl (WfNetMonitor's pattern) ──
   private func file() -> URL {

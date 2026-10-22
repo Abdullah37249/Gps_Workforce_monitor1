@@ -23,6 +23,12 @@ import UserNotifications
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
+  // 22 Oct (owner): swiped away from the app switcher during a shift → APP_SWIPED_AWAY
+  override func applicationWillTerminate(_ application: UIApplication) {
+    if WfShiftTracker.shared.isOn { WfDevFacts.record("task_removed", ["clockedIn": true]) }
+    super.applicationWillTerminate(application)
+  }
+
   // ── secure screen (Android FLAG_SECURE): cover the app in the app switcher ──
   func setSecure(_ on: Bool) { secureOn = on; if !on { removeCover() } }
 
