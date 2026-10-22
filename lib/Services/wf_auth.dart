@@ -110,8 +110,51 @@ class WfAuth {
   static const String baseUrl = WfServer.mobile;
   static const _storage = FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
+    iOptions: iosKeychain,
   );
   static const _kToken = 'wf_token';
+
+  /// iPhone (22 Oct): keys readable after the first unlock since power-on. The old default
+  /// (while unlocked) made a locked phone that woke the app for tracking read "no token" and
+  /// "no DB key" — the app signed out and set the database aside.
+  static const IOSOptions iosKeychain = IOSOptions(accessibility: KeychainAccessibility.first_unlock);
+
+  /// iPhone (22 Oct): keys saved by earlier builds (readable only while unlocked) are re-saved
+  /// with [iosKeychain]. Runs at every start; a locked phone simply finds none to move.
+  static Future<void> upgradeIosKeychain() async {
+    if (!Platform.isIOS) return;
+    try {
+      const old = FlutterSecureStorage(iOptions: IOSOptions(accessibility: KeychainAccessibility.unlocked));
+      final items = await old.readAll();
+      for (final e in items.entries) {
+        await _storage.write(key: e.key, value: e.value);
+      }
+      if (items.isNotEmpty) debugPrint('🔐 [WF AUTH] ${items.length} iPhone keys moved to after-first-unlock');
+    } catch (e) {
+      debugPrint('⚠️ [WF AUTH] iPhone key upgrade: $e');
+    }
+  }
+
+  /// iPhone (22 Oct): a key that is there but cannot be read yet (phone locked) — never "gone".
+  static Future<bool> iosKeyLocked(String k) async {
+    if (!Platform.isIOS) return false;
+    try {
+      return await _storage.containsKey(key: k);
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Start-up token: throws [TimeoutException] when the iPhone keychain holds a token it cannot
+  /// read yet, so the saved sign-in flag is trusted instead of signing out.
+  static Future<String?> bootToken() async {
+    await upgradeIosKeychain();
+    final t = await token();
+    if (t == null && !await WfServerSwitch.blocked() && await iosKeyLocked(_kToken)) {
+      throw TimeoutException('iPhone keychain locked');
+    }
+    return t;
+  }
 
   static Future<String?> token() async {
     // owner (17 Oct, dev / prod split): data of another server → no token, nothing is sent
