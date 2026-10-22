@@ -1,6 +1,7 @@
 
 ///gps interval
 ///23-06-2026
+import '../Services/gps_jump.dart';
 import '../Services/live_distance.dart';   // v10.12 (P2 distance)
 import '../Services/wf_background_sync.dart';
 import '../Services/wf_api.dart';
@@ -70,6 +71,7 @@ class LocationBulkTracker {
   static const String _prefTurnKey        = 'wf_tracking_turn_degrees';
   static const String _prefHeartbeatKey   = 'wf_tracking_heartbeat_seconds';
   static const String _prefLastPoint      = 'wf_tracking_last_point';   // {lat, lng, bearing, at} of the last saved point
+  static const String _prefHeldJump       = 'wf_tracking_held_jump';     // 22 Oct: when a coarse jump was held (ms)
   static const String _prefLease          = 'wf_tracking_lease';        // {owner, until}
   // v10.5 (audit 12): the ONE tracker also serves the rest of the app
   static const String prefLastFix         = 'wf_last_fix';              // {lat, lng, acc, mock, atMs} of the last good fix
@@ -298,6 +300,22 @@ class LocationBulkTracker {
       String kind = position.isMocked ? 'mock' : 'move';
       if (last != null && !position.isMocked) {
         final moved = Geolocator.distanceBetween(last.lat, last.lng, position.latitude, position.longitude);
+        // 22 Oct (trip test): a coarse jump away from a precise point waits for the next fix;
+        // the next fix back at the last point drops it (ghost), anywhere else it is real movement
+        final held = prefs.getInt(_prefHeldJump);
+        final fresh = held != null && DateTime.now().millisecondsSinceEpoch - held < 120000;
+        if (!fresh && suspectJump(lastAccM: last.acc, fixAccM: position.accuracy, speed: position.speed, movedM: moved)) {
+          await prefs.setInt(_prefHeldJump, DateTime.now().millisecondsSinceEpoch);
+          debugPrint('⏸️ [BULK] coarse ${position.accuracy.toStringAsFixed(0)} m jump of ${moved.toStringAsFixed(0)} m held for one fix');
+          unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.weakAccuracy));
+          return;
+        }
+        if (held != null) {
+          await prefs.remove(_prefHeldJump);
+          if (fresh && backAtLast(movedM: moved, lastAccM: last.acc ?? 20, fixAccM: position.accuracy, minDistM: minDist)) {
+            debugPrint('👻 [BULK] held jump was a ghost — the phone is still at its last point');
+          }
+        }
         final turned = position.heading >= 0 && last.bearing != null && position.speed >= 1 && _angle(position.heading, last.bearing!) >= turnDeg;
         final moving = moved >= minDist || position.speed >= 1.0;
         if (!moving && !turned) {
@@ -330,7 +348,7 @@ class LocationBulkTracker {
       }
       await prefs.setString(_prefLastPoint, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
         'bearing': knownBearing(position.heading, position.headingAccuracy), 'atMs': DateTime.now().millisecondsSinceEpoch,
-        'fixMs': position.timestamp.millisecondsSinceEpoch, 'moving': kind == 'move'}));
+        'fixMs': position.timestamp.millisecondsSinceEpoch, 'moving': kind == 'move', 'acc': position.accuracy}));
       debugPrint('💾 [BULK] point seq=$seq $kind acc=${position.accuracy.toStringAsFixed(1)}m at=${record['at_utc']}');
 
       // …then sent with the next history upload (every network.historyUploadSeconds, v10.3 §22.1;
@@ -465,13 +483,14 @@ class LocationBulkTracker {
     }
   }
 
-  ({double lat, double lng, double? bearing, int atMs, int? fixMs, bool moving})? _readLast(SharedPreferences prefs) {
+  ({double lat, double lng, double? bearing, int atMs, int? fixMs, bool moving, double? acc})? _readLast(SharedPreferences prefs) {
     try {
       final raw = prefs.getString(_prefLastPoint);
       if (raw == null) return null;
       final j = jsonDecode(raw) as Map;
       return (lat: (j['lat'] as num).toDouble(), lng: (j['lng'] as num).toDouble(), bearing: (j['bearing'] as num?)?.toDouble(),
-          atMs: (j['atMs'] as num).toInt(), fixMs: (j['fixMs'] as num?)?.toInt(), moving: j['moving'] == true);
+          atMs: (j['atMs'] as num).toInt(), fixMs: (j['fixMs'] as num?)?.toInt(), moving: j['moving'] == true,
+          acc: (j['acc'] as num?)?.toDouble());
     } catch (_) {
       return null;
     }

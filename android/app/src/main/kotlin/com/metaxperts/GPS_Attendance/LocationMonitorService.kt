@@ -158,6 +158,14 @@ class LocationMonitorService : Service() {
     private var locationManager: LocationManager? = null
     private var locationListener: LocationListener? = null
 
+    // Owner (22 Oct, trip test): GPS stays on (1 s) while moving so it keeps its lock — at 15 s it
+    // never locked on a drive and the trail came from Wi-Fi / cell fixes 50–100 m off. After
+    // 2 min without movement it drops back to 15 s (battery); also 90 s at start for a first lock.
+    private var gpsFastUntil: Long = 0
+    private var gpsIntervalMs: Long = 0
+    private var moveAnchorLat = 0.0
+    private var moveAnchorLng = 0.0
+
     // ✅ FIX #3: Track last bulk-posted position for minimum distance check
     private var prevBulkLat = 0.0
     private var prevBulkLng = 0.0
@@ -200,6 +208,10 @@ class LocationMonitorService : Service() {
     private var gnssStatusCallback: GnssStatus.Callback? = null
 
     companion object {
+        private const val GPS_FAST_MS = 1_000L
+        private const val GPS_SLOW_MS = 15_000L
+        private const val GPS_STILL_MS = 120_000L
+        private const val GPS_START_FAST_MS = 90_000L
         const val EXTRA_DEVICE_ID          = "deviceId"
         const val EXTRA_COMPANY_CODE       = "companyCode"
         const val EXTRA_EMP_NAME           = "empName"
@@ -1163,6 +1175,7 @@ class LocationMonitorService : Service() {
                     @Suppress("DEPRECATION")
                     lastIsMock   = loc.isFromMockProvider
                     lastHeartbeatTime = System.currentTimeMillis()
+                    adaptGps(loc)
                     // ✅ Dead zone tracking — only usable (within accuracy threshold) fixes reset the clock
                     // v10.10: "usable" = within the tracking accuracy limit from /config (default 100 m)
                     // (Flutter stores a double as text with a fixed prefix)
@@ -1183,19 +1196,8 @@ class LocationMonitorService : Service() {
                 override fun onProviderDisabled(p: String) {}
             }
 
-            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { p ->
-                try {
-                    if (locationManager?.isProviderEnabled(p) == true) {
-                        // v10.10 (audit P5): every 15 s, was every 1 s on BOTH providers for the whole
-                        // shift (the main battery drain). These fixes only feed the dead-zone (60 s)
-                        // and fake-GPS checks — the trail itself is recorded by the Dart tracker.
-                        // No distance filter: a still phone must keep reporting, or it looks like a dead zone.
-                        locationManager?.requestLocationUpdates(
-                            p, 15_000L, 0f, locationListener!!, Looper.getMainLooper()
-                        )
-                    }
-                } catch (_: Exception) {}
-            }
+            gpsFastUntil = System.currentTimeMillis() + GPS_START_FAST_MS
+            requestProviders(GPS_FAST_MS)
 
             // ── GPS Fraud Detection: register GnssStatus.Callback (API 24+) ──
             // Counts satellites used in the latest fix and stores in lastSatelliteCount.
@@ -1237,9 +1239,43 @@ class LocationMonitorService : Service() {
         } catch (_: Exception) {}
     }
 
+    /// v10.10 (audit P5): network every 15 s; GPS every [gpsMs] (1 s while moving, else 15 s).
+    /// No distance filter: a still phone must keep reporting, or it looks like a dead zone.
+    private fun requestProviders(gpsMs: Long) {
+        val l = locationListener ?: return
+        try { locationManager?.removeUpdates(l) } catch (_: Exception) {}
+        gpsIntervalMs = gpsMs
+        listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { p ->
+            try {
+                if (locationManager?.isProviderEnabled(p) == true) {
+                    val ms = if (p == LocationManager.GPS_PROVIDER) gpsMs else GPS_SLOW_MS
+                    locationManager?.requestLocationUpdates(p, ms, 0f, l, Looper.getMainLooper())
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    /// Moving = a GPS speed of 1 m/s or more, or a fix well away from the last still spot.
+    private fun adaptGps(loc: Location) {
+        val now = System.currentTimeMillis()
+        val acc = if (loc.accuracy > 0f) loc.accuracy else 100f
+        val moved = if (moveAnchorLat == 0.0 && moveAnchorLng == 0.0) 0f else FloatArray(1).also {
+            Location.distanceBetween(moveAnchorLat, moveAnchorLng, loc.latitude, loc.longitude, it)
+        }[0]
+        val moving = (loc.hasSpeed() && loc.speed >= 1.0f && acc <= 50f) || moved > maxOf(50f, acc * 2f)
+        if (acc <= 30f || moveAnchorLat == 0.0) { moveAnchorLat = loc.latitude; moveAnchorLng = loc.longitude }
+        if (moving) gpsFastUntil = now + GPS_STILL_MS
+        val want = if (now < gpsFastUntil) GPS_FAST_MS else GPS_SLOW_MS
+        if (want != gpsIntervalMs) {
+            android.util.Log.d("LocationMonitor", "🛰️ [GPS] ${if (want == GPS_FAST_MS) "moving: GPS continuous" else "still: GPS every 15 s"}")
+            requestProviders(want)
+        }
+    }
+
     private fun stopLocationUpdates() {
         try { locationListener?.let { locationManager?.removeUpdates(it) } } catch (_: Exception) {}
         locationListener = null
+        gpsIntervalMs = 0
 
         // ── GPS Fraud Detection: unregister GnssStatus.Callback ──────────
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
