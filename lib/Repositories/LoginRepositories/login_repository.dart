@@ -2,6 +2,7 @@ import '../../Services/wf_consent.dart';
 import '../../Services/wf_company_demo.dart';
 import '../../Services/wf_session_end.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_server_switch.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -300,6 +301,7 @@ class LoginRepository extends GetxService {
       );
       await prefs.remove(WfApi.kAuthExpired);
       await WfApi.clearPendingSignOut(prefs);
+      await WfServerSwitch.settle();   // 22 Oct: this sign-in belongs to this server (read at the next start)
 
       await prefs.setString('wf_employee_id', emp['id']?.toString() ?? '');
       await prefs.setString('wf_employee_code', emp['code']?.toString() ?? userId);

@@ -67,7 +67,8 @@ class WfWipe {
     WfEventChain.kHead, WfEventChain.kLinks, WfPrivacy.kUrl,   // v10.12 (§9.7): the event chain is per install
     WfApi.kRefV2Since,   // 17 Oct: made again after a sign-out, it moved past an open clock-in (duplicate clock-in)
     WfEvidence.kChain,
-    kLastAutoSignOut};   // 21 Oct: why the last automatic sign-out happened (diagnostics)
+    kLastAutoSignOut,   // 21 Oct: why the last automatic sign-out happened (diagnostics)
+    WfServerSwitch.kHost};   // 22 Oct (iPhone test): a sign-out keeps the server — without it the next start read the phone as another server's and wiped the new sign-in
 
   static const String kLastAutoSignOut = 'wf_last_auto_sign_out';   // 17 Oct (Work-Force): the punch chain is per install — restarted at seq 1 after a sign-out it read seq_reused + prev_mismatch
 
