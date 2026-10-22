@@ -89,7 +89,7 @@ class SessionRecoveryDialog {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'You clocked in from the app on another installation (app data cleared, reinstalled or a new phone). '
+                  'The server shows you clocked in, but this phone lost that clock-in (app data cleared, reinstalled or a new phone). '
                       'Continue that shift on this phone, or clock out now.',
                   style: TextStyle(fontSize: 12.5, color: _textSec, height: 1.4),
                 ),

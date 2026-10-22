@@ -38,7 +38,7 @@ void main() {
   group('stateMismatchNotice', () {
     test('server out, phone in', () {
       expect(stateMismatchNotice({'serverClockedIn': false, 'reason': 'auto_clock_out'}, phoneClockedIn: true),
-          'The server shows you clocked out (auto_clock_out) — open Attendance to check');
+          'The server shows you clocked out — open Attendance to check');   // 22 Oct: codes never shown
     });
     test('server in, phone out', () {
       expect(stateMismatchNotice({'serverClockedIn': true}, phoneClockedIn: false), contains('clocked in'));
