@@ -122,7 +122,8 @@ class WfPush {
       // server batch: account_deactivated / app_access_off / password_reset_by_admin /
       // phone_revoked come just before SIGN_OUT — their text is what the sign-in screen says
       await WfSessionEnd.noteNotice(m.payload['event']?.toString(), m.payload['body']?.toString());
-      await _show(m.id, m.payload, background: background);
+      // 22 Oct (iPhone): a push with an APNs alert was already shown by iOS — no second banner
+      if (data['_wf_system_shown'] != '1') await _show(m.id, m.payload, background: background);
       // push audit (20 Oct): the bell follows at once on screen (the next heartbeat sets the exact count)
       if (!background && shows(m.payload)) WfInbox.unread.value = WfInbox.unread.value + 1;
       // owner (17 Oct): a decision / payslip / correction notice also refreshes what it is about

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'wf_api.dart';
 import 'wf_auth.dart';
 import 'wf_push.dart';
@@ -67,7 +68,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     try {
       await WfIds.load();
       await WfNetwork.load();
-      if (await WfPush.handle(Map<String, dynamic>.from(data), background: true)) return;
+      // 22 Oct (iPhone): an alert push in the background was shown by iOS itself
+      final d = Map<String, dynamic>.from(data);
+      if (Platform.isIOS && message.notification != null) d['_wf_system_shown'] = '1';
+      if (await WfPush.handle(d, background: true)) return;
     } catch (e) {
       debugPrint('⚠️ [FCM-BG] Work-Force push: $e');
     }
