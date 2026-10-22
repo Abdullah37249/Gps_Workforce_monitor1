@@ -1,3 +1,4 @@
+import 'dart:io';
 
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -209,10 +210,11 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
         title: 'Device health',
         message: 'These phone settings keep your attendance and route tracking working.\n\n'
             '${line('GPS permission', _gpsGood, 'OK', _gpsEnabled ? 'allow Location for this app' : 'turn on Location')}\n'
-            '${line('Background location', _bgLocationAllowed, 'OK', 'choose "Allow all the time" so the route is recorded with the screen off')}\n'
-            '${line('Battery optimisation', _batteryOptGood, 'off (good)', 'on — the phone may stop tracking in the background; tap the tile to turn it off')}\n'
+            '${line('Background location', _bgLocationAllowed, 'OK', Platform.isIOS ? 'choose "Always" so the route is recorded with the screen off' : 'choose "Allow all the time" so the route is recorded with the screen off')}\n'
+            // 22 Oct (iPhone): battery optimisation is an Android setting
+            '${Platform.isIOS ? '' : '${line('Battery optimisation', _batteryOptGood, 'off (good)', 'on — the phone may stop tracking in the background; tap the tile to turn it off')}\n'}'
             '${line('Internet', _isOnline, 'connected', 'offline — records are kept and sent later')}\n\n'
-            'Tap a red tile to fix it, or open this app\'s Android settings.',
+            '${Platform.isIOS ? 'Tap a red tile to fix it, or open this app\'s settings.' : 'Tap a red tile to fix it, or open this app\'s Android settings.'}',
         actions: [
           AppButton(label: 'Close', kind: AppButtonKind.secondary, height: 48, onPressed: () => Navigator.of(ctx).pop()),
           AppButton(
@@ -351,7 +353,17 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Expanded(
+                          // 22 Oct (iPhone): battery optimisation is Android only — iOS shows Location on/off
+                          if (Platform.isIOS) Expanded(
+                            child: _healthRow(
+                              icon: Icons.location_on_rounded,
+                              iconBg: const Color(0xFF0B6B57),
+                              title: 'Location',
+                              subtitle: _gpsEnabled ? 'On' : 'Off · turn it on',
+                              isGood: _gpsEnabled,
+                              onTap: _gpsEnabled ? null : _openLocationSettings,
+                            ),
+                          ) else Expanded(
                             child: _healthRow(
                               icon: Icons.battery_charging_full_rounded,
                               iconBg: AppColors.warning,
