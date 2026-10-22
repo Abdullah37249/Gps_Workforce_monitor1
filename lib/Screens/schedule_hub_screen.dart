@@ -243,11 +243,13 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
   }
 
   /// Owner (21 Oct, Pixel): the beat plan for [day] (null = today) when Field Operations is on.
-  /// GET /field-ops/plan serves any date (fo_plan_screen); a week / month shows today's beats
-  /// plus any tapped day's, never one call per day. Not loaded → the visits alone, no error.
+  /// GET /field-ops/plan serves today and earlier (22 Oct, prod: a later date is refused); a week /
+  /// month shows today's beats plus any tapped day's, never one call per day. Not loaded → the
+  /// visits alone, no error.
   Future<void> _fetchBeatDay(DateTime? day) async {
     try {
       if (!await WfFeatures.on('fieldOps')) return;
+      if (day != null && DateUtils.dateOnly(day).isAfter(DateUtils.dateOnly(_companyToday))) return;
       final plan = await WfFieldOps.plan(day).timeout(const Duration(seconds: 15));
       final rows = beatPlanRows(plan);
       final key = '${plan['date'] ?? (day == null ? '' : WfFieldOps.day(day))}';
@@ -344,7 +346,11 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
   /// v9.1: an honest empty state for the day / week / month on screen.
   String _emptyText() {
     String d(DateTime x) => AppDateFmt.shortDay(x); // UI (15 Oct): AppDateFmt
-    if (_pickedDay != null && _selectedPeriod != 'Daily') return 'No visits on ${d(_pickedDay!)}';
+    if (_pickedDay != null && _selectedPeriod != 'Daily') {
+      // 22 Oct (iPhone): the server gives a beat plan for today and earlier only
+      final later = DateUtils.dateOnly(_pickedDay!).isAfter(DateUtils.dateOnly(_companyToday));
+      return later ? 'No visits on ${d(_pickedDay!)}. Beat shops for that day show on the day itself.' : 'No visits on ${d(_pickedDay!)}';
+    }
     return switch (_selectedPeriod) {
       'Weekly' => 'No visits in the week of ${d(_selectedFilterDate.subtract(Duration(days: _selectedFilterDate.weekday - 1)))}',
       'Monthly' => 'No visits in ${DateFormat('MMMM yyyy').format(_selectedFilterDate)}',
