@@ -64,7 +64,7 @@ class NotificationsInboxScreen extends StatefulWidget {
   State<NotificationsInboxScreen> createState() => _NotificationsInboxScreenState();
 }
 
-class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
+class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> with WidgetsBindingObserver {
   final List<Map<String, dynamic>> _items = [];
   bool _loading = true;
   bool _more = false;
@@ -77,6 +77,29 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> {
   void initState() {
     super.initState();
     _load();
+    // 22 Oct (iPhone): new items show without a pull — back in the app, or a push raised the count
+    WidgetsBinding.instance.addObserver(this);
+    _seenUnread = WfInbox.unread.value;
+    WfInbox.unread.addListener(_onUnread);
+  }
+
+  int _seenUnread = 0;
+  void _onUnread() {
+    final n = WfInbox.unread.value;
+    if (n > _seenUnread && !_loading) _load();
+    _seenUnread = n;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_loading) _load();
+  }
+
+  @override
+  void dispose() {
+    WfInbox.unread.removeListener(_onUnread);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   // Audit (15 Oct): a newer load (All ↔ Unread switch) wins; older replies are dropped.
