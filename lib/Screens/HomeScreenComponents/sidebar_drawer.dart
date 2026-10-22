@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 
 import 'package:package_info_plus/package_info_plus.dart';
@@ -139,6 +140,7 @@ class _AppDrawerState extends State<AppDrawer>
   /// Icon for the security tile — face for Face ID devices, fingerprint
   /// for everything else.
   IconData get _biometricIcon {
+    if (Platform.isIOS && _modality == BiometricModality.face) return Icons.face_rounded;   // 22 Oct (iPhone)
     switch (_modality) {
       case BiometricModality.face:
       case BiometricModality.fingerprint:
@@ -149,6 +151,7 @@ class _AppDrawerState extends State<AppDrawer>
 
   /// "Face ID Login" or "Fingerprint Login"
   String get _biometricTileTitle {
+    if (Platform.isIOS && _modality == BiometricModality.face) return 'Face ID login';   // 22 Oct (iPhone)
     switch (_modality) {
       case BiometricModality.face:
       case BiometricModality.fingerprint:

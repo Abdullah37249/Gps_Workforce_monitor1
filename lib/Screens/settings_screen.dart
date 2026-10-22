@@ -1,3 +1,4 @@
+import 'dart:io';
 // ═══════════════════════════════════════════════════════════════════════════
 // SettingsScreen — opened from the side menu.
 //   Appearance  : theme (System / Light / Dark), text size
@@ -246,8 +247,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             pill: _pillText(_notifications),
             onTap: () => openAppSettings(),
           ),
-          _divider(),
-          _tile(
+          // 22 Oct (iPhone): battery optimization is an Android setting — not shown on iOS
+          if (Platform.isAndroid) _divider(),
+          if (Platform.isAndroid) _tile(
             icon: Icons.battery_charging_full_rounded,
             title: 'Battery optimization',
             status: _battery == null
