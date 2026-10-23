@@ -530,7 +530,7 @@ class WfFieldOps {
     }
     if (alive.isEmpty) return false;
     final out = tkKeepItem(next, {for (final m in alive) '${m['clientRef']}'});
-    await f.writeAsString(jsonEncode(out), flush: true);
+    await _writeAtomic(f, jsonEncode(out));   // Audit 23 Oct (SA-01): never half-written
     return true;
   }
 
@@ -622,7 +622,7 @@ class WfFieldOps {
     }
     final item = {'kind': kind, 'path': path, 'body': body, 'photos': ph, 'employeeId': WfIds.employeeId, 'createdAt': DateTime.now().toUtc().toIso8601String(),
       if (label != null) 'label': label};
-    await File(p.join(d.path, '${stamp}_$ref.json')).writeAsString(jsonEncode(item), flush: true);
+    await _writeAtomic(File(p.join(d.path, '${stamp}_$ref.json')), jsonEncode(item));   // Audit 23 Oct (SA-01)
     await count();
   }
 
@@ -697,10 +697,21 @@ class WfFieldOps {
       final files = await d.list().where((e) => e is File && e.path.endsWith('.json')).cast<File>().toList();
       files.sort((a, b) => a.path.compareTo(b.path));
       for (final f in files) {
-        final item = Map<String, dynamic>.from(jsonDecode(await f.readAsString()) as Map);
+        // Audit 23 Oct (SA-01): a damaged file / item is moved aside (kept as .bad, never deleted)
+        // so it no longer blocks the oldest-first queue
+        late final Map<String, dynamic> item;
+        late Map<String, dynamic> body;
+        late final List<Map<String, dynamic>> photos;
+        try {
+          item = Map<String, dynamic>.from(jsonDecode(await f.readAsString()) as Map);
+          body = Map<String, dynamic>.from(item['body'] as Map);
+          photos = [for (final e in (item['photos'] as List? ?? const [])) Map<String, dynamic>.from(e as Map)];
+        } catch (e) {
+          if (!isDamagedQueueError(e)) rethrow;
+          await _setAside(f, e);
+          continue;
+        }
         if (item['employeeId'] != null && WfIds.employeeId != null && item['employeeId'] != WfIds.employeeId) continue;
-        var body = Map<String, dynamic>.from(item['body'] as Map);
-        final photos = [for (final e in (item['photos'] as List? ?? const [])) Map<String, dynamic>.from(e as Map)];
         final ref = '${body['clientRef']}';
         // v10.8: a check-out waits for its check-in (sent earlier in this loop, or later); at a sign-out
         // it goes into the send-only store with its {ref:…} and the sender fills in the check-in's id
@@ -735,7 +746,7 @@ class WfFieldOps {
             if (id == null) throw const WfApiError(409, 'STORAGE_FULL', 'Your company’s storage is full.');
             photos[i]['fileId'] = id;
             item['photos'] = photos;
-            await f.writeAsString(jsonEncode(item), flush: true);
+            await _writeAtomic(f, jsonEncode(item));   // Audit 23 Oct (SA-01)
           }
           // 2. the request, with the file ids; a visit made offline is sent as offline
           for (final ph in photos) {
@@ -847,6 +858,29 @@ class WfFieldOps {
   }
 
   // ── geometry (offline nearest-first only; the server measures the real distance) ──
+
+  /// Audit 23 Oct (SA-01), pure: an error that will never pass on a retry (a damaged queue file
+  /// or item) — FileSystem / network errors are not, they wait as before.
+  static bool isDamagedQueueError(Object e) => e is FormatException || e is TypeError;
+
+  /// Audit 23 Oct (SA-01): renamed to `<name>.bad` (the owner keeps the evidence); out of count().
+  static Future<void> _setAside(File f, Object e) async {
+    debugPrint('⚠️ [FIELD OPS] damaged queue file ${p.basename(f.path)} set aside: $e');
+    try { await f.rename('${f.path}.bad'); } catch (_) {}
+  }
+
+  /// Audit 23 Oct (SA-01): written to a temp file then renamed, so a crash never leaves half a file.
+  static Future<void> _writeAtomic(File f, String text) async {
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(text, flush: true);
+    await tmp.rename(f.path);
+  }
+
+  /// Audit 23 Oct (SC-01/SC-04), pure: a coordinate sent as a number or numeric string, else null.
+  static double? coord(Object? v) {
+    final d = v is num ? v.toDouble() : v is String ? double.tryParse(v.trim()) : null;
+    return d != null && d.isFinite ? d : null;
+  }
 
   static double distanceM(double lat1, double lng1, double lat2, double lng2) {
     const r = 6371000.0;

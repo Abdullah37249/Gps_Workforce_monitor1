@@ -115,6 +115,8 @@ class SelfieNotificationPolicyService extends GetxService {
   // counter, never cancelled — each initialize() added another full set).
   static const int _MAX_NOTIFS = 50;
   int _notifIdFor(int seqNum) => _NOTIF_BASE_ID + seqNum;
+  // Audit 23 Oct (SA-02): in-app fallback reminder timers, cancelled once the selfie is done.
+  final List<Timer> _fallbackTimers = [];
   Timer?      _shiftEndTimer;               // v10.10 (audit P13): the single shift-end one-shot
   String?     _initKey;                     // v10.10 (audit P13): emp|company|shift-end already set up
 
@@ -680,7 +682,7 @@ class SelfieNotificationPolicyService extends GetxService {
           body   : body,
           seqNum : seqNum,
           total  : count,
-          onFailed: () => Timer(delay, () => _showNotification(notifId, title, body, seqNum, count, prefs)),
+          onFailed: () => _fallbackTimers.add(Timer(delay, () => _showNotification(notifId, title, body, seqNum, count, prefs))),
         );
       }
     }
@@ -694,6 +696,11 @@ class SelfieNotificationPolicyService extends GetxService {
       int total,
       SharedPreferences prefs,
       ) async {
+    // Audit 23 Oct (SA-02): never remind once the selfie is already done.
+    if (prefs.getBool(_KEY_SELFIE_DONE) == true) {
+      debugPrint('🔕 [$_TAG] Selfie already done — skip reminder id=$id');
+      return;
+    }
     debugPrint('🔔 [$_TAG] Showing notification $seqNum/$total  id=$id');
     try {
       await _notifPlugin.show(
@@ -1213,6 +1220,7 @@ class SelfieNotificationPolicyService extends GetxService {
       // v10.5 (audit 16): done for THIS automatic clock-out only (before: for the rest of the sign-in)
       await prefs.setString(_KEY_SELFIE_DONE_FOR, prefs.getString(kPostShiftFrom) ?? '');
       await _clearSavedState(prefs);
+      await _cancelAllReminders(); // Audit 23 Oct (SA-02)
       debugPrint('✅ [$_TAG] Selfie done — button hidden, grace state cleared, done flag saved');
 
       // ── Show appropriate result snackbar ───────────────────────────────────
@@ -1582,6 +1590,19 @@ class SelfieNotificationPolicyService extends GetxService {
       if (v != null) return v.toString();
     }
     return null;
+  }
+
+  // Audit 23 Oct (SA-02): stop every scheduled OS reminder and fallback timer.
+  Future<void> _cancelAllReminders() async {
+    for (final t in _fallbackTimers) {
+      t.cancel();
+    }
+    _fallbackTimers.clear();
+    for (int i = 1; i <= _MAX_NOTIFS; i++) {
+      try {
+        await _notifPlugin.cancel(_notifIdFor(i));
+      } catch (_) {}
+    }
   }
 
   Future<void> _clearSavedState(SharedPreferences prefs) async {
