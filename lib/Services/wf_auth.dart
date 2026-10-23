@@ -94,8 +94,9 @@ class WfSignInReply {
         if (left == null) return base;
         return '$base ${left == 1 ? '1 try' : '$left tries'} left.';
       case 'LEGACY_ID_USED':
-        final n = _s(d?['newEmployeeCode']);
-        return n == null ? base : '$base Your new employee code is $n.';
+        // v1.14.0 (Work-Force 44f7373): the masked login e-mail (emailHint), no new employee code
+        final h = _s(d?['emailHint']);
+        return h == null ? base : 'Your old employee ID is no longer accepted. Please sign in with your email $h.';
     }
     return base;
   }
