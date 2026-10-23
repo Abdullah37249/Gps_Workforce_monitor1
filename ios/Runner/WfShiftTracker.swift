@@ -31,6 +31,10 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
   private let fenceId = "wf_shift_fence"
   private let fenceRadius: CLLocationDistance = 150
   private var fenceCenter: CLLocation?
+  /// 23 Oct (prod data): iOS 17+ background activity session — keeps updates alive while in the
+  /// background (shown as the location indicator). Kept as Any to build on iOS 15.5.
+  private var bgSession: Any?
+  private let kLastKeptMs = "wf_shift_last_kept_ms"
 
   private override init() {
     super.init()
@@ -71,13 +75,26 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
     UserDefaults.standard.set(false, forKey: kOn)
     manager.stopUpdatingLocation()
     manager.stopMonitoringSignificantLocationChanges()
+    if #available(iOS 17.0, *) { (bgSession as? CLBackgroundActivitySession)?.invalidate() }
+    bgSession = nil
+    UserDefaults.standard.removeObject(forKey: kLastKeptMs)
     clearFence()
     manager.allowsBackgroundLocationUpdates = false
     manager.showsBackgroundLocationIndicator = false
   }
 
   /// App launch (also a background relaunch by a significant change): still clocked in → go on.
-  func restore() { if isOn { begin() } }
+  func restore() {
+    guard isOn else { return }
+    // 23 Oct (prod data): a new process while clocked in means iOS ended the app (swipe, memory,
+    // or suspended then killed). The stop window (last kept fix → now) goes to the server.
+    let last = UserDefaults.standard.double(forKey: kLastKeptMs)
+    let nowMs = Date().timeIntervalSince1970 * 1000
+    if last > 0, nowMs - last > 180_000 {
+      WfDevFacts.record("ios_relaunch", ["stoppedFromMs": Int64(last), "stoppedToMs": Int64(nowMs)])
+    }
+    begin()
+  }
 
   private func begin() {
     let status = manager.authorizationStatus
@@ -91,6 +108,7 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
     manager.allowsBackgroundLocationUpdates = always
     manager.showsBackgroundLocationIndicator = always
     manager.startUpdatingLocation()
+    if always, bgSession == nil, #available(iOS 17.0, *) { bgSession = CLBackgroundActivitySession() }
     if always && CLLocationManager.significantLocationChangeMonitoringAvailable() {
       manager.startMonitoringSignificantLocationChanges()
     }
@@ -105,6 +123,7 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
     for l in locations where l.horizontalAccuracy >= 0 {
       if let k = lastKept, l.distance(from: k) < minMove, l.timestamp.timeIntervalSince(k.timestamp) < stillSeconds { continue }
       lastKept = l
+      UserDefaults.standard.set(l.timestamp.timeIntervalSince1970 * 1000, forKey: kLastKeptMs)
       moveFence(to: l)
       var p: [String: Any] = [
         "lat": l.coordinate.latitude, "lng": l.coordinate.longitude,

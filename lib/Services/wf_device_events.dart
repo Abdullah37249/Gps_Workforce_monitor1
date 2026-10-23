@@ -353,6 +353,11 @@ class DeviceFactClassifier {
         return _interval(f, 'net_weak', 'NET_WEAK', on, on ? d : const {}, endData: on ? const {} : d);
       case 'task_removed':
         return [_point(f, 'APP_SWIPED_AWAY', {'clockedIn': _b(f['clockedIn']), 'summary': 'App swiped away from recent apps'})];
+      case 'ios_relaunch':   // 23 Oct (prod data): iOS ended the app while clocked in; the gap window
+        final from = _i(f['stoppedFromMs']), to = _i(f['stoppedToMs']);
+        return [_point(f, 'APP_KILLED', {'platform': 'ios', 'stoppedFromMs': from, 'stoppedToMs': to,
+          'stoppedMin': from != null && to != null ? ((to - from) / 60000).round() : null,
+          'summary': 'iOS ended the app while clocked in; recording resumed when it relaunched'})];
       case 'facts_dropped':
         return [_point(f, 'EVENTS_DROPPED', {'count': _i(f['count']), 'summary': 'Phone events were dropped: the store was full'},
             confidence: 'verified')];
