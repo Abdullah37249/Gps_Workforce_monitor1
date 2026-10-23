@@ -27,6 +27,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart' show getApplicationSupportDirectory;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'gps_skip_ledger.dart';
 import 'wf_queue_lock.dart';
 import 'wf_net_monitor.dart';
 import 'wf_point_rules.dart';
@@ -74,6 +75,8 @@ const List<String> kDeviceEventTypes = [
   'DATA_USAGE', 'APP_SWIPED_AWAY', 'EVENTS_DROPPED', 'LOCATION_ACCURACY', 'BACKGROUND_LOCATION', 'VPN',
   // 17 Oct (owner): SIM taken out / put in / replaced; weak internet measured on the app's own requests
   'SIM_CHANGED', 'NET_WEAK',
+  // 21 Oct (owner): tracker ticks that saved no point, counted by reason (GpsSkipLedger)
+  'GPS_FIX_SKIPPED',
 ];
 
 /// Pure (Phase 1): Android's app standby bucket number → its name (null = unknown).
@@ -858,6 +861,35 @@ class WfDeviceEvents {
         try {
           final prefs = await SharedPreferences.getInstance();
           await _addHistory(prefs, [{'kind': kind, 'at': (at ?? DateTime.now()).toUtc().toIso8601String(), 'source': 'user', ...data}]);
+        } catch (_) {}
+      });
+
+  static const String kGpsSkips = 'wf_gps_skips';
+
+  /// 21 Oct (owner): a tracker tick saved no point (or a recorded point will never reach the
+  /// server: [seq]). Printed at once; counted, and sent as one GPS_FIX_SKIPPED event per
+  /// [GpsSkipLedger.windowMs] window. [flush] sends a window that is not full yet.
+  static Future<void> noteGpsSkip(String reason, {double? accuracyM, int? seq, bool flush = false}) => _serial(() async {
+        debugPrint('⏭️ [GPS] no point: $reason${accuracyM != null ? ' ±${accuracyM.toStringAsFixed(0)} m' : ''}${seq != null ? ' seq=$seq' : ''}');
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.reload();
+          GpsSkipLedger l;
+          try {
+            l = GpsSkipLedger.fromJson(jsonDecode(prefs.getString(kGpsSkips) ?? '{}') as Map);
+          } catch (_) {
+            l = GpsSkipLedger();
+          }
+          final now = DateTime.now().millisecondsSinceEpoch;
+          l.add(reason, nowMs: now, accuracyM: accuracyM, seq: seq);
+          final due = l.takeDue(nowMs: now, force: flush);
+          await prefs.setString(kGpsSkips, jsonEncode(l.toJson()));
+          if (due != null) {
+            await _enqueue(prefs, [
+              DevEvent('GPS_FIX_SKIPPED', due['at'] as String, endedAt: due['endedAt'] as String,
+                  source: 'poll', confidence: 'verified', data: Map<String, dynamic>.from(due['data'] as Map)),
+            ]);
+          }
         } catch (_) {}
       });
 

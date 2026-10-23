@@ -2,6 +2,7 @@
 ///gps interval
 ///23-06-2026
 import '../Services/gps_jump.dart';
+import '../Services/gps_skip_ledger.dart';
 import '../Services/live_distance.dart';   // v10.12 (P2 distance)
 import '../Services/wf_background_sync.dart';
 import '../Services/wf_api.dart';
@@ -69,7 +70,8 @@ class LocationBulkTracker {
   static const String _prefTurnKey        = 'wf_tracking_turn_degrees';
   static const String _prefHeartbeatKey   = 'wf_tracking_heartbeat_seconds';
   static const String _prefLastPoint      = 'wf_tracking_last_point';   // {lat, lng, bearing, at} of the last saved point
-  static const String _prefHeldJump       = 'wf_tracking_held_jump';     // 22 Oct: when a coarse jump was held (ms)
+  static const String _prefHeldJump       = 'wf_tracking_held_jump2';    // 23 Oct: the held coarse jump {ms, lat, lng, acc}
+  static const String _prefGhosts         = 'wf_tracking_ghosts';        // 23 Oct: last 20 coordinates found to be ghosts
   static const String _prefLease          = 'wf_tracking_lease';        // {owner, until}
   // v10.5 (audit 12): the ONE tracker also serves the rest of the app
   static const String prefLastFix         = 'wf_last_fix';              // {lat, lng, acc, mock, atMs} of the last good fix
@@ -280,12 +282,14 @@ class LocationBulkTracker {
   Future<void> _recordPosition(SharedPreferences prefs, Position position, {bool weak = true}) async {
     if (position.latitude.abs() < 0.001 && position.longitude.abs() < 0.001) {   // no fix
       if (weak) await _saveWeak(prefs, null);
+      unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.zeroFix));
       return;
     }
     final double maxAccuracy = prefs.getDouble(_prefMaxAccuracyKey) ?? _defaultMaxAccuracyMeters;
     if (position.accuracy == 0.0 || position.accuracy > maxAccuracy) {
       debugPrint('⚠️ [BULK] weak GPS ${position.accuracy.toStringAsFixed(1)} m (limit $maxAccuracy m) — weak point');
       if (weak) await _saveWeak(prefs, position.accuracy > 0 ? position.accuracy : null);
+      unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.weakAccuracy));
       return;
     }
     // v10.5 (audit 12): the last good fix for the screens and the live feed (no second GPS stream)
@@ -310,25 +314,46 @@ class LocationBulkTracker {
     String kind = position.isMocked ? 'mock' : 'move';
     if (last != null && !position.isMocked) {
       final moved = Geolocator.distanceBetween(last.lat, last.lng, position.latitude, position.longitude);
-      // 22 Oct (trip test): a coarse jump away from a precise point waits for the next fix;
-      // the next fix back at the last point drops it (ghost), anywhere else it is real movement
-      final held = prefs.getInt(_prefHeldJump);
-      final fresh = held != null && DateTime.now().millisecondsSinceEpoch - held < 120000;
-      if (!fresh && suspectJump(lastAccM: last.acc, fixAccM: position.accuracy, speed: position.speed, movedM: moved)) {
-        await prefs.setInt(_prefHeldJump, DateTime.now().millisecondsSinceEpoch);
-        debugPrint('⏸️ [BULK] coarse ${position.accuracy.toStringAsFixed(0)} m jump of ${moved.toStringAsFixed(0)} m held for one fix');
+      // 23 Oct (prod data): a coarse jump is saved only when the next fix confirms it (agrees with
+      // it, at a possible speed); a coordinate already found to be a ghost is refused at once
+      final ghosts = prefs.getStringList(_prefGhosts) ?? const <String>[];
+      final key = ghostKey(position.latitude, position.longitude);
+      if (position.accuracy > 50 && ghosts.contains(key) && moved > position.accuracy) {
+        unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.jumpRejected));
         return;
       }
-      if (held != null) {
+      Map? held;
+      try { held = jsonDecode(prefs.getString(_prefHeldJump) ?? 'null') as Map?; } catch (_) {}
+      final fresh = held != null && DateTime.now().millisecondsSinceEpoch - (held['ms'] as num) < 120000;
+      if (suspectJump(lastAccM: last.acc, fixAccM: position.accuracy, speed: position.speed, movedM: moved)) {
+        final ok = fresh && confirmsHeld(
+            heldToFixM: Geolocator.distanceBetween((held['lat'] as num).toDouble(), (held['lng'] as num).toDouble(),
+                position.latitude, position.longitude),
+            heldAccM: (held['acc'] as num).toDouble(), fixAccM: position.accuracy, movedM: moved,
+            secondsSinceLast: (DateTime.now().millisecondsSinceEpoch - last.atMs) / 1000);
+        if (!ok) {
+          await prefs.setString(_prefHeldJump, jsonEncode({'ms': DateTime.now().millisecondsSinceEpoch,
+            'lat': position.latitude, 'lng': position.longitude, 'acc': position.accuracy}));
+          debugPrint('⏸️ [BULK] coarse ${position.accuracy.toStringAsFixed(0)} m jump of ${moved.toStringAsFixed(0)} m held');
+          unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.jumpRejected));
+          return;
+        }
+        await prefs.remove(_prefHeldJump);   // two coarse fixes agree: real movement
+      } else if (held != null) {
         await prefs.remove(_prefHeldJump);
         if (fresh && backAtLast(movedM: moved, lastAccM: last.acc ?? 20, fixAccM: position.accuracy, minDistM: minDist)) {
           debugPrint('👻 [BULK] held jump was a ghost — the phone is still at its last point');
+          final k = ghostKey((held['lat'] as num).toDouble(), (held['lng'] as num).toDouble());
+          await prefs.setStringList(_prefGhosts, [...ghosts.where((g) => g != k), k].reversed.take(20).toList().reversed.toList());
         }
       }
       final turned = position.heading >= 0 && last.bearing != null && position.speed >= 1 && _angle(position.heading, last.bearing!) >= turnDeg;
       final moving = moved >= minDist || position.speed >= 1.0;
       if (!moving && !turned) {
-        if (DateTime.now().millisecondsSinceEpoch - last.atMs < (heartbeat - 2) * 1000) return;   // still: wait for the heartbeat
+        if (DateTime.now().millisecondsSinceEpoch - last.atMs < (heartbeat - 2) * 1000) {   // still: wait for the heartbeat
+          unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.stationary));
+          return;
+        }
         kind = 'heartbeat';
       }
     }
