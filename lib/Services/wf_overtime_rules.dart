@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_shift_clock.dart';
+import 'wf_today.dart';
 
 class WfClockInRefusal {
   final String why;       // after_shift_end | no_shift_day
@@ -124,10 +125,28 @@ class WfOvertimeRules {
     if (rem is num) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(kRemaining, rem.toInt());
+      // Audit 23 Oct (F9-01): remember the company day the value belongs to
+      await prefs.setString(kRemainingDay, dayKey(await WfToday.companyToday()));
     }
   }
 
   static const String kRemaining = 'wf_ot_remaining_min';   // from the server's latest `overtime`
+  static const String kRemainingDay = 'wf_ot_remaining_day'; // company day (yyyy-MM-dd) of kRemaining
+
+  static String dayKey(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// Audit 23 Oct (F9-01): pure — the kept minutes count only on the day they were kept
+  /// (a value without a day is from before this fix: not trusted).
+  static int? keptForToday(int? kept, String? keptDay, String today) =>
+      (kept != null && keptDay == today) ? kept : null;
+
+  /// The kept minutes left, or null when they are from another company day.
+  static Future<int?> keptRemaining() async {
+    final prefs = await SharedPreferences.getInstance();
+    return keptForToday(prefs.getInt(kRemaining), prefs.getString(kRemainingDay),
+        dayKey(await WfToday.companyToday()));
+  }
 
   /// The overtime minutes a session clocked in at [clockIn] may last (owner rule 16 Oct: counted
   /// from the overtime clock-in). Null = not an overtime session / overtime not allowed.
@@ -136,8 +155,7 @@ class WfOvertimeRules {
     if (!WfShiftClock.afterShiftEnd(clockIn, shifts)) return null;
     final ot = cfg?['overtime'];
     if (ot is Map && ot['enabled'] == false) return null;
-    final prefs = await SharedPreferences.getInstance();
-    final kept = prefs.getInt(kRemaining);
+    final kept = await keptRemaining();   // Audit 23 Oct (F9-01): yesterday's value is ignored
     if (kept != null) return kept > 0 ? kept : null;
     final now = cfg?['overtimeNow'];
     final n = (now is Map ? now['remainingTodayMinutes'] : null) ?? (ot is Map ? ot['dailyCapMinutes'] : null);

@@ -127,18 +127,45 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final controller = _controller;
-    if (controller == null || !controller.value.isInitialized) return;
+    // Audit 23 Oct (F6-01): release the camera when backgrounded and build a
+    // fresh one on resume, so controllers are never leaked/overwritten.
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
-      _stopStream();
-    } else if (state == AppLifecycleState.resumed && !_isCapturing) {
+      if (_isCapturing) return;
+      _releaseCamera();
+    } else if (state == AppLifecycleState.resumed &&
+        !_isCapturing &&
+        !_isDisposed &&
+        _controller == null) {
       _initCamera();
     }
   }
 
-  Future<void> _initCamera() async {
+  // Audit 23 Oct (F6-01): stop the stream, dispose and null the controller.
+  Future<void> _releaseCamera() async {
+    final controller = _controller;
+    if (controller == null) return;
+    _controller = null;
+    if (mounted) setState(() => _cameraReady = false);
     try {
+      if (controller.value.isStreamingImages) {
+        await controller.stopImageStream();
+      }
+    } catch (_) {}
+    try {
+      await controller.dispose();
+    } catch (_) {}
+  }
+
+  // Audit 23 Oct (F6-01): guards against two concurrent inits.
+  bool _initInProgress = false;
+
+  Future<void> _initCamera() async {
+    if (_initInProgress || _isDisposed) return;
+    _initInProgress = true;
+    try {
+      await _releaseCamera();
+
       // ── Check permission explicitly first ──────────────────────────────
       // Relying on the camera plugin to sort out permissions itself can be
       // inconsistent across devices/OEMs (it may silently fail, or re-prompt
@@ -187,7 +214,7 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
       );
 
       await controller.initialize();
-      if (_isDisposed) {
+      if (_isDisposed || _controller != null) {
         await controller.dispose();
         return;
       }
@@ -209,6 +236,8 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
           'Unable to access the camera. Please check camera permission and try again.';
         });
       }
+    } finally {
+      _initInProgress = false;
     }
   }
 

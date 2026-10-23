@@ -113,13 +113,17 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
   Map get _rules => (_home?['rules'] as Map?) ?? const {};
   int get _min => int.tryParse('${_rules['minPhotos'] ?? 1}') ?? 1;
   int get _max => int.tryParse('${_rules['maxPhotos'] ?? 3}') ?? 3;
-  double get _shopLat => (widget.shop['latitude'] as num).toDouble();
-  double get _shopLng => (widget.shop['longitude'] as num).toDouble();
+  // Audit 23 Oct (SC-01): a shop without (or with string) coordinates — no distance, no crash
+  double? get _shopLat => WfFieldOps.coord(widget.shop['latitude']);
+  double? get _shopLng => WfFieldOps.coord(widget.shop['longitude']);
   double get _radius => (widget.shop['radius_m'] as num?)?.toDouble() ?? 100;
   double get _tolerance => (num.tryParse('${_rules['toleranceM'] ?? 30}') ?? 30).toDouble();
   /// Same rule as the server: radius + least(tolerance, accuracy).
   double get _allowed => _radius + (_fix == null ? _tolerance : (_fix!.accuracy < _tolerance ? _fix!.accuracy : _tolerance));
-  double? get _distance => _fix == null ? null : WfFieldOps.distanceM(_fix!.lat, _fix!.lng, _shopLat, _shopLng);
+  double? get _distance {
+    final la = _shopLat, ln = _shopLng;
+    return _fix == null || la == null || ln == null ? null : WfFieldOps.distanceM(_fix!.lat, _fix!.lng, la, ln);
+  }
 
   Future<void> _locate() async {
     setState(() { _locating = true; _error = null; });

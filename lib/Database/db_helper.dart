@@ -90,7 +90,15 @@ class DBHelper {
     Object? lastErr;
     for (var i = 0; i < 3; i++) {
       try {
-        final v = await _secure.read(key: dbKeyName);
+        var v = await _secure.read(key: dbKeyName);
+        // Audit 23 Oct (CO-06): an Android Keystore hiccup can read null for a key that exists —
+        // ask again (3 × 400 ms) before calling the key gone; iPhone unchanged (iosKeyLocked)
+        if ((v == null || v.isEmpty) && !create && Platform.isAndroid) {
+          for (var j = 0; j < 3 && (v == null || v.isEmpty); j++) {
+            await Future.delayed(const Duration(milliseconds: 400));
+            v = await _secure.read(key: dbKeyName);
+          }
+        }
         if (v != null && v.isNotEmpty) return _dbKey = v;
         if (!create) throw StateError('no DB key');
         final r = Random.secure();
@@ -255,7 +263,8 @@ class DBHelper {
         if (await WfAuth.iosKeyLocked(dbKeyName)) throw StateError('DB key unavailable: iPhone locked');
         // the key is definitely gone (secure store reset): the file can never be read again —
         // keep it aside (not deleted) and start a new encrypted DB
-        debugPrint('⚠️ [DB] encrypted DB without key — moved aside');
+        // Audit 23 Oct (CO-06): never deleted — the file stays aside; logged for support
+        debugPrint('⚠️ [DB] encrypted DB without key (after retries) — moved aside, not deleted: $path');
         await File(path).rename('$path.unreadable-${DateTime.now().millisecondsSinceEpoch}');
         password = await _key(create: true);
       }
@@ -989,12 +998,13 @@ class DBHelper {
 
     if (_currentCompanyCode != null) {
       if (table == attendanceTable) {
+        // Audit 23 Oct (CO-02): the attendance-in selects carry at_utc so queued clock-ins send their real instant
         return await db.query(
           table,
           columns: [
             'attendance_in_id', 'attendance_in_date', 'attendance_in_time',
             'emp_id', 'emp_name', 'job', 'lat_in', 'lng_in',
-            'city', 'address', 'location_name', 'posted', 'company_code', 'attendance_mode',
+            'city', 'address', 'location_name', 'posted', 'company_code', 'attendance_mode', 'at_utc',
           ],
           where: 'company_code = ?',
           whereArgs: [_currentCompanyCode],
@@ -1013,7 +1023,7 @@ class DBHelper {
         columns: [
           'attendance_in_id', 'attendance_in_date', 'attendance_in_time',
           'emp_id', 'emp_name', 'job', 'lat_in', 'lng_in',
-          'city', 'address', 'location_name', 'posted', 'company_code', 'attendance_mode',
+          'city', 'address', 'location_name', 'posted', 'company_code', 'attendance_mode', 'at_utc',
         ],
       );
     }
@@ -1031,7 +1041,7 @@ class DBHelper {
           columns: [
             'attendance_in_id', 'attendance_in_date', 'attendance_in_time',
             'emp_id', 'emp_name', 'job', 'lat_in', 'lng_in',
-            'city', 'address', 'location_name', 'posted', 'company_code', 'attendance_mode',
+            'city', 'address', 'location_name', 'posted', 'company_code', 'attendance_mode', 'at_utc',
           ],
           where: 'posted = ? AND company_code = ?',
           whereArgs: [0, _currentCompanyCode],
@@ -1050,7 +1060,7 @@ class DBHelper {
         columns: [
           'attendance_in_id', 'attendance_in_date', 'attendance_in_time',
           'emp_id', 'emp_name', 'job', 'lat_in', 'lng_in',
-          'city', 'address', 'location_name', 'posted',
+          'city', 'address', 'location_name', 'posted', 'at_utc',
         ],
         where: 'posted = ?',
         whereArgs: [0],

@@ -329,6 +329,9 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
 
   String _cannedText(Map c) => '${c['body'] ?? ''}';
 
+  // Audit 23 Oct (F2-01): one decision for the composer look and what _send posts
+  bool get _sendsNote => hdComposerSendsNote(canReply: _can(['reply']), canNote: _can(['note']), noteChosen: _note);
+
   Future<void> _send() async {
     if (_sending) return;
     if (_body.text.trim().isEmpty) {
@@ -336,14 +339,14 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
       return;
     }
     setState(() => _sending = true);
-    final key = [_note, _body.text.trim(), for (final p in _photos) p.at.microsecondsSinceEpoch].join('|');
+    final key = [_sendsNote, _body.text.trim(), for (final p in _photos) p.at.microsecondsSinceEpoch].join('|');
     if (key != _draftKey) { _draftKey = key; _draftRef = WfApi.newRef(); }
     try {
-      final r = await WfHelpDesk.message(widget.id, kind: _note ? 'internal_note' : 'agent_reply', body: _body.text,
+      final r = await WfHelpDesk.message(widget.id, kind: _sendsNote ? 'internal_note' : 'agent_reply', body: _body.text,
           photos: List.of(_photos), clientRef: _draftRef);
       _draftRef = _draftKey = null;
       if (!mounted) return;
-      showDone(context, r.queued ? 'Saved on this phone — it will be sent by itself' : _note ? 'Note added' : 'Reply sent');
+      showDone(context, r.queued ? 'Saved on this phone — it will be sent by itself' : _sendsNote ? 'Note added' : 'Reply sent');
       _body.clear();
       _photos.clear();
       FocusScope.of(context).unfocus();
@@ -679,7 +682,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
 
   Widget _composer() {
     final canReply = _can(['reply']), canNote = _can(['note']);
-    final note = canNote && (_note || !canReply);
+    final note = _sendsNote;
     return AppCard(
       color: note ? AppColors.warningBg : null,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -917,3 +920,8 @@ String? hdMessageVia(Map m) {
   if (mail == 'failed') return 'e-mail to the customer failed';
   return null;
 }
+
+/// Audit 23 Oct (F2-01), pure: the composer posts an internal note when the agent may note and
+/// either chose a note or may not reply.
+bool hdComposerSendsNote({required bool canReply, required bool canNote, required bool noteChosen}) =>
+    canNote && (noteChosen || !canReply);

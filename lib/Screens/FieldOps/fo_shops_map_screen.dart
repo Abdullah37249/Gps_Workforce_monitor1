@@ -94,8 +94,8 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
 
   LatLng get _center {
     if (_fix != null) return LatLng(_fix!.lat, _fix!.lng);
-    final s = _shops?.firstOrNull;
-    if (s != null) return LatLng((s['latitude'] as num).toDouble(), (s['longitude'] as num).toDouble());
+    final s = _shops?.where((s) => _pt(s) != null).firstOrNull;
+    if (s != null) return _pt(s)!;
     return LatLng(_session?.homeLat ?? 31.5204, _session?.homeLng ?? 74.3587);
   }
 
@@ -106,9 +106,16 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
 
   Color _color(Map s) => s['status'] == 'pending' ? AppColors.warning : AppColors.tealLight;
 
-  Widget _osmMap(List<Map<String, dynamic>> shops) {
+  // Audit 23 Oct (SC-04): coordinates parsed safely; an unlocated shop gets no pin
+  static LatLng? _pt(Map s) {
+    final la = WfFieldOps.coord(s['latitude']), ln = WfFieldOps.coord(s['longitude']);
+    return la == null || ln == null ? null : LatLng(la, ln);
+  }
+
+  Widget _osmMap(List<Map<String, dynamic>> allShops) {
+    final shops = [for (final s in allShops) if (_pt(s) != null) s];
     // F12: pins at (almost) the same place are shifted so each name can be read
-    final steps = foPinSteps([for (final s in shops) ((s['latitude'] as num).toDouble(), (s['longitude'] as num).toDouble())]);
+    final steps = foPinSteps([for (final s in shops) (_pt(s)!.latitude, _pt(s)!.longitude)]);
     return FlutterMap(
       key: ValueKey('fo-map-$_mapGen'),
       mapController: _map,
@@ -135,7 +142,7 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
         CircleLayer(circles: [
           for (final s in shops)
             CircleMarker(
-              point: LatLng((s['latitude'] as num).toDouble(), (s['longitude'] as num).toDouble()),
+              point: _pt(s)!,
               radius: (s['radius_m'] as num?)?.toDouble() ?? 100,
               useRadiusInMeter: true,
               color: _color(s).withValues(alpha: 0.10),
@@ -146,7 +153,7 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
         MarkerLayer(markers: [
           for (final (i, s) in shops.indexed)
             Marker(
-              point: LatLng((s['latitude'] as num).toDouble(), (s['longitude'] as num).toDouble()),
+              point: _pt(s)!,
               width: 150, height: 58, alignment: Alignment.topCenter,
               child: Transform.translate(
                 offset: Offset(steps[i] * 18.0, steps[i] * -26.0),

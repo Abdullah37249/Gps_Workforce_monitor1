@@ -252,6 +252,15 @@ class ShortBreakViewModel extends GetxController {
       debugPrint('🔄 [SB-VM]   "${p.breakType}" → key="$key" restored=$saved');
     }
 
+    // Audit 23 Oct (CO-03): a break restored before the policy loaded runs on a stub — re-bind it
+    // to the real policy so its usedCount++ lands where it is persisted
+    final ab = _activeBreak;
+    if (ab != null && !policies.contains(ab)) {
+      for (final p in policies) {
+        if (p.breakType == ab.breakType) { _activeBreak = p; break; }
+      }
+    }
+
     breakPolicies.assignAll(policies);
     isLoading.value = false;
 
@@ -735,6 +744,8 @@ class ShortBreakViewModel extends GetxController {
           countLimit:     99,
           shortBreakTime: '${maxSeconds ~/ 60}:${(maxSeconds % 60).toString().padLeft(2, '0')}',
         );
+        // Audit 23 Oct (CO-03): start from today's saved count so a stub's ++ is saved right
+        model.usedCount = prefs.getInt('sb_cnt_${_empId}_${breakType}_${_today()}') ?? 0;
       }
 
       // ── Resume state ─────────────────────────────────────────────────────
@@ -1075,6 +1086,11 @@ class ShortBreakViewModel extends GetxController {
       final key = 'sb_cnt_${_empId}_${p.breakType}_$today';
       await prefs.setInt(key, p.usedCount);
       debugPrint('💾 [SB-VM]   "${p.breakType}" → key="$key" saved=${p.usedCount}');
+    }
+    // Audit 23 Oct (CO-03): a restored stub break (policy not loaded yet) is saved too
+    final ab = _activeBreak;
+    if (ab != null && !breakPolicies.contains(ab)) {
+      await prefs.setInt('sb_cnt_${_empId}_${ab.breakType}_$today', ab.usedCount);
     }
   }
 

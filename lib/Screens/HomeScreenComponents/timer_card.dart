@@ -1,3 +1,4 @@
+import 'package:GPS_Workforce_Monitor/Services/shift_start_window.dart';
 import '../../Services/wf_sites.dart';
 import '../../Services/wf_refresh.dart';
 import '../site_map_screen.dart';
@@ -2212,10 +2213,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       }
 
       final DateTime now = DateTime.now();
-      final int startTotalMin = parsed[0] * 60 + parsed[1];
-      final int nowTotalMin = now.hour * 60 + now.minute;
-      final int minutesBefore = startTotalMin -
-          nowTotalMin; // positive = before shift
+      // Audit 23 Oct (F3-01): use the nearest real shift start (handles
+      // night shifts that wrap midnight) instead of minutes-of-day.
+      final int minutesBefore = minutesUntilNearestShiftStart(
+          now, parsed[0], parsed[1]); // positive = before shift
 
       debugPrint('⏰ [BEFORE SHIFT] now=${now.hour}:${now.minute}  '
           'start=${parsed[0]}:${parsed[1]}  '
@@ -3949,7 +3950,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       Map<String, dynamic>? cfg;
       try { cfg = await WfConfig.cached(); } catch (_) {}
       final ot = WfOvertimeRules.overtimeTileText(cfg, DateFormat('yyyy-MM-dd').format(DateTime.now()),
-              keptRemaining: p.getInt(WfOvertimeRules.kRemaining)) ?? '';
+              keptRemaining: await WfOvertimeRules.keptRemaining()) ?? '';   // Audit 23 Oct (F9-01): not yesterday's
       // the overtime session's end = the stored deadline when its reason is the overtime end
       final otMs = p.getInt(WfShiftClock.kAt);
       final otEnd = (otMs != null && otMs > 0 && p.getString(WfShiftClock.kReason) == WfOvertimeRules.overtimeReason)
