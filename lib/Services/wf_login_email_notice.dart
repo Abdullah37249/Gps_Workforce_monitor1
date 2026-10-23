@@ -98,4 +98,20 @@ class WfLoginEmailNotice {
       ));
     } catch (_) {}
   }
+
+  /// Pure (v1.14.0, §4.2b): the old-ID window has ended for an employee WITH an e-mail — a new
+  /// clock-in is refused, the e-mail sign-in is needed. No e-mail → the old ID keeps working.
+  static bool windowEnded({DateTime? endsAt, String? email, required DateTime now}) =>
+      endsAt != null && !endsAt.isAfter(now) && email != null && email.trim().isNotEmpty;
+
+  /// Clock-in button: checked before anything starts (the server would answer 409 anyway).
+  static Future<bool> oldIdEnded() async {
+    try {
+      final cfg = await WfConfig.load();
+      return windowEnded(endsAt: DateTime.tryParse('${cfg?['legacyWindowEndsAt'] ?? ''}'),
+          email: WfSignInReply.loginEmailOfConfig(cfg), now: DateTime.now());
+    } catch (_) {
+      return false;
+    }
+  }
 }

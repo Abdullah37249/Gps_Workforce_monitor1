@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_legacy_report.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_login_email_notice.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_device_events.dart' show kDeviceEventTypes;
+import 'package:GPS_Workforce_Monitor/Services/wf_auth_state.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_session_end.dart';
 
 void main() {
   test('report: sent = kept − waiting − refused, every kind present', () {
@@ -26,5 +28,15 @@ void main() {
         'Your old ID works until 27 Oct, 5:00 PM. After that, sign in with a@b.com and your new password.');
     expect(WfLoginEmailNotice.windowText(endsAt: DateTime(2026, 10, 24), email: 'a@b.com', now: now), '');
     expect(WfLoginEmailNotice.windowText(endsAt: DateTime(2026, 10, 27), email: null, now: now), '');
+  });
+  test('v1.14.0: window ended only with an e-mail; 401 LEGACY_WINDOW_ENDED ends the session', () {
+    final now = DateTime(2026, 10, 28);
+    expect(WfLoginEmailNotice.windowEnded(endsAt: DateTime(2026, 10, 27), email: 'a@b.com', now: now), isTrue);
+    expect(WfLoginEmailNotice.windowEnded(endsAt: DateTime(2026, 10, 27), email: null, now: now), isFalse);
+    expect(WfLoginEmailNotice.windowEnded(endsAt: DateTime(2026, 10, 29), email: 'a@b.com', now: now), isFalse);
+    expect(WfLoginEmailNotice.windowEnded(endsAt: null, email: 'a@b.com', now: now), isFalse);
+    expect(WfAuthState.sessionEnded, contains('LEGACY_WINDOW_ENDED'));
+    expect(WfSessionEnd.reasonOfCode('LEGACY_WINDOW_ENDED'), 'legacy_window_ended');
+    expect(WfSessionEnd.message(reason: 'legacy_window_ended'), contains('sign in with your email'));
   });
 }

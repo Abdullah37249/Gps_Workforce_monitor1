@@ -83,7 +83,7 @@ class WfSignInReply {
   /// The text shown for a refused sign-in (never the raw server text for these codes).
   /// Only the D-147 codes: every other code keeps its own handling in [WfAuth.signIn]
   /// (timekeeper text, update required, device / rate-limit messages).
-  static const ownCodes = {'EMAIL_INCORRECT', 'PASSWORD_INCORRECT', 'LEGACY_ID_USED', 'LEGACY_ID_EXPIRED', 'EMAIL_MISSING'};
+  static const ownCodes = {'EMAIL_INCORRECT', 'PASSWORD_INCORRECT', 'LEGACY_ID_USED', 'LEGACY_ID_EXPIRED'};   // v1.14.0: no EMAIL_MISSING error (emailMissing flag)
 
   static String? messageFor(String code, Map? d) {
     if (!ownCodes.contains(code)) return null;

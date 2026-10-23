@@ -33,6 +33,7 @@ class WfSessionEnd {
         'EMPLOYEE_INACTIVE' => 'employee_inactive',
         'APP_ACCESS_OFF' => 'access_off',
         'TOKEN_EXPIRED' => 'token_expired',
+        'LEGACY_WINDOW_ENDED' => 'legacy_window_ended',   // v1.14.0 (§4.2b)
         _ => null,
       };
 

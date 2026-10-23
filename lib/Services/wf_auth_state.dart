@@ -34,7 +34,8 @@ class WfAuthState {
   WfAuthState._();
 
   // Work-Force 17 Oct: PASSWORD_RESET (HR reset the password), TOKEN_EXPIRED (phone unused 30 days)
-  static const sessionEnded = {'TOKEN_INVALID', 'TOKEN_REVOKED', 'SIGNED_IN_ELSEWHERE', 'DEVICE_REVOKED', 'PASSWORD_RESET', 'TOKEN_EXPIRED'};
+  static const sessionEnded = {'TOKEN_INVALID', 'TOKEN_REVOKED', 'SIGNED_IN_ELSEWHERE', 'DEVICE_REVOKED', 'PASSWORD_RESET', 'TOKEN_EXPIRED',
+    'LEGACY_WINDOW_ENDED'};   // v1.14.0 (§4.2b): the old-ID window ended (sent after clock-out)
   static const String kUpdateRequiredBuild = 'wf_update_required_build';
 
   /// Set by Home: shows the blocking update dialog.
@@ -103,7 +104,10 @@ class WfAuthState {
     if (path.startsWith('/auth/sign-in') || path == '/consent') return;
     // v10.10 (§27, D-117): 401 APP_ACCESS_OFF (HR made a timekeeper record my attendance) works like
     // DEVICE_REVOKED: what is waiting goes through the send-only pass, then the phone is wiped
-    if (r.statusCode == 401 && (sessionEnded.contains(code) || code == 'APP_ACCESS_OFF')) {
+    // v1.14.0 (§4.2b): 409 LEGACY_WINDOW_ENDED answers a NEW clock-in after the old-ID window — the
+    // same sign-out (send-only pass, then e-mail sign-in) as the 401 after a clock-out
+    if (r.statusCode == 401 && (sessionEnded.contains(code) || code == 'APP_ACCESS_OFF') ||
+        r.statusCode == 409 && code == 'LEGACY_WINDOW_ENDED') {
       if (_signingOut || await WfAuth.token() == null) return;
       // D-132 (19 Oct, §5.6): the body says whether the server clocked the shift out (closedAt) —
       // the phone never sends a clock-out; the sign-in screen says why and when
