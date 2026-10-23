@@ -76,9 +76,13 @@ class WfBreaks {
 
   static Future<void> _startLock = Future.value();
 
+  /// The last start was refused by the server for the daily break limit (server v1.13.2).
+  static bool lastStartOverLimit = false;
+
   static Future<bool> _start({required String type, required String name, DateTime? plannedEnd, Position? at}) async {
     final prefs = await SharedPreferences.getInstance();
     try { await prefs.reload(); } catch (_) {}
+    lastStartOverLimit = false;
     if (prefs.getBool(kOnBreak) ?? false) return false;
     final now = DateTime.now();
     final pos = at ?? await _fix();
@@ -89,9 +93,11 @@ class WfBreaks {
     unawaited(WfDeviceEvents.noteFact('break', {'on': true}, at: now));   // v10.12 (P1 device events): GPS gap evidence
     await _enqueue({'type': 'BREAK_START', 'at': now.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
       ..._fixOf(pos), 'seed': 'break|$seed|start', 'data': {'breakType': type, 'name': name, ...await _evidence()}});
-    unawaited(syncQueue());
+    // Server v1.13.2 (§9.1): an online start over the daily limit is refused (BREAK_LIMIT) and the
+    // phone must not go on break — wait briefly for the answer; offline it stays on break as before
+    try { await syncQueue().timeout(const Duration(seconds: 8)); } catch (_) {}
     unawaited(WfStatus.refresh());   // run 2 (F27): the notice says "On break"
-    return true;
+    return prefs.getBool(kOnBreak) ?? false;
   }
 
   /// Ends the running break (no-op when none). [selfie] JPEG for short breaks that need one.
@@ -242,6 +248,7 @@ class WfBreaks {
         final r = await WfApi.sendEvents([{'type': e['type'], 'at': at, 'lat': e['lat'], 'lng': e['lng'], 'seed': e['seed'], 'data': data,
           'accuracy': e['accuracy'], 'mock': e['mock']}]);
         if (WfApi.isHold(r.statusCode, WfApi.codeOf(r.body))) break;   // later (v10.10: incl. module off / consent)
+        if (e['type'] == 'BREAK_START' && breakLimitRefused(r.body)) await _undoRefusedStart('${e['seed']}');
         if (r.statusCode >= 400) {
           debugPrint('⚠️ [BREAK] ${e['type']} refused ${r.statusCode}');
           await WfRefused.add(stream: 'Breaks', what: '${e['type']}' == 'BREAK_START' ? 'Break start' : 'Break end',
@@ -257,6 +264,37 @@ class WfBreaks {
     } finally {
       _syncing = false;
     }
+  }
+
+  /// Pure: the server refused this BREAK_START for the daily limit (server v1.13.2, §9.1).
+  static bool breakLimitRefused(String body) {
+    try {
+      final res = (jsonDecode(body) as Map)['results'];
+      return res is List && res.isNotEmpty && res.first is Map && (res.first as Map)['code'] == 'BREAK_LIMIT';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// The break [startSeed] (`break|<seed>|start`) was refused: off break, and its end is not sent.
+  static Future<void> _undoRefusedStart(String startSeed) async {
+    final parts = startSeed.split('|');
+    if (parts.length < 3) return;
+    final seed = parts[1];
+    final prefs = await SharedPreferences.getInstance();
+    final cur = await current();
+    if (cur != null && cur['seed'] == seed) {
+      lastStartOverLimit = true;
+      await prefs.setBool(kOnBreak, false);
+      await prefs.remove(_kCurrent);
+      unawaited(WfShortBreakReminders.cancel());
+      unawaited(WfDeviceEvents.noteFact('break', {'on': false}, at: DateTime.now()));
+    }
+    final end = 'break|$seed|end';
+    await WfQueueLock.edit(kQueue, (now) => [
+          for (final x in now)
+            if (!x.contains('"$end"')) x
+        ]);
   }
 
   /// Sign-out wipe: the queued selfies go with the rest of the employee's files.

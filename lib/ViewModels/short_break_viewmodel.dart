@@ -400,7 +400,8 @@ class ShortBreakViewModel extends GetxController {
     final started = await WfBreaks.start(type: 'short', name: breakModel.breakType,
         plannedEnd: startedAt.add(breakModel.maxDuration), at: pos);
     if (!started) {
-      statusMessage.value = 'A break is already running — end it first.';
+      statusMessage.value = WfBreaks.lastStartOverLimit ? 'Daily break limit reached — no more breaks today.'
+          : 'A break is already running — end it first.';
       return;
     }
 

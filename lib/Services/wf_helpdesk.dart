@@ -832,6 +832,9 @@ class WfHelpDesk {
 
   static bool can(Map t, String action) {
     final c = t['can'];
+    // Server v1.13.2 (§26.3): separate reply / note rights; false hides the choice (missing = as before)
+    if (action == 'reply' && t['canReply'] == false) return false;
+    if (action == 'note' && t['canNote'] == false) return false;
     return c is Map && c[action] == true;
   }
 
