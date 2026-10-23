@@ -24,6 +24,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_queue_lock.dart';
+import 'wf_read_cache.dart';
 import 'wf_api.dart';
 import 'wf_refused.dart';
 import 'wf_status.dart';
@@ -102,7 +103,10 @@ class WfTravel {
   static Future<void> refresh() async {
     try {
       final r = await WfApi.get('/travel');
-      if (r.statusCode == 200) {
+      if (r.statusCode == 200 && WfReadCache.cachedAtOf(r) != null) {
+        // Audit 23 Oct (F10-01): an old kept copy (offline) is not the server's state now
+        lastRefreshFailed = true;
+      } else if (r.statusCode == 200) {
         await applyServer(r.body.isEmpty ? null : jsonDecode(r.body));
         lastRefreshFailed = false;
       } else {

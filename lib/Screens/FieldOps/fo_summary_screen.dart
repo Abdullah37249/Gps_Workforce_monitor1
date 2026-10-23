@@ -11,6 +11,9 @@ import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_widgets.dart';
 
+/// Audit 23 Oct (F1-03): a server number may arrive as a num or a numeric string — anything else is null (never a crash).
+num? foNum(dynamic v) => v is num ? v : (v is String ? num.tryParse(v.trim()) : null);
+
 class FoSummaryScreen extends StatefulWidget {
   const FoSummaryScreen({super.key});
   @override
@@ -58,11 +61,13 @@ class _FoSummaryScreenState extends State<FoSummaryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cur = (_r?['current'] as Map?) ?? const {};
-    final prev = (_r?['previous'] as Map?) ?? const {};
-    final rank = _r?['rank'] as Map?;
+    // Audit 23 Oct (F1-03): odd shapes read as empty instead of crashing the screen
+    final cur = _r?['current'] is Map ? _r!['current'] as Map : const {};
+    final prev = _r?['previous'] is Map ? _r!['previous'] as Map : const {};
+    final rankNo = _r?['rank'] is Map ? foNum((_r!['rank'] as Map)['rank']) : null;
+    final rank = rankNo == null ? null : _r!['rank'] as Map;
     Widget row(String label, String key, {bool lowerIsBetter = false}) {
-      final a = (cur[key] as num?) ?? 0, b = (prev[key] as num?) ?? 0;
+      final a = foNum(cur[key]) ?? 0, b = foNum(prev[key]) ?? 0;   // Audit 23 Oct (F1-03)
       final diff = a - b;
       final good = lowerIsBetter ? diff < 0 : diff > 0;
       return AppCard(child: Row(children: [
@@ -107,7 +112,7 @@ class _FoSummaryScreenState extends State<FoSummaryScreen> {
               ),
               const SizedBox(width: 14),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(rank == null ? 'No visits yet in this period' : '${ordinal((rank['rank'] as num).toInt())} of ${rank['of']}',
+                Text(rank == null ? 'No visits yet in this period' : '${ordinal(rankNo!.toInt())} of ${rank['of']}',
                     style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w300, color: Colors.white, height: 1.15)),
                 const SizedBox(height: 2),
                 Text(rank == null ? 'Log a visit to appear in the ranking.' : 'Your place by visits among your colleagues',

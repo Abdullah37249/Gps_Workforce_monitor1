@@ -14,10 +14,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:open_file/open_file.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_open_temp.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
@@ -221,8 +221,8 @@ class _TaskCommentsTabState extends State<TaskCommentsTab> {
     try {
       if (!await OnlineGate.require(context) || !mounted) return;
       final (bytes, _) = await WfWait.run(context, () => WfTasks.commentFile(widget.taskId, '${c['id']}', '${f['id']}'), what: WfWait.downloading);
-      final dir = await getTemporaryDirectory();
-      final path = '${dir.path}/${WfTasks.safeFileName(f['name'])}';   // Phase 0 (audit M4)
+      // Audit 23 Oct (F4-04): one pruned temp subfolder
+      final path = (await WfOpenTemp.fileFor(WfTasks.safeFileName(f['name']))).path;   // Phase 0 (audit M4)
       await File(path).writeAsBytes(bytes);
       await OpenFile.open(path);
     } catch (e) {

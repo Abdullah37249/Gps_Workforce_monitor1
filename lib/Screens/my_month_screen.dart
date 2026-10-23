@@ -34,13 +34,16 @@ class _MyMonthScreenState extends State<MyMonthScreen> with WfRefreshOnChange<My
     _load();
   }
 
+  int _gen = 0;   // Audit 23 Oct (F7-03): only the newest month's reply is shown
+
   Future<void> _load() async {
+    final gen = ++_gen;
     setState(() => _loading = true);
     final k = WfMyViews.monthKey(_month);
     // Audit (selfservice): both months load together (they were one after the other)
     final both = await Future.wait([WfMyViews.month(k), WfMyViews.record(k)]);
     final d = both[0], r = both[1];
-    if (!mounted) return;
+    if (!mounted || gen != _gen) return;   // Audit 23 Oct (F7-03): a slower, older month
     setState(() { _days = d; _record = r; _loading = false; });
   }
 

@@ -37,12 +37,15 @@ class _CrmActivitiesScreenState extends State<CrmActivitiesScreen> with WfRefres
     _load();
   }
 
+  int _gen = 0;   // Audit 23 Oct (F1-02): only the newest tab's reply is shown
+
   Future<void> _load() async {
+    final gen = ++_gen;
     try {
       final d = await WfCrm.activities(tab: _tabs[_tab]);
-      if (mounted) setState(() { _data = d; _error = null; });
+      if (mounted && gen == _gen) setState(() { _data = d; _error = null; });
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted && gen == _gen) setState(() => _error = e);
     }
   }
 

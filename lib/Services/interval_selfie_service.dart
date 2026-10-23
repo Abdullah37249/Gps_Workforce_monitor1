@@ -182,6 +182,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
     debugPrint('📸 [INTERVAL SELFIE]   _wasClockedIn = $_wasClockedIn (SharedPrefs se loaded)');
 
     await _fetchPolicyFromApi();
+    await _resumeChecksAfterRestart();
     _startPolling();
     _startForegroundCheck();
     // push audit (20 Oct): a policy change (push / heartbeat / resume) applies at once, not at the next 1-min poll
@@ -438,6 +439,22 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
     } finally {
       isFetching.value = false;
     }
+  }
+
+  /// Audit 23 Oct (SA-10): after an app restart while clocked in there is no "just clocked in"
+  /// transition, so the remaining checks of this shift are scheduled here. Idempotent: nothing
+  /// happens when timers already exist (the generation counter drops overlapping runs).
+  Future<void> _resumeChecksAfterRestart() async {
+    try {
+      if (!_wasClockedIn || _notifTimers.isNotEmpty) return;
+      final prefs = await SharedPreferences.getInstance();
+      final at = DateTime.tryParse(prefs.getString(_kClockInTime) ?? '') ??
+          DateTime.tryParse(prefs.getString(_kClockInAt) ?? '');
+      if (at == null) return;
+      _clockInTime ??= at;
+      _notifsFired = prefs.getInt(_kNotifsFired) ?? _notifsFired;
+      await _scheduleNotifications();   // past check times are skipped there
+    } catch (_) {}
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

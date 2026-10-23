@@ -20,6 +20,7 @@ import 'wf_queue_lock.dart';
 import 'wf_api.dart';
 import 'wf_refused.dart';
 import 'wf_vault.dart';
+import 'wf_visit_actions.dart';
 
 class WfLateSelfie {
   WfLateSelfie._();
@@ -52,6 +53,14 @@ class WfLateSelfie {
     }
   }
 
+  /// Audit 23 Oct (F9-02): selfies that could not be read on the phone — kept, out of the queue.
+  static const String kAside = 'wf_late_selfies_aside';
+
+  static Future<void> _setAside(String raw, String why, {DateTime? at}) async {
+    await WfQueueLock.append(kAside, raw);
+    await WfRefused.add(stream: 'Selfies', what: 'A selfie', message: why, at: at);
+  }
+
   /// Sends what is waiting (oldest first). Safe to call often.
   static Future<void> drain() async {
     if (_draining) return;
@@ -62,7 +71,14 @@ class WfLateSelfie {
       var stop = false;
       for (final raw in l) {
         if (stop) { keep.add(raw); continue; }
-        final e = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        // Audit 23 Oct (F9-02): a damaged line is set aside (kept), the rest still goes
+        final Map<String, dynamic> e;
+        try {
+          e = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        } catch (_) {
+          await _setAside(raw, 'Damaged on the phone');
+          continue;
+        }
         final f = File('${e['file']}');
         if (!await f.exists()) continue;
         final at = DateTime.tryParse('${e['at']}') ?? DateTime.now();
@@ -102,8 +118,14 @@ class WfLateSelfie {
           }
         } catch (err) {
           debugPrint('⚠️ [LateSelfie] $err');
-          keep.add(raw);
-          stop = true;
+          if (WfVisitActions.isNetworkFault(err)) {
+            keep.add(raw);
+            stop = true;
+          } else {
+            // Audit 23 Oct (F9-02): an unreadable photo (vault/file error) is set aside (file kept),
+            // no longer stopping every selfie after it for good
+            await _setAside(raw, 'Could not be read on the phone — kept', at: at);
+          }
         }
       }
       // sync audit (20 Oct, risk 1): only what this run finished leaves (a selfie kept meanwhile stays)

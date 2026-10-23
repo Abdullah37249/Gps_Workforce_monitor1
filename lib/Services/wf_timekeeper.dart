@@ -18,6 +18,7 @@
 // every mark (`photoFileId@*`) when rules.groupPhoto.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:intl/intl.dart';
@@ -248,6 +249,14 @@ class WfTimekeeper {
 
   static String day(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 
+  /// Pure (Audit 23 Oct, F10-03): a served-from-cache crew is from a day other than [today]
+  /// (its "day", else the day it was kept; neither known = treated as another day).
+  static bool cachedFromAnotherDay(Map j, String today) {
+    if (j['day'] != null) return '${j['day']}' != today;
+    final at = DateTime.tryParse('${j['_cachedAt']}');
+    return at == null || day(at.toLocal()) != today;
+  }
+
   /// Pure (v10.11 (run 1 T1)): home.timekeeper.crewDays — the last 7 days I was a timekeeper,
   /// newest first, as dates. null when the server does not send the field (older server).
   static List<DateTime>? crewDays(Map? home) {
@@ -310,7 +319,15 @@ class WfTimekeeper {
       final qs = [if (q.isNotEmpty) 'q=${Uri.encodeQueryComponent(q)}', if (dd != null) 'day=$dd'];
       j = await _read(() async => WfFieldOps.decode(await WfApi.get('/timekeeper/crew${qs.isEmpty ? '' : '?${qs.join('&')}'}'), module: 'Timekeeper'),
           today: isToday);
-      if (isToday && q.isEmpty) await prefs.setString(_kCrew, jsonEncode(j));
+      // Audit 23 Oct (F10-03): an old kept copy (offline) is never saved as today's crew, and one
+      // from another day is not shown as today's — the saved copy is tried instead
+      if (j['_cached'] == true) {
+        if (isToday && cachedFromAnotherDay(j, day(DateTime.now()))) {
+          throw const SocketException('kept crew copy is from another day');
+        }
+      } else if (isToday && q.isEmpty) {
+        await prefs.setString(_kCrew, jsonEncode(j));
+      }
     } on Object catch (e) {
       if (!WfFieldOps.isOffline(e)) rethrow;   // audit 16 Oct: timeouts too
       final raw = prefs.getString(_kCrew);

@@ -179,20 +179,15 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       _notLoaded = false;
     });
 
-    if (_empId.isEmpty) {
-      setState(() {
-        _error     = 'Employee info not found.\nPlease log out and log in again.';
-        _isLoading = false;
-      });
-      return;
-    }
+    // Audit 23 Oct (F8-05): no saved-emp_id gate and no "log out" message — like the Locations tab,
+    // the sign-in token identifies the employee; emp_id / company_code go along only when known
 
     try {
       final uri = Uri.parse(
         '${WfServer.mobile}/config',
       ).replace(queryParameters: {
-        'emp_id':       _empId,
-        'company_code': _companyCode,
+        if (_empId.isNotEmpty)       'emp_id':       _empId,
+        if (_companyCode.isNotEmpty) 'company_code': _companyCode,
       });
 
       debugPrint('📅 [ScheduleScreen] Fetching: $uri');

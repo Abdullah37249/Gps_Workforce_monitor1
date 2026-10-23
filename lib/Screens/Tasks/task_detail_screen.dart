@@ -16,11 +16,11 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:open_file/open_file.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_open_temp.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
@@ -364,8 +364,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> with WfRefreshOnCha
   Future<void> _openFile(Map<String, dynamic> f) async {
     await _run(() async {
       final (bytes, _) = await WfTasks.file(widget.id, '${f['id']}');
-      final dir = await getTemporaryDirectory();
-      final path = '${dir.path}/${WfTasks.safeFileName(f['file_name'])}';   // Phase 0 (audit M4)
+      // Audit 23 Oct (F4-04): one pruned temp subfolder
+      final path = (await WfOpenTemp.fileFor(WfTasks.safeFileName(f['file_name']))).path;   // Phase 0 (audit M4)
       await File(path).writeAsBytes(bytes);
       await OpenFile.open(path);
     });

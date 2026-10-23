@@ -150,6 +150,11 @@ class _HdCustomersScreenState extends State<HdCustomersScreen> {
     final home = await WfHelpDesk.cachedHome();
     if (!mounted) return;
     final assetsOn = WfHelpDesk.feature(home, 'assets') && c['_queued'] != true;
+    // Audit 23 Oct (SC-03): the reads start once per opening — a rebuild of the sheet (keyboard,
+    // rotation, text size) no longer fires them again; opening the customer again refreshes them
+    final showTickets = c['_queued'] != true && '${c['code'] ?? c['phone'] ?? ''}'.isNotEmpty;
+    final assetsF = assetsOn ? WfHelpDesk.assets(contactId: '${c['id']}') : null;
+    final ticketsF = showTickets ? WfHelpDesk.tickets(tab: 'all', q: '${c['code'] ?? c['phone']}') : null;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -169,7 +174,7 @@ class _HdCustomersScreenState extends State<HdCustomersScreen> {
             const SizedBox(height: 14),
             Text('Equipment', style: AppUi.title.copyWith(fontSize: 14)),
             FutureBuilder<List<Map<String, dynamic>>>(
-              future: WfHelpDesk.assets(contactId: '${c['id']}'),
+              future: assetsF,
               builder: (_, snap) => snap.connectionState != ConnectionState.done
                   ? const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator())
                   : snap.hasError
@@ -184,11 +189,11 @@ class _HdCustomersScreenState extends State<HdCustomersScreen> {
                             ]),
             ),
           ],
-          if (c['_queued'] != true && '${c['code'] ?? c['phone'] ?? ''}'.isNotEmpty) ...[
+          if (showTickets) ...[
             const SizedBox(height: 14),
             Text('Tickets', style: AppUi.title.copyWith(fontSize: 14)),
             FutureBuilder<Map<String, dynamic>>(
-              future: WfHelpDesk.tickets(tab: 'all', q: '${c['code'] ?? c['phone']}'),
+              future: ticketsF,
               builder: (_, snap) {
                 if (snap.connectionState != ConnectionState.done) return const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator());
                 // Owner (17 Oct): never an error

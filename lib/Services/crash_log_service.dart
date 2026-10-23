@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'package:get/get.dart';
 import 'wf_api.dart';
@@ -24,7 +25,6 @@ class CrashLogService {
       final prefs       = await SharedPreferences.getInstance();
       final packageInfo = await PackageInfo.fromPlatform();
       final deviceInfo  = DeviceInfoPlugin();
-      final androidInfo = await deviceInfo.androidInfo;
 
       final String empId       = prefs.getString('wf_employee_code') ?? prefs.getInt('emp_id')?.toString() ?? prefs.getString('emp_id') ?? '';
       // owner (19 Oct, errors): no names / tokens / CNIC / phones / positions / paths in reports
@@ -35,8 +35,18 @@ class CrashLogService {
       if (screenName.isNotEmpty) screenName = WfErrors.sanitize(screenName, name: name);
       final String companyCode = prefs.getString('companyCode') ?? prefs.getString('company_code') ?? '';
       final String appVersion  = packageInfo.version;
-      final String deviceModel = '${androidInfo.manufacturer} ${androidInfo.model}';
-      final String osVersion   = 'Android ${androidInfo.version.release}';
+      // Audit 23 Oct (SA-06): iosInfo on iOS (androidInfo throws there); Android unchanged
+      String deviceModel;
+      String osVersion;
+      if (Platform.isIOS) {
+        final ios = await deviceInfo.iosInfo;
+        deviceModel = 'Apple ${ios.utsname.machine}';
+        osVersion   = '${ios.systemName} ${ios.systemVersion}';
+      } else {
+        final androidInfo = await deviceInfo.androidInfo;
+        deviceModel = '${androidInfo.manufacturer} ${androidInfo.model}';
+        osVersion   = 'Android ${androidInfo.version.release}';
+      }
       final String crashTime   = DateTime.now().toIso8601String();
       // v10.10: the same error repeating (a layout error fires every frame) is sent once a minute
       final sig = '$errorType|${error.length > 200 ? error.substring(0, 200) : error}';

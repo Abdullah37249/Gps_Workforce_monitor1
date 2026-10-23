@@ -162,6 +162,10 @@ class WfReviews {
   }
 
   /// Names of what still has no self score (submit needs every goal and competency scored).
+  /// Audit 23 Oct (F4-05): the one key a goal's score is kept under — a goal without goal_no is 0
+  /// both when the screen stores it and when the check reads it (it was stored at 0, read at -1).
+  static int goalKey(dynamic goalNo) => scoreOf(goalNo) ?? 0;
+
   static List<String> missingScores({
     required List<Map<String, dynamic>> goals,
     required List<Map<String, dynamic>> competencies,
@@ -172,7 +176,7 @@ class WfReviews {
     bool ok(int? s) => s != null && s >= 1 && s <= scale;
     return [
       for (final g in goals)
-        if (!ok(goalScores[scoreOf(g['goal_no']) ?? -1])) '${g['title'] ?? 'Goal ${g['goal_no']}'}',
+        if (!ok(goalScores[goalKey(g['goal_no'])])) '${g['title'] ?? 'Goal ${g['goal_no']}'}',
       for (final c in competencies)
         if (!ok(competencyScores['${c['competency_id']}'])) '${c['name'] ?? c['code'] ?? 'Competency'}',
     ];

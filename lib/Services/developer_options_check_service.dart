@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'wf_outbox.dart';
+import 'wf_refused.dart';
 import 'wf_server.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -105,21 +106,43 @@ class DeveloperOptionsCheckService {
 
     debugPrint('🔄 [DEV OPTIONS] Pending queue sync — ${queue.length} record(s)');
 
-    final List<dynamic> failed = [];
+    // Audit 23 Oct (SA-05): only what this run sent (or the server refused for good) leaves —
+    // the queue is read again, so a record added while sending is kept
+    final List<dynamic> done = [];
 
     for (final item in queue) {
-      final body = Map<String, dynamic>.from(item as Map);
-      final ok = await _sendToApi(body);
-      if (!ok) failed.add(item);
+      if (item is! Map) continue;
+      final body = Map<String, dynamic>.from(item);
+      if (await _sendToApi(body) != 'keep') done.add(item);
     }
 
-    if (failed.isEmpty) {
+    if (done.isEmpty) return;
+    List<dynamic> now;
+    try {
+      now = jsonDecode(prefs.getString(_kPendingQueueKey) ?? '[]') as List<dynamic>;
+    } catch (_) {
+      now = queue;
+    }
+    final left = withoutSent(now, done);
+    if (left.isEmpty) {
       await prefs.remove(_kPendingQueueKey);
       debugPrint('✅ [DEV OPTIONS] Queue fully synced — cleared');
     } else {
-      await prefs.setString(_kPendingQueueKey, jsonEncode(failed));
-      debugPrint('⚠️ [DEV OPTIONS] ${failed.length} record(s) still pending');
+      await prefs.setString(_kPendingQueueKey, jsonEncode(left));
+      debugPrint('⚠️ [DEV OPTIONS] ${left.length} record(s) still pending');
     }
+  }
+
+  /// Pure (Audit 23 Oct, SA-05): [now] without [done] — one match removed per sent record.
+  static List<dynamic> withoutSent(List<dynamic> now, List<dynamic> done) {
+    final gone = done.map(jsonEncode).toList();
+    final left = <dynamic>[];
+    for (final e in now) {
+      final k = jsonEncode(e);
+      if (gone.remove(k)) continue;
+      left.add(e);
+    }
+    return left;
   }
 
   // ────────────────────────────────────────────────────────────────────────
@@ -169,8 +192,7 @@ class DeveloperOptionsCheckService {
       final isOnline = connectivity.any((r) => r != ConnectivityResult.none);   // v10.5: a list
 
       if (isOnline) {
-        final ok = await _sendToApi(body);
-        if (!ok) {
+        if (await _sendToApi(body) == 'keep') {
           // Server error — queue mein save karo
           await _saveToQueue(prefs, body);
         } else {
@@ -189,7 +211,8 @@ class DeveloperOptionsCheckService {
   }
 
   // ── HTTP POST helper — bool return karta hai (true = success) ────────────
-  static Future<bool> _sendToApi(Map<String, dynamic> body) async {
+  // Audit 23 Oct (SA-05): 'sent' | 'keep' (try later) | 'refused' (final 4xx: listed, not retried forever)
+  static Future<String> _sendToApi(Map<String, dynamic> body) async {
     try {
       final response = await WfApi.eventPost('DEV_OPTIONS', Uri.parse(_apiUrl),
         headers: {'Content-Type': 'application/json'},
@@ -200,10 +223,17 @@ class DeveloperOptionsCheckService {
       debugPrint(
           '📡 [DEV OPTIONS] API response: ${response.statusCode} ${response.body}');
 
-      return response.statusCode >= 200 && response.statusCode < 300;
+      final outcome = WfApi.outcomeOf(response.statusCode, response.body);
+      if (outcome == 'refused' && response.statusCode >= 400 && response.statusCode < 500) {
+        await WfRefused.add(stream: 'Device checks', what: 'Developer options state', status: response.statusCode,
+            code: WfApi.codeOf(response.body), message: WfApi.messageOf(response.body),
+            at: DateTime.tryParse('${body['at_utc'] ?? ''}'));
+        return 'refused';
+      }
+      return outcome == 'sent' ? 'sent' : 'keep';
     } catch (e) {
       debugPrint('⚠️ [DEV OPTIONS] _sendToApi error: $e');
-      return false;
+      return 'keep';
     }
   }
 
