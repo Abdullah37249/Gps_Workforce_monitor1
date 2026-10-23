@@ -64,11 +64,12 @@ void main() {
         expect(WfSignInReply.messageFor(c, {'message': 'ORA-00001 raw'}), isNot(contains('ORA')));
       }
     });
-    test('attemptsLeft and newEmployeeCode are added', () {
+    test('attemptsLeft and emailHint are added', () {
       expect(WfSignInReply.messageFor('PASSWORD_INCORRECT', {'attemptsLeft': 2}), 'Wrong password. 2 tries left.');
       expect(WfSignInReply.messageFor('PASSWORD_INCORRECT', {'attemptsLeft': 1}), endsWith('1 try left.'));
       expect(WfSignInReply.messageFor('PASSWORD_INCORRECT', {}), 'Wrong password.');
-      expect(WfSignInReply.messageFor('LEGACY_ID_USED', {'newEmployeeCode': 'EMP-0001'}), contains('EMP-0001'));
+      expect(WfSignInReply.messageFor('LEGACY_ID_USED', {'emailHint': 'a***@example.com'}), contains('a***@example.com'));
+      expect(WfSignInReply.messageFor('LEGACY_ID_USED', {'newEmployeeCode': 'EMP-0001'}), isNot(contains('EMP-0001')));
     });
     test('other codes keep the existing handling', () {
       expect(WfSignInReply.messageFor('DEVICE_NOT_AUTHORIZED', {}), isNull);
