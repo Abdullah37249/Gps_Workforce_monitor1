@@ -29,6 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ui/app_busy.dart';
 import 'wf_api.dart';
+import '../ui/secure_screen.dart';
 
 /// The /config.uiStuck rules (defaults: off).
 class UiStuckRules {
@@ -104,7 +105,12 @@ class WfUiStuck {
       'sent to your company to fix the problem. Other apps, sign-in and selfie screens are never included.';
 
   /// Screens never photographed (matched against the route name, lower case).
-  static const List<String> privateScreens = ['login', 'sign', 'password', 'selfie', 'face', 'camera', 'code', 'permission', 'consent'];
+  // Audit 23 Oct (F10-04): also salary / loan / expense / profile / documents / self-service.
+  static const List<String> privateScreens = [
+    'login', 'sign', 'password', 'selfie', 'face', 'camera', 'code', 'permission', 'consent',
+    'salary', 'payslip', 'slip', 'loan', 'advance', 'expense', 'claim', 'profile',
+    'document', 'selfservice', 'self_service',
+  ];
 
   /// Pure: may this screen be photographed?
   static bool screenshotAllowed(String screen) {
@@ -184,7 +190,8 @@ class WfUiStuck {
 
       String? fileId;
       var online = true;
-      if (screenshotAllowed(screen)) {
+      // Audit 23 Oct (F10-04): never while a FLAG_SECURE screen is open (route names can be stale)
+      if (screenshotAllowed(screen) && SecureScreen.count == 0) {
         final png = await _screenshot();
         if (png != null) {
           try {

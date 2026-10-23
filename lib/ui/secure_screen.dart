@@ -13,8 +13,7 @@ class SecureScreen {
 
   static int _count = 0;
 
-  /// How many secure screens are open now.
-  @visibleForTesting
+  /// How many secure screens are open now (also read by the UI-stuck report, Audit 23 Oct F10-04).
   static int get count => _count;
 
   @visibleForTesting

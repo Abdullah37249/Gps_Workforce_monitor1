@@ -4,6 +4,7 @@ import '../ui/notification_tap.dart';
 import 'wf_api.dart';
 import 'wf_policy.dart';
 import 'wf_vault.dart';
+import 'wf_refused.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';                                    // ✅ OFFLINE: File I/O
@@ -97,6 +98,8 @@ class SelfieNotificationPolicyService extends GetxService {
   static const String _KEY_SELFIE_PENDING      = 'flutter.selfie_pending';       // bool
   static const String _KEY_SELFIE_PENDING_PATH = 'flutter.selfie_pending_path';  // local file path
   static const String _KEY_SELFIE_PENDING_META = 'flutter.selfie_pending_meta';  // JSON metadata
+  // Audit 23 Oct (SA-03): selfies taken while one already waits (JSON metadata each, oldest first)
+  static const String _KEY_SELFIE_PENDING_MORE = 'flutter.selfie_pending_more';
 
   // ── Observable state (consumed by SelfieGraceButton widget) ──────────────
   final RxBool isButtonEnabled  = false.obs;
@@ -954,6 +957,14 @@ class SelfieNotificationPolicyService extends GetxService {
         'at_utc'           : WfApi.atUtcNow(),   // v10.6 (audit 2): the exact instant
       };
 
+      // Audit 23 Oct (SA-03): one already waits — this one queues behind it (never overwrites it)
+      if ((prefs.getBool(_KEY_SELFIE_PENDING) ?? false) && prefs.getString(_KEY_SELFIE_PENDING_META) != null) {
+        await prefs.setStringList(_KEY_SELFIE_PENDING_MORE,
+            [...(prefs.getStringList(_KEY_SELFIE_PENDING_MORE) ?? const <String>[]), jsonEncode(meta)]);
+        debugPrint('💾 [$_TAG] [LOCAL SAVE] Queued behind the waiting selfie');
+        return true;
+      }
+
       // ── Store pending info in SharedPreferences ───────────────────────────
       await prefs.setBool(_KEY_SELFIE_PENDING, true);
       await prefs.setString(_KEY_SELFIE_PENDING_PATH, filePath);
@@ -984,10 +995,34 @@ class SelfieNotificationPolicyService extends GetxService {
   Future<void> syncPendingSelfieNow() => _syncPendingSelfie();
 
   Future<void> _syncPendingSelfie() async {
+    // Audit 23 Oct (SA-03): one by one while each is sent or refused, the next waiting one moves up
+    for (var n = 0; n < 20; n++) {
+      final prefs = await SharedPreferences.getInstance();
+      if (!(prefs.getBool(_KEY_SELFIE_PENDING) ?? false) && !await _promoteNextSelfie(prefs)) return;
+      if (!await _syncOnePendingSelfie()) return;
+    }
+  }
+
+  /// Audit 23 Oct (SA-03): moves the oldest queued selfie into the pending slot; false = none.
+  Future<bool> _promoteNextSelfie(SharedPreferences prefs) async {
+    final more = List<String>.from(prefs.getStringList(_KEY_SELFIE_PENDING_MORE) ?? const <String>[]);
+    if (more.isEmpty) return false;
+    final next = more.removeAt(0);
+    String path = '';
+    try { path = '${(jsonDecode(next) as Map)['local_file'] ?? ''}'; } catch (_) {}
+    await prefs.setBool(_KEY_SELFIE_PENDING, true);
+    await prefs.setString(_KEY_SELFIE_PENDING_PATH, path);
+    await prefs.setString(_KEY_SELFIE_PENDING_META, next);
+    await prefs.setStringList(_KEY_SELFIE_PENDING_MORE, more);
+    return true;
+  }
+
+  /// true = the slot is done (sent / refused / unusable) and the next may go; false = stop for now.
+  Future<bool> _syncOnePendingSelfie() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final bool pending = prefs.getBool(_KEY_SELFIE_PENDING) ?? false;
-      if (!pending) return;
+      if (!pending) return false;
 
       debugPrint('');
       debugPrint('══════════════════════════════════════════════════════');
@@ -998,7 +1033,7 @@ class SelfieNotificationPolicyService extends GetxService {
       if (!online) {
         debugPrint('📴 [$_TAG] [OFFLINE SYNC] Still offline — sync deferred');
         debugPrint('══════════════════════════════════════════════════════');
-        return;
+        return false;
       }
 
       // ── Read saved file path and metadata ────────────────────────────────
@@ -1008,7 +1043,7 @@ class SelfieNotificationPolicyService extends GetxService {
       if (filePath == null || metaStr == null) {
         debugPrint('⚠️ [$_TAG] [OFFLINE SYNC] Missing path or metadata — clearing stale flag');
         await _clearPendingSelfieData(prefs);
-        return;
+        return true;
       }
 
       // ── Read local image file ─────────────────────────────────────────────
@@ -1016,7 +1051,7 @@ class SelfieNotificationPolicyService extends GetxService {
       if (!await imageFile.exists()) {
         debugPrint('⚠️ [$_TAG] [OFFLINE SYNC] Local image file not found: $filePath — clearing');
         await _clearPendingSelfieData(prefs);
-        return;
+        return true;
       }
 
       final Uint8List imageBytes = await WfVault.readFile(imageFile);
@@ -1027,9 +1062,15 @@ class SelfieNotificationPolicyService extends GetxService {
       debugPrint('🔄 [$_TAG] [OFFLINE SYNC] Metadata: emp_id=${meta['emp_id']}  company=${meta['company_code']}');
 
       // ── POST selfie using saved metadata ──────────────────────────────────
-      final bool posted = await _postSelfieWithMetadata(imageBytes, meta);
+      final String outcome = await _postSelfieWithMetadata(imageBytes, meta);
 
-      if (posted) {
+      if (outcome == 'refused') {
+        // Audit 23 Oct (SA-04): a final 4xx is listed as refused (kept visible), no longer retried forever
+        try { await imageFile.delete(); } catch (_) {}
+        await _clearPendingSelfieData(prefs);
+        return true;
+      }
+      if (outcome == 'sent') {
         // ── Delete local file and clear pending flag ──────────────────────
         try { await imageFile.delete(); } catch (_) {}
         await _clearPendingSelfieData(prefs);
@@ -1049,6 +1090,7 @@ class SelfieNotificationPolicyService extends GetxService {
             icon           : const Icon(Icons.cloud_done_outlined, color: Colors.white),
           );
         } catch (_) {}
+        return true;
       } else {
         debugPrint('❌ [$_TAG] [OFFLINE SYNC] Upload failed — will retry on next connection');
       }
@@ -1056,8 +1098,10 @@ class SelfieNotificationPolicyService extends GetxService {
       debugPrint('🔄 [$_TAG] [OFFLINE SYNC] ===== END =====');
       debugPrint('══════════════════════════════════════════════════════');
       debugPrint('');
+      return false;
     } catch (e) {
       debugPrint('❌ [$_TAG] [OFFLINE SYNC] Error: $e');
+      return false;
     }
   }
 
@@ -1075,7 +1119,8 @@ class SelfieNotificationPolicyService extends GetxService {
   // Same multipart POST logic, sirf metadata map se fields lete hai.
   // ══════════════════════════════════════════════════════════════════════════
 
-  Future<bool> _postSelfieWithMetadata(Uint8List imageBytes, Map<String, dynamic> meta) async {
+  /// Audit 23 Oct (SA-04): 'sent' | 'keep' (try later) | 'refused' (listed in WfRefused).
+  Future<String> _postSelfieWithMetadata(Uint8List imageBytes, Map<String, dynamic> meta) async {
     debugPrint('');
     debugPrint('📤 [$_TAG] [OFFLINE POST] ===== Posting pending selfie =====');
 
@@ -1090,12 +1135,12 @@ class SelfieNotificationPolicyService extends GetxService {
 
       if (empId.isEmpty || companyCode.isEmpty) {
         debugPrint('❌ [$_TAG] [OFFLINE POST] emp_id or company_code empty — cannot post');
-        return false;
+        return 'keep';
       }
 
       if (imageBytes.isEmpty) {
         debugPrint('❌ [$_TAG] [OFFLINE POST] imageBytes empty — cannot post');
-        return false;
+        return 'keep';
       }
 
       final String filename = 'selfie_${empId}_$capturedAt.jpg';
@@ -1129,16 +1174,23 @@ class SelfieNotificationPolicyService extends GetxService {
       debugPrint('📥 [$_TAG] [OFFLINE POST] Status: ${response.statusCode}');
       debugPrint('📥 [$_TAG] [OFFLINE POST] Body: ${response.body}');
 
-      if (response.statusCode >= 200 && response.statusCode < 300) {
+      final outcome = WfApi.outcomeOf(response.statusCode, response.body);
+      if (outcome == 'sent') {
         debugPrint('✅ [$_TAG] [OFFLINE POST] ===== SUCCESS =====');
-        return true;
+      } else if (outcome == 'refused' && response.statusCode >= 400 && response.statusCode < 500) {
+        // Audit 23 Oct (SA-04): final 4xx — recorded like other refused records, not retried forever
+        await WfRefused.add(stream: 'Selfies', what: 'Shift selfie', status: response.statusCode,
+            code: WfApi.codeOf(response.body), message: WfApi.messageOf(response.body),
+            at: DateTime.tryParse('${meta['at_utc'] ?? ''}'));
+        debugPrint('❌ [$_TAG] [OFFLINE POST] ===== REFUSED — status ${response.statusCode} =====');
       } else {
         debugPrint('❌ [$_TAG] [OFFLINE POST] ===== FAILED — status ${response.statusCode} =====');
-        return false;
+        return 'keep';
       }
+      return outcome;
     } catch (e) {
       debugPrint('💥 [$_TAG] [OFFLINE POST] Exception: $e');
-      return false;
+      return 'keep';
     }
   }
 

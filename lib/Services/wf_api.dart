@@ -2354,7 +2354,8 @@ class WfApi {
   static Future<http.Response> legacyGet(String kind, Uri _, {Map<String, String>? headers}) async {
     final cfg = await WfConfig.load();
     if (cfg == null) throw const SocketException('config unavailable');
-    return _ok({'items': WfConfig.legacyItems(kind, cfg)});
+    // Audit 23 Oct (SB-09): today / week / routes follow the company day, not the phone's
+    return _ok({'items': WfConfig.legacyItems(kind, cfg, today: await WfConfig.companyToday())});
   }
 }
 
@@ -2483,10 +2484,11 @@ class WfConfig {
   static const _dow = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
   static const _dayName = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-  static Map<String, dynamic>? todayShift(Map<String, dynamic> cfg) {
-    final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+  // Audit 23 Oct (SB-09): [today] = the company day (companyToday()); the phone date only as fallback
+  static Map<String, dynamic>? todayShift(Map<String, dynamic> cfg, {DateTime? today}) {
+    final todayStr = DateFormat('yyyy-MM-dd').format(today ?? DateTime.now());
     for (final s in (cfg['shifts'] as List? ?? const [])) {
-      if (s is Map && s['date']?.toString() == today) return Map<String, dynamic>.from(s);
+      if (s is Map && s['date']?.toString() == todayStr) return Map<String, dynamic>.from(s);
     }
     return null;
   }
@@ -2561,9 +2563,10 @@ class WfConfig {
   }
 
   /// The old ORDS rows each old caller expects.
-  static List<Map<String, dynamic>> legacyItems(String kind, Map<String, dynamic> cfg) {
+  static List<Map<String, dynamic>> legacyItems(String kind, Map<String, dynamic> cfg, {DateTime? today}) {
+    final day = today ?? DateTime.now();   // Audit 23 Oct (SB-09): the company day when given
     final emp = cfg['employee'] is Map ? Map<String, dynamic>.from(cfg['employee'] as Map) : <String, dynamic>{};
-    final shift = todayShift(cfg);
+    final shift = todayShift(cfg, today: day);
     final ot = cfg['overtime'] is Map ? cfg['overtime'] as Map : const {};
     final clockIn = cfg['clockIn'] is Map ? cfg['clockIn'] as Map : const {};
     final tracking = cfg['tracking'] is Map ? cfg['tracking'] as Map : const {};
@@ -2602,8 +2605,7 @@ class WfConfig {
         ];
 
       case 'shift':
-        final nowD = DateTime.now();
-        final todayKey = DateTime(nowD.year, nowD.month, nowD.day);
+        final todayKey = DateTime(day.year, day.month, day.day);   // Audit 23 Oct (SB-09)
         final future = <int, Map<String, dynamic>>{};
         final past = <int, Map<String, dynamic>>{};
         for (final sh in (cfg['shifts'] as List? ?? const [])) {
@@ -2632,9 +2634,9 @@ class WfConfig {
         return future.values.toList();
 
       case 'routes':
-        final todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
+        final todayStr = DateFormat('yyyy-MM-dd').format(day);   // Audit 23 Oct (SB-09)
         // v10.5 (audit 14): only routes allocated for today's weekday (days: 0 = Sunday; none = every day)
-        final weekday = DateTime.now().weekday % 7;
+        final weekday = day.weekday % 7;
         bool today(dynamic days) => days is! List || days.isEmpty || days.map((e) => '$e').contains('$weekday');
         final allocated = (cfg['routes'] as List? ?? const []).whereType<Map>().map((r) {
           final stops = (r['stops'] as List? ?? const []).whereType<Map>().toList();

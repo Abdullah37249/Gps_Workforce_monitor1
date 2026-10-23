@@ -17,6 +17,7 @@
 // The queue (`wf_visit_actions_queue`) counts as "not sent yet". Results are not a send-only
 // route (§19.8): one still queued at a sign-out stays in the warning count.
 // ═════════════════════════════════════════════════════════════════════════════
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -145,14 +146,27 @@ class WfVisitActions {
           continue;
         }
         var cur = l.first;   // this action as it is kept in the queue now
-        final r = await _send(a, (changed) async {
-          final to = jsonEncode(changed);
-          await WfQueueLock.edit(kQueue, (now) {
-            final i = now.indexOf(cur);
-            if (i >= 0) now[i] = cur = to;
-            return now;
+        final bool? r;
+        try {
+          r = await _send(a, (changed) async {
+            final to = jsonEncode(changed);
+            await WfQueueLock.edit(kQueue, (now) {
+              final i = now.indexOf(cur);
+              if (i >= 0) now[i] = cur = to;
+              return now;
+            });
           });
-        });
+        } catch (e) {
+          if (isNetworkFault(e)) rethrow;
+          // Audit 23 Oct (F10-05): an unreadable photo (vault/file error) no longer blocks the
+          // queue forever — the visit is set aside (kept with its photos, listed), the rest goes on
+          debugPrint('⚠️ [VISIT] ${a['type']} ${a['visitId']} set aside: $e');
+          await WfRefused.add(stream: 'Visits', what: 'A visit record', message: 'Could not be read on the phone — kept');
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setStringList(kAside, [...(prefs.getStringList(kAside) ?? const <String>[]), cur]);
+          await WfQueueLock.edit(kQueue, (now) => WfApi.afterSent(now, cur));
+          continue;
+        }
         if (r == null) break;   // later
         // done or refused for good: the action leaves the queue (and its photo files)
         for (final f in (a['photos'] as List? ?? const [])) {
@@ -164,12 +178,21 @@ class WfVisitActions {
       }
     } on SocketException {
       // offline: stays queued
+    } on TimeoutException {
+      // Audit 23 Oct (F10-05): slow network: stays queued
     } catch (e) {
       debugPrint('⚠️ [VISIT] queue: $e');
     } finally {
       _syncing = false;
     }
   }
+
+  /// Audit 23 Oct (F10-05): visits that could not be read on the phone — kept, out of the queue.
+  static const String kAside = 'wf_visit_queue_aside';
+
+  /// Audit 23 Oct (F10-05/F9-02): network trouble stops a queue run; anything else is the item's own fault.
+  static bool isNetworkFault(Object e) =>
+      e is SocketException || e is TimeoutException || e is HttpException || e is HandshakeException;
 
   // v10.10 (audit week 1): a module switched off / consent not yet accepted is "later" too
   static bool _later(int status, [String code = '']) => WfApi.isHold(status, code);

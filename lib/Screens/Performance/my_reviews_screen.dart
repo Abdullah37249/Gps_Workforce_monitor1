@@ -209,7 +209,7 @@ class _ReviewDetailScreenState extends State<ReviewDetailScreen> {
       _goalScores.clear();
       _compScores.clear();
       for (final g in goals) {
-        final no = WfReviews.scoreOf(g['goal_no']) ?? 0;
+        final no = WfReviews.goalKey(g['goal_no']);   // Audit 23 Oct (F4-05): same key as the check
         _goalScores[no] = WfReviews.scoreOf(g['self_score']);
         _actuals[no] = TextEditingController(text: g['actual'] == null ? '' : '${g['actual']}');
       }
@@ -370,7 +370,7 @@ class _ReviewDetailScreenState extends State<ReviewDetailScreen> {
       );
 
   Widget _goalCard(Map<String, dynamic> g, bool edit) {
-    final no = WfReviews.scoreOf(g['goal_no']) ?? 0;
+    final no = WfReviews.goalKey(g['goal_no']);   // Audit 23 Oct (F4-05): same key as the check
     final desc = '${g['description'] ?? ''}'.trim();
     final weight = g['weight'];
     final target = g['target'];

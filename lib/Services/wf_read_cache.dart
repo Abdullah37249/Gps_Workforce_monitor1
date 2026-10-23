@@ -41,6 +41,30 @@ class WfReadCache {
   static bool fallsBack({int? status, Object? error}) =>
       error != null || (status != null && (status >= 500 || status == 408 || status == 429));
 
+  /// Pure (Audit 23 Oct, SB-03): only a JSON reply is kept — a PDF / image / document kept as text
+  /// came back corrupted. A JSON content-type, or (none given) a body that parses as JSON.
+  static bool isJsonReply(String? contentType, String body) {
+    final ct = (contentType ?? '').toLowerCase();
+    if (ct.isNotEmpty) return ct.contains('json');
+    try {
+      jsonDecode(body);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Pure (Audit 23 Oct, F10-01..03): when [r] is a kept copy (not fresh), the time it was made.
+  static DateTime? cachedAtOf(http.Response r) {
+    final h = r.headers['x-wf-cached-at'];
+    if (h != null) return DateTime.tryParse(h);
+    try {
+      final j = jsonDecode(r.body);
+      if (j is Map && j['_cached'] == true) return DateTime.tryParse('${j['_cachedAt']}') ?? DateTime.now().toUtc();
+    } catch (_) {}
+    return null;
+  }
+
   /// Pure: the kept body as served — a JSON object gets "_cached" / "_cachedAt".
   static String servedBody(String body, DateTime at) {
     try {
@@ -88,6 +112,7 @@ class WfReadCache {
     staleSince.value = null;
     if (!keeps(path) || r.bodyBytes.length > maxBytes) return;
     try {
+      if (!isJsonReply(r.headers['content-type'], r.body)) return;   // Audit 23 Oct (SB-03)
       final plain = utf8.encode(jsonEncode({'at': DateTime.now().toUtc().toIso8601String(), 'body': r.body}));
       // owner (19 Oct, MASVS): sealed before it touches the disk; if the vault cannot seal, nothing is kept
       final sealed = await WfVault.seal(plain);
@@ -113,6 +138,11 @@ class WfReadCache {
         m = jsonDecode(utf8.decode(await WfVault.open(raw))) as Map;
       } catch (_) {
         await _drop(f);   // does not open (key gone / changed, damaged): same as no copy
+        return null;
+      }
+      // Audit 23 Oct (SB-03): a non-JSON copy (kept before this fix) is never served back
+      if (!isJsonReply(null, '${m['body']}')) {
+        await _drop(f);
         return null;
       }
       final at = DateTime.tryParse('${m['at']}') ?? DateTime.now();

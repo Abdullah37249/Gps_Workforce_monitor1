@@ -27,6 +27,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_open_temp.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
@@ -696,8 +697,8 @@ class _FileChip extends StatelessWidget {
         try {
           if (!await OnlineGate.require(context) || !context.mounted) return;   // v10.12 (P1 feedback)
           final (bytes, _) = await WfWait.run(context, () => WfTasks.messageFile(chatId, '${m['id']}'), what: WfWait.downloading);
-          final dir = await getTemporaryDirectory();
-          final path = '${dir.path}/${WfTasks.safeFileName(m['file_name'])}';   // Phase 0 (audit M4)
+          // Audit 23 Oct (F4-04): one pruned temp subfolder
+          final path = (await WfOpenTemp.fileFor(WfTasks.safeFileName(m['file_name']))).path;   // Phase 0 (audit M4)
           await File(path).writeAsBytes(bytes);
           await OpenFile.open(path);
         } catch (e) {
@@ -787,13 +788,15 @@ class _VoiceNoteState extends State<_VoiceNote> {
     if (_playing) return _player.pause();
     if (_loading) return;   // v10.12 (P1 feedback): duplicate-tap guard
     try {
+      // Audit 23 Oct (F4-04): an old copy may have been pruned; download again
+      if (_path != null && !File(_path!).existsSync()) _path = null;
       if (_path == null) {
         if (!await OnlineGate.require(context)) return;   // v10.12 (P1 feedback)
         setState(() => _loading = true);
         final (bytes, _) = await WfTasks.messageFile(widget.chatId, widget.messageId);
-        final dir = await getTemporaryDirectory();
         // Contract (15 Oct): play the downloaded bytes; the extension comes from the bytes / message
-        final f = File('${dir.path}/${WfTasks.safeFileName('vn_${widget.messageId}${voiceNoteExtension(bytes, mime: widget.mime, fileName: widget.fileName)}')}');   // Phase 0 (audit M4)
+        // Audit 23 Oct (F4-04): one pruned temp subfolder
+        final f = await WfOpenTemp.fileFor(WfTasks.safeFileName('vn_${widget.messageId}${voiceNoteExtension(bytes, mime: widget.mime, fileName: widget.fileName)}'));   // Phase 0 (audit M4)
         await f.writeAsBytes(bytes);
         _path = f.path;
         if (mounted) setState(() => _loading = false);

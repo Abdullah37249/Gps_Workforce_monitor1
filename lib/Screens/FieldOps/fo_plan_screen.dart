@@ -59,13 +59,16 @@ class _FoPlanScreenState extends State<FoPlanScreen> with WfRefreshOnChange<FoPl
     }();
   }
 
+  int _gen = 0;   // Audit 23 Oct (F1-02): only the newest date's reply is shown
+
   Future<void> _load() async {
+    final gen = ++_gen;
     setState(() => _loading = true);
     try {
       final r = await WfFieldOps.plan(_isToday ? null : _date);
-      if (mounted) setState(() { _r = r; _error = null; _loading = false; });
+      if (mounted && gen == _gen) setState(() { _r = r; _error = null; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() { _error = e; _loading = false; });
+      if (mounted && gen == _gen) setState(() { _error = e; _loading = false; });
     }
   }
 

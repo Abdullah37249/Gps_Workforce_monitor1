@@ -67,6 +67,16 @@ String stopLineText({required String name, required String address, required dou
 // ─────────────────────────────────────────────────────────────────────────────
 // Waypoint model
 // ─────────────────────────────────────────────────────────────────────────────
+// Audit 23 Oct (F7-02): a place without real coordinates (missing → 0,0) is not a place.
+bool navHasCoords(LatLng p) =>
+    p.latitude.isFinite && p.longitude.isFinite && !(p.latitude == 0 && p.longitude == 0) &&
+    p.latitude.abs() <= 90 && p.longitude.abs() <= 180;
+
+/// // Audit 23 Oct (F7-02): the route counts as complete when every real stop and the real destination were reached;
+/// stops / a destination without coordinates are skipped and never block it.
+bool navRouteCompleted({required bool hasDest, required bool destReached, required int stopsVisited, required int totalStops}) =>
+    (hasDest || totalStops > 0) && (!hasDest || destReached) && stopsVisited == totalStops;
+
 class _Waypoint {
   final int    index;
   final LatLng position;
@@ -171,6 +181,8 @@ class _NavigationScreenState extends State<NavigationScreen>
   late String  _totalDuration;
   late String  _originAddress;
   late String  _destAddress;
+  bool _hasOrigin = false, _hasDest = false;   // Audit 23 Oct (F7-02)
+  bool _summarySent = false;   // Audit 23 Oct (F7-01): one summary per navigation session
 
   // ── Waypoints ─────────────────────────────────────────────────────────────
   List<_Waypoint> _waypoints = [];
@@ -267,6 +279,8 @@ class _NavigationScreenState extends State<NavigationScreen>
 
   @override
   void dispose() {
+    // Audit 23 Oct (F7-01): system Back / any other exit still sends the summary (once)
+    if (_navigationStarted) _postRouteStatusSummary();
     _locationSub?.cancel();
     _routeStatusTimer?.cancel();
     _pulseCtrl.dispose();
@@ -284,6 +298,8 @@ class _NavigationScreenState extends State<NavigationScreen>
       _asDouble(r['DEST_LAT'] ?? r['dest_lat']),
       _asDouble(r['DEST_LNG'] ?? r['dest_lng']),
     );
+    _hasOrigin = navHasCoords(_origin);       // Audit 23 Oct (F7-02)
+    _hasDest   = navHasCoords(_destination);
     _routeName      = (r['ROUTE_NAME']     ?? r['route_name']     ?? 'Navigation').toString();
     _routeId        = (r['ROUTE_ID']       ?? r['route_id']       ?? '').toString();
     _travelMode     = (r['TRAVEL_MODE']    ?? r['travel_mode']    ?? 'DRIVING').toString();
@@ -306,6 +322,12 @@ class _NavigationScreenState extends State<NavigationScreen>
             e.key,
           ))
               .toList();
+          // Audit 23 Oct (F7-02): stops without coordinates are skipped (numbered 1..n again)
+          final real = _waypoints.where((w) => navHasCoords(w.position)).toList();
+          _waypoints = [
+            for (var i = 0; i < real.length; i++)
+              _Waypoint(index: i, position: real[i].position, name: real[i].name, address: real[i].address),
+          ];
         }
       } catch (e) {
         debugPrint('⚠️ [Nav] Waypoints parse error: $e');
@@ -390,7 +412,7 @@ class _NavigationScreenState extends State<NavigationScreen>
       }
 
       // Auto-mark destination as reached when within 30 m
-      if (!_destinationReached) {
+      if (!_destinationReached && _hasDest) {   // Audit 23 Oct (F7-02)
         final destDist = const Distance().as(
           LengthUnit.Meter, newLoc, _destination,
         );
@@ -447,15 +469,16 @@ class _NavigationScreenState extends State<NavigationScreen>
     // Our server returns the road path (no turn-by-turn maneuvers): guidance is
     // stop by stop — each stop and the destination are the "next step".
     final pts = <List<double>>[
-      [_origin.latitude, _origin.longitude],
+      if (_hasOrigin) [_origin.latitude, _origin.longitude],   // Audit 23 Oct (F7-02)
       for (final wp in _waypoints) [wp.position.latitude, wp.position.longitude],
-      [_destination.latitude, _destination.longitude],
+      if (_hasDest) [_destination.latitude, _destination.longitude],
     ];
     try {
       // v10.5 (audit 14): the route's own line from /config first (no metered directions call)
       final saved = WfGeo.decodePolyline(widget.route['polyline']?.toString());
       final route = saved.length >= 2
           ? (path: saved)
+          : pts.length < 2 ? (path: const <List<double>>[])   // Audit 23 Oct (F7-02): not enough real places
           : (path: (await WfGeo.directions(pts, mode: WfGeo.modeOf(profile))).path);
       if (route.path.length >= 2) {
         final line = [for (final p in route.path) LatLng(p[0], p[1])];
@@ -463,7 +486,7 @@ class _NavigationScreenState extends State<NavigationScreen>
           for (var i = 0; i < _waypoints.length; i++)
             _TurnStep(location: _waypoints[i].position, type: 'arrive', modifier: 'straight',
                 streetName: 'Stop ${i + 1}', distanceM: 0),
-          _TurnStep(location: _destination, type: 'arrive', modifier: 'straight', streetName: 'Destination', distanceM: 0),
+          if (_hasDest) _TurnStep(location: _destination, type: 'arrive', modifier: 'straight', streetName: 'Destination', distanceM: 0),
         ];
         _applyPolylineAndSteps(line, steps);
         return;
@@ -497,6 +520,8 @@ class _NavigationScreenState extends State<NavigationScreen>
 
   // ── Post on-route / off-route summary to API (called when nav stops) ────
   Future<void> _postRouteStatusSummary() async {
+    if (_summarySent) return;   // Audit 23 Oct (F7-01): X, Stop, Back and close send it once
+    _summarySent = true;
     try {
       final uri = Uri.parse(
         '${WfServer.mobile}/events',
@@ -508,8 +533,9 @@ class _NavigationScreenState extends State<NavigationScreen>
 
       // Route considered complete only if destination reached AND
       // every intermediate stop was visited
-      final routeCompleted =
-          _destinationReached && stopsVisited == totalStops;
+      // Audit 23 Oct (F7-02): a destination without coordinates does not block completion
+      final routeCompleted = navRouteCompleted(
+          hasDest: _hasDest, destReached: _destinationReached, stopsVisited: stopsVisited, totalStops: totalStops);
 
       // Navigation date — current date as YYYY-MM-DD
       // UI (15 Oct): the company's today (server clock + shift), not the phone date.
@@ -564,7 +590,7 @@ class _NavigationScreenState extends State<NavigationScreen>
 
   void _useStraightLine(String warn) {
     if (!mounted) return;
-    final all = [_origin, ..._waypoints.map((w) => w.position), _destination];
+    final all = [if (_hasOrigin) _origin, ..._waypoints.map((w) => w.position), if (_hasDest) _destination];   // Audit 23 Oct (F7-02)
     setState(() {
       _polylinePoints = all;
       _isLoadingRoute = false;
@@ -575,9 +601,9 @@ class _NavigationScreenState extends State<NavigationScreen>
 
   void _fitAll() {
     final all = [
-      _origin,
+      if (_hasOrigin) _origin,   // Audit 23 Oct (F7-02)
       ..._waypoints.map((w) => w.position),
-      _destination,
+      if (_hasDest) _destination,
       if (_userLocation != null) _userLocation!,
     ];
     if (all.isEmpty) return;
@@ -743,7 +769,7 @@ class _NavigationScreenState extends State<NavigationScreen>
         MarkerLayer(
           markers: [
             // Origin pin
-            Marker(
+            if (_hasOrigin) Marker(   // Audit 23 Oct (F7-02)
               point:     _origin,
               width:     44,
               height:    44,
@@ -764,7 +790,7 @@ class _NavigationScreenState extends State<NavigationScreen>
             )),
 
             // Destination pin
-            Marker(
+            if (_hasDest) Marker(
               point:     _destination,
               width:     44,
               height:    56,
@@ -1211,6 +1237,7 @@ class _NavigationScreenState extends State<NavigationScreen>
           _mapCtrl.move(_origin, 16.0);
         }
         // Reset on/off-route tracking for a fresh session
+        _summarySent = false;   // Audit 23 Oct (F7-01)
         _onRouteDuration  = Duration.zero;
         _offRouteDuration = Duration.zero;
         _lastOnRouteFlag  = _routeStatus?.isOnRoute;

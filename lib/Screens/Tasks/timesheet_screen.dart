@@ -74,17 +74,20 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
     }
   }
 
+  int _gen = 0;   // Audit 23 Oct (F4-01): only the newest week's reply is shown
+
   Future<void> _load() async {
+    final gen = ++_gen;
     try {
       final s = await WfTasks.timesheet(_weekStart, _weekStart.add(const Duration(days: 6)));
       await _readClock();
-      if (!mounted) return;
+      if (!mounted || gen != _gen) return;   // Audit 23 Oct (F4-01): an older week replied late
       setState(() {
         _s = s;
         _error = null;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted && gen == _gen) setState(() => _error = e);
     }
   }
 

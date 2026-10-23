@@ -5,7 +5,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import '../../ui/app_date_fmt.dart';
 import 'dart:async';
-import 'dart:io';
 
 
 import 'package:file_picker/file_picker.dart';
@@ -14,10 +13,10 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:open_file/open_file.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_open_temp.dart';
 import '../../Services/wf_errors.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
@@ -382,8 +381,8 @@ Future<void> openDocument(BuildContext context, Future<(Uint8List, String)> Func
       );
       return;
     }
-    final dir = await getTemporaryDirectory();
-    final f = File('${dir.path}/wf_doc_${DateTime.now().millisecondsSinceEpoch}.pdf');
+    // Audit 23 Oct (F4-04): one pruned temp subfolder, not loose in the temp folder
+    final f = await WfOpenTemp.fileFor('wf_doc_${DateTime.now().millisecondsSinceEpoch}.pdf');
     await f.writeAsBytes(bytes);
     await OpenFile.open(f.path);
   } catch (e) {

@@ -39,14 +39,17 @@ class _FoMyVisitsScreenState extends State<FoMyVisitsScreen> {
     _load();
   }
 
+  int _gen = 0;   // Audit 23 Oct (F1-02): only the newest date range's reply is shown
+
   Future<void> _load() async {
+    final gen = ++_gen;
     setState(() => _loading = true);
     final q = (await WfFieldOps.queuedItems()).where((e) => e['kind'] == 'visit').toList();
     try {
       final r = await WfFieldOps.visits(_from, _to);
-      if (mounted) setState(() { _r = r; _queued = q; _error = null; _loading = false; });
+      if (mounted && gen == _gen) setState(() { _r = r; _queued = q; _error = null; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() { _error = e; _queued = q; _loading = false; });
+      if (mounted && gen == _gen) setState(() { _error = e; _queued = q; _loading = false; });
     }
   }
 

@@ -22,6 +22,18 @@ import '../../Services/live_distance.dart' show ServerDistance;
 
 // Navigate simply:  Get.to(() => const AttendanceReportScreen());
 
+  /// Audit 23 Oct (F8-03) — pure: a stored clock-in date ("17-Oct-2026", "10/17/2026" or ISO) → "2026-10-17" (null = unknown).
+String? attendanceIsoDay(dynamic v) {
+  final t = '${v ?? ''}'.trim();
+  if (t.isEmpty) return null;
+  for (final f in const ['dd-MMM-yyyy', 'MM/dd/yyyy', 'yyyy-MM-dd']) {
+    try {
+      return DateFormat('yyyy-MM-dd').format(DateFormat(f).parseStrict(t.length > 11 && f == 'yyyy-MM-dd' ? t.substring(0, 10) : t));
+    } catch (_) {}
+  }
+  return null;
+}
+
 class AttendanceReportScreen extends StatefulWidget {
   final String? empId;
   const AttendanceReportScreen({Key? key, this.empId}) : super(key: key);
@@ -138,7 +150,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
       );
       final List<Map<String, dynamic>> parsed = [
         for (final e in local)
-          {...Map<String, dynamic>.from(e), 'pending': true, 'is_today': '${e['attendance_in_date'] ?? ''}'.startsWith(_fmtKey(DateTime.now())),
+          {...Map<String, dynamic>.from(e), 'pending': true, 'is_today': isoDay(e['attendance_in_date']) == _fmtKey(DateTime.now()),   // Audit 23 Oct (F8-03): any stored date shape
             'address': 'Waiting to send${(e['address'] ?? '').toString().isNotEmpty ? ' · ${e['address']}' : ''}'},
       ];
       Object? serverError;
@@ -221,6 +233,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
           _filtered = parsed;
           isLoading = false;
         });
+        if (_isFiltered) _applyFilter();   // Audit 23 Oct (F8-02): keep the chosen dates after a refresh
         _animController.forward();
     } catch (e) {
       if (!mounted) return;   // v10.5: the screen may be closed by now
@@ -233,17 +246,8 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
 
   static const String _keptHistory = '/attendance/history@last';
 
-  /// Pure: a stored clock-in date ("17-Oct-2026", "10/17/2026" or ISO) → "2026-10-17" (null = unknown).
-  static String? isoDay(dynamic v) {
-    final t = '${v ?? ''}'.trim();
-    if (t.isEmpty) return null;
-    for (final f in const ['dd-MMM-yyyy', 'MM/dd/yyyy', 'yyyy-MM-dd']) {
-      try {
-        return DateFormat('yyyy-MM-dd').format(DateFormat(f).parseStrict(t.length > 11 && f == 'yyyy-MM-dd' ? t.substring(0, 10) : t));
-      } catch (_) {}
-    }
-    return null;
-  }
+  // Audit 23 Oct (F8-03): one tolerant parser for is_today, the date filter and phone rows
+  static String? isoDay(dynamic v) => attendanceIsoDay(v);
 
   /// The sent clock-ins of the last 62 days on this phone, as list rows (no server needed).
   Future<List<Map<String, dynamic>>> _phoneRows(dynamic db, {required DateTime now}) async {
@@ -283,9 +287,9 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
         return;
       }
       _filtered = records.where((r) {
-        final raw = _dateOnly(_inDate(r));
-        if (raw == '—') return false;
-        final d = DateTime.tryParse(raw);
+        // Audit 23 Oct (F8-03): unsent rows keep "17-Oct-2026" / "10/17/2026" — one tolerant parser
+        final iso = isoDay(_inDate(r));
+        final d = iso == null ? null : DateTime.tryParse(iso);
         if (d == null) return false;
         final day = DateTime(d.year, d.month, d.day);
         if (_fromDate != null && day.isBefore(_fromDate!)) return false;

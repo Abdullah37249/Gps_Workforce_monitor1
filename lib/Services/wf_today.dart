@@ -306,6 +306,9 @@ class WfToday {
     try {
       final date = await companyToday();
       final d = await WfSelf.attendanceDay(date).timeout(const Duration(seconds: 15));
+      // Audit 23 Oct (F10-02): an old kept copy (offline) keeps the time it was fetched, not now
+      final cachedAt = cachedAtOf(d);
+      if (cachedAt != null) return (day: d, fetchedAt: cachedAt);
       final at = DateTime.now();
       // 21 Oct: kept so Home can show today's sessions offline / after a restart
       try {
@@ -319,6 +322,12 @@ class WfToday {
   }
 
   static const String kDayCache = 'wf_me_day_today';
+
+  /// Pure (Audit 23 Oct, F10-02): the local time a served-from-cache body was made; null = fresh.
+  static DateTime? cachedAtOf(Map? d) {
+    if (d == null || d['_cached'] != true) return null;
+    return (DateTime.tryParse('${d['_cachedAt']}') ?? DateTime.fromMillisecondsSinceEpoch(0)).toLocal();
+  }
 
   /// 21 Oct: the last /me/day reply kept on the phone, only when it is for today's company date.
   static Future<({Map<String, dynamic> day, DateTime fetchedAt})?> cachedToday() async {
