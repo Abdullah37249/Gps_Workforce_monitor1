@@ -517,6 +517,7 @@ class WfTimekeeper {
         // audit 2 (overtime): after the shift / no shift today, and overtime is not allowed
         'OVERTIME_NOT_ALLOWED' => kTkOvertimeNotAllowed,
         'NO_SHIFT' => 'No shift today — overtime not allowed',
+        'SITE_NOT_ASSIGNED' => 'Not one of your sites',   // server v1.13.2 (§27)
 
         _ => message ?? 'Not accepted',
       };

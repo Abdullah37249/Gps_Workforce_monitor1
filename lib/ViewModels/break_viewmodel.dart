@@ -754,6 +754,10 @@ class BreakViewModel extends GetxController {
       // v10.10 (audit P17): the screen shows "on break" only when the break really started
       final started = await WfBreaks.start(type: 'lunch', name: 'Lunch break', plannedEnd: _scheduledEndToday(), at: position);
       if (!started) {
+        if (WfBreaks.lastStartOverLimit) {
+          AppToast.getSnackbar('Daily break limit reached', 'No more breaks today.', snackPosition: SnackPosition.TOP);
+          return;
+        }
         AppToast.getSnackbar('Already on a break', 'End the running break first.',
             snackPosition: SnackPosition.TOP);
         return;
