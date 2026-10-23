@@ -34,6 +34,9 @@ import '../../Services/fcm_service.dart';
 import '../../Services/location_accuracy_indicator_service.dart';
 import '../../Services/selfie_notification_policy_service.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_login_email_notice.dart';
+import '../../Services/wf_session_end.dart';
+import '../../Services/wf_wipe.dart';
 import '../../Services/wf_overtime_rules.dart';
 import '../../Services/wf_geo_fence.dart';
 import '../../Services/wf_setup.dart';
@@ -2894,6 +2897,14 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         return;
       }
       debugPrint('✅ [CLOCK-IN] set-up finished — continuing');
+    }
+    // v1.14.0 (§4.2b): the old-ID window ended (employee with an e-mail) — no new clock-in;
+    // what is unsent is sent, then the e-mail sign-in
+    if (await WfLoginEmailNotice.oldIdEnded()) {
+      debugPrint('🚫 [CLOCK-IN] stopped: old-ID window ended');
+      await WfWipe.signOutAndWipe(message: WfSessionEnd.message(reason: 'legacy_window_ended'),
+          reason: 'legacy window ended at clock-in');
+      return;
     }
     if (await _isShiftEndBlocked()) {
       debugPrint('🚫 [CLOCK-IN] stopped: shift-end rule');
