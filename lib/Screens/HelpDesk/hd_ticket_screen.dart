@@ -789,7 +789,8 @@ class _ReasonSheetState extends State<_ReasonSheet> {
   }
 
   void _ok() {
-    if (_reasonId == null) { setState(() => _err = 'Choose a reason'); return; }
+    // Server 23 Oct: an admin may turn off every resolution reason — then none is asked for.
+    if (_reasonId == null && widget.reasons.isNotEmpty) { setState(() => _err = 'Choose a reason'); return; }
     if (widget.textRequired && _text.text.trim().length < 3) { setState(() => _err = 'Write what was done'); return; }
     Navigator.pop(context, _Reason(_reasonId, _text.text.trim(), widget.rootCause ? _root.text.trim() : null));
   }
@@ -801,9 +802,7 @@ class _ReasonSheetState extends State<_ReasonSheet> {
       child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(widget.title, style: AppUi.title),
         const SizedBox(height: 8),
-        Text('Reason *', style: AppUi.caption),
-        const SizedBox(height: 4),
-        if (widget.reasons.isEmpty) Text('No reasons are set up — open Help Desk once while online.', style: AppUi.caption.copyWith(color: AppColors.warning)),
+        if (widget.reasons.isNotEmpty) ...[Text('Reason *', style: AppUi.caption), const SizedBox(height: 4)],
         Wrap(spacing: 6, runSpacing: 6, children: [
           for (final r in widget.reasons)
             ChoiceChip(label: Text(foName(r)), selected: _reasonId == '${r['id']}',
