@@ -20,6 +20,7 @@ class GpsSkip {
   static const String locationOff = 'location_off';     // location services off
   static const String zeroFix = 'zero_fix';             // the phone answered 0,0
   static const String weakAccuracy = 'weak_accuracy';   // accuracy over the server's limit
+  static const String jumpRejected = 'jump_rejected';   // 23 Oct: coarse ghost jump not confirmed by the next fix
   static const String weakSuppressed = 'weak_marker_not_due';   // no fix, weak marker already sent this heartbeat
   static const String staleFix = 'stale_fix';           // only an old / already-used fix was available
   static const String stationary = 'stationary_wait';   // standing still: waiting for the heartbeat (by design)
