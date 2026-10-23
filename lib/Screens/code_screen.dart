@@ -250,7 +250,7 @@ class _CodeScreenState extends State<CodeScreen>
           const AuthHero(
             stepIndex: 0,
             title: 'Find your workspace',
-            subtitle: 'Old ID: enter your company code, e.g. PK-PUN-SKT-MX01',   // D-147
+            subtitle: 'Enter your company code from HR, e.g. METAX1',   // D-147; 23 Oct: old Oracle IDs are not sign-in keys (server)
           ),
           Expanded(
             child: Padding(
