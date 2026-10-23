@@ -245,6 +245,17 @@ class WfBreaks {
           l[0] = jsonEncode(e);
           await WfQueueLock.edit(kQueue, (now) => replaced(now, first, l[0]));
         }
+        // Work-Force (23 Oct, §9.1): a BREAK_START sent again after a first live attempt is marked
+        // offline — stored and flagged, never refused for the limit after the phone went on break
+        if (e['type'] == 'BREAK_START') {
+          if (e['tried'] == true) {
+            data['offline'] = true;
+          } else {
+            final first = l.first;
+            l[0] = jsonEncode({...e, 'data': data, 'tried': true});
+            await WfQueueLock.edit(kQueue, (now) => replaced(now, first, l[0]));
+          }
+        }
         final r = await WfApi.sendEvents([{'type': e['type'], 'at': at, 'lat': e['lat'], 'lng': e['lng'], 'seed': e['seed'], 'data': data,
           'accuracy': e['accuracy'], 'mock': e['mock']}]);
         if (WfApi.isHold(r.statusCode, WfApi.codeOf(r.body))) break;   // later (v10.10: incl. module off / consent)
