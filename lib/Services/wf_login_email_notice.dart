@@ -66,4 +66,36 @@ class WfLoginEmailNotice {
       ));
     } catch (_) {}
   }
+
+  static const kWindowShownDay = 'wf_legacy_window_shown_day';
+
+  /// Pure (23 Oct, v1.14.0 legacyWindowEndsAt): the daily reminder while the old-ID window is open
+  /// ('' = nothing: no end date, already ended, or no email — those keep the old sign-in).
+  static String windowText({DateTime? endsAt, String? email, required DateTime now}) {
+    if (endsAt == null || !endsAt.isAfter(now) || email == null || email.trim().isEmpty) return '';
+    final d = endsAt.toLocal();
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    final when = '${d.day} ${months[d.month - 1]}, $h:${d.minute.toString().padLeft(2, '0')} ${d.hour < 12 ? 'AM' : 'PM'}';
+    return 'Your old ID works until $when. After that, sign in with ${email.trim()} and your new password.';
+  }
+
+  /// Home: once a day while the old-ID window is open.
+  static Future<void> showWindowReminder() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      if (prefs.getString(kWindowShownDay) == today) return;
+      final cfg = await WfConfig.load();
+      final ends = DateTime.tryParse('${cfg?['legacyWindowEndsAt'] ?? ''}');
+      final t = windowText(endsAt: ends, email: WfSignInReply.loginEmailOfConfig(cfg), now: DateTime.now());
+      if (t.isEmpty) return;
+      await prefs.setString(kWindowShownDay, today);
+      await Get.dialog<void>(AlertDialog(
+        title: const Text('Old ID sign-in ends soon'),
+        content: Text(t),
+        actions: [AppButton(label: 'OK', height: 48, onPressed: () => Get.back())],
+      ));
+    } catch (_) {}
+  }
 }

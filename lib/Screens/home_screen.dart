@@ -416,6 +416,7 @@ class _HomeScreenState extends State<HomeScreen>
         await Get.to(() => const ChangePasswordScreen(required: true));
       }
       if (mounted) await WfLoginEmailNotice.showIfAny();
+      if (mounted) await WfLoginEmailNotice.showWindowReminder();   // 23 Oct (v1.14.0)
     });
 
     WfAuthState.onUpdateRequired = () { if (mounted) _checkForUpdate(); };   // v10.5: a 426 from any call
