@@ -19,6 +19,7 @@ import 'package:get/get.dart';
 import 'app_bindings.dart';
 import 'Services/wf_outbox.dart';
 import 'Services/wf_open_temp.dart';
+import 'Services/wf_legacy_report.dart';
 import 'Services/wf_background_sync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -172,7 +173,9 @@ void main() {
     // v9.4 (D-94): records kept at earlier sign-outs are sent whenever there is internet —
     // also on the company-code screen, before anyone signs in
     WfOutbox.startSender();
-    unawaited(WfOpenTemp.clearAll());   // Audit 23 Oct (F4-04): documents opened last time are not left decrypted
+    unawaited(WfOpenTemp.clearAll());
+    // 23 Oct (v1.14.0): the old app's records report, once they are all sent (after the first sync)
+    unawaited(Future.delayed(const Duration(seconds: 90), WfLegacyReport.maybeSend));   // Audit 23 Oct (F4-04): documents opened last time are not left decrypted
     // v10.2 (§21.2): points left on the phone (offline, app killed, reboot) are sent at app start
     // and whenever connectivity returns, signed in or not clocked in
     final boot = await _bootToken(startToken);

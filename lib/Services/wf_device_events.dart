@@ -77,6 +77,8 @@ const List<String> kDeviceEventTypes = [
   'SIM_CHANGED', 'NET_WEAK',
   // 21 Oct (owner): tracker ticks that saved no point, counted by reason (GpsSkipLedger)
   'GPS_FIX_SKIPPED',
+  // 23 Oct (v1.14.0): the old store app's kept records after the switch (Employee 360)
+  'LEGACY_IMPORT_REPORT',
 ];
 
 /// Pure (Phase 1): Android's app standby bucket number → its name (null = unknown).
@@ -862,6 +864,11 @@ class WfDeviceEvents {
           final prefs = await SharedPreferences.getInstance();
           await _addHistory(prefs, [{'kind': kind, 'at': (at ?? DateTime.now()).toUtc().toIso8601String(), 'source': 'user', ...data}]);
         } catch (_) {}
+      });
+
+  /// 23 Oct (v1.14.0 contract): a one-off event from outside this file (LEGACY_IMPORT_REPORT).
+  static Future<void> add(DevEvent e) => _serial(() async {
+        try { await _enqueue(await SharedPreferences.getInstance(), [e]); } catch (_) {}
       });
 
   static const String kGpsSkips = 'wf_gps_skips';

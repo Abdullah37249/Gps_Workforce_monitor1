@@ -13,6 +13,7 @@ import 'dart:convert';
 // ═════════════════════════════════════════════════════════════════════════════
 import 'wf_server.dart';
 import 'wf_server_switch.dart';
+import 'wf_legacy_report.dart';
 import '../Screens/login_screen.dart';
 import 'wf_company_logo.dart';
 import 'wf_my_photo.dart';
@@ -167,10 +168,12 @@ class WfWipe {
     if (shouldSendKept(keptEmp: kept, keptCompany: keptCompany, legacyId: legacyId,
         employeeCode: employeeCode, companies: companies)) {
       debugPrint('🔀 [SERVER] same employee — the kept unsent records are sent now');
-      unawaited(WfOutbox.syncAll());
+      await WfLegacyReport.start();   // 23 Oct (v1.14.0): LEGACY_IMPORT_REPORT once they are out
+      unawaited(WfOutbox.syncAll().whenComplete(WfLegacyReport.maybeSend));
       return;
     }
     debugPrint('🔀 [SERVER] another employee signed in — the kept records of the old app are deleted');
+    final gone = await WfLegacyReport.keptNow();
     await _quiet(() => DBHelper.closeForWipe());
     for (final name in databases) {
       await _quiet(() async => deleteDatabase(p.join(await getDatabasesPath(), name)));
@@ -180,6 +183,7 @@ class WfWipe {
       final selfies = Directory(p.join(docs.path, 'selfies'));
       if (await selfies.exists()) await selfies.delete(recursive: true);
     });
+    await WfLegacyReport.deleted(gone);
   }
 
   /// Pure (owner 20 Oct): the kept old-app records go out only for the same employee id AND
