@@ -26,6 +26,7 @@ import '../../Database/util.dart' show emp_job;
 
 import '../side_drawer_screens/attendance_report.dart';
 import '../my_timeline_screen.dart';
+import '../live_location_screen.dart';
 import '../side_drawer_screens/profile_view_screen.dart';
 import '../Tasks/timesheet_screen.dart';
 import '../../Services/wf_saved_login.dart';
@@ -82,6 +83,7 @@ class _AppDrawerState extends State<AppDrawer>
       final p = await WfFeatures.on('payslip'), t = await WfFeatures.on('team'), a = await WfFeatures.on('announcements'), ts = await WfFeatures.on('timesheet'), tk = await WfFeatures.on('tasks');
       final fo = await WfFeatures.on('fieldOps');   // v10.0 (D-98)
       final fl = await WfFeatures.on('fleet');      // Fleet §29
+      final trk = await WfFeatures.on('tracking');  // 24 Oct (owner): Live location
       // prod test (19 Oct): My reviews / Surveys hidden when the company is not entitled
       final rv = await WfMenuEntitlement.shown(WfMenuEntitlement.reviews);
       final sv = await WfMenuEntitlement.shown(WfMenuEntitlement.surveys);
@@ -90,7 +92,7 @@ class _AppDrawerState extends State<AppDrawer>
       final crm = WfModules.crmOn;
       final hd = await WfHelpDesk.enabled();          // v10.10 (D-109)
       final tkp = WfModules.timekeeperOn;
-      if (mounted) setState(() { _fPayslip = p; _fTeam = t; _fAnnouncements = a; _fTimesheet = ts; _fTasks = tk; _fFieldOps = fo; _fCrm = crm; _fHelpDesk = hd; _fTimekeeper = tkp; _fFleet = fl; _fReviews = rv; _fSurveys = sv; });
+      if (mounted) setState(() { _fPayslip = p; _fTeam = t; _fAnnouncements = a; _fTimesheet = ts; _fTasks = tk; _fFieldOps = fo; _fCrm = crm; _fHelpDesk = hd; _fTimekeeper = tkp; _fFleet = fl; _fReviews = rv; _fSurveys = sv; _fTracking = trk; });
       if (a) unawaited(_loadNewsUnread());
     }();
     unawaited(_loadCollapsed());
@@ -161,7 +163,7 @@ class _AppDrawerState extends State<AppDrawer>
   }
 
   // ── Menu groups ───────────────────────────────────────────────────────────
-  bool _fPayslip = false, _fTeam = false, _fAnnouncements = false, _fTimesheet = false, _fTasks = false, _fFieldOps = false, _fCrm = false, _fHelpDesk = false, _fTimekeeper = false, _fFleet = false;
+  bool _fTracking = false, _fPayslip = false, _fTeam = false, _fAnnouncements = false, _fTimesheet = false, _fTasks = false, _fFieldOps = false, _fCrm = false, _fHelpDesk = false, _fTimekeeper = false, _fFleet = false;
   bool _fReviews = false, _fSurveys = false;   // prod test (19 Oct)   // v9: Task notifications; v10.10: Timekeeper
 
   /// 17 Oct (owner's design): unread news + policies ("2 new"); the offline copy counts too.
@@ -210,6 +212,8 @@ class _AppDrawerState extends State<AppDrawer>
       _NavItem(icon: Icons.calendar_month_outlined, label: 'My month', onTap: () => NavGuard.to(() => const MyMonthScreen())),
       // Audit (15 Oct): the employee's own day
       _NavItem(icon: Icons.timeline_rounded, label: 'My timeline', onTap: () => NavGuard.to(() => const MyTimelineScreen())),
+      if (_fTracking)
+        _NavItem(icon: Icons.location_on_outlined, label: 'Live location', onTap: () => NavGuard.to(() => const LiveLocationScreen())),
       if (_fTimesheet)
         _NavItem(icon: Icons.schedule_outlined, label: 'My timesheet', onTap: () => NavGuard.to(() => const TimesheetScreen())),
       if (_fTasks)

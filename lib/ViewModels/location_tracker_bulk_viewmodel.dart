@@ -31,6 +31,7 @@ import '../Services/wf_server.dart';
 import '../Services/wf_consent.dart';
 import '../Services/wf_point_rules.dart';
 import '../Services/wf_refused.dart';
+import '../Services/wf_shift_trail.dart';
 import '../Services/wf_sync.dart';
 
 /// Standalone bulk location tracker — v10.2 (D-100, MOBILE_API.md §21).
@@ -370,6 +371,8 @@ class LocationBulkTracker {
     final int seq = await _dbHelper.insertPoint(record);
     await prefs.setString(_prefLastPoint, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
       'bearing': knownBearing(position.heading, position.headingAccuracy), 'atMs': DateTime.now().millisecondsSinceEpoch, 'acc': position.accuracy}));
+    // 24 Oct (owner): the Live location screen's copy of this shift's path
+    await WfShiftTrail.record(prefs, position.latitude, position.longitude, position.timestamp.millisecondsSinceEpoch);
     debugPrint('💾 [BULK] point seq=$seq $kind acc=${position.accuracy.toStringAsFixed(1)}m at=${record['at_utc']}');
 
     // …then sent with the next history upload (every network.historyUploadSeconds, v10.3 §22.1;
