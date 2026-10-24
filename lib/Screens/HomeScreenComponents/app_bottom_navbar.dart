@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import '../Timekeeper/tk_hub_screen.dart';
 import 'package:get/get.dart';
@@ -11,6 +12,7 @@ import '../task_screen.dart';
 import '../Tasks/chats_screen.dart';
 import '../../Services/wf_tasks.dart';
 import '../company_screen.dart';
+import '../live_location_screen.dart';
 import '../Crm/crm_hub_screen.dart';
 import '../HelpDesk/hd_hub_screen.dart';
 import '../../Services/wf_helpdesk.dart';
@@ -50,6 +52,14 @@ class AppBottomNavBarLabels {
     return [for (final t in sorted) t.value];
   }
 
+  /// Pure (24 Oct, owner): the Live tab right after Home, so it is never pushed into "More".
+  static List<T> liveSecond<T>(List<T> tabs, bool Function(T) isLive) {
+    final live = tabs.where(isLive).toList();
+    if (live.isEmpty || tabs.isEmpty) return tabs;
+    final rest = tabs.where((t) => !isLive(t)).toList();
+    return [if (rest.isNotEmpty) rest.first, ...live, ...rest.skip(1)];
+  }
+
   /// Unread chats shown on the Chats tile and on "More" (one number for both).
   static int chatBadge(int unreadChats, int fallback) => unreadChats > 0 ? unreadChats : (fallback > 0 ? fallback : 0);
 
@@ -87,6 +97,7 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
   bool _helpDeskOn = false;   // v10.10 (D-109)
   bool _fleetOn = false;      // Fleet §29
   bool _fieldOpsOn = false;   // v10.10: Field Operations was only reachable from the side menu
+  bool _trackingOn = false;   // 24 Oct (owner): Live location tab on iPhone
 
 
 
@@ -120,9 +131,11 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     _NavTab(icon: Icons.add_business_outlined,   activeIcon: Icons.add_business,         label: 'Add Shop',   isShopVisit: true),
     _NavTab(icon: Icons.storefront_outlined,     activeIcon: Icons.storefront,           label: 'Shop Visit', isShopVisit: true),
     _NavTab(icon: Icons.forum_outlined,          activeIcon: Icons.forum_rounded,        label: 'Chats',      hasChat: true, isTasks: true),
+    // 13: Live location (24 Oct, owner: an important iPhone feature — second on the bar)
+    _NavTab(icon: Icons.location_on_outlined,    activeIcon: Icons.location_on_rounded,  label: 'Live',       isLive: true),
   ];
 
-  static const int _maxTabs = 13; // allocate controllers for all tabs
+  static const int _maxTabs = 14; // allocate controllers for all tabs
 
   late final List<AnimationController> _pressControllers;
   late final List<Animation<double>>   _pressAnimations;
@@ -204,6 +217,9 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
     WfHelpDesk.enabled().then((on) { if (mounted && on != _helpDeskOn) setState(() => _helpDeskOn = on); }).catchError((_) {});
     WfFeatures.on('fieldOps').then((on) { if (mounted && on != _fieldOpsOn) setState(() => _fieldOpsOn = on); }).catchError((_) {});
     WfFeatures.on('fleet').then((on) { if (mounted && on != _fleetOn) setState(() => _fleetOn = on); }).catchError((_) {});
+    if (Platform.isIOS) {
+      WfFeatures.on('tracking').then((on) { if (mounted && on != _trackingOn) setState(() => _trackingOn = on); }).catchError((_) {});
+    }
   }
 
   @override
@@ -223,13 +239,14 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
   /// - hide TimeKeeper unless the logged-in user has the role.
   /// - hide CRM unless /config.features.crm (LoginViewModel.isCrmEnabled, v10.8 D-104).
   List<_NavTab> _visibleTabs(bool isTimekeeper, bool isCrmEnabled) =>
-      _allTabs
+      AppBottomNavBarLabels.liveSecond(_allTabs
+          .where((t) => !t.isLive || _trackingOn)   // iPhone + company tracking only
           .where((t) => !t.isTimekeeper || isTimekeeper)
           .where((t) => !t.isCrm || isCrmEnabled)
           .where((t) => !t.isRetired)   // v10.8: the old CRM Visits / Follow-ups slots (one CRM hub now)
           .where((t) => !t.isShopVisit)   // v10.5: the old Shop tabs are gone (Field Operations replaces them); the slots keep the indexes
           .where((t) => !t.isTasks || WfTasks.enabled.value)   // v8: Task Manager (read inside Obx)
-          .toList();
+          .toList(), (t) => t.isLive);
 
   // Tab → tab: replace the current tab screen instead of stacking it, so the
   // back button always returns to Home (one step) rather than walking back
@@ -482,6 +499,12 @@ class _AppBottomNavBarState extends State<AppBottomNavBar>
           transitionDuration: const Duration(milliseconds: 220),
         ),
       );
+      return;
+    }
+    // ── Live location tab (index 13, iPhone) ──────────────────────────────
+    if (tab.isLive) {
+      if (widget.currentIndex == 13) return;
+      _openTab(context, MaterialPageRoute(builder: (_) => const LiveLocationScreen()));
       return;
     }
     // ── Default: Home tab (index 0) ──────────────────────────────────────
@@ -834,6 +857,7 @@ class _NavTab {
   final bool     isShopVisit;
   final bool     isTasks;
   final bool     isRetired;   // v10.8: a slot kept only so the indexes do not move
+  final bool     isLive;      // 24 Oct: Live location (iPhone)
 
   const _NavTab({
     required this.icon,
@@ -845,5 +869,6 @@ class _NavTab {
     this.isShopVisit  = false,
     this.isTasks      = false,
     this.isRetired    = false,
+    this.isLive       = false,
   });
 }
