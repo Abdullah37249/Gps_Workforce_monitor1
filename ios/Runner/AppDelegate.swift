@@ -20,6 +20,12 @@ import UserNotifications
     WfNetMonitor.shared.start()
     // still clocked in (also a background relaunch by a significant location change): go on tracking
     WfShiftTracker.shared.restore()
+    // 24 Oct (owner): reboot / Low Power / Background App Refresh changes as device events
+    WfIosStateFacts.checkBoot()
+    WfIosStateFacts.checkPower()
+    NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: nil) { _ in
+      WfIosStateFacts.checkPower()
+    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

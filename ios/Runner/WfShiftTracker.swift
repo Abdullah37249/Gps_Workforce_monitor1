@@ -132,6 +132,7 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
   }
 
   func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
+    WfIosStateFacts.checkLocation(m)   // 24 Oct: reported clocked in or not (Android does the same)
     if isOn { begin() }
   }
 

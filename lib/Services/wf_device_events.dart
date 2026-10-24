@@ -356,6 +356,10 @@ class DeviceFactClassifier {
         final on = _b(f['on']) ?? false;
         final d = Map<String, dynamic>.from(f['data'] as Map? ?? const {});
         return _interval(f, 'net_weak', 'NET_WEAK', on, on ? d : const {}, endData: on ? const {} : d);
+      case 'ios_bg_refresh':   // 24 Oct (owner): iPhone Background App Refresh (location keeps working)
+        final st = '${f['status'] ?? ''}';
+        return [_point(f, 'BATTERY_MODE', {'backgroundRefresh': st, 'platform': 'ios',
+          'summary': st == 'available' ? 'Background App Refresh turned on' : 'Background App Refresh turned off'})];
       case 'task_removed':
         return [_point(f, 'APP_SWIPED_AWAY', {'clockedIn': _b(f['clockedIn']), 'summary': 'App swiped away from recent apps'})];
       case 'ios_relaunch':   // 23 Oct (prod data): iOS ended the app while clocked in; the gap window
