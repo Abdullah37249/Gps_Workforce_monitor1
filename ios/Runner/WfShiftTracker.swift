@@ -1,5 +1,6 @@
 import CoreLocation
 import Foundation
+import UIKit
 
 /// iOS shift tracking (Android twin: the native LocationMonitorService + the "Shift Active"
 /// foreground service). Runs ONLY between clock-in and clock-out.
@@ -29,12 +30,16 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
   /// 22 Oct (owner): after a swipe-away iOS wakes the app only on a ~500 m move. A 150 m region
   /// around the last kept fix wakes it on leaving (works with the app swiped away, no extra GPS).
   private let fenceId = "wf_shift_fence"
-  private let fenceRadius: CLLocationDistance = 150
+  /// 24 Oct (owner's drive): 150 m woke the app once in 8 min — 100 m wakes it more often.
+  private let fenceRadius: CLLocationDistance = 100
   private var fenceCenter: CLLocation?
   /// 23 Oct (prod data): iOS 17+ background activity session — keeps updates alive while in the
   /// background (shown as the location indicator). Kept as Any to build on iOS 15.5.
   private var bgSession: Any?
   private let kLastKeptMs = "wf_shift_last_kept_ms"
+  /// 24 Oct (owner's drive): a background wake got ~1 min before iOS paused the app again. Ask iOS
+  /// for its extra background time on each wake so more fixes are kept and sent.
+  private var bgTask: UIBackgroundTaskIdentifier = .invalid
 
   private override init() {
     super.init()
@@ -94,6 +99,18 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
       WfDevFacts.record("ios_relaunch", ["stoppedFromMs": Int64(last), "stoppedToMs": Int64(nowMs)])
     }
     begin()
+    extendIfBackground()
+  }
+
+  private func extendIfBackground() {
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, self.bgTask == .invalid, UIApplication.shared.applicationState != .active else { return }
+      self.bgTask = UIApplication.shared.beginBackgroundTask(withName: "wf_shift_wake") { [weak self] in
+        guard let self = self else { return }
+        UIApplication.shared.endBackgroundTask(self.bgTask)
+        self.bgTask = .invalid
+      }
+    }
   }
 
   private func begin() {
@@ -147,7 +164,7 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
     guard manager.authorizationStatus == .authorizedAlways,
           CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self),
           l.horizontalAccuracy <= 100 else { return }
-    if let c = fenceCenter, l.distance(from: c) < 50 { return }   // still inside: keep it
+    if let c = fenceCenter, l.distance(from: c) < 30 { return }   // still inside: keep it
     let r = CLCircularRegion(center: l.coordinate, radius: min(fenceRadius, manager.maximumRegionMonitoringDistance), identifier: fenceId)
     r.notifyOnExit = true
     r.notifyOnEntry = false
@@ -164,7 +181,7 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
   func locationManager(_ m: CLLocationManager, didExitRegion region: CLRegion) {
     guard region.identifier == fenceId else { return }
     fenceCenter = nil
-    if isOn { begin() } else { clearFence() }
+    if isOn { begin(); extendIfBackground() } else { clearFence() }
   }
 
   func locationManager(_ m: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: Error) {

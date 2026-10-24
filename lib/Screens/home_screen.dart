@@ -1,4 +1,5 @@
 import '../Services/wf_login_email_notice.dart';
+import '../Services/wf_swipe_notice.dart';
 import '../Services/wf_unsent_warning.dart';
 import '../Services/wf_refresh.dart';
 import '../Services/power_off_service.dart';
@@ -418,6 +419,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
       if (mounted) await WfLoginEmailNotice.showIfAny();
       if (mounted) await WfLoginEmailNotice.showWindowReminder();   // 23 Oct (v1.14.0)
+      if (mounted) await WfSwipeNotice.showIfAny();   // 24 Oct (owner): iPhone swiped away during a shift
     });
 
     WfAuthState.onUpdateRequired = () { if (mounted) _checkForUpdate(); };   // v10.5: a 426 from any call

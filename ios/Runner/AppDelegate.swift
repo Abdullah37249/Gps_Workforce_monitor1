@@ -25,7 +25,11 @@ import UserNotifications
 
   // 22 Oct (owner): swiped away from the app switcher during a shift → APP_SWIPED_AWAY
   override func applicationWillTerminate(_ application: UIApplication) {
-    if WfShiftTracker.shared.isOn { WfDevFacts.record("task_removed", ["clockedIn": true]) }
+    if WfShiftTracker.shared.isOn {
+      WfDevFacts.record("task_removed", ["clockedIn": true])
+      // 24 Oct (owner): the next open asks the employee not to swipe the app away (WfSwipeNotice)
+      UserDefaults.standard.set(true, forKey: "flutter.wf_ios_swiped_notice")
+    }
     super.applicationWillTerminate(application)
   }
 
