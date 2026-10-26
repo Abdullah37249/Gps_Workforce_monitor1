@@ -466,7 +466,7 @@ class WfApi {
   /// the current consent notice yet. A queue keeps the record; before, three queues deleted it.
   // Contract (16 Oct, final): only 409 CONSENT_REQUIRED holds among the 4xx codes. A 403 (any
   // code, MODULE_DISABLED / FEATURE_NOT_ENTITLED included) is a final refusal of THAT record.
-  static const Set<String> holdCodes = {'CONSENT_REQUIRED', 'PASSWORD_CHANGE_REQUIRED'};   // prod test (19 Oct): held until the password is changed, never refused
+  static const Set<String> holdCodes = {'CONSENT_REQUIRED', 'PASSWORD_CHANGE_REQUIRED', 'PENDING_WAGER'};   // 26 Oct (1.13.9): Timekeeper leave / termination of a wager still waiting for approval waits too   // prod test (19 Oct): held until the password is changed, never refused
 
   /// [isLater], plus 409 CONSENT_REQUIRED ([code] = the answer's error code, see [errorCode] /
   /// [codeOf]). A 403 never holds: the record is listed as refused and dropped, and the queue

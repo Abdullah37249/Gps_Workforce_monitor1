@@ -21,4 +21,10 @@ void main() {
     expect(dropNullsInLists({'photoFileIds': ['a', null], 'selfieFileId': null, 'lines': [{'x': [null]}]}),
         {'photoFileIds': ['a'], 'selfieFileId': null, 'lines': [{'x': []}]});
   });
+
+  test('a wager still waiting for approval keeps the record queued (1.13.9)', () {
+    expect(WfApi.outcomeOf(409, '{"code":"PENDING_WAGER"}'), 'keep');
+    expect(WfApi.outcomeOf(409, '{"code":"AFTER_SIGN_OUT"}'), 'refused');
+    expect(WfApi.outcomeOf(404, '{"code":"NOT_FOUND"}'), 'refused');
+  });
 }
