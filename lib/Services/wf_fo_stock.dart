@@ -21,6 +21,7 @@
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
 import 'wf_api.dart';
 import 'wf_field_ops.dart';
@@ -271,8 +272,14 @@ class WfFoStock {
       label: 'Stock received');
 
   /// Pure: the body of a "Received" tap.
+  /// 26 Oct (TAXJA1): the server takes only a UUID as clientRef ("receive-<docId>" got 400
+  /// VALIDATION_FAILED). A v5 of the doc id stays stable, so every tap and retry of one doc
+  /// sends the same ref (a second receive answers `duplicate`).
   static Map<String, dynamic> receiveBody(String docId, DateTime at) =>
-      {'clientRef': 'receive-$docId', 'recordedAt': WfApi.utcIso(at)};
+      {'clientRef': receiveRef(docId), 'recordedAt': WfApi.utcIso(at)};
+
+  /// Pure: the stable UUID clientRef of "Received" on [docId].
+  static String receiveRef(String docId) => const Uuid().v5(Uuid.NAMESPACE_URL, 'wf:receive-$docId');
 
   static Future<List<Map<String, dynamic>>> docs(DateTime from, DateTime to) async =>
       _items(_ok(await WfApi.get('/field-ops/stock/docs?from=${WfFieldOps.day(from)}&to=${WfFieldOps.day(to)}')));
