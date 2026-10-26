@@ -108,7 +108,7 @@ class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> {
       final r = await WfWait.run(context, () => WfSelf.loanCreate(
         clientRef: _draft.refFor([_kind, _amount.text.trim(), _kind == 'advance' ? 1 : _installments, _reason.text.trim()]),
         kind: _kind,
-        amount: _amount.text.trim(),
+        amount: WfApi.amountWire(_amount.text) ?? _amount.text.trim(),
         installments: _kind == 'advance' ? 1 : _installments,
         reason: _reason.text.trim(),
       ), what: WfWait.saving);

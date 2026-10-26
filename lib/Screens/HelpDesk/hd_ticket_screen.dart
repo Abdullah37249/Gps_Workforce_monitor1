@@ -16,6 +16,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../AppColors.dart';
@@ -292,7 +293,13 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     if (src == null) return;
     final x = await ImagePicker().pickImage(source: src, imageQuality: 60, maxWidth: 1280, maxHeight: 1280);
     if (x == null) return;
-    final bytes = await x.readAsBytes();
+    var bytes = await x.readAsBytes();
+    // 26 Oct schema audit: a gallery picture can be PNG / HEIC; helpdesk_photo is sent as JPEG
+    if (src == ImageSource.gallery) {
+      try {
+        bytes = await FlutterImageCompress.compressWithList(bytes, minWidth: 1280, minHeight: 1280, quality: 70, format: CompressFormat.jpeg);
+      } catch (_) {}
+    }
     if (!mounted) return;
     setState(() { if (_photos.length < 5) _photos.add(FoPhoto(bytes, DateTime.now())); });
   }

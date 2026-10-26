@@ -48,7 +48,7 @@ class _FleetDefectScreenState extends State<FleetDefectScreen> {
     if (_errors.isNotEmpty) return;
     final v = _vehicle;
     final body = <String, dynamic>{
-      if (v != null) 'vehicleId': '${v['vehicle_id'] ?? v['id']}',
+      if ((v?['vehicle_id'] ?? v?['id']) != null) 'vehicleId': '${v!['vehicle_id'] ?? v['id']}',
       'kind': _kind,
       'title': _title.text.trim(),
       if (_description.text.trim().isNotEmpty) 'description': _description.text.trim(),

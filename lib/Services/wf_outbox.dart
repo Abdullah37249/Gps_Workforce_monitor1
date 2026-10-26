@@ -511,6 +511,8 @@ class WfOutbox {
         // v10.5 (audit 13): a kept file that could not be sent (refused) → no file id at all,
         // never a placeholder the server cannot know (it refused the whole record before)
         body = body.replaceAll(RegExp(r'"outbox-file-[0-9]+-[0-9]+"'), 'null');
+        // 26 Oct schema audit: never a null inside a file-id list (["id", null] refused the record)
+        if (body.contains('null')) body = jsonEncode(dropNullsInLists(jsonDecode(body)));
         if (item['path'] == '/attendance/clock-in') {
           final b = Map<String, dynamic>.from(jsonDecode(body) as Map)..['offline'] = true;   // §19.8: sent as offline
           body = jsonEncode(b);
@@ -713,4 +715,11 @@ class _Seal {
     }
     return out;
   }
+}
+
+/// Pure (26 Oct schema audit): [v] with every null removed from every list, at any depth.
+Object? dropNullsInLists(Object? v) {
+  if (v is List) return [for (final e in v) if (e != null) dropNullsInLists(e)];
+  if (v is Map) return {for (final e in v.entries) e.key: dropNullsInLists(e.value)};
+  return v;
 }

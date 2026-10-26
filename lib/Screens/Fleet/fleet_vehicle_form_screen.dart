@@ -94,7 +94,7 @@ class _FleetVehicleFormScreenState extends State<FleetVehicleFormScreen> {
 
   // Contract (15 Oct): home.vehicle → vehicle_id (its `id` is the driver-period row, never send it);
   // a pool vehicle has no vehicle_id and its `id` IS the vehicle id
-  String? _vehicleId(Map? v) => v == null ? null : '${v['vehicle_id'] ?? v['id']}';
+  String? _vehicleId(Map? v) => (v?['vehicle_id'] ?? v?['id'])?.toString();   // never the text 'null'
 
   Future<void> _save() async {
     if (_saving) return;

@@ -280,7 +280,7 @@ class WfCrm {
         if ((dealTitle ?? '').trim().isNotEmpty) 'dealTitle': dealTitle!.trim(),
         if ((pipelineId ?? '').isNotEmpty) 'pipelineId': pipelineId,
         if ((stageId ?? '').isNotEmpty) 'stageId': stageId,
-        if ((value ?? '').trim().isNotEmpty) 'value': value!.trim(),
+        if (WfApi.amountWire(value) != null) 'value': WfApi.amountWire(value),
         if ((expectedClose ?? '').isNotEmpty) 'expectedClose': expectedClose,
         if (createCompany != null) 'createCompany': createCompany,
       };
