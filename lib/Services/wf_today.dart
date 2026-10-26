@@ -268,6 +268,7 @@ class WfToday {
   // ── GET /me/shift ─────────────────────────────────────────────────────────
 
   static Map<String, dynamic>? _shift;
+  static String? _shiftEtag;   // 26 Oct: the ETag of the week in [_shift]
 
   /// 26 Oct (stale-data audit): whether the last [shift] call heard the server (200 or 304) — a
   /// null "today" is then the server's answer (no shift today), not a missing copy.
@@ -276,6 +277,7 @@ class WfToday {
   /// 26 Oct (stale-data audit): forgets what is held in memory (sign-out; WfApi.resetMemory).
   static void reset() {
     _shift = null;
+    _shiftEtag = null;
     lastCompanyToday = null;
     lastShiftFetchOk = false;
   }
@@ -283,16 +285,24 @@ class WfToday {
   /// Contract (15 Oct): GET /me/shift with If-None-Match; the cached copy on 304 / offline.
   static Future<Map<String, dynamic>?> shift({bool refresh = true}) async {
     final prefs = await SharedPreferences.getInstance();
-    if (_shift == null) {
+    // 26 Oct (Pixel test, roster 18:30): the shift service (another isolate) saved the new week and
+    // its ETag; this isolate then sent that ETag with its OLD week in memory, got 304 and kept
+    // showing 18:00. The memory copy is used only while it is the copy of the saved ETag.
+    try { await prefs.reload(); } catch (_) {}
+    final savedEtag = prefs.getString(kShiftEtag);
+    if (_shift == null || _shiftEtag != savedEtag) {
       try {
         final raw = prefs.getString(kShift);
-        if (raw != null && raw.isNotEmpty) _shift = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        if (raw != null && raw.isNotEmpty) {
+          _shift = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+          _shiftEtag = savedEtag;
+        }
       } catch (_) {}
     }
     if (!refresh) return _shift;
     var ok = false;
     try {
-      final etag = prefs.getString(kShiftEtag);
+      final etag = _shiftEtag;
       final r = await WfApi.get('/me/shift',
               extra: (_shift != null && etag != null && etag.isNotEmpty) ? {'If-None-Match': etag} : null)
           .timeout(const Duration(seconds: 15));
@@ -304,6 +314,7 @@ class WfToday {
           await prefs.setString(kShift, jsonEncode(_shift));
           final e = r.headers['etag'];
           if (e != null) await prefs.setString(kShiftEtag, e);
+          _shiftEtag = e;
           ok = true;
         }
       }
