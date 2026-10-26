@@ -54,6 +54,17 @@ class WfMyPhoto {
     } catch (_) {}
   }
 
+  /// 26 Oct (stale-data audit): /me says there is no photo on file any more (photoUrl null) —
+  /// the kept copy goes too, so neither Home nor the profile shows the old face.
+  static Future<void> clear() async {
+    photo.value = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(kBytes);
+      await prefs.setString(kAt, DateTime.now().toIso8601String());
+    } catch (_) {}
+  }
+
   /// owner (19 Oct, MASVS): only an encrypted copy is kept; if the vault cannot seal, none is kept.
   static Future<void> _save(SharedPreferences prefs, Uint8List bytes) async {
     final sealed = await WfVault.sealText(base64Encode(bytes));

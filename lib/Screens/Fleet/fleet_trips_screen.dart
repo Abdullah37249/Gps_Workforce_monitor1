@@ -21,6 +21,7 @@ class FleetTripsScreen extends StatefulWidget {
 
 class _FleetTripsScreenState extends State<FleetTripsScreen> {
   DateTime _day = DateTime.now();
+  bool _picked = false;   // 26 Oct (stale-data audit): today (not picked) moves on with the date
   Map<String, dynamic>? _data;
   Object? _error;
 
@@ -31,6 +32,7 @@ class _FleetTripsScreenState extends State<FleetTripsScreen> {
   }
 
   Future<void> _load() async {
+    _day = WfFleet.rollToday(_day, DateTime.now(), picked: _picked);
     final day = WfFieldOps.day(_day);
     setState(() { _data = null; _error = null; });
     try {
@@ -44,7 +46,7 @@ class _FleetTripsScreenState extends State<FleetTripsScreen> {
   Future<void> _pickDay() async {
     final now = DateTime.now();
     final d = await showDatePicker(context: context, initialDate: _day, firstDate: now.subtract(const Duration(days: 365)), lastDate: now);
-    if (d != null && mounted) { _day = d; _load(); }
+    if (d != null && mounted) { _day = d; _picked = WfFieldOps.day(d) != WfFieldOps.day(DateTime.now()); _load(); }
   }
 
   @override

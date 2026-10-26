@@ -239,7 +239,10 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
                   for (final s in shops) Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: AppCard(
-                      onTap: () => Get.to(() => FoShopDetailScreen(shopId: '${s['id']}')),
+                      onTap: () async {
+                        await Get.to(() => FoShopDetailScreen(shopId: '${s['id']}'));
+                        if (mounted) _load();   // 26 Oct (stale-data audit)
+                      },
                       child: Row(children: [
                         Icon(Icons.storefront_rounded, color: _color(s)),
                         const SizedBox(width: 10),
@@ -286,7 +289,10 @@ class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
                     const SizedBox(height: 10),
                     Row(children: [
                       Expanded(child: AppButton(label: 'Details', kind: AppButtonKind.secondary, height: 44,
-                          onPressed: () => Get.to(() => FoShopDetailScreen(shopId: '${sel['id']}'), preventDuplicates: false))),
+                          onPressed: () async {
+                            await Get.to(() => FoShopDetailScreen(shopId: '${sel['id']}'), preventDuplicates: false);
+                            if (mounted) _load();   // 26 Oct (stale-data audit)
+                          })),
                       const SizedBox(width: 10),
                       Expanded(child: AppButton(label: 'Log visit', icon: Icons.add_location_alt_rounded, height: 44,
                           onPressed: () async { final ok = await Get.to(() => FoVisitFormScreen(shop: sel), preventDuplicates: false); if (ok == true) _load(); })),

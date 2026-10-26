@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_fleet.dart';
+import '../../Services/wf_refresh.dart';
 import '../../ui/app_date_fmt.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/nav_guard.dart';
@@ -26,7 +27,13 @@ class FleetHubScreen extends StatefulWidget {
   State<FleetHubScreen> createState() => _FleetHubScreenState();
 }
 
-class _FleetHubScreenState extends State<FleetHubScreen> {
+class _FleetHubScreenState extends State<FleetHubScreen> with WidgetsBindingObserver, WfRefreshOnChange<FleetHubScreen> {
+  // 26 Oct (stale-data audit): a vehicle assigned / taken back, or Fuel / Defects switched, shows up
+  @override
+  Set<String> get refreshTopics => const {'fleet', 'features'};
+  @override
+  void onServerChange() => _load();
+
   Map<String, dynamic>? _home;
   Object? _error;
   List<String> _refused = const [];
@@ -34,7 +41,20 @@ class _FleetHubScreenState extends State<FleetHubScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // 26 Oct (stale-data audit): back on screen → the vehicle / checkout as the server has them now
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
   }
 
   Future<void> _load() async {

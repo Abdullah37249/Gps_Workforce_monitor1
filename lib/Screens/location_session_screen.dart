@@ -1,4 +1,5 @@
 import '../Services/wf_api.dart';
+import '../Services/wf_refresh.dart';
 import '../Services/wf_location_settings.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_net_monitor.dart';
 import 'dart:convert';
@@ -83,7 +84,14 @@ class LocationSelectionScreen extends StatefulWidget {
 }
 
 class _LocationSelectionScreenState extends State<LocationSelectionScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WfRefreshOnChange<LocationSelectionScreen> {
+
+  // 26 Oct (stale-data audit): a site added / moved / removed by HR shows while this screen is open
+  // (the change came from a load that just happened → no second forced read here)
+  @override
+  Set<String> get refreshTopics => const {'sites', 'config'};
+  @override
+  void onServerChange() => _fetchLocations(quiet: true, force: false);
 
   bool               _isLoading  = true;
   String?            _error;        // only "no work sites assigned" (a fact, not a failure)
@@ -143,9 +151,22 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
     await _fetchLocations();
   }
 
-  Future<void> _fetchLocations() async {
+  Future<void> _fetchLocations({bool quiet = false, bool force = true}) async {
     if (!mounted) return;   // Audit (15 Oct): mounted checks after every await
-    setState(() { _isLoading = true; _error = null; _notLoaded = false; _isOffline = false; });
+    // 26 Oct (stale-data audit): a quiet reload keeps the list on screen (pull-to-refresh, HR change)
+    final keep = quiet && _locations.isNotEmpty;
+    setState(() { if (!keep) _isLoading = true; _error = null; _notLoaded = false; _isOffline = false; });
+
+    // 26 Oct (stale-data audit): the sites as the server has them NOW — legacyGet reads /config
+    // that may be 5 min old (a site HR just added was missing). Offline: the saved copy, quietly.
+    var fresh = !force;
+    if (force) {
+      final asked = DateTime.now();
+      try { await WfConfig.load(force: true).timeout(const Duration(seconds: 10)); } catch (_) {}
+      final at = await WfConfig.fetchedAt();
+      fresh = at != null && !at.isBefore(asked.subtract(const Duration(seconds: 5)));
+    }
+    if (!mounted) return;
 
     try {
       final geofenceUrl = RemoteConfigService.getGeofenceUrl(_empId, _companyCode);
@@ -173,7 +194,8 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
         final parsed = _parseItems(items);
         _saveToCache(items);
         if (!mounted) return;
-        setState(() { _locations = parsed; _isLoading = false; });
+        // 26 Oct (stale-data audit): not confirmed by the server just now → "showing saved" note
+        setState(() { _locations = parsed; _isLoading = false; _isOffline = !fresh; });
         return;
       }
     } catch (e) {
@@ -296,7 +318,11 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
         child: Column(
           children: [
             if (_isOffline) _buildOfflineBanner(),
-            Expanded(child: _buildBody()),
+            // 26 Oct (stale-data audit): pull down to re-read the sites from the server
+          Expanded(child: RefreshIndicator(
+            onRefresh: () => _fetchLocations(quiet: true),
+            child: _buildBody(),
+          )),
           ],
         ),
       ),
@@ -355,6 +381,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
   Widget _buildError() {
     return Center(
       child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),   // 26 Oct: pull-to-refresh
         padding: const EdgeInsets.symmetric(horizontal: 18),
         child: AppCard(child: AppEmptyState(
           icon: Icons.location_off_rounded,
@@ -372,6 +399,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
   Widget _buildNotLoaded() {
     return Center(
       child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),   // 26 Oct: pull-to-refresh
         padding: const EdgeInsets.symmetric(horizontal: 18),
         child: AppCard(child: AppNoDataYet(what: 'your work sites', onRefresh: _fetchLocations)),
       ),
@@ -484,7 +512,7 @@ class _LocationSelectionScreenState extends State<LocationSelectionScreen>
           // ── Location List ──
           Expanded(
             child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
+              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),   // 26 Oct: pull-to-refresh
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 40),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

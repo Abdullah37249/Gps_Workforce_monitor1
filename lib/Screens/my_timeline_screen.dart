@@ -6,7 +6,9 @@
 import 'package:flutter/material.dart';
 
 import '../AppColors.dart';
+import '../Services/wf_refresh.dart';
 import '../Services/wf_timeline.dart';
+import '../Services/wf_today.dart';
 import '../ui/app_date_fmt.dart';
 import '../ui/app_toast.dart';
 import '../ui/app_ui.dart';
@@ -28,8 +30,19 @@ class MyTimelineScreen extends StatefulWidget {
   State<MyTimelineScreen> createState() => _MyTimelineScreenState();
 }
 
-class _MyTimelineScreenState extends State<MyTimelineScreen> {
-  DateTime _date = DateTime.now();
+class _MyTimelineScreenState extends State<MyTimelineScreen>
+    with WfRefreshOnChange<MyTimelineScreen>, WidgetsBindingObserver {
+  // 26 Oct (stale-data audit): an attendance change (correction, server clock-out) shows at once
+  @override
+  Set<String> get refreshTopics => const {'attendance'};
+  @override
+  void onServerChange() => _load();
+
+  // 26 Oct (stale-data audit): "today" is the company day (server clock); while the employee has
+  // not picked another date the screen follows it (open past midnight → the new day)
+  DateTime _today = WfToday.lastCompanyToday ?? DateTime.now();
+  bool _followToday = true;
+  DateTime _date = WfToday.lastCompanyToday ?? DateTime.now();
   TimelineDay? _day;
   String? _dayKey;   // Owner (17 Oct): the day _day is for — kept on screen when a refresh of that day fails
   bool _loading = true;
@@ -38,7 +51,19 @@ class _MyTimelineScreenState extends State<MyTimelineScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);   // 26 Oct (stale-data audit): resume reload
     _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted && !_loading) _load();
   }
 
   Future<void> _load() async {
@@ -46,6 +71,12 @@ class _MyTimelineScreenState extends State<MyTimelineScreen> {
       _loading = true;
       _failed = false;
     });
+    try {
+      final t = await WfToday.companyToday();
+      if (!mounted) return;
+      _today = t;
+      if (_followToday) _date = t;
+    } catch (_) {}
     final key = WfTimeline.dayOf(_date);
     try {
       final d = await WfTimeline.load(_date);
@@ -75,7 +106,7 @@ class _MyTimelineScreenState extends State<MyTimelineScreen> {
   }
 
   Future<void> _pickDate() async {
-    final now = DateTime.now();
+    final now = _today;   // 26 Oct (stale-data audit): the company day
     final d = await showDatePicker(
       context: context,
       initialDate: _date,
@@ -84,6 +115,7 @@ class _MyTimelineScreenState extends State<MyTimelineScreen> {
     );
     if (d != null) {
       _date = d;
+      _followToday = WfTimeline.dayOf(d) == WfTimeline.dayOf(_today);
       await _load();
     }
   }
@@ -109,7 +141,7 @@ class _MyTimelineScreenState extends State<MyTimelineScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isToday = WfTimeline.dayOf(_date) == WfTimeline.dayOf(DateTime.now());
+    final isToday = WfTimeline.dayOf(_date) == WfTimeline.dayOf(_today);
     // UI (15 Oct): banner layout like the other screens; date picker lives in the banner pill.
     return BannerScaffold(
       banner: AppBanner(

@@ -36,6 +36,9 @@ import 'task_detail_screen.dart';
 import 'task_widgets.dart';
 
 class ChatThreadScreen extends StatefulWidget {
+  /// 26 Oct (stale-data audit): sign-out / wipe — the chat photos kept in memory go too.
+  static void clearImageCache() => _ChatImage._cache.clear();
+
   final String chatId;
   final String title;
   final String? code;
@@ -71,6 +74,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
   Map<String, dynamic>? _replyTo;
   Object? _error;
   Timer? _poll;
+  bool _badgeDone = false;   // 26 Oct (stale-data audit): the Chats badge is re-read once per open
 
   @override
   void initState() {
@@ -137,6 +141,12 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
         if (!quiet) _older = got.length >= 50;
       });
       if (!quiet) WfTasks.refreshState(force: true);
+      // 26 Oct (stale-data audit): opening the chat read it on the server — the Chats badge follows
+      // now (a saved offline copy read nothing)
+      if (!_badgeDone && j['_cached'] != true) {
+        _badgeDone = true;
+        unawaited(WfTasks.refreshUnreadChats());
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {

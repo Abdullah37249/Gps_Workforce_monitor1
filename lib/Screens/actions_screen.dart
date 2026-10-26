@@ -16,6 +16,7 @@ import 'leave_report_get_screen.dart';
 import 'complaint_screen.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_config_refresher.dart';
+import '../Services/wf_refresh.dart';
 import 'suggestion_screen.dart';
 import 'requests_common.dart';
 import '../ui/app_feedback.dart';
@@ -45,7 +46,7 @@ class ActionsScreen extends StatefulWidget {
   State<ActionsScreen> createState() => _ActionsScreenState();
 }
 
-class _ActionsScreenState extends State<ActionsScreen> {
+class _ActionsScreenState extends State<ActionsScreen> with WfRefreshOnChange {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   // 0 = Request, 1 = Expense, 2 = Others
@@ -163,6 +164,13 @@ class _ActionsScreenState extends State<ActionsScreen> {
     super.initState();
     _loadAndFetch();
   }
+
+  // 26 Oct (stale-data audit): a decision / module change reaches the open Requests screen
+  @override
+  Set<String> get refreshTopics => const {'leave', 'loans', 'expenses', 'config'};
+
+  @override
+  void onServerChange() => _loadAndFetch();
 
   Future<void> _loadAndFetch() async {
     final prefs  = await SharedPreferences.getInstance();

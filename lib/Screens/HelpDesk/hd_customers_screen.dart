@@ -147,7 +147,10 @@ class _HdCustomersScreenState extends State<HdCustomersScreen> {
   Future<void> _details(Map<String, dynamic> c) async {
     FocusScope.of(context).unfocus();   // v10.10 (run 1, H14): no keyboard after the sheet closes
     final name = hdCustomerName(c);
-    final home = await WfHelpDesk.cachedHome();
+    // 26 Oct (stale-data audit): the assets flag from a fresh /helpdesk/home (home() serves the
+    // kept copy offline); the kept copy when it cannot be read
+    Map<String, dynamic>? home;
+    try { home = await WfHelpDesk.home(); } catch (_) { home = await WfHelpDesk.cachedHome(); }
     if (!mounted) return;
     final assetsOn = WfHelpDesk.feature(home, 'assets') && c['_queued'] != true;
     // Audit 23 Oct (SC-03): the reads start once per opening — a rebuild of the sheet (keyboard,

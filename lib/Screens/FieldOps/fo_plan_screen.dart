@@ -40,6 +40,8 @@ class _FoPlanScreenState extends State<FoPlanScreen> with WfRefreshOnChange<FoPl
   void onServerChange() => _load();
 
   DateTime _date = foToday();
+  // 26 Oct (stale-data audit): follows the new day (app open overnight) until the employee picks a date
+  bool _followToday = true;
   Map<String, dynamic>? _r;
   FoFix? _fix;
   Object? _error;
@@ -63,7 +65,7 @@ class _FoPlanScreenState extends State<FoPlanScreen> with WfRefreshOnChange<FoPl
 
   Future<void> _load() async {
     final gen = ++_gen;
-    setState(() => _loading = true);
+    setState(() { _loading = true; if (_followToday) _date = foToday(); });
     try {
       final r = await WfFieldOps.plan(_isToday ? null : _date);
       if (mounted && gen == _gen) setState(() { _r = r; _error = null; _loading = false; });
@@ -76,7 +78,7 @@ class _FoPlanScreenState extends State<FoPlanScreen> with WfRefreshOnChange<FoPl
     final d = await showDatePicker(context: context, initialDate: _date, firstDate: DateTime(foToday().year - 1), lastDate: foToday());
     if (d == null) return;
     if (!mounted) return;   // v10.5: the screen may be closed by now
-    setState(() { _date = d; _r = null; });
+    setState(() { _date = d; _followToday = d == foToday(); _r = null; });
     _load();
   }
 
@@ -126,6 +128,10 @@ class _FoPlanScreenState extends State<FoPlanScreen> with WfRefreshOnChange<FoPl
           for (final p in shops) _PlanTile(p: p, distance: _isToday ? _dist(p) : null, canVisit: _isToday, onVisit: () async {
             final ok = await Get.to(() => FoVisitFormScreen(shop: WfFieldOps.planShop(p)), preventDuplicates: false);
             if (ok == true) _load();
+          }, onOpen: () async {
+            // 26 Oct (stale-data audit): a visit logged from the shop page ticks the plan on return
+            await Get.to(() => FoShopDetailScreen(shopId: '${p['shop_id']}'));
+            if (mounted) _load();
           }),
       ],
     );
@@ -136,14 +142,14 @@ class _PlanTile extends StatelessWidget {
   final Map p;
   final double? distance;
   final bool canVisit;
-  final VoidCallback onVisit;
-  const _PlanTile({required this.p, required this.distance, required this.canVisit, required this.onVisit});
+  final VoidCallback onVisit, onOpen;
+  const _PlanTile({required this.p, required this.distance, required this.canVisit, required this.onVisit, required this.onOpen});
 
   @override
   Widget build(BuildContext context) {
     final done = p['visited'] == true;
     return AppCard(
-      onTap: () => Get.to(() => FoShopDetailScreen(shopId: '${p['shop_id']}')),
+      onTap: onOpen,
       color: done ? AppColors.successBg.withValues(alpha: 0.5) : null,
       child: Row(children: [
         Container(

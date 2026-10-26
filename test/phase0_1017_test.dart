@@ -326,7 +326,8 @@ void main() {
       {'date': '2026-10-17', 'kind': 'workday', 'start': '09:00', 'end': '18:00', 'today': false},
     ]};
     expect(WfToday.todayEntry(shift, '2026-10-17')!['end'], '18:00');
-    expect(WfToday.todayEntry(shift, '2026-10-20')!['end'], '12:15');   // no date match: the flag
+    // 26 Oct (stale-data audit): no date match in a dated week = an old copy → no entry (not the flag)
+    expect(WfToday.todayEntry(shift, '2026-10-20'), isNull);
   });
 
   group('Push (17 Oct contract)', () {

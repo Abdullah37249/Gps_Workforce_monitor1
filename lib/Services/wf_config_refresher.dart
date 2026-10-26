@@ -16,7 +16,9 @@ import 'package:get/get.dart';
 
 import '../ViewModels/login_view_model.dart';
 import 'wf_api.dart';
+import 'wf_menu_entitlement.dart';
 import 'wf_policy.dart';
+import 'wf_push.dart';
 import 'wf_refresh.dart';
 import 'wf_state_check.dart';
 import 'wf_ui_stuck.dart';
@@ -25,15 +27,22 @@ class WfConfigRefresher {
   WfConfigRefresher._();
 
   static AppLifecycleListener? _listener;
+  static StreamSubscription<Set<String>>? _configSub;
   static Timer? _timer;
   static bool _busy = false;
 
   static void start() {
     if (_listener != null) return;
+    // 26 Oct (stale-data audit): a new /config (WfRefresh.configChanged) clears the remembered
+    // "not in your plan" side-menu refusals — a module bought since shows again
+    _configSub ??= WfRefresh.changes.listen((t) {
+      if (WfMenuEntitlement.clearsOn(t)) unawaited(WfMenuEntitlement.clearAll());
+    });
     _listener = AppLifecycleListener(onStateChange: (s) {
       if (s == AppLifecycleState.resumed) {
         unawaited(WfStateCheck.run());   // v10.10 (week 2): a permission changed while away
         unawaited(WfRefresh.followSavedProfile());   // owner (17 Oct): a push handled while closed
+        unawaited(applyPending());   // 26 Oct (stale-data audit): REFRESH / NOTIFY run with no screen
         unawaited(refresh(maxAge: const Duration(seconds: 60)));
         _schedule();
       } else if (s == AppLifecycleState.paused || s == AppLifecycleState.hidden || s == AppLifecycleState.detached) {
@@ -42,6 +51,16 @@ class WfConfigRefresher {
       }
     });
     unawaited(WfPolicy.reload().then((_) => _schedule()));
+    unawaited(applyPending());   // 26 Oct (stale-data audit): kept while the app was closed
+  }
+
+  /// 26 Oct (stale-data audit): topics a background push refreshed with no screen open — the open
+  /// screens follow them now (WfPush.keepForResume). Never throws.
+  static Future<void> applyPending() async {
+    try {
+      final topics = await WfPush.takePending();
+      if (topics.isNotEmpty) await WfRefresh.apply(topics, source: 'resume');
+    } catch (_) {}
   }
 
   static void _schedule() {

@@ -17,6 +17,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_auth.dart';
 import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_refresh.dart';
 import '../../Services/wf_timekeeper.dart';
 import '../../ui/app_date_fmt.dart';
 import '../../ui/app_toast.dart';
@@ -38,7 +39,13 @@ class TkAttendanceScreen extends StatefulWidget {
   State<TkAttendanceScreen> createState() => _TkAttendanceScreenState();
 }
 
-class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBindingObserver {
+class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBindingObserver, WfRefreshOnChange<TkAttendanceScreen> {
+  // 26 Oct (stale-data audit): a crew / rules / sites change HR made shows up on the open screen
+  @override
+  Set<String> get refreshTopics => const {'timekeeper'};
+  @override
+  void onServerChange() { _load(); _loadHome(); }
+
   Map<String, dynamic>? _crew, _home;
   Object? _error;
   bool _busy = false;
@@ -63,7 +70,9 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
   void initState() {
     super.initState();
     WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
-    WfTimekeeper.cachedHome().then((h) { if (mounted && h != null) setState(() => _home = h); });
+    // 26 Oct (stale-data audit): the kept rules / sites at once, then the fresh /timekeeper/home
+    WfTimekeeper.cachedHome().then((h) { if (mounted && h != null && !_homeFresh) setState(() => _home = h); });
+    _loadHome();
     WidgetsBinding.instance.addObserver(this);
     _checkSelf();
     _load();
@@ -100,10 +109,22 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
     ];
   }
 
+  bool _homeFresh = false;   // 26 Oct (stale-data audit): the kept copy never overwrites the fresh one
+
+  /// 26 Oct (stale-data audit): rules and sites from the server (home() serves the kept copy offline).
+  Future<void> _loadHome() async {
+    try {
+      final h = await WfTimekeeper.home();
+      _homeFresh = true;
+      if (mounted) setState(() => _home = h);
+    } catch (_) {}
+  }
+
   // round 7: re-read my own clock-in when the app comes back (e.g. after clocking in on Home)
+  // 26 Oct (stale-data audit): and the crew (_load re-reads my clock-in too)
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _checkSelf();
+    if (state == AppLifecycleState.resumed) _load();
   }
 
   Future<void> _checkSelf() async {
@@ -405,7 +426,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
           // Owner (17 Oct): the crew's sites on a map, with my position
           action: _crewSites.isEmpty ? null : BannerIconButton(icon: Icons.map_outlined, tooltip: 'Crew sites on map',
               onTap: () => NavGuard.to(() => SiteMapScreen(sites: _crewSites, title: 'Crew sites', personName: 'your crew')))),
-      onRefresh: () async { await WfFieldOps.syncQueue(); await _load(); },
+      onRefresh: () async { await WfFieldOps.syncQueue(); await Future.wait([_load(), _loadHome()]); },   // 26 Oct (stale-data audit): home too
       bottomBar: _rules.markAllPresent && notMarked > 0 && _crew != null
           ? AppBottomBar(child: AppButton(label: 'Mark all present ($notMarked)', icon: Icons.how_to_reg_rounded,
               loading: _bulk, onPressed: _busy || _blocked ? null : _markAll))

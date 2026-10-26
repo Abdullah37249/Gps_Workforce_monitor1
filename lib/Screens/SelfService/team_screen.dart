@@ -6,6 +6,8 @@
 // is on duty now. Replaces the old attendanceanalytics / gpsattendancereport
 // calls; task stats are a next-phase module and are not shown.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+
 import '../../Services/wf_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -49,16 +51,22 @@ class TeamScreen extends StatelessWidget {
 /// The team view without its own scaffold (also used as a tab on the Company screen).
 class TeamTodayView extends StatefulWidget {
   const TeamTodayView({super.key});
+
+  /// Pure (26 Oct, stale-data audit): the day to show after the company's date was read again —
+  /// "today" moves on with it; a past day the leader picked stays.
+  static DateTime dateAfterResume(DateTime shown, DateTime? oldToday, DateTime newToday) =>
+      (oldToday == null || shown == oldToday) ? newToday : shown;
+
   @override
   State<TeamTodayView> createState() => _TeamTodayViewState();
 }
 
-class _TeamTodayViewState extends State<TeamTodayView> with WfRefreshOnChange<TeamTodayView> {
+class _TeamTodayViewState extends State<TeamTodayView> with WfRefreshOnChange<TeamTodayView>, WidgetsBindingObserver {
   // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
   @override
   Set<String> get refreshTopics => const {'team', 'attendance'};
   @override
-  void onServerChange() => _load();
+  void onServerChange() => _load(quiet: true);
 
   DateTime _date = DateTime.now();
   DateTime? _companyToday;   // v10.5: the company's date, not the phone's
@@ -68,14 +76,62 @@ class _TeamTodayViewState extends State<TeamTodayView> with WfRefreshOnChange<Te
   bool _loading = true;
   int _filter = 0;
 
+  Timer? _poll;   // 26 Oct (stale-data audit): who is in / on duty changes all day
+
   @override
   void initState() {
     super.initState();
     _load();
+    // 26 Oct (stale-data audit): as chats_screen — every 60 s while on screen and the app is in front
+    WidgetsBinding.instance.addObserver(this);
+    _startPoll();
   }
 
-  Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+  void _startPoll() {
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      _load(quiet: true);
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      _poll?.cancel();
+      _poll = null;
+    } else if (state == AppLifecycleState.resumed) {
+      if (!mounted || _poll != null) return;
+      _resumed();
+      _startPoll();
+    }
+  }
+
+  /// 26 Oct (stale-data audit): back after a while — the company's date may have moved on (the
+  /// view showing "today" follows it), then the day is read again.
+  Future<void> _resumed() async {
+    try {
+      final t = await WfConfig.companyToday();
+      if (!mounted) return;
+      final next = TeamTodayView.dateAfterResume(_date, _companyToday, t);
+      setState(() { _date = next; _companyToday = t; });
+    } catch (_) {}
+    if (mounted) await _load(quiet: true);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  /// [quiet] (26 Oct, stale-data audit): a timer / resume / server reload — the rows stay on
+  /// screen and a failure changes nothing.
+  Future<void> _load({bool quiet = false}) async {
+    // 26 Oct (stale-data audit): the skeleton only when nothing of this day is on screen
+    final have = _data != null && _dataDate == _date;
+    setState(() { _loading = !have; if (!quiet) _error = null; });
     try {
       if (_companyToday == null) {
         _companyToday = await WfConfig.companyToday();
@@ -85,7 +141,7 @@ class _TeamTodayViewState extends State<TeamTodayView> with WfRefreshOnChange<Te
       final d = await WfSelf.team(date: date);
       if (mounted) setState(() { _data = d; _dataDate = date; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() { _error = e; _loading = false; });
+      if (mounted) setState(() { if (!quiet || _data == null) _error = e; _loading = false; });
     }
   }
 

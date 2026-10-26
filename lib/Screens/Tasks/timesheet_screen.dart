@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
+import '../../Services/wf_refresh.dart';
 import '../../Services/wf_tasks.dart';
 import '../../Services/wf_today.dart';
 import '../../ui/app_ui.dart';
@@ -27,7 +28,7 @@ class TimesheetScreen extends StatefulWidget {
   State<TimesheetScreen> createState() => _TimesheetScreenState();
 }
 
-class _TimesheetScreenState extends State<TimesheetScreen> {
+class _TimesheetScreenState extends State<TimesheetScreen> with WfRefreshOnChange {
   late DateTime _weekStart;
   late DateTime _day;
   Map<String, dynamic>? _s;
@@ -75,6 +76,13 @@ class _TimesheetScreenState extends State<TimesheetScreen> {
   }
 
   int _gen = 0;   // Audit 23 Oct (F4-01): only the newest week's reply is shown
+
+  // 26 Oct (stale-data audit): a manager approved / changed time → the open week follows
+  @override
+  Set<String> get refreshTopics => const {'tasks', 'timesheet'};
+
+  @override
+  void onServerChange() => _load();
 
   Future<void> _load() async {
     final gen = ++_gen;

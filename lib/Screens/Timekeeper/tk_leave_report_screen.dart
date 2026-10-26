@@ -34,7 +34,19 @@ class _TkLeaveReportScreenState extends State<TkLeaveReportScreen> {
     _load();
   }
 
+  // 26 Oct (stale-data audit): the default range (this month to today) moves on with the day
+  DateTime _setOn = DateTime.now();
+  bool _picked = false;
+
+  void _rollRange() {
+    final now = DateTime.now();
+    final r = WfTimekeeper.reportRangeRoll(_setOn, now, picked: _picked);
+    _setOn = now;
+    if (r != null) { _from = r.$1; _to = r.$2; }
+  }
+
   Future<void> _load() async {
+    _rollRange();
     WfTimekeeper.crew().then((c) {
       if (mounted) setState(() => _wagerIds = {for (final r in WfTimekeeper.items(c)) if (WfTimekeeper.isWager(r)) '${r['id']}'});
     }).catchError((_) {});
@@ -52,7 +64,7 @@ class _TkLeaveReportScreenState extends State<TkLeaveReportScreen> {
     final r = await showDateRangePicker(context: context, firstDate: DateTime(now.year - 2), lastDate: DateTime(now.year + 1, 12, 31),
         initialDateRange: DateTimeRange(start: _from, end: _to));
     if (r == null || !mounted) return;
-    setState(() { _from = r.start; _to = r.end; _items = null; _error = null; });
+    setState(() { _from = r.start; _to = r.end; _items = null; _error = null; _picked = true; });
     _load();
   }
 

@@ -56,11 +56,28 @@ class _FoAddShopScreenState extends State<FoAddShopScreen> {
   void initState() {
     super.initState();
     WfIdentity.load().then((r) { if (mounted) setState(() => _id = r); });
-    () async {
-      final h = await WfFieldOps.cachedHome() ?? await WfFieldOps.home().catchError((_) => <String, dynamic>{});
-      if (mounted) setState(() => _home = h);
-    }();
+    _loadHome();
     _locate();
+  }
+
+  // 26 Oct (stale-data audit): the saved lists at once, then the server's (types, cities, areas, rules);
+  // a failure keeps the saved ones. A pick the office removed is cleared.
+  Future<void> _loadHome() async {
+    final c = await WfFieldOps.cachedHome();
+    if (mounted && c != null) setState(() => _home = c);
+    try {
+      final h = await WfFieldOps.home();
+      if (!mounted) return;
+      setState(() {
+        _home = h;
+        bool gone(String k, String? id) => id != null && !_list(k).any((e) => '${e['id']}' == id);
+        if (gone('types', _typeId)) _typeId = null;
+        if (gone('cities', _cityId)) _cityId = null;
+        if (gone('areas', _areaId)) _areaId = null;
+      });
+    } catch (_) {
+      if (mounted && _home == null) setState(() => _home = <String, dynamic>{});
+    }
   }
 
   @override

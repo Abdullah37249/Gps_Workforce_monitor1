@@ -327,6 +327,23 @@ class WfTasks {
   static Future<Map<String, dynamic>> chats({String? q, bool unreadOnly = false}) =>
       _get('/chats${_q({'q': q, 'unread': unreadOnly ? 'true' : null})}');
 
+  /// Pure (26 Oct, stale-data audit): the Chats badge from a GET /chats reply (muted chats are not
+  /// counted, as the server's badge); null for a saved offline copy ('_cached') — an old count
+  /// must not replace the live one.
+  static int? unreadOfChats(Map<String, dynamic> j) {
+    if (j['_cached'] == true) return null;
+    return rows(j, 'chats').fold<int>(0, (n, c) => c['muted'] == true ? n : n + (int.tryParse('${c['unread'] ?? 0}') ?? 0));
+  }
+
+  /// 26 Oct (stale-data audit): a chat was read — the Chats badge follows now (not at the next
+  /// heartbeat). Quiet: offline or a failure keeps the badge as it is.
+  static Future<void> refreshUnreadChats() async {
+    try {
+      final n = unreadOfChats(await chats());
+      if (n != null) unreadChats.value = n;
+    } catch (_) {}
+  }
+
   /// {chat, member, muted, members, messages:[oldest … newest]}. [before] = created_at of the oldest message shown.
   static Future<Map<String, dynamic>> messages(String chatId, {String? before, int limit = 50}) =>
       _get('/chats/$chatId/messages${_q({'before': before, 'limit': '$limit'})}');

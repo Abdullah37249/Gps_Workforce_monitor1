@@ -39,6 +39,10 @@ class TaskDetailScreen extends StatefulWidget {
   final bool openGroup;
   const TaskDetailScreen({super.key, required this.id, this.initialTab = 0, this.openGroup = false});
 
+  /// 26 Oct (stale-data audit): sign-out / wipe — the copies kept for a quick reopen go, so the
+  /// next person signed in never sees the last one's tasks.
+  static void clearCache() => _TaskDetailScreenState._cache.clear();
+
   @override
   State<TaskDetailScreen> createState() => _TaskDetailScreenState();
 }

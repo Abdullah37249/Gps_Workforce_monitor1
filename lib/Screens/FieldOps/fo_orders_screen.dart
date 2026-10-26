@@ -13,6 +13,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_fo_stock.dart';
+import '../../Services/wf_refresh.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
@@ -71,7 +72,9 @@ class _FoOrderFormScreenState extends State<FoOrderFormScreen> with FoSheetGuard
     });
   }
 
+  // 26 Oct (stale-data audit): the catalogue is asked first, so prices / currency are the office's current ones
   Future<void> _loadPrices() async {
+    try { await WfFoStock.catalog(); } catch (_) {}
     final v = await WfFoStock.savedShowPrices();
     final c = await WfFoStock.savedCurrency();
     if (mounted) setState(() { _showPrices = v; _currency = c; });
@@ -228,7 +231,13 @@ class FoMyOrdersScreen extends StatefulWidget {
   State<FoMyOrdersScreen> createState() => _FoMyOrdersScreenState();
 }
 
-class _FoMyOrdersScreenState extends State<FoMyOrdersScreen> {
+class _FoMyOrdersScreenState extends State<FoMyOrdersScreen> with WfRefreshOnChange<FoMyOrdersScreen> {
+  // 26 Oct (stale-data audit): the office confirms / delivers orders while this is open
+  @override
+  Set<String> get refreshTopics => const {'fieldops'};
+  @override
+  void onServerChange() => _load();
+
   List<Map<String, dynamic>>? _orders;
   Object? _error;
 
@@ -268,8 +277,9 @@ class _FoMyOrdersScreenState extends State<FoMyOrdersScreen> {
               padding: const EdgeInsets.only(bottom: 8),
               child: AppCard(
                 onTap: () async {
-                  final changed = await Get.to(() => FoOrderScreen(id: '${x['id']}'), preventDuplicates: false);
-                  if (changed == true) _load();
+                  // 26 Oct (stale-data audit): always asked again on return
+                  await Get.to(() => FoOrderScreen(id: '${x['id']}'), preventDuplicates: false);
+                  if (mounted) _load();
                 },
                 child: Row(children: [
                   const IconTile(icon: Icons.receipt_long_rounded),

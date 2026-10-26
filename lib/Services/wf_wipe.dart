@@ -41,6 +41,11 @@ import 'logout_api_service.dart';
 import 'wf_api.dart';
 import 'wf_auth.dart';
 import 'wf_field_ops.dart';
+import 'wf_fo_stock.dart';
+import 'wf_timekeeper.dart';
+import 'wf_policy.dart';
+import '../Screens/Tasks/task_detail_screen.dart';
+import '../Screens/Tasks/chat_thread_screen.dart';
 import 'wf_breaks.dart';
 import 'wf_visit_actions.dart';
 import 'wf_vault.dart';
@@ -329,11 +334,19 @@ class WfWipe {
 
       // 9. memory: counters, caches and every GetX controller, then the permanent ones again
       WfApi.resetMemory();
+      WfPolicy.snapshot = null;   // 26 Oct (stale-data audit): no previous company's rules in memory
       resetEmployeeGlobals();   // v10.5
       BatteryLifecycleWatcher.stopCurrent();   // v10.5
       WfMyPhoto.photo.value = null;   // owner 16 Oct: never the previous employee's photo
       WfInbox.unread.value = 0;
       WfTasks.unreadChats.value = 0;
+      // 26 Oct (stale-data audit): nothing of the previous person stays in memory
+      WfTasks.unreadTaskNotifications.value = 0;
+      TaskDetailScreen.clearCache();
+      ChatThreadScreen.clearImageCache();
+      WfFieldOps.resetMemory();
+      WfFoStock.resetMemory();
+      WfTimekeeper.resetMemory();
       WfTasks.enabled.value = false;
       await Get.deleteAll(force: true);
       registerAppBindings();

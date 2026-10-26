@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_menu_entitlement.dart';
+import '../../Services/wf_refresh.dart';
 import '../../Services/wf_reviews.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
@@ -55,7 +56,7 @@ class MyReviewsScreen extends StatefulWidget {
   State<MyReviewsScreen> createState() => _MyReviewsScreenState();
 }
 
-class _MyReviewsScreenState extends State<MyReviewsScreen> {
+class _MyReviewsScreenState extends State<MyReviewsScreen> with WfRefreshOnChange {
   bool _loading = true;
   Object? _error;
   List<Map<String, dynamic>> _items = [];
@@ -66,9 +67,16 @@ class _MyReviewsScreenState extends State<MyReviewsScreen> {
     _load();
   }
 
+  // 26 Oct (stale-data audit): a cycle opened / a manager's review published → the list follows
+  @override
+  Set<String> get refreshTopics => const {'performance'};
+
+  @override
+  void onServerChange() => _load();
+
   Future<void> _load() async {
     setState(() {
-      _loading = true;
+      _loading = _items.isEmpty;   // 26 Oct (stale-data audit): a reload keeps the rows on screen
       _error = null;
     });
     try {
@@ -161,7 +169,7 @@ class ReviewDetailScreen extends StatefulWidget {
   State<ReviewDetailScreen> createState() => _ReviewDetailScreenState();
 }
 
-class _ReviewDetailScreenState extends State<ReviewDetailScreen> {
+class _ReviewDetailScreenState extends State<ReviewDetailScreen> with WfRefreshOnChange {
   bool _loading = true;
   bool _saving = false;
   bool _changed = false;
@@ -174,11 +182,37 @@ class _ReviewDetailScreenState extends State<ReviewDetailScreen> {
   final Map<int, TextEditingController> _actuals = {};
   final Map<String, int?> _compScores = {};
   final _comment = TextEditingController();
+  // 26 Oct (stale-data audit): the list row this screen was opened with; replaced by a fresh row
+  // after a server change (it is older than the change)
+  late Map<String, dynamic> _summary = widget.summary;
+  bool _summaryStale = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  // 26 Oct (stale-data audit): the manager / HR changed the review → the open one follows
+  @override
+  Set<String> get refreshTopics => const {'performance'};
+
+  @override
+  void onServerChange() => unawaited(_reloadAfterChange());
+
+  Future<void> _reloadAfterChange() async {
+    try {
+      final row = WfReviews.rowOf(await WfReviews.list(), widget.id);
+      if (row != null) {
+        _summary = row;
+        _summaryStale = false;
+      } else {
+        _summaryStale = true;
+      }
+    } catch (_) {
+      _summaryStale = true;   // offline: the old row's status is not trusted any more
+    }
+    if (mounted && !_saving) await _load(keepTyped: true);
   }
 
   @override
@@ -190,18 +224,24 @@ class _ReviewDetailScreenState extends State<ReviewDetailScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  /// [keepTyped] (26 Oct, stale-data audit): a reload after a server change keeps what the
+  /// employee already typed while the review is still theirs to edit.
+  Future<void> _load({bool keepTyped = false}) async {
     setState(() {
-      _loading = true;
+      _loading = _review.isEmpty;   // 26 Oct (stale-data audit): a reload keeps the review on screen
       _error = null;
     });
     try {
       final d = await WfReviews.detail(widget.id);
       if (!mounted) return;
-      // Self-review (16 Oct): list fields fill in what the detail reply leaves out (e.g. status)
-      final review = {...widget.summary, ...d};
+      // Self-review (16 Oct): list fields fill in what the detail reply leaves out (e.g. status);
+      // 26 Oct (stale-data audit): the detail's own status always wins over the list row
+      final review = WfReviews.mergeDetail(_summary, d, stale: _summaryStale);
       final goals = WfReviews.goalsOf(d);
       final comps = WfReviews.competenciesOf(d);
+      final keep = keepTyped && WfReviews.editable(review);
+      final oldScores = Map<int, int?>.of(_goalScores), oldComp = Map<String, int?>.of(_compScores);
+      final oldActuals = {for (final e in _actuals.entries) e.key: e.value.text};
       for (final c in _actuals.values) {
         c.dispose();
       }
@@ -210,14 +250,16 @@ class _ReviewDetailScreenState extends State<ReviewDetailScreen> {
       _compScores.clear();
       for (final g in goals) {
         final no = WfReviews.goalKey(g['goal_no']);   // Audit 23 Oct (F4-05): same key as the check
-        _goalScores[no] = WfReviews.scoreOf(g['self_score']);
-        _actuals[no] = TextEditingController(text: g['actual'] == null ? '' : '${g['actual']}');
+        _goalScores[no] = keep && oldScores.containsKey(no) ? oldScores[no] : WfReviews.scoreOf(g['self_score']);
+        _actuals[no] = TextEditingController(
+            text: keep && oldActuals.containsKey(no) ? oldActuals[no] : (g['actual'] == null ? '' : '${g['actual']}'));
       }
       for (final c in comps) {
-        _compScores['${c['competency_id']}'] = WfReviews.scoreOf(c['self_score']);
+        final k = '${c['competency_id']}';
+        _compScores[k] = keep && oldComp.containsKey(k) ? oldComp[k] : WfReviews.scoreOf(c['self_score']);
       }
       final cm = review['self_comment'] ?? review['comment'];
-      if (cm != null) _comment.text = '$cm';
+      if (cm != null && !(keep && _comment.text.trim().isNotEmpty)) _comment.text = '$cm';
       setState(() {
         _review = review;
         _goals = goals;
@@ -287,7 +329,7 @@ class _ReviewDetailScreenState extends State<ReviewDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final title = '${_review['cycle_name'] ?? widget.summary['cycle_name'] ?? 'Review'}';
+    final title = '${_review['cycle_name'] ?? _summary['cycle_name'] ?? 'Review'}';
     final edit = !_loading && _error == null && WfReviews.editable(_review);
     return PopScope(
       canPop: false,
@@ -295,7 +337,7 @@ class _ReviewDetailScreenState extends State<ReviewDetailScreen> {
         if (!didPop) Navigator.pop(context, _changed);
       },
       child: BannerScaffold(
-        banner: selfBanner(context, eyebrow: 'My review', title: title, subtitle: _period(_review.isEmpty ? widget.summary : _review)),
+        banner: selfBanner(context, eyebrow: 'My review', title: title, subtitle: _period(_review.isEmpty ? _summary : _review)),
         onRefresh: _load,
         bottomBar: edit
             ? AppBottomBar(

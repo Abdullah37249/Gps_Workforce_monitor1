@@ -31,7 +31,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
   @override
   Set<String> get refreshTopics => const {'profile'};
   @override
-  void onServerChange() => _fetchEmployee();
+  void onServerChange() => _fetchEmployee(force: true);   // 26 Oct (stale-data audit): new photo too
 
 
   Map<String, dynamic>? employee;
@@ -51,7 +51,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
     _fadeAnim  = CurvedAnimation(parent: _animController, curve: Curves.easeOut);
     _slideAnim = Tween<Offset>(begin: const Offset(0, 0.06), end: Offset.zero)
         .animate(CurvedAnimation(parent: _animController, curve: Curves.easeOut));
-    _initAndFetch();
+    _fetchEmployee();
   }
 
   @override
@@ -62,12 +62,16 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
 
   // Audit (15 Oct): /me needs only the sign-in token — no employee id / company code
   // hunting in the saved settings (it blocked the profile when no code was found).
-  Future<void> _initAndFetch() => _fetchEmployee();
+  // 26 Oct (stale-data audit): the Refresh button downloads the photo again (not after 6 h)
+  Future<void> _initAndFetch() => _fetchEmployee(force: true);
 
-  Future<void> _fetchEmployee() async {
+  /// [force] (26 Oct, stale-data audit): download the photo now — Refresh or a server change.
+  Future<void> _fetchEmployee({bool force = false}) async {
     if (!mounted) return;   // Audit (15 Oct)
-    setState(() { isLoading = true; errorMessage = ''; employee = null; });
-    _animController.reset();
+    // 26 Oct (stale-data audit): a reload keeps the profile on screen (no blank, no error)
+    final first = employee == null;
+    setState(() { isLoading = first; errorMessage = ''; });
+    if (first) _animController.reset();
     try {
       // v7: GET /mobile/me on OUR server (old empinfo/get removed). Pay amounts
       // and bank numbers are not sent to the app; the ID number comes masked.
@@ -92,20 +96,22 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
       };
       // v8.1: the photo comes from GET /me/photo with the sign-in token (null = no photo on file)
       // Audit round 2: one download shared with Home (WfMyPhoto keeps it, refreshed every 6 h)
+      // 26 Oct (stale-data audit): the avatar follows WfMyPhoto.photo; no photo on file → the kept
+      // copy is cleared (it stayed until the next 6-h download)
       if (me['photoUrl'] != null) {
-        try { await WfMyPhoto.load(); } catch (_) {}
-        _photo = WfMyPhoto.photo.value;
+        try { await WfMyPhoto.load(force: force); } catch (_) {}
       } else {
-        _photo = null;
+        await WfMyPhoto.clear();
       }
       if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() { employee = parsed; isLoading = false; });
-      _animController.forward();
+      if (first) _animController.forward();
     } catch (e) {
       if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {
         // Audit (15 Oct): a readable line, never a raw SocketException
-        errorMessage = errorText(e);   // Audit (selfservice): mapped — never a raw route / HTML text
+        // 26 Oct (stale-data audit): a failed reload keeps the profile on screen
+        if (employee == null) errorMessage = errorText(e);   // Audit (selfservice): mapped — never a raw route / HTML text
         isLoading = false;
       });
     }
@@ -120,7 +126,6 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
 
   // v8.1: only fields /me really returns (the old ORDS rows — salary, marital
   // status, education, overtime / deduction flags — are not sent and are gone).
-  Uint8List? _photo;
   String get _branch   => _v(['branch']);
   String get _company  => _v(['company']);
   String get _manager  => _v(['manager']);
@@ -237,9 +242,13 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen>
         ],
       ),
       child: ClipOval(
-        child: _photo != null
-            ? Image.memory(_photo!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _avatarPlaceholder())
-            : _avatarPlaceholder(),
+        // 26 Oct (stale-data audit): follows WfMyPhoto (a new / removed photo shows at once)
+        child: ValueListenableBuilder<Uint8List?>(
+          valueListenable: WfMyPhoto.photo,
+          builder: (_, photo, __) => photo != null
+              ? Image.memory(photo, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => _avatarPlaceholder())
+              : _avatarPlaceholder(),
+        ),
       ),
     );
   }

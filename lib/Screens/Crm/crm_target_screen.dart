@@ -25,7 +25,8 @@ class _CrmTargetScreenState extends State<CrmTargetScreen> {
   @override
   void initState() {
     super.initState();
-    WfCrm.cachedHome().then((h) { if (mounted) setState(() => _currency = h?['currency']); });
+    // 26 Oct (stale-data audit): the kept currency at once, then the fresh /crm/home's
+    crmHomeLive((h) { if (mounted && h != null) setState(() => _currency = h['currency'] ?? _currency); });
     _load();
   }
 

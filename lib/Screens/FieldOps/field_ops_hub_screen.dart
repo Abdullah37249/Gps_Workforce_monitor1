@@ -35,7 +35,7 @@ class FieldOpsHubScreen extends StatefulWidget {
   State<FieldOpsHubScreen> createState() => _FieldOpsHubScreenState();
 }
 
-class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> with WfRefreshOnChange<FieldOpsHubScreen> {
+class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> with WfRefreshOnChange<FieldOpsHubScreen>, WidgetsBindingObserver {
   // Owner (17 Oct): reloads when HR changes this; closes when the company switches Field operations off
   @override
   Set<String> get refreshTopics => const {'fieldops', 'features'};
@@ -56,7 +56,20 @@ class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> with WfRefreshOnC
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // 26 Oct (stale-data audit): back to the app (e.g. the next morning) → today's counts and date again
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) _load();
   }
 
   Future<void> _load() async {
@@ -71,11 +84,19 @@ class _FieldOpsHubScreenState extends State<FieldOpsHubScreen> with WfRefreshOnC
       // test run 1 #11: shops, plan, catalogue and stock saved now, so the first visit works offline
       if (h['offline'] != true) unawaited(WfFieldOps.warmCache(force: true, homeFresh: true));
     } catch (e) {
-      final cached = await WfFieldOps.cachedHome();
+      // 26 Oct (stale-data audit): the saved copy only offline, and marked so; a refusal shows the quiet
+      // "Not available" / "No data yet" (FoNoData) instead of old counts as if all were normal
+      final cached = WfFieldOps.isOffline(e) ? await WfFieldOps.cachedHome() : null;
       final st = await WfFoStock.stockOn();
       final or = await WfFoStock.ordersOn();
-      if (mounted) setState(() { _stockOn = st; _ordersOn = or; });
-      if (mounted) setState(() { _home = cached; _error = cached == null ? e : null; if (refused.isNotEmpty) _refused = refused; });
+      if (mounted) {
+        setState(() {
+          _stockOn = st; _ordersOn = or;
+          if (cached != null) _home = {...cached, 'offline': true};
+          _error = cached == null ? e : null;
+          if (refused.isNotEmpty) _refused = refused;
+        });
+      }
     }
   }
 

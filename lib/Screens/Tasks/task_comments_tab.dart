@@ -18,6 +18,7 @@ import 'package:open_file/open_file.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_open_temp.dart';
+import '../../Services/wf_refresh.dart';
 import '../../Services/wf_tasks.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
@@ -34,7 +35,7 @@ class TaskCommentsTab extends StatefulWidget {
   State<TaskCommentsTab> createState() => _TaskCommentsTabState();
 }
 
-class _TaskCommentsTabState extends State<TaskCommentsTab> {
+class _TaskCommentsTabState extends State<TaskCommentsTab> with WfRefreshOnChange {
   final _text = TextEditingController();
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
@@ -51,6 +52,14 @@ class _TaskCommentsTabState extends State<TaskCommentsTab> {
     _load();
     _text.addListener(_onTyping);
   }
+
+  // 26 Oct (stale-data audit): a new comment on the task shows without reopening it (the typed
+  // text and picked files stay)
+  @override
+  Set<String> get refreshTopics => const {'tasks'};
+
+  @override
+  void onServerChange() => _load();
 
   @override
   void dispose() {
@@ -382,7 +391,7 @@ class TaskActivityTab extends StatefulWidget {
   State<TaskActivityTab> createState() => _TaskActivityTabState();
 }
 
-class _TaskActivityTabState extends State<TaskActivityTab> {
+class _TaskActivityTabState extends State<TaskActivityTab> with WfRefreshOnChange {
   List<Map<String, dynamic>>? _rows;
   Object? _error;
 
@@ -391,6 +400,13 @@ class _TaskActivityTabState extends State<TaskActivityTab> {
     super.initState();
     _load();
   }
+
+  // 26 Oct (stale-data audit): the task's history follows a change made elsewhere
+  @override
+  Set<String> get refreshTopics => const {'tasks'};
+
+  @override
+  void onServerChange() => _load();
 
   Future<void> _load() async {
     try {

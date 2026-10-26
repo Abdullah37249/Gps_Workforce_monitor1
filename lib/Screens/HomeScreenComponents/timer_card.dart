@@ -205,8 +205,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     final kept = d == null ? await WfToday.cachedToday() : null;
     if (!mounted) return;
     _summaryDay = d?.day ?? kept?.day ?? _summaryDay;
+    // 26 Oct (stale-data audit): the server said "no shift today" (fetch heard, no entry) → forget
+    // yesterday's entry; offline (fetch failed) keeps what is shown
+    final heard = WfToday.lastShiftFetchOk;
     setState(() {
-      if (shift != null) _todayShift = shift;
+      if (shift != null || heard) _todayShift = shift;
       if (d != null) {
         _serverDay = d.day;
         _serverDayAt = d.fetchedAt;
@@ -219,6 +222,37 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _refreshCardShiftInfo(force: true);   // 21 Oct: the clocked-out summary from the server's sessions
   }
   Timer? _wallClockTimer;
+
+  /// 26 Oct (stale-data audit): after midnight (company day) the kept /config is applied again for
+  /// the new day — cached_entry_time / cached_end_time were yesterday's. Checked at most once a minute.
+  DateTime? _dayCheckAt;
+  void _followCompanyDay() {
+    final now = DateTime.now(), last = _dayCheckAt;
+    if (last != null && now.difference(last).inSeconds < 60 && !now.isBefore(last)) return;
+    _dayCheckAt = now;
+    WfConfig.followCompanyDay().then((changed) {
+      if (changed && mounted) unawaited(_refreshServerToday());
+    }).catchError((_) {});
+  }
+
+  /// 26 Oct (stale-data audit): before a clock-in is refused on the saved /config (no shift, after
+  /// the shift end, too early, outside the site), the rules are re-read ONCE when online — HR may
+  /// have changed them since. No delay offline; skipped when /config was confirmed < 60 s ago (so
+  /// a refusal that just re-read it is not asked twice). True when a fresh copy was asked for.
+  Future<bool> _freshenConfigBeforeRefusal() async {
+    if (!_isOnline) return false;
+    try {
+      final at = await WfConfig.fetchedAt();
+      if (at != null) {
+        final age = DateTime.now().difference(at);
+        if (!age.isNegative && age < const Duration(seconds: 60)) return false;
+      }
+      await WfConfig.load(force: true).timeout(const Duration(seconds: 8));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
   // v10.12 (P2 distance): today's live estimate on the card (null = hidden / clocked out)
   String? _liveKm;
   String? _liveKmNote;
@@ -268,12 +302,16 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _refreshServerToday();    // Contract (15 Oct)
     // Owner (17 Oct): a site or shift changed by HR shows at once (push / heartbeat / refresh)
     _wfRefreshSub = WfRefresh.changes.listen((t) {
-      if (mounted && WfRefresh.matches(t, const {'sites', 'shift', 'config'})) unawaited(_onSitesChanged());
+      if (mounted && WfRefresh.matches(t, const {'sites', 'shift', 'config'})) {
+        unawaited(_onSitesChanged());
+        unawaited(_refreshServerToday());   // 26 Oct (stale-data audit): today's /me/shift + /me/day too
+      }
     });
     unawaited(_onSitesChanged());
     _serverDayTimer = Timer.periodic(const Duration(minutes: 5), (_) { if (mounted) _refreshServerToday(); });
     _wallClockTimer = Timer.periodic(const Duration(seconds: 20), (_) async {
       if (!mounted) return;
+      _followCompanyDay();      // 26 Oct (stale-data audit): a new company day re-applies the shift
       _refreshCardShiftInfo();
       _refreshLiveDistance();   // v10.12 (P2 distance): rides the existing 20 s tick
       if (!attendanceViewModel.isClockedIn.value) { setState(() {}); return; }
@@ -2180,7 +2218,16 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     return int.tryParse(match.group(1) ?? '0') ?? 0;
   }
 
+  // 26 Oct (stale-data audit): refused only when fresh rules still refuse — online, a refusal on
+  // the saved times is judged again once after one /config re-read; offline one pass, no delay.
   Future<bool> _isBeforeShiftBlocked() async {
+    if (!_isOnline) return _isBeforeShiftBlockedOnce(toast: true);
+    if (!await _isBeforeShiftBlockedOnce(toast: false)) return false;
+    await _freshenConfigBeforeRefusal();
+    return _isBeforeShiftBlockedOnce(toast: true);
+  }
+
+  Future<bool> _isBeforeShiftBlockedOnce({required bool toast}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
 
@@ -2230,7 +2277,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
       // Too early → block
       if (minutesBefore > allowedMinutes) {
-        if (mounted) {
+        if (mounted && toast) {
           AppToast.getSnackbar(
             'Too early to clock in',
             'You can only clock in $allowedMinutes minutes before your shift starts. '
@@ -2273,7 +2320,20 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   //
   // Snackbar is shown here so the caller only needs a single `if` guard.
   // ══════════════════════════════════════════════════════════════════════════
+  // 26 Oct (stale-data audit): refused only when fresh rules still refuse — online, a refusal on
+  // the saved /config (no shift, no shift today, after the shift end) is judged again once after
+  // one /config re-read (skipped when the overtime check just re-read it); offline one pass.
   Future<bool> _isShiftEndBlocked() async {
+    if (!_isOnline) return _isShiftEndBlockedOnce(toast: true);
+    _shiftRulesReloadTried = false;
+    if (!await _isShiftEndBlockedOnce(toast: false)) return false;
+    if (!_shiftRulesReloadTried) await _freshenConfigBeforeRefusal();
+    return _isShiftEndBlockedOnce(toast: true, reload: false);
+  }
+
+  bool _shiftRulesReloadTried = false;
+
+  Future<bool> _isShiftEndBlockedOnce({required bool toast, bool reload = true}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
 
@@ -2294,10 +2354,13 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final today0 = WfToday.dayKey(await WfToday.companyToday());
       if (WfOvertimeRules.isOvertimeClockIn(await WfToday.companyNow(), shifts0, today0) &&
           WfOvertimeRules.rulesTooOld(await WfConfig.fetchedAt(), today0)) {
-        try { await WfConfig.load(force: true).timeout(const Duration(seconds: 8)); } catch (_) {}
+        if (reload) {
+          _shiftRulesReloadTried = true;
+          try { await WfConfig.load(force: true).timeout(const Duration(seconds: 8)); } catch (_) {}
+        }
         if (WfOvertimeRules.rulesTooOld(await WfConfig.fetchedAt(), today0)) {
           debugPrint('🚫 [SHIFT BLOCK] overtime clock-in with rules not updated today');
-          if (mounted) {
+          if (mounted && toast) {
             AppToast.getSnackbar(
               'Connect to the internet',
               WfOvertimeRules.staleRulesText,
@@ -2318,7 +2381,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             await WfToday.companyNow(), shifts0, WfToday.dayKey(await WfToday.companyToday()));
         if (refusal == null) return false;
         debugPrint('🚫 [SHIFT BLOCK] ${refusal.why}');
-        if (mounted) {
+        if (mounted && toast) {
           AppToast.getSnackbar(
             'Clock-in not allowed',
             refusal.message,
@@ -2343,7 +2406,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final shifts = (cfg?['shifts'] as List?) ?? const [];
       if (shifts.isNotEmpty) {
         if (!WfShiftClock.afterShiftEnd(DateTime.now(), shifts)) return false;
-        if (mounted) {
+        if (mounted && toast) {
           AppToast.getSnackbar(
             'Clock-in not allowed',
             'Clocking is not allowed after your shift end time',
@@ -2392,7 +2455,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       }
 
       if (nowTotalMin > endTotalMin) {
-        if (mounted) {
+        if (mounted && toast) {
           AppToast.getSnackbar(
             'Clock-in not allowed',
             'Clocking is not allowed after your shift end time',
@@ -2655,51 +2718,66 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       PreCheck(
         id: 'geofence', title: 'Work Site (Geofence)', icon: Icons.fence_rounded,
         actionLabel: 'Select work site', onAction: _pickWorkSite,
-        timeout: const Duration(seconds: 20),
+        // 26 Oct (stale-data audit): room for one /config re-read (8 s) before a site refusal
+        timeout: const Duration(seconds: 32),
         run: () async {
-          final prefs = await SharedPreferences.getInstance();
-          final flag = (prefs.getString('geoFencing') ?? 'yes').toLowerCase().trim();
-          if (flag == 'no') return const CheckOutcome.pass('Not required');
-          final lat = prefs.getDouble('selected_lat');
-          final lng = prefs.getDouble('selected_lng');
-          final radius = prefs.getDouble('selected_radius');
-          final name = prefs.getString('selected_location_name') ?? '';
-          if (lat == null || lng == null || radius == null || name.isEmpty) {
-            return const CheckOutcome.fail('No work site selected', 'Select your work site first.');
-          }
-          // Run 2 retest (F68): no position can be taken with location off — say so, ask nothing
-          if (!await Geolocator.isLocationServiceEnabled()) {
-            return const CheckOutcome.fail('Location is off', 'Turn on Location, then re-check.');
-          }
-          // 17 Oct (Work-Force rule): the server's own check — weak GPS, inside, or within
-          // min(edgeToleranceM, accuracy) of the edge — so the phone never blocks a clock-in the
-          // server would accept (or passes one it would refuse)
-          final sites = await WfSites.mine();
-          final id = prefs.getString(WfConfig.kSelectedLocationId);
-          final site = sites.where((x) => x.id == id).firstOrNull ?? sites.where((x) => x.name == name).firstOrNull;
-          if (site != null) {
-            final fix = await WfFreshFix.get(wait: const Duration(seconds: 15));
-            final c = WfSites.check(site, fix?.latitude, fix?.longitude, accuracyM: fix?.accuracy);
-            return switch (c.state) {
-              SiteState.inside => CheckOutcome.pass('Inside "$name"'),
-              SiteState.atEdge => CheckOutcome.pass('At the edge of "$name" — allowed'),
-              SiteState.outside => CheckOutcome.fail('${distanceText(c.outsideM ?? 0)} outside "$name"',
-                  'Move closer and re-check — "View on map" on the Home screen shows the way.'),
-              SiteState.notPrecise => CheckOutcome.fail('GPS too weak (±${(c.accuracyM ?? 0).round()} m)',
-                  'Step outside or wait a moment, then re-check.'),
-              SiteState.unknown => const CheckOutcome.fail('No GPS position yet', 'Wait a moment, then re-check.'),
-            };
-          }
-          final ok = await _isWithinGeofence(
-            allowedLat: lat, allowedLng: lng, radiusMeters: radius,
-            shapeCoords: prefs.getString('selected_shape_coords'),
-            shapeType: prefs.getString('selected_shape_type'),
-          );
-          return ok ? CheckOutcome.pass('Inside "$name"')
-              : CheckOutcome.fail('Outside "$name"', 'Reach the work site and re-check, or select the right work site.');
+          // 26 Oct (stale-data audit): a refusal built on the saved sites (outside the site) is
+          // judged again once on a fresh /config when online — HR may have moved / added the site
+          final first = await _geofenceOutcome();
+          if (first.status != CheckStatus.fail || !first.fromConfig) return first.outcome;
+          if (!await _freshenConfigBeforeRefusal()) return first.outcome;
+          return (await _geofenceOutcome()).outcome;
         },
       ),
     ];
+  }
+
+  /// The geofence row's verdict on the saved /config sites; [fromConfig] = a refusal the site data
+  /// decided (not location off / weak GPS), worth one re-check on a fresh copy.
+  Future<({CheckOutcome outcome, CheckStatus status, bool fromConfig})> _geofenceOutcome() async {
+    ({CheckOutcome outcome, CheckStatus status, bool fromConfig}) r(CheckOutcome o, {bool cfg = false}) =>
+        (outcome: o, status: o.status, fromConfig: cfg);
+    final prefs = await SharedPreferences.getInstance();
+    final flag = (prefs.getString('geoFencing') ?? 'yes').toLowerCase().trim();
+    if (flag == 'no') return r(const CheckOutcome.pass('Not required'));
+    final lat = prefs.getDouble('selected_lat');
+    final lng = prefs.getDouble('selected_lng');
+    final radius = prefs.getDouble('selected_radius');
+    final name = prefs.getString('selected_location_name') ?? '';
+    if (lat == null || lng == null || radius == null || name.isEmpty) {
+      return r(const CheckOutcome.fail('No work site selected', 'Select your work site first.'));   // a re-read picks nothing
+    }
+    // Run 2 retest (F68): no position can be taken with location off — say so, ask nothing
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      return r(const CheckOutcome.fail('Location is off', 'Turn on Location, then re-check.'));
+    }
+    // 17 Oct (Work-Force rule): the server's own check — weak GPS, inside, or within
+    // min(edgeToleranceM, accuracy) of the edge — so the phone never blocks a clock-in the
+    // server would accept (or passes one it would refuse)
+    final sites = await WfSites.mine();
+    final id = prefs.getString(WfConfig.kSelectedLocationId);
+    final site = sites.where((x) => x.id == id).firstOrNull ?? sites.where((x) => x.name == name).firstOrNull;
+    if (site != null) {
+      final fix = await WfFreshFix.get(wait: const Duration(seconds: 15));
+      final c = WfSites.check(site, fix?.latitude, fix?.longitude, accuracyM: fix?.accuracy);
+      return r(switch (c.state) {
+        SiteState.inside => CheckOutcome.pass('Inside "$name"'),
+        SiteState.atEdge => CheckOutcome.pass('At the edge of "$name" — allowed'),
+        SiteState.outside => CheckOutcome.fail('${distanceText(c.outsideM ?? 0)} outside "$name"',
+            'Move closer and re-check — "View on map" on the Home screen shows the way.'),
+        SiteState.notPrecise => CheckOutcome.fail('GPS too weak (±${(c.accuracyM ?? 0).round()} m)',
+            'Step outside or wait a moment, then re-check.'),
+        SiteState.unknown => const CheckOutcome.fail('No GPS position yet', 'Wait a moment, then re-check.'),
+      }, cfg: c.state == SiteState.outside);
+    }
+    final ok = await _isWithinGeofence(
+      allowedLat: lat, allowedLng: lng, radiusMeters: radius,
+      shapeCoords: prefs.getString('selected_shape_coords'),
+      shapeType: prefs.getString('selected_shape_type'),
+    );
+    return ok ? r(CheckOutcome.pass('Inside "$name"'))
+        : r(CheckOutcome.fail('Outside "$name"', 'Reach the work site and re-check, or select the right work site.'),
+            cfg: true);
   }
 
   /// Run 1 (A10): after clock-out the card went fully blank; today's in/out times
@@ -3960,8 +4038,13 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // legacy cached_overtime flag; '' = unknown (the tile shows "—")
       Map<String, dynamic>? cfg;
       try { cfg = await WfConfig.cached(); } catch (_) {}
-      final ot = WfOvertimeRules.overtimeTileText(cfg, DateFormat('yyyy-MM-dd').format(DateTime.now()),
-              keptRemaining: await WfOvertimeRules.keptRemaining()) ?? '';   // Audit 23 Oct (F9-01): not yesterday's
+      // 26 Oct (stale-data audit): the company day; the kept heartbeat minutes win unless /config
+      // was fetched today and after them
+      final otDay = WfToday.dayKey(await WfToday.companyToday());
+      final ot = WfOvertimeRules.overtimeTileText(cfg, otDay,
+              keptRemaining: await WfOvertimeRules.keptRemaining(),   // Audit 23 Oct (F9-01): not yesterday's
+              cfgNowFresh: WfOvertimeRules.cfgOvertimeNowFresh(
+                  await WfConfig.fetchedAt(), await WfOvertimeRules.keptRemainingAt(), otDay)) ?? '';
       // the overtime session's end = the stored deadline when its reason is the overtime end
       final otMs = p.getInt(WfShiftClock.kAt);
       final otEnd = (otMs != null && otMs > 0 && p.getString(WfShiftClock.kReason) == WfOvertimeRules.overtimeReason)

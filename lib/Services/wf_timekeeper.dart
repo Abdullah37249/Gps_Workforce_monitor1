@@ -116,6 +116,31 @@ class WfTimekeeper {
     return !((await SharedPreferences.getInstance()).getBool(_kOff) ?? false);
   }
 
+  static Future<void>? _recheck;
+
+  /// 26 Oct (stale-data audit): wf_tk_off was sticky — set by one 403 NOT_TIMEKEEPER, cleared only
+  /// by a later successful read, which the hidden screens never made. When it is set (and
+  /// /config still says timekeeper), one home() read: [_read] clears it on success and keeps it on
+  /// another NOT_TIMEKEEPER. Safe offline; never throws; one at a time.
+  static Future<void> recheckRole() => _recheck ??= () async {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          if (!(prefs.getBool(_kOff) ?? false)) return;
+          if (!await WfFeatures.on('timekeeper')) return;
+          await home();
+        } catch (_) {
+        } finally {
+          _recheck = null;
+        }
+      }();
+
+  /// 26 Oct (stale-data audit): forgets the photos kept in memory and the ones that failed (sign-out
+  /// / another account: WfWipe; a person's new photo after a pull-to-refresh).
+  static void resetMemory() {
+    _photoCache.clear();
+    failedPhotos.clear();
+  }
+
   /// §27.6: tk_role (I became a timekeeper) → reload /config and show the screens; tk_role_ended →
   /// hide them (the queue is kept). [events] newest first; the newest role event wins.
   static Future<void> applyRoleEvents(Iterable<String> events) async {
@@ -940,6 +965,11 @@ class WfTimekeeper {
   static (DateTime, DateTime) reportDefaultRange(DateTime now) =>
       (DateTime(now.year, now.month, 1), DateTime(now.year, now.month, now.day));
 
+  /// Pure (26 Oct, stale-data audit): a default range set on [setOn] that the user did not change
+  /// ([picked] false) moves on with the day — the new default for [now]; null = keep the range.
+  static (DateTime, DateTime)? reportRangeRoll(DateTime setOn, DateTime now, {required bool picked}) =>
+      picked || day(setOn) == day(now) ? null : reportDefaultRange(now);
+
   static const int reportMaxDays = 62;
 
   /// Pure: why [from]–[to] cannot be asked for (null = fine): order, and at most 62 days.
@@ -1062,14 +1092,41 @@ class WfTimekeeper {
     ('Other', 'OTHER'),
   ];
 
-  /// Pure: the reasonCode of a reason label ('OTHER' when unknown).
-  static String reasonCode(String label) =>
-      termReasons.firstWhere((r) => r.$1 == label, orElse: () => ('Other', 'OTHER')).$2;
+  /// Pure (26 Oct, stale-data audit): the company's termination reasons from home
+  /// `lists.terminationReasons` (or `lists.termReasons`) — items {code|reasonCode|value,
+  /// label|name} or plain labels — else [termReasons]. 'Other' is always offered (its remarks rule).
+  static List<(String, String)> termReasonsOf(Map? home) {
+    final lists = home?['lists'];
+    final raw = lists is Map ? (lists['terminationReasons'] ?? lists['termReasons']) : null;
+    if (raw is! List) return termReasons;
+    final out = <(String, String)>[];
+    for (final e in raw) {
+      String label, code;
+      if (e is Map) {
+        label = '${e['label'] ?? e['name'] ?? ''}'.trim();
+        code = '${e['code'] ?? e['reasonCode'] ?? e['value'] ?? ''}'.trim();
+      } else {
+        label = '${e ?? ''}'.trim();
+        code = '';
+      }
+      if (code.isEmpty) code = label.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]+'), '_').replaceAll(RegExp(r'^_+|_+$'), '');
+      if (label.isEmpty) label = termReasons.where((r) => r.$2 == code).firstOrNull?.$1 ?? '';
+      if (label.isEmpty || code.isEmpty || out.any((r) => r.$1 == label)) continue;
+      out.add((label, code));
+    }
+    if (out.isEmpty) return termReasons;
+    if (!out.any((r) => r.$2 == 'OTHER')) out.add(('Other', 'OTHER'));
+    return out;
+  }
+
+  /// Pure: the reasonCode of a reason label ('OTHER' when unknown). [reasons]: [termReasonsOf].
+  static String reasonCode(String label, [List<(String, String)> reasons = termReasons]) =>
+      reasons.firstWhere((r) => r.$1 == label, orElse: () => ('Other', 'OTHER')).$2;
 
   /// Pure: the label of a server `reason_code` (null when none / unknown).
-  static String? reasonLabel(dynamic code) {
+  static String? reasonLabel(dynamic code, [List<(String, String)> reasons = termReasons]) {
     final c = '${code ?? ''}';
-    return termReasons.where((r) => r.$2 == c).firstOrNull?.$1;
+    return reasons.where((r) => r.$2 == c).firstOrNull?.$1 ?? termReasons.where((r) => r.$2 == c).firstOrNull?.$1;
   }
 
   /// Pure (round 4): the `reason` text sent — the remarks only; the label when they are empty

@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
+import '../Services/wf_refresh.dart';
 import '../ui/app_ui.dart';
 import '../ui/online_gate.dart';
 import '../ui/unsaved_guard.dart';
@@ -37,7 +38,7 @@ class LoanAdvanceScreen extends StatefulWidget {
   State<LoanAdvanceScreen> createState() => _LoanAdvanceScreenState();
 }
 
-class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> {
+class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> with WfRefreshOnChange {
   final _amount = TextEditingController();
   final _reason = TextEditingController();
   final WfDraft _draft = WfDraft();   // v10.5: a new ref when the request changed after a failure
@@ -54,6 +55,13 @@ class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> {
     _load();
   }
 
+  // 26 Oct (stale-data audit): new limits from HR reach the open form; the typed amount / reason stay
+  @override
+  Set<String> get refreshTopics => const {'loans', 'config'};
+
+  @override
+  void onServerChange() => _load();
+
   @override
   void dispose() {
     _amount.dispose();
@@ -68,6 +76,8 @@ class _LoanAdvanceScreenState extends State<LoanAdvanceScreen> {
         setState(() {
           _rules = r;
           _error = null;
+          // 26 Oct (stale-data audit): a lower instalment limit from HR keeps the pick inside it
+          if (_installments > _maxInst) _installments = _maxInst < 1 ? 1 : _maxInst;
         });
       }
     } catch (e) {

@@ -138,6 +138,9 @@ class WfFieldOps {
     final prefs = await SharedPreferences.getInstance();
     try {
       final j = _json(await WfApi.get('/field-ops/home'));
+      // 26 Oct (stale-data audit): WfApi.get's kept copy (offline / 5xx) is shown as offline, and
+      // neither saved as new nor allowed to set the company's date
+      if (isCachedCopy(j)) return j..['offline'] = true;
       await prefs.setString('wf_fo_home', jsonEncode(j));
       companyToday = DateTime.tryParse('${j['today'] ?? ''}');   // v10.5: the company's date
       await WfIdentity.apply(j['identity']);   // v10.4: the form's ID / phone formats
@@ -153,6 +156,27 @@ class WfFieldOps {
   /// v10.5 (audit MEDIUM): today's date of the COMPANY (/field-ops/home `today`) — report dates
   /// default to it and never go past it (the server refuses future dates).
   static DateTime? companyToday;
+
+  /// Pure (26 Oct, stale-data audit): the day the screens use — the company's date, but the phone's
+  /// once that is later (an app left open overnight kept yesterday's company date).
+  static DateTime todayOf(DateTime? company, DateTime now) {
+    final p = DateTime(now.year, now.month, now.day);
+    if (company == null) return p;
+    final c = DateTime(company.year, company.month, company.day);
+    return p.isAfter(c) ? p : c;
+  }
+
+  /// Pure (26 Oct, stale-data audit): a reply WfApi.get answered from its kept copy (offline / 5xx).
+  static bool isCachedCopy(Map j) => j['_cached'] == true;
+
+  /// Pure (26 Oct, stale-data audit): is this plan copy for [want] (yyyy-MM-dd)?
+  static bool planIsFor(Map j, String want) => '${j['date'] ?? ''}'.split('T').first == want;
+
+  /// 26 Oct (stale-data audit): what this account left in memory — called at an account switch / sign-out.
+  static void resetMemory() {
+    companyToday = null;
+    _visitPhotoCache.clear();
+  }
 
   static Future<Map<String, dynamic>?> cachedHome() async {
     final raw = (await SharedPreferences.getInstance()).getString('wf_fo_home');
@@ -230,8 +254,15 @@ class WfFieldOps {
   static Future<Map<String, dynamic>> plan([DateTime? date]) async {
     final prefs = await SharedPreferences.getInstance();
     final d = date == null ? null : day(date);
+    final want = d ?? day(DateTime.now());
     try {
       final j = _json(await WfApi.get('/field-ops/plan${_q({'date': d})}'));
+      // 26 Oct (stale-data audit): WfApi.get's kept copy (offline / 5xx) only for the day asked —
+      // yesterday's copy of "today's plan" goes to the saved copy below, as offline does
+      if (isCachedCopy(j)) {
+        if (planIsFor(j, want)) return j..['offline'] = true;
+        throw const SocketException('the kept plan is for another day');
+      }
       if (d == null || d == day(DateTime.now())) await prefs.setString('wf_fo_plan', jsonEncode(j));
       return j;
     } on Object catch (e) {
@@ -239,7 +270,7 @@ class WfFieldOps {
       final raw = prefs.getString('wf_fo_plan');
       if (raw != null) {
         final j = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-        if (j['date'] == (d ?? day(DateTime.now()))) return j..['offline'] = true;
+        if (planIsFor(j, want)) return j..['offline'] = true;
       }
       rethrow;
     }

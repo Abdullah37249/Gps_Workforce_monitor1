@@ -9,6 +9,7 @@ import 'package:get/get.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_crm.dart';
+import '../../Services/wf_refresh.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'crm_lead_form_screen.dart';
@@ -21,7 +22,13 @@ class CrmLeadsScreen extends StatefulWidget {
   State<CrmLeadsScreen> createState() => _CrmLeadsScreenState();
 }
 
-class _CrmLeadsScreenState extends State<CrmLeadsScreen> {
+class _CrmLeadsScreenState extends State<CrmLeadsScreen> with WfRefreshOnChange<CrmLeadsScreen> {
+  // 26 Oct (stale-data audit): a lead HR gave me / changed shows up without leaving the screen
+  @override
+  Set<String> get refreshTopics => const {'crm'};
+  @override
+  void onServerChange() => _load();
+
   static const _tabs = ['open', 'converted', 'disqualified'];
   int _tab = 0;
   String _q = '';

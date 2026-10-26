@@ -92,6 +92,11 @@ class WfFleet {
     return _read('$_base/fuel?days=$d', 'wf_fleet_fuel_$d');
   }
 
+  /// Pure (26 Oct, stale-data audit): the day shown — today again when the screen opened on an
+  /// earlier day that the user did not pick ([picked] false) and the date has changed since.
+  static DateTime rollToday(DateTime shown, DateTime now, {required bool picked}) =>
+      picked || WfFieldOps.day(shown) == WfFieldOps.day(now) ? shown : now;
+
   /// [day] yyyy-MM-dd.
   static Future<Map<String, dynamic>> trips(String day) =>
       _read('$_base/trips?day=${Uri.encodeQueryComponent(day)}', 'wf_fleet_trips_$day');
