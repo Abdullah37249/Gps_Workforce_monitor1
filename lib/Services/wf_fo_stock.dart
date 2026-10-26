@@ -160,11 +160,19 @@ class WfFoStock {
 
   static Future<bool> _flag(String cfgKey, String homeKey) async {
     final f = await WfFeatures.all();
-    if (f[cfgKey] == true) return true;
-    final h = await WfFieldOps.cachedHome();
-    final hf = h?['features'];
+    return flagOf(f, f.containsKey(cfgKey) ? null : await WfFieldOps.cachedHome(), cfgKey, homeKey);
+  }
+
+  /// Pure (26 Oct, stale-data audit): /config decides when it names the switch (a switch turned off
+  /// there stayed on from an old saved home); the saved home only when /config does not have it.
+  static bool flagOf(Map cfg, Map? home, String cfgKey, String homeKey) {
+    if (cfg.containsKey(cfgKey)) return cfg[cfgKey] == true;
+    final hf = home?['features'];
     return hf is Map && hf[homeKey] == true;
   }
+
+  /// 26 Oct (stale-data audit): what this account left in memory — called at an account switch / sign-out.
+  static void resetMemory() => _lastCurrency = null;
 
   static Map<String, dynamic> _ok(dynamic r) => WfFieldOps.decode(r);
   static List<Map<String, dynamic>> _items(Map<String, dynamic> j, [String key = 'items']) {
@@ -311,6 +319,9 @@ class WfFoStock {
     final today = WfFieldOps.day(DateTime.now());
     try {
       final j = _ok(await WfApi.get('/field-ops/catalog${q == null || q.isEmpty ? '' : '?q=${Uri.encodeQueryComponent(q)}'}'));
+      // 26 Oct (stale-data audit): WfApi.get's kept copy (offline / 5xx) is not saved as today's; it says its prices' day
+      if (j['_cached'] == true) return withPricesFrom(j, '${j['day'] ?? prefs.getString('${_kCatalog}_day') ?? ''}', today);
+      await noteCurrency(j['currency'] ?? j['currencyCode']);   // 26 Oct: the office's currency now
       if (q == null || q.isEmpty) {
         await prefs.setString(_kCatalog, jsonEncode(j));
         await prefs.setString('${_kCatalog}_day', today);
@@ -325,10 +336,13 @@ class WfFoStock {
       if (t.isNotEmpty) {
         j['items'] = [for (final i in _items(j)) if ('${i['name']} ${i['code'] ?? ''}'.toLowerCase().contains(t)) i];
       }
-      final day = '${j['day'] ?? prefs.getString('${_kCatalog}_day') ?? ''}';
-      return {...j, '_cached': true, if (day.isNotEmpty && day != today) '_pricesFrom': day};
+      return withPricesFrom({...j, '_cached': true}, '${j['day'] ?? prefs.getString('${_kCatalog}_day') ?? ''}', today);
     }
   }
+
+  /// Pure: a saved catalogue copy names the day its prices are from when that is not [today].
+  static Map<String, dynamic> withPricesFrom(Map<String, dynamic> j, String day, String today) =>
+      {...j, if (day.isNotEmpty && day != today) '_pricesFrom': day};
 
   static List<Map<String, dynamic>> catalogItems(Map<String, dynamic> c) => _items(c);
   static bool showPrices(Map<String, dynamic> c) => c['showPrices'] == true;

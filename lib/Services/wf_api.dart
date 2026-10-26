@@ -71,6 +71,7 @@ import 'wf_modules.dart';
 import 'wf_outbox.dart';
 import 'wf_saved_login.dart';
 import 'wf_policy.dart';
+import 'wf_timekeeper.dart';
 import 'wf_net_monitor.dart';
 import 'wf_health.dart';
 import 'wf_reliability.dart';
@@ -83,7 +84,7 @@ import 'wf_privacy.dart';
 import 'wf_background_sync.dart';
 import 'live_distance.dart' show ServerDistance;
 import 'wf_dropped.dart';
-import 'wf_push.dart' show WfCommandSeen;
+import 'wf_push.dart' show WfCommandSeen, WfPush;
 import 'wf_error_reporter.dart';
 import 'wf_errors.dart';
 
@@ -1899,6 +1900,7 @@ class WfApi {
   // ═══════════════════════════════════════════════════════════════════════════
 
   static Map<String, dynamic>? _lastBeat;
+  static DateTime? _configStaleReloadAt;   // 26 Oct (stale-data audit): sync.configCurrent false
 
   /// v9.3: forget what is held in memory (sign-out wipe).
   static void resetMemory() {
@@ -1907,6 +1909,9 @@ class WfApi {
     _lastBeat = null;
     _tzCache = null;
     WfConfig._inFlight = null;
+    WfConfig._forcedNext = null;   // 26 Oct (stale-data audit)
+    WfToday.reset();               // 26 Oct (stale-data audit): no shift / day of the last employee
+    _configStaleReloadAt = null;
     _stateClaims.clear();   // run 1: the first state after the next sign-in is sent again
   }
 
@@ -1976,6 +1981,16 @@ class WfApi {
 
     // Contract (15 Oct): stateMismatch → log + home notice only; attendance is never changed here.
     await WfSync.noteServer(beat['sync']);   // §30.2: the server's side of the sync state
+    // 26 Oct (stale-data audit): the server says our /config is not the current one → re-read it
+    // (at most once a minute; the beat itself is at most once a minute too)
+    final syncState = beat['sync'];
+    if (syncState is Map && syncState['configCurrent'] == false) {
+      final now = DateTime.now(), lastAt = _configStaleReloadAt;
+      if (lastAt == null || now.difference(lastAt).inSeconds >= 60 || now.isBefore(lastAt)) {
+        _configStaleReloadAt = now;
+        unawaited(WfConfig.load(force: true));
+      }
+    }
     if (!sendOnly) unawaited(WfSync.notePhone(''));
     unawaited(WfRecovery.applyStateMismatch(beat['stateMismatch'], phoneClockedIn: clockedIn));
     if (beat['overtime'] is Map) {
@@ -2204,10 +2219,15 @@ class WfApi {
     switch (type.toUpperCase()) {
       case 'RELOAD_CONFIG':   // owner (17 Oct): open screens follow too
         unawaited(WfRefresh.apply(WfRefresh.configTopics, source: 'RELOAD_CONFIG'));
+        // 26 Oct (stale-data audit): run by the shift service (no screen) — the open app replays it on resume
+        if (WfBackgroundSync.inBackground && !WfBackgroundSync.hasScreen) unawaited(WfPush.keepForResume(WfRefresh.configTopics));
         break;
-      case 'REFRESH':   // owner (17 Oct): HR changed something — reload only what changed
-        unawaited(WfRefresh.apply(WfRefresh.topicsOf(cmd), source: '${cmd?['source'] ?? 'heartbeat'}'));
+      case 'REFRESH': {   // owner (17 Oct): HR changed something — reload only what changed
+        final topics = WfRefresh.topicsOf(cmd);
+        unawaited(WfRefresh.apply(topics, source: '${cmd?['source'] ?? 'heartbeat'}'));
+        if (WfBackgroundSync.inBackground && !WfBackgroundSync.hasScreen) unawaited(WfPush.keepForResume(topics));
         break;
+      }
       case 'SYNC_NOW':   // Phase 0 (Work-Force A7): reserved by the server — send everything waiting
         unawaited(WfOutbox.syncAll());
         break;
@@ -2432,12 +2452,63 @@ class WfConfig {
   }
 
   static Future<Map<String, dynamic>?>? _inFlight;
+  static bool _inFlightForced = false;
+  static Future<Map<String, dynamic>?>? _forcedNext;
 
   /// Cached copy if younger than [maxAge]; otherwise GET /config with
   /// If-None-Match. Falls back to the cached copy when offline.
   static Future<Map<String, dynamic>?> load(
       {bool force = false, Duration maxAge = const Duration(minutes: 5)}) {
-    return _inFlight ??= _load(force, maxAge).whenComplete(() => _inFlight = null);
+    final running = _inFlight;
+    // 26 Oct (stale-data audit): a forced load never rides on a non-forced one already running
+    // (that one may answer from the 5-min copy) — one forced load follows it; callers share it
+    if (running != null && force && !_inFlightForced) {
+      return _forcedNext ??= running
+          .catchError((_) => null)
+          .then((_) => load(force: true))
+          .whenComplete(() => _forcedNext = null);
+    }
+    if (running != null) return running;
+    _inFlightForced = force;
+    return _inFlight = _load(force, maxAge).whenComplete(() => _inFlight = null);
+  }
+
+  /// 26 Oct (stale-data audit): pure — a 200 is a real change only when the body differs from the
+  /// saved copy and the ETags (when both are known) differ too; an identical copy announces nothing
+  /// (a screen that reloads /config on configChanged could otherwise loop).
+  static bool configDiffers(String? oldBody, String newBody, String? oldEtag, String? newEtag) {
+    if (oldBody == null || oldBody.isEmpty) return true;
+    if (oldBody == newBody) return false;
+    final a = (oldEtag ?? '').trim(), b = (newEtag ?? '').trim();
+    if (a.isNotEmpty && b.isNotEmpty && a == b) return false;
+    return true;
+  }
+
+  /// 26 Oct (stale-data audit): the company day (yyyy-MM-dd) applyToLegacyPrefs last ran for —
+  /// cached_entry_time / cached_end_time are TODAY's shift, so a new day re-applies the kept copy.
+  static const String kLegacyDay = 'wf_config_legacy_day';
+
+  /// Pure: the legacy prefs must be written again for [today] (never written, or for another day).
+  static bool legacyDayStale(String? savedDay, String today) => savedDay == null || savedDay != today;
+
+  /// 26 Oct (stale-data audit): re-applies the kept /config when the company day changed since it
+  /// was last applied (a 304, or the Home card's tick after midnight). True when it re-applied.
+  /// Not while clocked in: a night shift running past midnight keeps its own times (the automatic
+  /// clock-out follows /config shifts[] anyway); the first check after the clock-out applies it.
+  static Future<bool> followCompanyDay({Map<String, dynamic>? cfg}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('isClockedIn') ?? false) return false;
+      final today = await companyToday();
+      if (!legacyDayStale(prefs.getString(kLegacyDay), WfToday.dayKey(today))) return false;
+      final c = cfg ?? await cached();
+      if (c == null) return false;
+      await applyToLegacyPrefs(c, today: today);
+      WfRefresh.configChanged();   // a new day: today's shift / overtime differ from yesterday's
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<Map<String, dynamic>?> _load(bool force, Duration maxAge) async {
@@ -2454,17 +2525,27 @@ class WfConfig {
           extra: (c != null && etag != null && etag.isNotEmpty) ? {'If-None-Match': etag} : null);
       if (r.statusCode == 304 && c != null) {
         await prefs.setString(_kFetchedAt, DateTime.now().toIso8601String());
+        await followCompanyDay(cfg: c);   // 26 Oct (stale-data audit): same copy, maybe a new day
         return c;
       }
       if (r.statusCode == 200) {
         final cfg = Map<String, dynamic>.from(jsonDecode(r.body) as Map);
+        final oldBody = prefs.getString(_kConfig), oldEtag = prefs.getString(_kEtag);
+        final newEtag = r.headers['etag'] ?? (cfg['configVersion'] ?? '').toString();
         await prefs.setString(_kConfig, r.body);
-        await prefs.setString(_kEtag, r.headers['etag'] ?? (cfg['configVersion'] ?? '').toString());
+        await prefs.setString(_kEtag, newEtag);
         await prefs.setString(_kFetchedAt, DateTime.now().toIso8601String());
         final oldEnd = prefs.getString('cached_end_time') ?? '';
         final oldEntry = prefs.getString('cached_entry_time') ?? '';
+        final dayWas = prefs.getString(kLegacyDay);
         await applyToLegacyPrefs(cfg);
-        WfRefresh.configChanged();   // owner (17 Oct): open screens that show config data follow it
+        await WfPolicy.reload();   // 26 Oct (stale-data audit): the rules' in-memory copy follows at once
+        unawaited(WfTimekeeper.recheckRole());   // 26 Oct (stale-data audit): a Timekeeper role given back shows again
+        // owner (17 Oct): open screens that show config data follow it — 26 Oct (stale-data audit):
+        // only when the copy really changed (a screen reloading on it must not loop)
+        if (configDiffers(oldBody, r.body, oldEtag, newEtag) || dayWas != prefs.getString(kLegacyDay)) {
+          WfRefresh.configChanged();
+        }
         // The shift changed on the server (e.g. while the employee is clocked in): tell the
         // clock-in screen the same way a push refresh does, so it re-schedules the automatic
         // clock-out at the new shift end (TimerCard._onFcmRefresh).
@@ -2770,10 +2851,12 @@ class WfConfig {
     }).toList();
   }
 
-  static Future<void> applyToLegacyPrefs(Map<String, dynamic> cfg) async {
+  static Future<void> applyToLegacyPrefs(Map<String, dynamic> cfg, {DateTime? today}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final e = legacyItems('employee', cfg).first;
+      // 26 Oct (stale-data audit): today's shift by the company day, not the phone's date
+      final day = today ?? await companyToday();
+      final e = legacyItems('employee', cfg, today: day).first;
 
       if ((e['ENTRY_TIME'] as String).isNotEmpty) await prefs.setString('cached_entry_time', e['ENTRY_TIME'] as String);
       if ((e['END_TIME'] as String).isNotEmpty) await prefs.setString('cached_end_time', e['END_TIME'] as String);
@@ -2823,7 +2906,8 @@ class WfConfig {
       }
       if (schedule.isNotEmpty) await prefs.setString('cached_shift_schedule', jsonEncode(schedule));
       // Owner (17 Oct): no shift any more → the old saved times go too (before the clock is re-armed)
-      await WfRefresh.reconcileShift(prefs, cfg);
+      await WfRefresh.reconcileShift(prefs, cfg, today: day);
+      await prefs.setString(kLegacyDay, WfToday.dayKey(day));   // 26 Oct (stale-data audit)
 
       // v10.5 (audit 11): the open session's automatic clock-out follows the new shift times
       unawaited(WfShiftClock.arm());
@@ -3100,7 +3184,7 @@ class WfSelf {
   /// v10.5 (§24): paging with `before` AND `beforeId` (two notices of the same moment are never skipped).
   static Future<Map<String, dynamic>> notifications({bool unreadOnly = false, String? before, String? beforeId, int limit = 50}) async {
     final j = await _get('/notifications${_q({'unread': unreadOnly ? 'true' : null, 'before': before, 'beforeId': beforeId, 'limit': '$limit'})}');
-    WfInbox.setUnread(j['unread']);
+    if (j['_cached'] != true) WfInbox.setUnread(j['unread']);   // 26 Oct (stale-data audit): an offline copy never sets the bell
     return j;
   }
 

@@ -126,6 +126,9 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
         _emptyMessage = (j['message'] is String && (j['message'] as String).trim().isNotEmpty) ? j['message'] as String : null;
         _loading = false;
       });
+      // 26 Oct (stale-data audit): the days / balance preview follows the new policy or balance
+      // (a type no longer offered also clears the old preview)
+      if ((_type != null && _from != null) || _preview != null) _schedulePreview();
     } catch (e) {
       if (!mounted) return;   // v10.5: the screen may be closed by now
       setState(() {

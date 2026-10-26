@@ -29,7 +29,22 @@ class _FleetDefectScreenState extends State<FleetDefectScreen> {
   String _kind = 'defect';
   bool _saving = false;
 
-  Map? get _vehicle => widget.home['vehicle'] is Map ? widget.home['vehicle'] as Map : null;
+  late Map<String, dynamic> _h = widget.home;   // 26 Oct (stale-data audit): replaced by a fresh copy
+  Map? get _vehicle => _h['vehicle'] is Map ? _h['vehicle'] as Map : null;
+
+  @override
+  void initState() {
+    super.initState();
+    _freshHome();
+  }
+
+  /// 26 Oct (stale-data audit): the vehicle from a fresh /fleet/home (offline: the hub's copy stays).
+  Future<void> _freshHome() async {
+    try {
+      final h = await WfFleet.home();
+      if (mounted && h['_cached'] != true) setState(() => _h = h);
+    } catch (_) {}
+  }
 
   @override
   void dispose() {

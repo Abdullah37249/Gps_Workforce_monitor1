@@ -13,6 +13,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_auth.dart';
 import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_refresh.dart';
 import '../../Services/wf_timekeeper.dart';
 import '../../ui/app_ui.dart';
 import '../FieldOps/fo_widgets.dart';
@@ -25,7 +26,13 @@ class TkCrewScreen extends StatefulWidget {
   State<TkCrewScreen> createState() => _TkCrewScreenState();
 }
 
-class _TkCrewScreenState extends State<TkCrewScreen> {
+class _TkCrewScreenState extends State<TkCrewScreen> with WfRefreshOnChange<TkCrewScreen> {
+  // 26 Oct (stale-data audit): a crew change HR made shows up on the open screen
+  @override
+  Set<String> get refreshTopics => const {'timekeeper'};
+  @override
+  void onServerChange() { _load(); _loadHome(); }
+
   DateTime _day = DateTime.now();
   final _search = TextEditingController();
   Map<String, dynamic>? _crew, _home;
@@ -45,9 +52,22 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
     WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
     WfTimekeeper.cachedHome().then((h) async {
       final first = await WfTimekeeper.firstDay(h);
-      if (mounted) setState(() { if (h != null) _home = h; _first = first; });
+      if (mounted && !_homeFresh) setState(() { if (h != null) _home = h; _first = first; });
     });
+    _loadHome();
     _load();
+  }
+
+  bool _homeFresh = false;   // 26 Oct (stale-data audit): the kept copy never overwrites the fresh one
+
+  /// 26 Oct (stale-data audit): the fresh /timekeeper/home — the day chips (crewDays, since) follow.
+  Future<void> _loadHome() async {
+    try {
+      final h = await WfTimekeeper.home();
+      final first = await WfTimekeeper.firstDay(h);
+      _homeFresh = true;
+      if (mounted) setState(() { _home = h; _first = first; });
+    } catch (_) {}
   }
 
   @override
@@ -108,7 +128,12 @@ class _TkCrewScreenState extends State<TkCrewScreen> {
     final beforeRole = _crew == null && _error != null && WfTimekeeper.isRoleEnded(_error!) && !_isToday;
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'My crew', subtitle: foDay(_day)),
-      onRefresh: () async { await WfFieldOps.syncQueue(); await _load(); },
+      onRefresh: () async {
+        // 26 Oct (stale-data audit): photos that failed before are tried again; home (day chips) too
+        WfTimekeeper.failedPhotos.clear();
+        await WfFieldOps.syncQueue();
+        await Future.wait([_load(), _loadHome()]);
+      },
       children: [
         SizedBox(
           height: 40,

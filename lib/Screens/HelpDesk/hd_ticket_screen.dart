@@ -57,12 +57,26 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
   @override
   void initState() {
     super.initState();
-    WfHelpDesk.cachedHome().then((h) { if (mounted && h != null) _setHome(h); });
-    WfHelpDesk.home().then((h) { if (mounted) _setHome(h); }).catchError((_) {});
+    // 26 Oct (stale-data audit): the kept copy never overwrites a fresh one that came back first
+    WfHelpDesk.cachedHome().then((h) { if (mounted && h != null && !_homeFresh) _setHome(h); });
+    _loadHome();
     WfAuth.headers().then((h) { if (mounted) setState(() => _headers = h); });
     WfFieldOps.queued.addListener(_queueChanged);
     _load();
   }
+
+  bool _homeFresh = false;   // 26 Oct (stale-data audit): the fresh /helpdesk/home is on screen
+
+  /// 26 Oct (stale-data audit): canned replies, reasons, categories and custom fields from the server.
+  Future<void> _loadHome() async {
+    try {
+      final h = await WfHelpDesk.home();
+      _homeFresh = true;
+      if (mounted) _setHome(h);
+    } catch (_) {}
+  }
+
+  Future<void> _refresh() => Future.wait([_load(), _loadHome()]);
 
   /// H1: the queue changed (a reply was sent by the background sync): re-read the ticket.
   void _queueChanged() {
@@ -373,7 +387,7 @@ class _HdTicketScreenState extends State<HdTicketScreen> {
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'TICKET ${t?['code'] ?? ''}', title: '${t?['subject'] ?? 'Ticket'}',
           subtitle: t == null ? null : hdJoin([t['category_parent_name'], t['category_name']], ' › ')),
-      onRefresh: _load,
+      onRefresh: _refresh,   // 26 Oct (stale-data audit): the company lists too
       children: [
         // Owner (17 Oct): never an error — saved copy or AppNoDataYet
         if (_error != null)

@@ -116,10 +116,13 @@ class _HdTicketsScreenState extends State<HdTicketsScreen> with WfRefreshOnChang
   @override
   void initState() {
     super.initState();
-    WfHelpDesk.cachedHome().then((h) { if (mounted) _setSla(h); });
-    WfHelpDesk.home().then((h) { if (mounted) _setSla(h); }).catchError((_) {});
+    // 26 Oct (stale-data audit): the kept copy never overwrites a fresh one that came back first
+    WfHelpDesk.cachedHome().then((h) { if (mounted && !_homeFresh) _setSla(h); });
+    WfHelpDesk.home().then((h) { _homeFresh = true; if (mounted) _setSla(h); }).catchError((_) {});
     _load();
   }
+
+  bool _homeFresh = false;
 
   void _setSla(Map? home) {
     final on = WfHelpDesk.feature(home, 'sla');

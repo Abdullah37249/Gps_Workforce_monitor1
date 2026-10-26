@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../Services/wf_api.dart' show WfConfig;
 import '../../Services/wf_sites.dart';
+import '../../Services/wf_refresh.dart';
 import '../../ui/nav_guard.dart';
 import '../site_map_screen.dart';
 
@@ -34,6 +35,7 @@ class _SiteStatusChipState extends State<SiteStatusChip> with WidgetsBindingObse
   Position? _me;
   Timer? _timer;
   bool _busy = false;
+  StreamSubscription<Set<String>>? _wfRefreshSub;   // 26 Oct (stale-data audit)
 
   @override
   void initState() {
@@ -41,6 +43,10 @@ class _SiteStatusChipState extends State<SiteStatusChip> with WidgetsBindingObse
     WidgetsBinding.instance.addObserver(this);
     _load();
     _timer = Timer.periodic(const Duration(seconds: 15), (_) => _locate());
+    // 26 Oct (stale-data audit): a site moved / added / removed by HR shows at once
+    _wfRefreshSub = WfRefresh.changes.listen((t) {
+      if (mounted && WfRefresh.matches(t, const {'sites', 'config'})) _load();
+    });
   }
 
   @override
@@ -58,6 +64,7 @@ class _SiteStatusChipState extends State<SiteStatusChip> with WidgetsBindingObse
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _wfRefreshSub?.cancel();
     super.dispose();
   }
 

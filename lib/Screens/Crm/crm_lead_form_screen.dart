@@ -82,8 +82,8 @@ class _CrmLeadFormScreenState extends State<CrmLeadFormScreen> {
     super.initState();
     WfIdentity.load().then((r) { if (mounted) setState(() => _id = r); });
     () async {
-      final h = await WfCrm.cachedHome() ?? await WfCrm.home().catchError((_) => <String, dynamic>{});
-      if (mounted) setState(() => _home = h);
+      // 26 Oct (stale-data audit): the kept sources at once, then the fresh /crm/home replaces them
+      await crmHomeLive((h) { if (mounted && h != null) setState(() => _home = h); });
       if ((await WfCrm.parts()).affiliates) {
         try {
           final a = WfCrm.items(await WfCrm.affiliates());

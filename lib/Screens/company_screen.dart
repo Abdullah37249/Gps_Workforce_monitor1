@@ -12,6 +12,7 @@ import 'SelfService/self_service_ui.dart' show errorText, isPassingProblem;
 import 'company_help_screen.dart';
 import 'news_screen.dart';
 import '../Services/wf_api.dart';
+import '../Services/wf_refresh.dart';
 import '../AppColors.dart';
 import '../ui/app_ui.dart' show AppEmptyState, AppNoDataYet;
 import '../constants.dart' show routeHome;
@@ -74,7 +75,7 @@ class CompanyScreen extends StatefulWidget {
   State<CompanyScreen> createState() => _CompanyScreenState();
 }
 
-class _CompanyScreenState extends State<CompanyScreen> {
+class _CompanyScreenState extends State<CompanyScreen> with WfRefreshOnChange {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   /// v10.10 (run 1, G2): Back on the Company tab closes the side menu, then goes back to the screen
@@ -115,8 +116,10 @@ class _CompanyScreenState extends State<CompanyScreen> {
   bool        _isRefreshing = false;
 
   // ── Read-state tracking ─────────────────────────────────────────────────
-  // Titles of items the user has tapped (i.e. marked as read).
+  // Items the user has tapped (i.e. marked as read) — 26 Oct (stale-data audit): by id, so two
+  // notices with the same title are not both marked (the title only when there is no id).
   final Set<String> _readTitles = {};
+  static String _readKey(_CompanyItem i) => (i.id != null && i.id!.isNotEmpty) ? 'id:${i.id}' : 't:${i.title}';
 
   final TextEditingController _searchController = TextEditingController();
 
@@ -146,6 +149,17 @@ class _CompanyScreenState extends State<CompanyScreen> {
   void initState() {
     super.initState();
     _loadUserInfo();
+    _loadFeatures();
+  }
+
+  // 26 Oct (stale-data audit): HR posts a notice / changes the modules → the open screen follows
+  @override
+  Set<String> get refreshTopics => const {'news', 'features'};
+
+  @override
+  void onServerChange() => _loadFeatures();
+
+  void _loadFeatures() {
     WfFeatures.on('team').then((v) { if (mounted) setState(() => _showTeam = v); });
     WfFeatures.all().then((f) {
       if (!mounted) return;
@@ -191,7 +205,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
   /// An item is effectively unread when it was originally unread AND hasn't
   /// been tapped by the user yet.
   bool _isEffectivelyUnread(_CompanyItem item) =>
-      item.isUnread && !_readTitles.contains(item.title);
+      item.isUnread && !_readTitles.contains(_readKey(item));
 
   List<_CompanyItem> get _currentItems {
     var list = _baseItems;
@@ -225,7 +239,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
   // ── Fetch News ──────────────────────────────────────────────────────────
   Future<void> _loadNews() async {
     setState(() {
-      _newsLoading = true;
+      _newsLoading = _newsItems.isEmpty;   // 26 Oct (stale-data audit): a reload keeps the list on screen
       _newsError = null;
     });
     try {
@@ -261,7 +275,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
   // ── Fetch Policy ────────────────────────────────────────────────────────
   Future<void> _loadPolicy() async {
     setState(() {
-      _policyLoading = true;
+      _policyLoading = _policyItems.isEmpty;   // 26 Oct (stale-data audit): a reload keeps the list on screen
       _policyError = null;
     });
     try {
@@ -695,7 +709,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
         return GestureDetector(
           onTap: () async {
             if (_isEffectivelyUnread(item)) {
-              setState(() => _readTitles.add(item.title));
+              setState(() => _readTitles.add(_readKey(item)));
             }
             // v7: open it (marks it read on our server; policies can be acknowledged)
             if (item.id != null) {

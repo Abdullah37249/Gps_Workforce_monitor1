@@ -35,9 +35,14 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
   @override
   void initState() {
     super.initState();
-    crmHomeOrFetch().then((h) { if (mounted) setState(() { _home = h; _homeTried = true; }); });   // Audit (15 Oct): fetch once when not cached
+    _loadHome();
     _load();
   }
+
+  // 26 Oct (stale-data audit): the kept stages / lost reasons at once, then the fresh /crm/home
+  Future<void> _loadHome() => crmHomeLive((h) { if (mounted) setState(() { _home = h ?? _home; _homeTried = true; }); });
+
+  Future<void> _refresh() => Future.wait([_load(), _loadHome()]);
 
   Future<void> _load() async {
     try {
@@ -191,7 +196,7 @@ class _CrmDealScreenState extends State<CrmDealScreen> {
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'DEAL ${d?['code'] ?? ''}', title: '${d?['title'] ?? 'Deal'}',
           subtitle: d == null ? null : '${crmMoney(d['value'], d['currency'])} · ${d['pipeline_name'] ?? ''}'),
-      onRefresh: _load,
+      onRefresh: _refresh,   // 26 Oct (stale-data audit): stages / reasons too
       children: [
         // Owner (17 Oct): never an error — a failed refresh keeps the data on screen; nothing saved yet: AppNoDataYet
         // (a refusal such as "not found" is explained neutrally)

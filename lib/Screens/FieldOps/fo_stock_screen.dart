@@ -12,6 +12,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_fo_stock.dart';
+import '../../Services/wf_refresh.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
 import '../SelfService/self_service_ui.dart';
@@ -26,7 +27,13 @@ class FoStockScreen extends StatefulWidget {
   State<FoStockScreen> createState() => _FoStockScreenState();
 }
 
-class _FoStockScreenState extends State<FoStockScreen> {
+class _FoStockScreenState extends State<FoStockScreen> with WfRefreshOnChange<FoStockScreen> {
+  // 26 Oct (stale-data audit): stock issued / a return decided by the office shows without leaving
+  @override
+  Set<String> get refreshTopics => const {'fieldops'};
+  @override
+  void onServerChange() => _load();
+
   late int _tab = widget.initialTab;
   Map<String, dynamic>? _stock;
   List<Map<String, dynamic>>? _docs;
@@ -232,7 +239,9 @@ class _FoStockScreenState extends State<FoStockScreen> {
           child: AppCard(
             onTap: () async {
               final changed = await Get.to(() => FoStockDocScreen(id: '${x['id']}'), preventDuplicates: false);
-              if (changed == true) { _loadDocs(); _load(); }
+              if (!mounted) return;
+              // 26 Oct (stale-data audit): the documents are always asked again (_load asks them too)
+              if (changed == true) { _load(); } else { _loadDocs(); }
             },
             child: Row(children: [
               IconTile(icon: _docIcon('${x['code'] ?? ''}')),

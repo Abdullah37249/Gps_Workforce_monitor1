@@ -23,8 +23,9 @@ void main() {
         {'date': '2026-10-16', 'kind': 'off'},
       ]
     };
-    test('today:true wins, else date', () {
-      expect(WfToday.todayEntry(shift, '2099-01-01')!['date'], '2026-10-15');
+    test('date wins; a dated week without today is an old copy (26 Oct)', () {
+      expect(WfToday.todayEntry(shift, '2099-01-01'), isNull);
+      expect(WfToday.todayEntry({'week': [{'kind': 'workday', 'today': true}]}, '2099-01-01')!['kind'], 'workday');
       final noFlag = {'week': [{'date': '2026-10-16', 'kind': 'off'}]};
       expect(WfToday.todayEntry(noFlag, '2026-10-16')!['kind'], 'off');
       expect(WfToday.todayEntry(null, '2026-10-16'), isNull);

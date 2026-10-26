@@ -95,7 +95,10 @@ class _ChatsScreenState extends State<ChatsScreen>
         _error = null;
       });
       if (!_unreadOnly && _q.isEmpty) {
-        WfTasks.unreadChats.value = rows.fold<int>(0, (n, c) => c['muted'] == true ? n : n + (int.tryParse('${c['unread'] ?? 0}') ?? 0));   // v10.5: muted chats are not counted (as the server's badge)
+        // v10.5: muted chats are not counted (as the server's badge); 26 Oct (stale-data audit): a
+        // saved offline copy ('_cached') leaves the live badge alone
+        final n = WfTasks.unreadOfChats(j);
+        if (n != null) WfTasks.unreadChats.value = n;
       }
     } catch (e) {
       if (!mounted) return;

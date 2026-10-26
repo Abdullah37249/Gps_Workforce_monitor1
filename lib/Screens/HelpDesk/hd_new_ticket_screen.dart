@@ -47,9 +47,12 @@ class _HdNewTicketScreenState extends State<HdNewTicketScreen> {
   void initState() {
     super.initState();
     _customer = widget.customer;
-    WfHelpDesk.cachedHome().then((h) { if (mounted && h != null) setState(() => _home = h); });
-    WfHelpDesk.home().then((h) { if (mounted) setState(() => _home = h); }).catchError((_) {});
+    // 26 Oct (stale-data audit): the kept copy never overwrites a fresh one that came back first
+    WfHelpDesk.cachedHome().then((h) { if (mounted && h != null && !_homeFresh) setState(() => _home = h); });
+    WfHelpDesk.home().then((h) { _homeFresh = true; if (mounted) setState(() => _home = h); }).catchError((_) {});
   }
+
+  bool _homeFresh = false;
 
   @override
   void dispose() {

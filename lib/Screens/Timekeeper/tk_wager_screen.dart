@@ -17,6 +17,7 @@ import '../../Services/wf_api.dart';
 import '../../Services/wf_auth.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_identity.dart';
+import '../../Services/wf_refresh.dart';
 import '../../Services/wf_timekeeper.dart';
 import '../../ui/app_toast.dart';
 import '../../ui/app_ui.dart';
@@ -55,13 +56,17 @@ class _TkWagerFormScreenState extends State<TkWagerFormScreen> {
     super.initState();
     _restoreDraft();
     WfIdentity.load().then((r) { if (mounted) setState(() => _id = r); });
+    // 26 Oct (stale-data audit): the kept copy never overwrites a fresh one that came back first
     WfTimekeeper.cachedHome().then((h) {
-      if (mounted && h != null) setState(() { _home = h; _payBasis ??= '${(h['lists'] is Map ? (h['lists'] as Map)['defaultPayBasis'] : null) ?? 'daily'}'; });
+      if (mounted && h != null && !_homeFresh) setState(() { _home = h; _payBasis ??= '${(h['lists'] is Map ? (h['lists'] as Map)['defaultPayBasis'] : null) ?? 'daily'}'; });
     });
     WfTimekeeper.home().then((h) {
+      _homeFresh = true;
       if (mounted) setState(() { _home = h; _payBasis ??= '${(h['lists'] is Map ? (h['lists'] as Map)['defaultPayBasis'] : null) ?? 'daily'}'; });
     }).catchError((_) {});
   }
+
+  bool _homeFresh = false;
 
   @override
   void dispose() {
@@ -363,7 +368,13 @@ class TkRequestsScreen extends StatefulWidget {
   State<TkRequestsScreen> createState() => _TkRequestsScreenState();
 }
 
-class _TkRequestsScreenState extends State<TkRequestsScreen> {
+class _TkRequestsScreenState extends State<TkRequestsScreen> with WfRefreshOnChange<TkRequestsScreen> {
+  // 26 Oct (stale-data audit): a request HR approved / rejected changes on the open screen
+  @override
+  Set<String> get refreshTopics => const {'timekeeper'};
+  @override
+  void onServerChange() => _load();
+
   Map<String, dynamic>? _data;
   Object? _error;
   List<Map<String, dynamic>> _local = const [];

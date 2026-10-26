@@ -47,7 +47,7 @@ class SuggestionScreen extends StatefulWidget {
   State<SuggestionScreen> createState() => _SuggestionScreenState();
 }
 
-class _SuggestionScreenState extends State<SuggestionScreen> {
+class _SuggestionScreenState extends State<SuggestionScreen> with WidgetsBindingObserver {
   final _text = TextEditingController();
   String _category = 'workplace';
   bool _anonymous = false;
@@ -62,16 +62,26 @@ class _SuggestionScreenState extends State<SuggestionScreen> {
   void initState() {
     super.initState();
     if (widget.history) _load();
+    WidgetsBinding.instance.addObserver(this);   // 26 Oct (stale-data audit)
+  }
+
+  // 26 Oct (stale-data audit): no push topic for suggestions — HR's answer shows when the app
+  // comes back to the screen (the history view only; the form keeps what is typed)
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && widget.history && mounted) _load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _text.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+    // 26 Oct (stale-data audit): a reload keeps the rows on screen (the first load shows the skeleton)
+    setState(() { _loading = _items.isEmpty; _error = null; });
     try {
       final j = await WfSelf.suggestions();
       if (!mounted) return;   // v10.5: the screen may be closed by now

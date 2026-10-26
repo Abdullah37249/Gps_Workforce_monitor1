@@ -12,6 +12,7 @@ import 'package:get/get.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_menu_entitlement.dart';
+import '../../Services/wf_refresh.dart';
 import '../../Services/wf_surveys.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
@@ -37,7 +38,7 @@ class SurveysScreen extends StatefulWidget {
   State<SurveysScreen> createState() => _SurveysScreenState();
 }
 
-class _SurveysScreenState extends State<SurveysScreen> {
+class _SurveysScreenState extends State<SurveysScreen> with WfRefreshOnChange {
   bool _loading = true;
   Object? _error;
   List<Map<String, dynamic>> _items = [];
@@ -49,9 +50,16 @@ class _SurveysScreenState extends State<SurveysScreen> {
     _load();
   }
 
+  // 26 Oct (stale-data audit): a survey opened / closed by HR → the open list follows
+  @override
+  Set<String> get refreshTopics => const {'surveys'};
+
+  @override
+  void onServerChange() => _load();
+
   Future<void> _load() async {
     setState(() {
-      _loading = true;
+      _loading = _items.isEmpty;   // 26 Oct (stale-data audit): a reload keeps the rows on screen
       _error = null;
     });
     try {

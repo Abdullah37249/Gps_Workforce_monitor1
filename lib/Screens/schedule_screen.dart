@@ -9,6 +9,7 @@ import '../ui/app_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../AppColors.dart';
 import '../Services/wf_today.dart';
+import '../Services/wf_refresh.dart';
 import 'route_map_screen.dart';
 import 'navigation_screen.dart';
 import '../Services/wf_server.dart';
@@ -128,7 +129,14 @@ class ScheduleScreen extends StatefulWidget {
   State<ScheduleScreen> createState() => _ScheduleScreenState();
 }
 
-class _ScheduleScreenState extends State<ScheduleScreen> {
+class _ScheduleScreenState extends State<ScheduleScreen> with WfRefreshOnChange<ScheduleScreen> {
+  // 26 Oct (stale-data audit): a route / site / shift changed by HR shows while this screen is open
+  // (the change came from a load that just happened → no second forced read here)
+  @override
+  Set<String> get refreshTopics => const {'schedule', 'sites', 'config'};
+  @override
+  void onServerChange() => _fetchRoutes(force: false, quiet: true);
+
   // ── Design tokens ──────────────────────────────────────────────────────
   static Color get _teal => AppColors.tealLight;
 
@@ -171,13 +179,22 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   }
 
   // ── API call ───────────────────────────────────────────────────────────
-  Future<void> _fetchRoutes() async {
+  Future<void> _fetchRoutes({bool force = true, bool quiet = false}) async {
     if (!mounted) return;
+    // 26 Oct (stale-data audit): a quiet reload keeps the routes on screen
+    final keep = quiet && _routes.isNotEmpty;
     setState(() {
-      _isLoading = true;
+      if (!keep) _isLoading = true;
       _error     = null;
       _notLoaded = false;
     });
+    // 26 Oct (stale-data audit): routes as the server has them now (legacyGet reads a /config up to
+    // 5 min old), and today re-worked out (the period filter used the day the app started on)
+    if (force) {
+      try { await WfConfig.load(force: true).timeout(const Duration(seconds: 10)); } catch (_) {}
+    }
+    try { await WfToday.companyToday(); } catch (_) {}
+    if (!mounted) return;
 
     // Audit 23 Oct (F8-05): no saved-emp_id gate and no "log out" message — like the Locations tab,
     // the sign-in token identifies the employee; emp_id / company_code go along only when known

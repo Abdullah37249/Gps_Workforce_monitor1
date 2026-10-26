@@ -2,6 +2,7 @@
 
 import '../Services/wf_api.dart';
 import '../Services/wf_day_breaks.dart';
+import '../Services/wf_today.dart';
 import 'package:flutter/foundation.dart';
 
 import '../Models/short_break_model.dart';
@@ -24,10 +25,15 @@ class ShortBreakRepository {
     required String companyCode,
   }) async {
     try {
-      final cfg = await WfConfig.load();
+      // 26 Oct (stale-data audit): the break rules as the server has them now (a 304 is cheap),
+      // the kept copy when it cannot answer in time; today by the company day
+      Map<String, dynamic>? cfg;
+      try {
+        cfg = await WfConfig.load(force: true).timeout(const Duration(seconds: 8));
+      } catch (_) {}
+      cfg ??= await WfConfig.cached();
       lastLoadOk = cfg != null;
-      final now = DateTime.now();
-      final today = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      final today = WfToday.dayKey(await WfConfig.companyToday());
       final out = <ShortBreakModel>[];
       // D-157 (Work-Force 21 Oct): the day's own effective breaks ([] / breaksFrom none = no break
       // today); the top-level policy list only when the day has no `breaks` key (old server).

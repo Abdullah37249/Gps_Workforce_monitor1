@@ -39,6 +39,17 @@ String? visitServerLabel(String status) => switch (status) {
       _ => null,
     };
 
+/// 26 Oct (stale-data audit): pure — every server status is kept (pending / planned → "Pending"),
+/// so the server's answer beats the phone's saved one (a visit the portal set back to pending showed
+/// the phone's old "Started"). Null = no status / an unknown word.
+String? visitServerStatus(String status) {
+  final s = status.trim().toLowerCase();
+  return visitServerLabel(s) ?? switch (s) {
+    'pending' || 'planned' || 'scheduled' => 'Pending',
+    _ => null,
+  };
+}
+
 class ScheduleHubScreen extends StatefulWidget {
   final int currentIndex;
   final int chatBadgeCount;
@@ -55,7 +66,8 @@ class ScheduleHubScreen extends StatefulWidget {
   State<ScheduleHubScreen> createState() => _ScheduleHubScreenState();
 }
 
-class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnChange<ScheduleHubScreen> {
+class _ScheduleHubScreenState extends State<ScheduleHubScreen>
+    with WfRefreshOnChange<ScheduleHubScreen>, WidgetsBindingObserver {
   // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
   @override
   Set<String> get refreshTopics => const {'schedule', 'sites'};
@@ -102,7 +114,26 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);   // 26 Oct (stale-data audit): resume reload
     _loadEmployeeAndFetchLocations();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// 26 Oct (stale-data audit): back on screen → the visits and their statuses as the server has
+  /// them now (a portal change made while the app was in the background); at most once a minute.
+  DateTime? _resumedAt;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    final now = DateTime.now(), last = _resumedAt;
+    if (last != null && now.difference(last).inSeconds < 60 && !now.isBefore(last)) return;
+    _resumedAt = now;
+    unawaited(_refreshList());
   }
 
 
@@ -168,11 +199,21 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
       final decoded = jsonDecode(r.body);
       // Audit 2: a bare array or {items}
       final items = decoded is List ? decoded : decoded is Map && decoded['items'] is List ? decoded['items'] as List : const [];
+      // 26 Oct (stale-data audit): a visit with an action still waiting on this phone keeps the
+      // phone's status until it is sent; every other server status (pending too) wins
+      final waiting = <String>{};
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        for (final e in prefs.getStringList(WfVisitActions.kQueue) ?? const <String>[]) {
+          final a = jsonDecode(e);
+          if (a is Map && a['visitId'] != null) waiting.add('${a['visitId']}');
+        }
+      } catch (_) {}
       _statusCache.clear();
       for (final item in items.whereType<Map>()) {
         final id = '${item['id'] ?? ''}';
-        final label = visitServerLabel('${item['status'] ?? ''}');
-        if (id.isEmpty || label == null) continue;
+        final label = visitServerStatus('${item['status'] ?? ''}');
+        if (id.isEmpty || label == null || waiting.contains(id)) continue;
         _statusCache[id] = {'label': label, 'updated_at': '${item['updatedAt'] ?? ''}'};
       }
       if (mounted) setState(() {});
@@ -685,6 +726,8 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen> with WfRefreshOnC
     unawaited(WfVisitActions.setStatus(scheduleNo, newStatus));
     if (!mounted) return;
     setState(() {
+      // 26 Oct (stale-data audit): the server's last status no longer hides the tap just made
+      if (_statusCache.containsKey(scheduleNo)) _statusCache[scheduleNo] = {'label': newStatus, 'updated_at': ''};
       final index = _locations.indexWhere(
             (item) => _getScheduleNo(item) == scheduleNo,
       );

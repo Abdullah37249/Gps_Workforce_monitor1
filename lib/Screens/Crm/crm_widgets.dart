@@ -610,12 +610,23 @@ class CrmPickField extends StatelessWidget {
       );
 }
 
-/// Audit (15 Oct): stages / reasons / pipelines come from /crm/home — the kept copy, else one fetch
-/// (null when neither is available: the screen says so).
+/// Audit (15 Oct): stages / reasons / pipelines come from /crm/home (null when it cannot be read
+/// and nothing is kept: the screen says so).
+/// 26 Oct (stale-data audit): network first — the kept copy only when the fetch fails (home()
+/// already serves it offline), so a stage / reason HR changed shows up.
 Future<Map<String, dynamic>?> crmHomeOrFetch() async {
-  final h = await WfCrm.cachedHome();
-  if (h != null) return h;
-  try { return await WfCrm.home(); } catch (_) { return null; }
+  try { return await WfCrm.home(); } catch (_) { return WfCrm.cachedHome(); }
+}
+
+/// 26 Oct (stale-data audit): the kept /crm/home at once (when there is one), then the fresh copy
+/// replaces it. One after the other, so the kept copy never overwrites the fresh one. [show] gets
+/// null only when neither could be read.
+Future<void> crmHomeLive(void Function(Map<String, dynamic>? h) show) async {
+  final kept = await WfCrm.cachedHome();
+  if (kept != null) show(kept);
+  Map<String, dynamic>? fresh;
+  try { fresh = await WfCrm.home(); } catch (_) {}
+  if (fresh != null || kept == null) show(fresh ?? kept);
 }
 
 /// Money in the company currency (its decimals).

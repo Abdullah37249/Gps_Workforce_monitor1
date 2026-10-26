@@ -34,13 +34,28 @@ class _FleetFuelScreenState extends State<FleetFuelScreen> {
   bool _fullTank = true, _saving = false;
   String? _warning;
 
-  Map<String, dynamic> get _h => widget.home;
+  late Map<String, dynamic> _h = widget.home;   // 26 Oct (stale-data audit): replaced by a fresh copy
   List<Map<String, dynamic>> get _cards => WfFleet.list(_h['fuelCards']);
 
   @override
   void initState() {
     super.initState();
     _vehicle = _h['vehicle'] is Map ? _h['vehicle'] as Map : null;
+    _freshHome();
+  }
+
+  /// 26 Oct (stale-data audit): the hub's copy may be old — checklist, rules, pool vehicles and fuel
+  /// cards from a fresh /fleet/home (offline: the hub's copy stays). A vehicle the user picked stays.
+  Future<void> _freshHome() async {
+    try {
+      final h = await WfFleet.home();
+      if (!mounted || h['_cached'] == true) return;
+      final oldVehicle = _h['vehicle'];
+      setState(() {
+        _h = h;
+        if (identical(_vehicle, oldVehicle)) _vehicle = h['vehicle'] is Map ? h['vehicle'] as Map : null;
+      });
+    } catch (_) {}
   }
 
   @override

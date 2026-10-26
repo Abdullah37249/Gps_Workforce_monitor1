@@ -376,6 +376,10 @@ class _HomeScreenState extends State<HomeScreen>
     super.initState();
     // Owner (17 Oct): name / designation changed in the portal show at once (no new sign-in)
     WfRefresh.profile.addListener(_onProfileChanged);
+    // 26 Oct (stale-data audit): a new minimum / latest version set in the portal (/config.app)
+    _wfRefreshSub = WfRefresh.changes.listen((t) {
+      if (mounted && WfRefresh.matches(t, const {'config'})) _maybeCheckForUpdate();
+    });
     _fadeCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 500));
     _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
@@ -473,6 +477,7 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     WfRefresh.profile.removeListener(_onProfileChanged);
+    _wfRefreshSub?.cancel();
     _fadeCtrl.dispose();
     super.dispose();
   }
@@ -495,6 +500,7 @@ class _HomeScreenState extends State<HomeScreen>
         _lastResumeBeat = now;
         unawaited(WfApi.heartbeat(force: true).catchError((_) => null));
       }
+      _maybeCheckForUpdate();   // 26 Oct (stale-data audit): at most every 10 min
       // v10.5: the setup dialog is not shown again on every resume
     }
   }
@@ -613,11 +619,25 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   bool _updateDialogShown = false, _updateReminderShown = false;
+  // 26 Oct (stale-data audit): the update check also runs on resume and on a /config change — at
+  // most every 10 min from those, and never a second update dialog over an open one
+  bool _updateDialogOpen = false;
+  DateTime? _lastUpdateCheck;
+  StreamSubscription<Set<String>>? _wfRefreshSub;
+
+  void _maybeCheckForUpdate() {
+    final now = DateTime.now(), last = _lastUpdateCheck;
+    if (last != null && now.difference(last) < const Duration(minutes: 10) && !now.isBefore(last)) return;
+    _checkForUpdate();
+  }
+
   Future<void> _checkForUpdate() async {
+    _lastUpdateCheck = DateTime.now();
+    if (_updateDialogOpen) return;
     final required = await UpdateCheckService.isUpdateRequired();
     // v10.5 (§11): a newer build without a forced minimum is a reminder that can be closed
     final optional = !required && !_updateReminderShown && await UpdateCheckService.isUpdateAvailable();
-    if (!mounted || _updateDialogShown) return;
+    if (!mounted || _updateDialogShown || _updateDialogOpen) return;
     if (required) {
       _updateDialogShown = true;
       _showForceUpdateDialog();
@@ -628,6 +648,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _showForceUpdateDialog({bool dismissible = false}) {
+    _updateDialogOpen = true;
     showDialog(
       context: context,
       barrierDismissible: dismissible,
@@ -666,7 +687,7 @@ class _HomeScreenState extends State<HomeScreen>
           ],
         ),
       ),
-    );
+    ).whenComplete(() => _updateDialogOpen = false);   // 26 Oct (stale-data audit)
   }
 
   /// Phase 0 (17 Oct audit, "UI stuck"): one developer-options dialog at a time. The check runs

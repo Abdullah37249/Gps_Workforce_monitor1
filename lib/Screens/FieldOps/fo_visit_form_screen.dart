@@ -65,23 +65,35 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
   @override
   void initState() {
     super.initState();
-    WfFoStock.savedCurrency().then((c) { if (mounted && c != null) setState(() => _currency = c); });
     _loadPrices();
-    () async {
-      final h = await WfFieldOps.cachedHome() ?? await WfFieldOps.home().catchError((_) => <String, dynamic>{});
-      if (mounted) setState(() => _home = h);
-    }();
+    _loadHome();
     _locate();
     _loadStock();
+  }
+
+  // 26 Oct (stale-data audit): the saved lists at once, then the server's (purposes, rules); a failure keeps the saved ones
+  Future<void> _loadHome() async {
+    final c = await WfFieldOps.cachedHome();
+    if (mounted && c != null) setState(() => _home = c);
+    try {
+      final h = await WfFieldOps.home();
+      if (mounted) setState(() => _home = h);
+    } catch (_) {
+      if (mounted && _home == null) setState(() => _home = <String, dynamic>{});
+    }
   }
 
   Future<void> _loadStock() async {
     final st = await WfFoStock.stockOn();
     final or = await WfFoStock.ordersOn();
     if (mounted) setState(() { _stockOn = st; _ordersOn = or; });
+    // 26 Oct (stale-data audit): fresh catalogue with stock OR orders, then prices / currency read again
+    if (st || or) {
+      try { await WfFoStock.catalog(); } catch (_) {}
+      await _loadPrices();
+    }
     if (!st) return;
     try { await WfFoStock.stock(); } catch (_) {}      // a fresh snapshot for the over-balance check
-    try { await WfFoStock.catalog(); } catch (_) {}
     final u = await WfFoStock.savedUnitsAll();
     List<Map<String, dynamic>> open = const [];
     if (or) {
@@ -98,7 +110,8 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
 
   Future<void> _loadPrices() async {
     final v = await WfFoStock.savedShowPrices();
-    if (mounted) setState(() => _showPrices = v);
+    final c = await WfFoStock.savedCurrency();
+    if (mounted) setState(() { _showPrices = v; if (c != null) _currency = c; });
   }
 
   @override

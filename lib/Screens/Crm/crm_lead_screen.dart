@@ -31,9 +31,14 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
   @override
   void initState() {
     super.initState();
-    crmHomeOrFetch().then((h) { if (mounted) setState(() => _home = h); });   // Audit (15 Oct): fetch once when not cached
+    _loadHome();
     _load();
   }
+
+  // 26 Oct (stale-data audit): the kept reasons / pipelines at once, then the fresh /crm/home
+  Future<void> _loadHome() => crmHomeLive((h) { if (mounted) setState(() => _home = h ?? _home); });
+
+  Future<void> _refresh() => Future.wait([_load(), _loadHome()]);
 
   Future<void> _load() async {
     try {
@@ -145,7 +150,7 @@ class _CrmLeadScreenState extends State<CrmLeadScreen> {
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'LEAD ${l?['code'] ?? ''}', title: name.isEmpty ? 'Lead' : name,
           subtitle: l == null ? null : [l['company_name'], l['source_name']].where((x) => x != null && '$x'.isNotEmpty).join(' · ')),
-      onRefresh: _load,
+      onRefresh: _refresh,   // 26 Oct (stale-data audit): reasons / pipelines too
       children: [
         // Owner (17 Oct): never an error — a failed refresh keeps the data on screen; nothing saved yet: AppNoDataYet
         // (a refusal such as "not found" is explained neutrally)

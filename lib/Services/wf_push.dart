@@ -106,6 +106,8 @@ class WfPush {
       if (background && (m.type == 'REFRESH' || m.type == 'RELOAD_CONFIG')) {
         final topics = m.type == 'REFRESH' ? WfRefresh.topicsOf(m.payload) : WfRefresh.configTopics;
         try { await WfRefresh.apply(topics, source: 'push'); } catch (_) {}
+        // 26 Oct (stale-data audit): this isolate has no screens — the open app replays it on resume
+        if (!WfBackgroundSync.hasScreen) await keepForResume(topics);
         // the new shift end is saved before the isolate ends (the /config load re-arms unawaited)
         if (WfRefresh.matches(topics, WfRefresh.configTopics)) {
           try { await WfShiftClock.arm(); } catch (_) {}
@@ -128,10 +130,52 @@ class WfPush {
       if (!background && shows(m.payload)) WfInbox.unread.value = WfInbox.unread.value + 1;
       // owner (17 Oct): a decision / payslip / correction notice also refreshes what it is about
       final topic = WfRefresh.topicOfNotice(m.payload['event']?.toString(), m.payload['refType']?.toString());
-      if (topic != null) await WfRefresh.apply({topic}, source: 'NOTIFY');
+      if (topic != null) {
+        await WfRefresh.apply({topic}, source: 'NOTIFY');
+        // 26 Oct (stale-data audit): no screen here — the open app replays it on resume
+        if (background && !WfBackgroundSync.hasScreen) await keepForResume({topic});
+      }
       return true;
     }
     return true;   // a newer type this build does not know: ignored (the heartbeat / inbox has it)
+  }
+
+  // ── 26 Oct (stale-data audit): a refresh run with no screen (FCM background isolate) reached no
+  // open screen, and the heartbeat skips the same command id — it is kept and replayed on resume ──
+  static const String kPendingTopics = 'wf_refresh_pending_topics';
+
+  /// Pure: [saved] plus [add] — trimmed, lower-case, de-duplicated, first-seen order kept.
+  static List<String> mergeTopics(List<String>? saved, Iterable<String> add) {
+    final out = <String>[];
+    for (final t in [...?saved, ...add]) {
+      final k = t.trim().toLowerCase();
+      if (k.isNotEmpty && !out.contains(k)) out.add(k);
+    }
+    return out;
+  }
+
+  /// Saves [topics] for the open app (merged with any still waiting).
+  static Future<void> keepForResume(Set<String> topics) async {
+    if (topics.isEmpty) return;
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      await p.setStringList(kPendingTopics, mergeTopics(p.getStringList(kPendingTopics), topics));
+    } catch (_) {}
+  }
+
+  /// The topics kept by [keepForResume], cleared (empty = none waiting).
+  static Future<Set<String>> takePending() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      final l = p.getStringList(kPendingTopics);
+      if (l == null) return const {};
+      await p.remove(kPendingTopics);
+      return mergeTopics(l, const []).toSet();
+    } catch (_) {
+      return const {};
+    }
   }
 
   /// push audit (20 Oct): the tap handler of the open app (set by FcmService). The plugin keeps

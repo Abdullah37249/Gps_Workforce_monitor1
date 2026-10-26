@@ -50,16 +50,21 @@ class WfToday {
   /// Phase 1 (17 Oct, A32 test): the DATE wins. The kept copy is reused with its ETag (304) for the
   /// whole week, so its `today:true` stays on the day it was fetched — on 17 Oct the card showed
   /// 16 Oct's 12:15 end ("Done, shift over" at 11:47) and the automatic clock-out could follow it.
+  /// 26 Oct (stale-data audit): the `today:true` flag is used only by a week without dates (an old
+  /// reply); a dated week that does not hold [todayKey] is an old copy → null (no shift known), never
+  /// the day it was fetched on.
   static Map<String, dynamic>? todayEntry(Map<dynamic, dynamic>? shift, String todayKey) {
     final week = shift?['week'];
     if (week is! List) return null;
     Map<String, dynamic>? flagged;
+    var dated = false;
     for (final e in week) {
       if (e is! Map) continue;
       if ('${e['date']}' == todayKey) return Map<String, dynamic>.from(e);
+      if (DateTime.tryParse('${e['date'] ?? ''}') != null) dated = true;
       if (e['today'] == true) flagged ??= Map<String, dynamic>.from(e);
     }
-    return flagged;
+    return dated ? null : flagged;
   }
 
   /// Today's entry, except while yesterday's night shift (spansMidnight) is still running at [now].
@@ -264,6 +269,17 @@ class WfToday {
 
   static Map<String, dynamic>? _shift;
 
+  /// 26 Oct (stale-data audit): whether the last [shift] call heard the server (200 or 304) — a
+  /// null "today" is then the server's answer (no shift today), not a missing copy.
+  static bool lastShiftFetchOk = false;
+
+  /// 26 Oct (stale-data audit): forgets what is held in memory (sign-out; WfApi.resetMemory).
+  static void reset() {
+    _shift = null;
+    lastCompanyToday = null;
+    lastShiftFetchOk = false;
+  }
+
   /// Contract (15 Oct): GET /me/shift with If-None-Match; the cached copy on 304 / offline.
   static Future<Map<String, dynamic>?> shift({bool refresh = true}) async {
     final prefs = await SharedPreferences.getInstance();
@@ -274,11 +290,13 @@ class WfToday {
       } catch (_) {}
     }
     if (!refresh) return _shift;
+    var ok = false;
     try {
       final etag = prefs.getString(kShiftEtag);
       final r = await WfApi.get('/me/shift',
               extra: (_shift != null && etag != null && etag.isNotEmpty) ? {'If-None-Match': etag} : null)
           .timeout(const Duration(seconds: 15));
+      if (r.statusCode == 304 && _shift != null) ok = true;
       if (r.statusCode == 200) {
         final j = jsonDecode(r.body);
         if (j is Map) {
@@ -286,9 +304,11 @@ class WfToday {
           await prefs.setString(kShift, jsonEncode(_shift));
           final e = r.headers['etag'];
           if (e != null) await prefs.setString(kShiftEtag, e);
+          ok = true;
         }
       }
     } catch (_) {}
+    lastShiftFetchOk = ok;
     return _shift;
   }
 

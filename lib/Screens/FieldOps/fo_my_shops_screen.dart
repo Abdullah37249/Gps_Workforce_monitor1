@@ -8,6 +8,7 @@ import 'package:get/get.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_refresh.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_add_shop_screen.dart';
@@ -29,7 +30,13 @@ class FoMyShopsScreen extends StatefulWidget {
   State<FoMyShopsScreen> createState() => _FoMyShopsScreenState();
 }
 
-class _FoMyShopsScreenState extends State<FoMyShopsScreen> {
+class _FoMyShopsScreenState extends State<FoMyShopsScreen> with WfRefreshOnChange<FoMyShopsScreen> {
+  // 26 Oct (stale-data audit): approvals by the office show without leaving the screen
+  @override
+  Set<String> get refreshTopics => const {'fieldops'};
+  @override
+  void onServerChange() => _load();
+
   List<Map<String, dynamic>>? _rows;
   List<Map<String, dynamic>> _queued = const [];
   Object? _error;
@@ -91,7 +98,10 @@ class _FoMyShopsScreenState extends State<FoMyShopsScreen> {
         else
           for (final s in rows)
             AppCard(
-              onTap: s['status'] == 'rejected' || s['status'] == 'merged' ? null : () => Get.to(() => FoShopDetailScreen(shopId: '${s['id']}')),
+              onTap: s['status'] == 'rejected' || s['status'] == 'merged' ? null : () async {
+                await Get.to(() => FoShopDetailScreen(shopId: '${s['id']}'));
+                if (mounted) _load();   // 26 Oct (stale-data audit)
+              },
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(child: Text('${s['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: AppUi.title)),

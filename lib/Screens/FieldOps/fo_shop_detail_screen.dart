@@ -128,16 +128,31 @@ class _FoShopDetailScreenState extends State<FoShopDetailScreen> {
     }
   }
 
+  // 26 Oct (stale-data audit): the saved rule at once, then the server's; a failure keeps the saved one
+  Future<void> _loadTolerance() async {
+    double? tol(Map? h) => num.tryParse('${(h?['rules'] as Map?)?['toleranceM'] ?? ''}')?.toDouble();
+    final c = tol(await WfFieldOps.cachedHome());
+    if (mounted && c != null) setState(() => _tolerance = c);
+    try {
+      final t = tol(await WfFieldOps.home());
+      if (mounted && t != null) setState(() => _tolerance = t);
+    } catch (_) {}
+  }
+
   Future<void> _load() async {
     unawaited(_loadOrders());
-    final h = await WfFieldOps.cachedHome();
-    _tolerance = num.tryParse('${(h?['rules'] as Map?)?['toleranceM'] ?? ''}')?.toDouble();
+    unawaited(_loadTolerance());
     try {
       final r = await WfFieldOps.shop(widget.shopId);
       if (mounted) setState(() { _r = r; _error = null; });
-      if ((r['shop'] as Map?)?['has_photo'] == true && _photo == null) {
-        final (bytes, _) = await WfFieldOps.shopPhoto(widget.shopId);
-        if (mounted) setState(() => _photo = bytes);
+      // 26 Oct (stale-data audit): the photo is asked again on every refresh; a failure keeps the old one
+      if ((r['shop'] as Map?)?['has_photo'] == true) {
+        try {
+          final (bytes, _) = await WfFieldOps.shopPhoto(widget.shopId);
+          if (mounted) setState(() => _photo = bytes);
+        } catch (_) {}
+      } else if (_photo != null && mounted) {
+        setState(() => _photo = null);
       }
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -213,8 +228,9 @@ class _FoShopDetailScreenState extends State<FoShopDetailScreen> {
               for (final o in _orders!)
                 AppCard(
                   onTap: () async {
-                    final changed = await Get.to(() => FoOrderScreen(id: '${o['id']}'), preventDuplicates: false);
-                    if (changed == true) _loadOrders();
+                    // 26 Oct (stale-data audit): always asked again (the office may have changed it meanwhile)
+                    await Get.to(() => FoOrderScreen(id: '${o['id']}'), preventDuplicates: false);
+                    if (mounted) _loadOrders();
                   },
                   child: Row(children: [
                     const IconTile(icon: Icons.receipt_long_rounded, size: 36),

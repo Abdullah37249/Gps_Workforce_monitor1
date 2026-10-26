@@ -27,6 +27,7 @@ import '../ui/app_toast.dart';
 import '../ui/notification_tap.dart' show inboxRoute;
 import 'wf_api.dart';
 import 'wf_my_photo.dart';
+import 'wf_timekeeper.dart';
 import 'wf_today.dart';
 
 class WfRefresh {
@@ -36,6 +37,19 @@ class WfRefresh {
 
   /// Topics that live in /config (re-read it for any of them).
   static const Set<String> configTopics = {'profile', 'config', 'sites', 'shift', 'features'};
+
+  /// 26 Oct (stale-data audit): topics that re-read /config as well, but are still told to the open
+  /// screens themselves (fleet: features.fleet may change; the Fleet hub reloads either way).
+  static const Set<String> configAlsoTopics = {'fleet'};
+
+  /// Pure (26 Oct, stale-data audit): does a change of [topics] re-read /config?
+  static bool needsConfig(Set<String> topics) =>
+      topics.contains(all) || topics.any(configTopics.contains) || topics.any(configAlsoTopics.contains);
+
+  /// Pure (26 Oct, stale-data audit): may a change of [topics] have given the timekeeper role back
+  /// (the sticky wf_tk_off is re-checked)?
+  static bool rechecksTimekeeper(Set<String> topics) =>
+      topics.contains(all) || topics.contains('timekeeper') || topics.contains('features') || topics.contains('config');
 
   static final StreamController<Set<String>> _changes = StreamController<Set<String>>.broadcast();
 
@@ -67,15 +81,18 @@ class WfRefresh {
       case 'home': return 'sites';   // allocation added / ended
       case 'schedule' || 'fo_visits': return 'schedule';
       case 'fo_plan': return 'fieldops';   // server batch: beats assigned / changed / ended
-      case 'fleet': return 'features';
+      case 'fleet': return 'fleet';   // 26 Oct (stale-data audit): was 'features' — an unchanged /config told no open screen
       case 'crm_deal' || 'crm_quotation' || 'crm_target' || 'crm_activity': return 'crm';
       case 'review': return 'performance';
+      case 'survey': return 'surveys';   // 26 Oct (stale-data audit): survey_open / refType survey
       case 'tk_attendance': return 'timekeeper';
     }
     final t = refType ?? '';
     if (t == 'leave_request') return 'leave';
     if (t == 'loan') return 'loans';
     if (t == 'expense_claim') return 'expenses';
+    // 26 Oct (stale-data audit): HR answered / resolved a complaint (refType 'case' / complaint*)
+    if (t == 'case' || t.startsWith('complaint') || (event ?? '').startsWith('complaint')) return 'complaints';
     if (t.startsWith('task')) return 'tasks';
     if (t.startsWith('hd_') || (event ?? '').startsWith('hd_')) return 'helpdesk';   // §26.6 hd_sla_* too
     if (t.startsWith('crm')) return 'crm';
@@ -89,11 +106,18 @@ class WfRefresh {
   /// profile change, then tells the open screens. Safe offline (the saved copies stay).
   static Future<void> apply(Set<String> topics, {String source = ''}) async {
     debugPrint('🔄 [REFRESH] ${topics.join(',')} ($source)');
-    if (topics.contains(all) || topics.any(configTopics.contains)) {
+    if (needsConfig(topics)) {
       try { await WfConfig.load(force: true); } catch (_) {}   // applyToLegacyPrefs → name, sites, shift, modules
     }
+    // 26 Oct (stale-data audit): after /config, so features.timekeeper is current
+    if (rechecksTimekeeper(topics)) unawaited(WfTimekeeper.recheckRole());
     if (topics.contains(all) || topics.contains('profile')) {
       unawaited(WfMyPhoto.load(force: true));
+    }
+    // 26 Oct (stale-data audit): a shift change lives in /me/shift, which /config does not carry
+    if (topics.contains(all) || topics.contains('shift')) {
+      try { await WfToday.shift(refresh: true).timeout(const Duration(seconds: 15)); } catch (_) {}
+      if (!_changes.isClosed) _changes.add(const {'shift'});
     }
     // config topics are announced by the load itself, only when /config really changed
     final rest = topics.difference(configTopics);

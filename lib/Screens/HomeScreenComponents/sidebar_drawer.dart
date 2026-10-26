@@ -219,7 +219,11 @@ class _AppDrawerState extends State<AppDrawer>
       if (_fTasks)
         _NavItem(icon: Icons.notifications_none_rounded, label: 'Task notifications',
             count: WfTasks.unreadTaskNotifications,   // 17 Oct (owner's design): heartbeat unreadTaskNotifications
-            onTap: () => NavGuard.to(() => const TaskNotificationSettingsScreen())),
+            onTap: () {
+              // 26 Oct (stale-data audit): seen — the badge clears now (the next heartbeat sets the server's count)
+              WfTasks.unreadTaskNotifications.value = 0;
+              NavGuard.to(() => const TaskNotificationSettingsScreen());
+            }),
       if (_fTeam)
         _NavItem(icon: Icons.groups_outlined, label: 'My team', onTap: () => NavGuard.to(() => const TeamScreen())),
     ]),

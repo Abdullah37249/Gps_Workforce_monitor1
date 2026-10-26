@@ -40,6 +40,20 @@ class WfMenuEntitlement {
     }
   }
 
+  /// 26 Oct (stale-data audit): a new /config was applied — the company may have bought the module
+  /// since; the remembered refusals go (the next 403 hides the entry again). Never throws.
+  static Future<void> clearAll() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final m in featureKeys.keys) {
+        await prefs.remove(_pref(m));
+      }
+    } catch (_) {}
+  }
+
+  /// Pure (26 Oct, stale-data audit): does a refresh of [topics] mean a new /config was applied?
+  static bool clearsOn(Set<String> topics) => topics.contains('all') || topics.contains('features');
+
   /// The screen got 403 FEATURE_NOT_ENTITLED ([refused] true) or loaded ([refused] false).
   static Future<void> note(String module, {required bool refused}) async {
     try {

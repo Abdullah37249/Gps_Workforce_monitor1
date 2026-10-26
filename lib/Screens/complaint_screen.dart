@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_my_views.dart';
+import '../Services/wf_refresh.dart';
 import '../ui/app_ui.dart';
 import '../ui/nav_guard.dart';
 import '../ui/online_gate.dart';
@@ -57,7 +58,7 @@ class ComplaintScreen extends StatefulWidget {
   State<ComplaintScreen> createState() => _ComplaintScreenState();
 }
 
-class _ComplaintScreenState extends State<ComplaintScreen> {
+class _ComplaintScreenState extends State<ComplaintScreen> with WfRefreshOnChange {
   bool _loading = true;
   Object? _error;
   Map<String, dynamic> _summary = const {};
@@ -69,8 +70,16 @@ class _ComplaintScreenState extends State<ComplaintScreen> {
     _load();
   }
 
+  // 26 Oct (stale-data audit): HR answers / resolves a complaint → the open list follows
+  @override
+  Set<String> get refreshTopics => const {'complaints'};
+
+  @override
+  void onServerChange() => _load();
+
   Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+    // 26 Oct (stale-data audit): a reload keeps the rows on screen (the first load shows the skeleton)
+    setState(() { _loading = _items.isEmpty; _error = null; });
     try {
       final j = await WfSelf.complaints();
       if (!mounted) return;   // v10.5: the screen may be closed by now
@@ -263,7 +272,7 @@ class ComplaintDetailScreen extends StatefulWidget {
   State<ComplaintDetailScreen> createState() => _ComplaintDetailScreenState();
 }
 
-class _ComplaintDetailScreenState extends State<ComplaintDetailScreen> {
+class _ComplaintDetailScreenState extends State<ComplaintDetailScreen> with WfRefreshOnChange {
   Map<String, dynamic>? _c;
   Object? _error;
   // v10.11 (run 1 R8): withdraw — _busy blocks a double tap; _changed tells the list to reload
@@ -275,6 +284,13 @@ class _ComplaintDetailScreenState extends State<ComplaintDetailScreen> {
     super.initState();
     _load();
   }
+
+  // 26 Oct (stale-data audit): HR's answer / new status shows on the open complaint
+  @override
+  Set<String> get refreshTopics => const {'complaints'};
+
+  @override
+  void onServerChange() => _load();
 
   Future<void> _load() async {
     try {

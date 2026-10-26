@@ -23,6 +23,7 @@ import 'package:geolocator/geolocator.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_sites.dart';
 import '../../Services/wf_travel.dart';
+import '../../Services/wf_refresh.dart';
 import '../../ViewModels/attendance_view_model.dart';
 import '../../ui/app_ui.dart';
 
@@ -38,6 +39,7 @@ class _WfTravelCardState extends State<WfTravelCard> {
   Map<String, dynamic> _cfg = const {};
   bool _busy = false;
   Timer? _tick;
+  StreamSubscription<Set<String>>? _wfRefreshSub;   // 26 Oct (stale-data audit)
   int _lastUnread = 0;
   /// prod test (19 Oct): the headline follows the site check (WfSites.suggestLeaving), so it never
   /// says "Leaving…" while the map says "You're at …"; Start Travel stays available either way.
@@ -65,11 +67,21 @@ class _WfTravelCardState extends State<WfTravelCard> {
     _tick = Timer.periodic(const Duration(seconds: 30), (_) { if (mounted) setState(() {}); unawaited(_checkSites()); });
     _lastUnread = WfInbox.unread.value;
     WfInbox.unread.addListener(_onInbox);
+    // 26 Oct (stale-data audit): travel switched on / off or its rules changed by HR show at once
+    _wfRefreshSub = WfRefresh.changes.listen((t) async {
+      if (!mounted || !WfRefresh.matches(t, const {'config', 'features'})) return;
+      try {
+        final c = await WfTravel.config();
+        if (mounted) setState(() => _cfg = c);
+      } catch (_) {}
+      unawaited(_checkSites());
+    });
   }
 
   @override
   void dispose() {
     _tick?.cancel();
+    _wfRefreshSub?.cancel();
     WfInbox.unread.removeListener(_onInbox);
     super.dispose();
   }

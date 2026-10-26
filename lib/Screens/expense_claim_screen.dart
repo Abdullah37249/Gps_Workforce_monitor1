@@ -15,6 +15,7 @@ import 'package:intl/intl.dart';
 
 import '../AppColors.dart';
 import '../Services/wf_api.dart';
+import '../Services/wf_refresh.dart';
 import '../ui/app_ui.dart';
 import '../ui/online_gate.dart';
 import '../ui/unsaved_guard.dart';
@@ -48,7 +49,7 @@ class ExpenseClaimScreen extends StatefulWidget {
   State<ExpenseClaimScreen> createState() => _ExpenseClaimScreenState();
 }
 
-class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
+class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> with WfRefreshOnChange {
   final _title = TextEditingController();
   final WfDraft _draft = WfDraft();   // v10.5: a new ref when the claim changed after a failure
   final List<_Line> _lines = [_Line()];
@@ -65,6 +66,14 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
     _load();
   }
 
+  // 26 Oct (stale-data audit): new categories / receipt rules from HR reach the open form; the
+  // typed claim stays
+  @override
+  Set<String> get refreshTopics => const {'expenses', 'config'};
+
+  @override
+  void onServerChange() => _load();
+
   @override
   void dispose() {
     _title.dispose();
@@ -76,7 +85,7 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
 
   Future<void> _load() async {
     setState(() {
-      _loading = true;
+      _loading = _cats.isEmpty;   // 26 Oct (stale-data audit): a reload keeps the form on screen (as leave)
       _error = null;
     });
     try {
@@ -85,6 +94,10 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
       setState(() {
         _cur = '${j['currency'] ?? ''}';
         _cats = (j['categories'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        // 26 Oct (stale-data audit): a category no longer offered is un-picked (never a stale pick)
+        for (final l in _lines) {
+          if (l.categoryId != null && _cat(l.categoryId) == null) l.categoryId = null;
+        }
         _loading = false;
       });
     } catch (e) {

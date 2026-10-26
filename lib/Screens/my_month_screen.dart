@@ -19,7 +19,7 @@ class MyMonthScreen extends StatefulWidget {
 class _MyMonthScreenState extends State<MyMonthScreen> with WfRefreshOnChange<MyMonthScreen> {
   // Owner (17 Oct): reloads by itself when HR changes this (push / heartbeat / refresh)
   @override
-  Set<String> get refreshTopics => const {'attendance', 'leave'};
+  Set<String> get refreshTopics => const {'attendance', 'leave', 'shift'};   // 26 Oct (stale-data audit): + shift
   @override
   void onServerChange() => _load();
 

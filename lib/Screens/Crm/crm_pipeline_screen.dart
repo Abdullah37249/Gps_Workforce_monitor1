@@ -10,6 +10,7 @@ import 'package:get/get.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_crm.dart';
+import '../../Services/wf_refresh.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'crm_deal_screen.dart';
@@ -21,7 +22,13 @@ class CrmPipelineScreen extends StatefulWidget {
   State<CrmPipelineScreen> createState() => _CrmPipelineScreenState();
 }
 
-class _CrmPipelineScreenState extends State<CrmPipelineScreen> {
+class _CrmPipelineScreenState extends State<CrmPipelineScreen> with WfRefreshOnChange<CrmPipelineScreen> {
+  // 26 Oct (stale-data audit): a deal HR moved / gave me shows up on the open list
+  @override
+  Set<String> get refreshTopics => const {'crm'};
+  @override
+  void onServerChange() => _refresh();
+
   static const _tabs = ['open', 'won', 'lost'];
   int _tab = 0;
   String? _stageId;   // null = all stages
@@ -34,9 +41,14 @@ class _CrmPipelineScreenState extends State<CrmPipelineScreen> {
   @override
   void initState() {
     super.initState();
-    crmHomeOrFetch().then((h) { if (mounted) setState(() { _home = h; _homeTried = true; }); });   // Audit (15 Oct): fetch once when not cached
+    _loadHome();
     _load();
   }
+
+  // 26 Oct (stale-data audit): the kept stages / lost reasons at once, then the fresh /crm/home
+  Future<void> _loadHome() => crmHomeLive((h) { if (mounted) setState(() { _home = h ?? _home; _homeTried = true; }); });
+
+  Future<void> _refresh() => Future.wait([_load(), _loadHome()]);
 
   @override
   void dispose() {
@@ -73,7 +85,7 @@ class _CrmPipelineScreenState extends State<CrmPipelineScreen> {
     double sum(Iterable<Map> l) => l.fold(0.0, (a, d) => a + (double.tryParse('${d['value'] ?? 0}') ?? 0));
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'CRM', title: 'My pipeline', subtitle: _data == null ? null : 'Open ${crmMoney(_c('open_value'), cur)} · won ${crmMoney(_c('won_value'), cur)}'),
-      onRefresh: _load,
+      onRefresh: _refresh,   // 26 Oct (stale-data audit): stages / pipelines too
       children: [
         if (_homeTried && _home == null)
           const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning,

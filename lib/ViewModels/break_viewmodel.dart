@@ -3,6 +3,7 @@ import '../ui/app_feedback.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
 import '../Services/wf_day_breaks.dart';
+import '../Services/wf_refresh.dart';
 import '../Services/wf_shift_clock.dart';
 import '../Services/wf_today.dart';
 import 'dart:async';
@@ -107,6 +108,8 @@ class BreakViewModel extends GetxController {
   String _depId   = '';   // 🆕 dep_id — SharedPreferences se load hoga (cached_dep_id)
   Timer? _autoStartTimer;
   Timer? _breakScheduleRefreshTimer; // 🆕 har 10 min mein API se break time fetch karo
+  StreamSubscription<Set<String>>? _wfRefreshSub;   // 26 Oct (stale-data audit): HR changed the shift
+  bool _meSaysNoBreak = false;   // 26 Oct (stale-data audit): /me/shift today = no break
 
   static const _keyScheduledBreakStart = 'break_scheduled_start'; // 🆕 local save
   static const _keyScheduledBreakEnd   = 'break_scheduled_end';   // 🆕 local save
@@ -141,6 +144,10 @@ class BreakViewModel extends GetxController {
       fetchScheduledBreakTime();
       _startBreakScheduleRefreshTimer(); // 🆕 har 10 sec API poll shuru
     });
+    // 26 Oct (stale-data audit): a shift / break changed by HR shows at once, not after 10 min
+    _wfRefreshSub = WfRefresh.changes.listen((t) {
+      if (WfRefresh.matches(t, const {'shift', 'config'})) fetchScheduledBreakTime();
+    });
     ever(isOnBreak, (bool onBreak) {
       if (onBreak) _startElapsedTimer();
       refreshAvailability();
@@ -165,6 +172,7 @@ class BreakViewModel extends GetxController {
     _autoStartTimer?.cancel();
     _breakScheduleRefreshTimer?.cancel(); // 🆕 cleanup
     _availabilityTimer?.cancel();
+    _wfRefreshSub?.cancel();   // 26 Oct (stale-data audit)
     super.onClose();
   }
 
@@ -458,6 +466,7 @@ class BreakViewModel extends GetxController {
       if (await _applyRunningShiftBreak(prefs)) return true;
       // Contract (15 Oct): today's shift from GET /me/shift; cached_shift_schedule only offline
       final fromMe = await _applyMeShiftBreak(prefs);
+      _meSaysNoBreak = fromMe == false;   // 26 Oct (stale-data audit)
       if (fromMe != null) return fromMe;
       final raw   = prefs.getString('cached_shift_schedule') ?? '';
 
@@ -593,11 +602,30 @@ class BreakViewModel extends GetxController {
         }
       } else {
         scheduledBreakInfo.value = dayBreaks.noBreak ? 'No break today' : 'Break time not found';
+        // 26 Oct (stale-data audit): no break today → yesterday's / the removed window goes too
+        // (it stayed and the break button kept offering it); never during a running break
+        if ((dayBreaks.noBreak || _meSaysNoBreak) && !isOnBreak.value) {
+          if (_meSaysNoBreak) scheduledBreakInfo.value = 'No break today';
+          await _clearScheduledBreak();
+        }
       }
     } catch (e, stack) {
       scheduledBreakInfo.value = 'Error loading schedule';
       debugPrint('[BreakSchedule] 💥 Exception: $e\n$stack');
     }
+  }
+
+  /// 26 Oct (stale-data audit): forgets the saved break window (no break today).
+  Future<void> _clearScheduledBreak() async {
+    scheduledBreak.value = null;
+    _winStart = null;
+    _winEnd = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final k in const [_keyScheduledBreakStart, _keyScheduledBreakEnd, _keyBreakWinStart, _keyBreakWinEnd]) {
+        await prefs.remove(k);
+      }
+    } catch (_) {}
   }
 
   // Auto-start timer removed — break sirf manually start hota hai

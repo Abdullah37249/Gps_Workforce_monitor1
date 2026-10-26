@@ -66,6 +66,30 @@ class WfReviews {
     return [for (final e in raw) if (e is Map) Map<String, dynamic>.from(e)];
   }
 
+  /// Pure (26 Oct, stale-data audit): the review shown — [summary] (the list row) fills in what
+  /// the detail [d] leaves out, but the detail's own status (top level or `review.status`) always
+  /// wins; with [stale] (the list row is older than a server change) the row's status is dropped
+  /// when the detail has none, so an old "Your turn" never keeps the form open.
+  static Map<String, dynamic> mergeDetail(Map<String, dynamic> summary, Map<String, dynamic> d, {bool stale = false}) {
+    final nested = d['review'] is Map ? Map<String, dynamic>.from(d['review'] as Map) : const <String, dynamic>{};
+    final out = <String, dynamic>{...summary, ...nested, ...d};
+    final st = d['status'] ?? nested['status'];
+    if (st != null) {
+      out['status'] = st;
+    } else if (stale) {
+      out.remove('status');
+    }
+    return out;
+  }
+
+  /// Pure (26 Oct, stale-data audit): the row of review [id] in a fresh list, or null.
+  static Map<String, dynamic>? rowOf(List<Map<String, dynamic>> items, String id) {
+    for (final r in items) {
+      if ('${r['id']}' == id) return r;
+    }
+    return null;
+  }
+
   static List<Map<String, dynamic>> goalsOf(Map<String, dynamic> d) => listOf({'items': d['goals']});
   static List<Map<String, dynamic>> competenciesOf(Map<String, dynamic> d) => listOf({'items': d['competencies']});
 

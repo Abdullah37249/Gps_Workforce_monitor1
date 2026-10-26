@@ -127,7 +127,29 @@ class WfOvertimeRules {
       await prefs.setInt(kRemaining, rem.toInt());
       // Audit 23 Oct (F9-01): remember the company day the value belongs to
       await prefs.setString(kRemainingDay, dayKey(await WfToday.companyToday()));
+      // 26 Oct (stale-data audit): and when it was heard (the tile compares it with /config's age)
+      await prefs.setString(kRemainingAt, DateTime.now().toIso8601String());
     }
+  }
+
+  static const String kRemainingAt = 'wf_ot_remaining_at';   // when kRemaining was heard (ISO)
+
+  /// 26 Oct (stale-data audit): when the kept minutes were heard (null = before this fix / none).
+  static Future<DateTime?> keptRemainingAt() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return DateTime.tryParse(prefs.getString(kRemainingAt) ?? '');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 26 Oct (stale-data audit): pure — /config's overtimeNow may be shown instead of the kept
+  /// heartbeat minutes only when /config was fetched on the company day [today] AND after the kept
+  /// value was heard (the heartbeat is fresher than a /config kept from the morning).
+  static bool cfgOvertimeNowFresh(DateTime? cfgFetchedAt, DateTime? keptAt, String today) {
+    if (cfgFetchedAt == null || rulesTooOld(cfgFetchedAt, today)) return false;
+    return keptAt == null || cfgFetchedAt.isAfter(keptAt);
   }
 
   static const String kRemaining = 'wf_ot_remaining_min';   // from the server's latest `overtime`
@@ -167,7 +189,9 @@ class WfOvertimeRules {
   /// `overtime.enabled` as the company switch and `overtimeNow.remainingTodayMinutes` (else
   /// [keptRemaining], the server's latest value kept in prefs) for the minutes left.
   /// "Allowed · N min left" | "Allowed" | "Not allowed" | null when unknown (the tile shows "—").
-  static String? overtimeTileText(Map<String, dynamic>? cfg, String today, {int? keptRemaining}) {
+  /// 26 Oct (stale-data audit): [cfgNowFresh] false → the kept (date-checked) minutes win over
+  /// overtimeNow ([cfgOvertimeNowFresh]); null keeps the old order (overtimeNow first).
+  static String? overtimeTileText(Map<String, dynamic>? cfg, String today, {int? keptRemaining, bool? cfgNowFresh}) {
     if (cfg == null) return null;
     final ot = cfg['overtime'];
     if (ot is Map && ot['enabled'] == false) return 'Not allowed';
@@ -182,7 +206,8 @@ class WfOvertimeRules {
     if (allowed == false || rule == 'refuse') return 'Not allowed';
     if (allowed != true && rule != 'overtime') return null;
     final now = cfg['overtimeNow'];
-    final n = (now is Map ? now['remainingTodayMinutes'] : null) ?? keptRemaining;
+    final fromCfg = now is Map ? now['remainingTodayMinutes'] : null;
+    final n = cfgNowFresh == false ? keptRemaining : (fromCfg ?? keptRemaining);
     if (n is! num) return 'Allowed';
     return 'Allowed · ${n.toInt().clamp(0, 1 << 30)} min left';
   }

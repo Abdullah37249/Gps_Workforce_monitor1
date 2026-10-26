@@ -195,7 +195,9 @@ class _TkTerminateScreenState extends State<TkTerminateScreen> {
   Object? _error;
   bool _wagers = true;
   Map<String, dynamic>? _person;
-  String? _reason;                      // a label of WfTimekeeper.termReasons
+  String? _reason;                      // a label of _reasons
+  // 26 Oct (stale-data audit): the company's reasons from /timekeeper/home when it sends them
+  List<(String, String)> _reasons = WfTimekeeper.termReasons;
   DateTime _last = DateTime.now();
   final _remarks = TextEditingController();
   String _ref = WfApi.newRef();
@@ -205,7 +207,28 @@ class _TkTerminateScreenState extends State<TkTerminateScreen> {
   @override
   void initState() {
     super.initState();
+    WfTimekeeper.cachedHome().then((h) { if (h != null && !_homeFresh) _setReasons(h); });
+    _loadHome();
     _load();
+  }
+
+  bool _homeFresh = false;   // 26 Oct (stale-data audit): the kept copy never overwrites the fresh one
+
+  Future<void> _loadHome() async {
+    try {
+      final h = await WfTimekeeper.home();
+      _homeFresh = true;
+      _setReasons(h);
+    } catch (_) {}
+  }
+
+  void _setReasons(Map h) {
+    if (!mounted) return;
+    final l = WfTimekeeper.termReasonsOf(h);
+    setState(() {
+      _reasons = l;
+      if (_reason != null && !l.any((r) => r.$1 == _reason)) _reason = null;   // a reason HR removed
+    });
   }
 
   @override
@@ -246,7 +269,7 @@ class _TkTerminateScreenState extends State<TkTerminateScreen> {
       return;
     }
     // round 4: remarks are required only for Other
-    final remarksErr = WfTimekeeper.remarksError(WfTimekeeper.reasonCode(_reason!), _remarks.text);
+    final remarksErr = WfTimekeeper.remarksError(WfTimekeeper.reasonCode(_reason!, _reasons), _remarks.text);
     if (remarksErr != null) {
       setState(() => _err = remarksErr);
       return;
@@ -270,7 +293,7 @@ class _TkTerminateScreenState extends State<TkTerminateScreen> {
         'personId': person.id,
         'lastWorkingDay': WfTimekeeper.day(_last),
         'reason': WfTimekeeper.reasonText(_reason!, _remarks.text),
-        'reasonCode': WfTimekeeper.reasonCode(_reason!),
+        'reasonCode': WfTimekeeper.reasonCode(_reason!, _reasons),
       }, person.name);
       if (!mounted) return;
       AppToast.show(r.queued ? 'Saved on the phone, sends when online' : 'Termination request ${r.answer?['code'] ?? ''} sent to HR', tone: ToastTone.success);
@@ -289,7 +312,7 @@ class _TkTerminateScreenState extends State<TkTerminateScreen> {
     String s(dynamic v) => v == null ? '' : '$v'.trim();
     return tkDiscardGuard(context, filled: () => _remarks.text.trim().isNotEmpty, child: BannerScaffold(
       banner: selfBanner(context, eyebrow: 'TIMEKEEPER', title: 'Terminate', subtitle: 'HR confirms or rejects'),
-      onRefresh: _load,
+      onRefresh: () => Future.wait([_load(), _loadHome()]),   // 26 Oct (stale-data audit): the reasons too
       bottomBar: AppBottomBar(child: AppButton(label: 'Request termination', icon: Icons.person_off_rounded, kind: AppButtonKind.danger,
           loading: _sending, onPressed: _sending || _crew == null ? null : _send)),
       children: [
@@ -323,10 +346,10 @@ class _TkTerminateScreenState extends State<TkTerminateScreen> {
               value: _reason,
               isExpanded: true,
               decoration: fieldDecoration('Reason *'),
-              items: [for (final (label, _) in WfTimekeeper.termReasons) DropdownMenuItem(value: label, child: Text(label))],
+              items: [for (final (label, _) in _reasons) DropdownMenuItem(value: label, child: Text(label))],
               onChanged: (v) => setState(() { _reason = v; _err = null; }),
             ),
-            TextField(controller: _remarks, maxLines: 4, minLines: 3, maxLength: 500, decoration: fieldDecoration(_reason == 'Other' ? 'Remarks *' : 'Remarks (optional)'),
+            TextField(controller: _remarks, maxLines: 4, minLines: 3, maxLength: 500, decoration: fieldDecoration(_reason != null && WfTimekeeper.reasonCode(_reason!, _reasons) == 'OTHER' ? 'Remarks *' : 'Remarks (optional)'),
                 onChanged: (_) { if (_err != null) setState(() => _err = null); }),
             OutlinedButton.icon(
               icon: const Icon(Icons.event_rounded),

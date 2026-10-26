@@ -33,7 +33,19 @@ class _TkReportScreenState extends State<TkReportScreen> {
     _load();
   }
 
+  // 26 Oct (stale-data audit): the default range (this month to today) moves on with the day
+  DateTime _setOn = DateTime.now();
+  bool _picked = false;
+
+  void _rollRange() {
+    final now = DateTime.now();
+    final r = WfTimekeeper.reportRangeRoll(_setOn, now, picked: _picked);
+    _setOn = now;
+    if (r != null) { _from = r.$1; _to = r.$2; }
+  }
+
   Future<void> _load() async {
+    _rollRange();
     final (from, to) = (_from, _to);
     setState(() { _data = null; _error = null; });
     try {
@@ -54,7 +66,7 @@ class _TkReportScreenState extends State<TkReportScreen> {
       setState(() => _rangeError = err);   // the 62-day limit is enforced: the old range stays
       return;
     }
-    setState(() { _from = r.start; _to = r.end; _rangeError = null; });
+    setState(() { _from = r.start; _to = r.end; _rangeError = null; _picked = true; });
     _load();
   }
 

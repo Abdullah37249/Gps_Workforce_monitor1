@@ -15,6 +15,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_helpdesk.dart';
+import '../../Services/wf_refresh.dart';
 import '../../ui/app_ui.dart';
 import '../FieldOps/fo_widgets.dart' show FoNoData, foDay, foToday;
 import '../SelfService/self_service_ui.dart';
@@ -39,7 +40,13 @@ class HdJobsScreen extends StatefulWidget {
   State<HdJobsScreen> createState() => _HdJobsScreenState();
 }
 
-class _HdJobsScreenState extends State<HdJobsScreen> {
+class _HdJobsScreenState extends State<HdJobsScreen> with WfRefreshOnChange<HdJobsScreen> {
+  // 26 Oct (stale-data audit): a job HR assigned / changed shows up without leaving the screen
+  @override
+  Set<String> get refreshTopics => const {'helpdesk'};
+  @override
+  void onServerChange() => _load();
+
   static const _tabs = ['open', 'done', 'not_done'];
   int _tab = 0;
   /// null = the tab's default: Open = every open job up to today (overdue ones too), Done / Not

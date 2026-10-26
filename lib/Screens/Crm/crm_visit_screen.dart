@@ -48,7 +48,8 @@ class _CrmVisitScreenState extends State<CrmVisitScreen> {
   @override
   void initState() {
     super.initState();
-    WfCrm.cachedHome().then((h) { if (mounted) setState(() => _home = h); });
+    // 26 Oct (stale-data audit): the kept rules at once, then the fresh /crm/home (radius, max photos)
+    crmHomeLive((h) { if (mounted && h != null) setState(() => _home = h); });
     SharedPreferences.getInstance().then((p) { if (mounted) setState(() => _clockedIn = p.getBool('isClockedIn') ?? false); });
     final a = widget.activity;
     _customer = widget.customer;

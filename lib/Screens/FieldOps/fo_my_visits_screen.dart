@@ -89,7 +89,11 @@ class _FoMyVisitsScreenState extends State<FoMyVisitsScreen> {
           for (final v in rows)
             AppCard(
               // F7: the visit itself (its details, flags, delivery), the shop from there
-              onTap: () => Get.to(() => FoVisitDetailScreen(visit: Map<String, dynamic>.from(v)), preventDuplicates: false),
+              // 26 Oct (stale-data audit): asked again on return
+              onTap: () async {
+                await Get.to(() => FoVisitDetailScreen(visit: Map<String, dynamic>.from(v)), preventDuplicates: false);
+                if (mounted) _load();
+              },
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(child: Text('${v['shop_name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: AppUi.title)),
@@ -180,7 +184,10 @@ class _FoVisitDetailScreenState extends State<FoVisitDetailScreen> {
       banner: selfBanner(context, eyebrow: 'VISIT', title: '${v['code'] ?? 'Visit'}', subtitle: t(v['shop_name'])),
       onRefresh: _load,
       bottomBar: v['shop_id'] == null ? null : AppBottomBar(child: AppButton(label: 'Open the shop', icon: Icons.storefront_rounded,
-          kind: AppButtonKind.secondary, onPressed: () => Get.to(() => FoShopDetailScreen(shopId: '${v['shop_id']}'), preventDuplicates: false))),
+          kind: AppButtonKind.secondary, onPressed: () async {
+            await Get.to(() => FoShopDetailScreen(shopId: '${v['shop_id']}'), preventDuplicates: false);
+            if (mounted) _load();   // 26 Oct (stale-data audit)
+          })),
       children: [
         // Owner (17 Oct): never an error — the list row stays on screen when the full visit cannot load
         AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

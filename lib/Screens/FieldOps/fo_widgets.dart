@@ -196,13 +196,9 @@ class FoDateRange extends StatelessWidget {
   }
 }
 
-DateTime foToday() {
-  // v10.5 (audit MEDIUM): the company's date from the hub (not the phone's)
-  final c = WfFieldOps.companyToday;
-  if (c != null) return DateTime(c.year, c.month, c.day);
-  final n = DateTime.now();
-  return DateTime(n.year, n.month, n.day);
-}
+// v10.5 (audit MEDIUM): the company's date from the hub (not the phone's);
+// 26 Oct (stale-data audit): the phone's once it is later (app left open overnight)
+DateTime foToday() => WfFieldOps.todayOf(WfFieldOps.companyToday, DateTime.now());
 
 /// 1 → 1st, 2 → 2nd, 11 → 11th …
 String ordinal(int n) {
