@@ -444,6 +444,16 @@ class WfApi {
 
   static String newRef() => const Uuid().v4();
 
+  /// Pure (26 Oct schema audit): a typed amount as the server takes it. "500." -> "500",
+  /// ".5" -> "0.5"; null when there is no digit ("" or "."). The typing filter lets both through.
+  static String? amountWire(String? s) {
+    var t = (s ?? '').trim();
+    if (!RegExp(r'\d').hasMatch(t)) return null;
+    if (t.endsWith('.')) t = t.substring(0, t.length - 1);
+    if (t.startsWith('.')) t = '0$t';
+    return t;
+  }
+
   /// v10.10 (Mobile API §3.2, audit P7): an answer that means "keep it and try again later":
   /// no answer (0), 408, 429, 5xx — plus 401 (sign in again, the data is kept), 423 (company
   /// frozen) and 426 (update the app). Any other 4xx is final. Before, 408 was missing everywhere

@@ -153,7 +153,7 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
       }
       final lines = [
         for (final l in _lines)
-          {'categoryId': l.categoryId, 'date': l.date, 'description': l.description.text.trim(), 'amount': l.amount.text.trim(), 'receiptFileId': l.receiptFileId},
+          {'categoryId': l.categoryId, 'date': l.date, 'description': l.description.text.trim(), 'amount': WfApi.amountWire(l.amount.text) ?? l.amount.text.trim(), 'receiptFileId': l.receiptFileId},
       ];
       if (!mounted) return;
       final r = await WfWait.run(context, () => WfSelf.expenseCreate(

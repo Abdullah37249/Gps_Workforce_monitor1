@@ -157,7 +157,7 @@ class _CrmLeadFormScreenState extends State<CrmLeadFormScreen> {
         'fullName': _name.text.trim(), 'phone': _keep('p', 'phone', _t(_phone)), 'whatsapp': _keep('w', 'whatsapp', _t(_wa)),
         'email': _keep('e', 'email', _t(_email)), 'companyName': _keep('c', 'company_name', _t(_company)), 'title': _keep('t', 'title', _t(_title)),
         'city': _keep('ci', 'city', _t(_city)), 'address': _keep('a', 'address', _t(_address)), 'sourceId': _keep('s', 'source_id', _sourceId),
-        'rating': _keep('r', 'rating', _rating), 'expectedValue': _keep('v', 'expected_value', _t(_value)), 'timeline': _keep('tl', 'timeline', _t(_timeline)),
+        'rating': _keep('r', 'rating', _rating), 'expectedValue': _keep('v', 'expected_value', WfApi.amountWire(_value.text)), 'timeline': _keep('tl', 'timeline', _t(_timeline)),
         'notes': _keep('no', 'notes', _t(_notes)),
         if (_affiliatesOn) 'affiliateId': _affiliateId else if (_edit) 'affiliateId': widget.lead!['affiliate_id'],
         if (allowDuplicate) 'allowDuplicate': true,
