@@ -43,7 +43,10 @@ void main() {
   group('WF #10 stock receive has a time', () {
     test('recordedAt is sent with the stable clientRef', () {
       final b = WfFoStock.receiveBody('doc-1', DateTime.utc(2026, 10, 10, 6, 20));
-      expect(b['clientRef'], 'receive-doc-1');
+      // 26 Oct: the server takes only a UUID; the same doc always gives the same ref
+      expect(b['clientRef'], matches(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')));
+      expect(b['clientRef'], WfFoStock.receiveBody('doc-1', DateTime.utc(2026, 10, 11))['clientRef']);
+      expect(b['clientRef'], isNot(WfFoStock.receiveRef('doc-2')));
       expect(b['recordedAt'], startsWith('2026-10-10T06:20:00'));
     });
   });
