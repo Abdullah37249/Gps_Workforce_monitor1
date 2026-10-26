@@ -305,16 +305,12 @@ class WfFoStock {
 
   // ── catalogue (cached for offline) ────────────────────────────────────────
 
-  /// Without [q] = every active product (cached, refreshed once a day: prices are for `day`).
+  /// Without [q] = every active product. 26 Oct (TAXJA1): always asked from the server when online;
+  /// the saved copy is only for offline. It was reused all day, so products the office added after
+  /// the first open of the day showed only when searched by name. [force] is kept for callers.
   static Future<Map<String, dynamic>> catalog({String? q, bool force = false}) async {
     final prefs = await SharedPreferences.getInstance();
     final today = WfFieldOps.day(DateTime.now());
-    if ((q == null || q.isEmpty) && !force) {
-      final raw = prefs.getString(_kCatalog);
-      if (raw != null && prefs.getString('${_kCatalog}_day') == today) {
-        try { return Map<String, dynamic>.from(jsonDecode(raw) as Map); } catch (_) {}
-      }
-    }
     try {
       final j = _ok(await WfApi.get('/field-ops/catalog${q == null || q.isEmpty ? '' : '?q=${Uri.encodeQueryComponent(q)}'}'));
       if (q == null || q.isEmpty) {
