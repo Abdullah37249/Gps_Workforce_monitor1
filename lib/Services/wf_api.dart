@@ -141,6 +141,9 @@ class WfApi {
 
   // ── low level ─────────────────────────────────────────────────────────────
 
+  /// Pure: 502 / 503 / 504 — the gateway while the server restarts (not reported, 27 Oct).
+  static bool gatewayGap(int status) => status == 502 || status == 503 || status == 504;
+
   static Future<http.Response> _send(
       String method, String path, {Object? body, Map<String, String>? extra}) async {
     // v9.4 (D-94): at a sign-out the queues' requests are kept for the send-only sender
@@ -209,7 +212,9 @@ class WfApi {
     unawaited(WfDeviceEvents.noteRequestTime(path, rttMs: sw.elapsedMilliseconds));
     await _afterResponse(r, path);
     // owner (19 Oct, errors): every 5xx is reported (path without query / ids, the server's ERR-…)
-    if (r.statusCode >= 500) WfErrorReporter.apiFailure(path: path, status: r.statusCode, body: r.body);
+    // 27 Oct (Work-Force): 502 / 503 / 504 are the proxy while the server restarts (deploys) — the
+    // read falls back to the kept copy and queued records wait; only the server's own 5xx are reported
+    if (r.statusCode >= 500 && !gatewayGap(r.statusCode)) WfErrorReporter.apiFailure(path: path, status: r.statusCode, body: r.body);
     // Owner (17 Oct): every read is kept; a server that is down / busy answers with the kept copy
     if (method == 'GET') {
       if (r.statusCode >= 200 && r.statusCode < 300) {

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:async';
 import 'package:get/get.dart';
+import '../Database/db_helper.dart';
 import 'wf_api.dart';
 import 'wf_error_reporter.dart';
 import 'wf_errors.dart';
@@ -21,6 +22,11 @@ class CrashLogService {
     String details = '',   // v10.10: FlutterErrorDetails.toString() — names the error-causing widget
     String kind = '',      // the exception's type (e.g. FlutterError, RangeError) — for the log line
   }) async {
+    // 27 Oct (prod ERR-WUAZL7): this isolate's handle was closed elsewhere — the next use reopens
+    DBHelper.forgetIfClosed(error);
+    // 27 Oct (prod ERR-DQ5SQ2): a lost connection that escaped a fire-and-forget call is not a crash
+    // (expected conditions are never reported — WfErrorReporter)
+    if (errorType != 'flutter_error' && isNetworkNoise(error)) return;
     try {
       final prefs       = await SharedPreferences.getInstance();
       final packageInfo = await PackageInfo.fromPlatform();
@@ -107,11 +113,16 @@ class CrashLogService {
   static const int maxMessage = 1000;
   static const int maxDetails = 6500;
   static const int maxStack = 3500;
-  static const int keepFirstFrames = 10;
+  static const int keepFirstFrames = 20;   // 27 Oct: a gesture crash's location sits in the first ~14
   static const String appPackage = 'package:GPS_Workforce_Monitor/';
 
   /// Pure: keeps the first [keepFirstFrames] frames and every frame of our own code; runs of other
   /// (framework) frames after that become one "(N framework frames hidden)" line.
+  /// Pure: a network failure (timeout, dropped / refused connection, failed handshake).
+  static bool isNetworkNoise(String error) =>
+      RegExp(r'^(SocketException|TimeoutException|ClientException|HandshakeException|HttpException|TlsException)\b')
+          .hasMatch(error.trim());
+
   static String collapseStack(String stack) {
     final lines = stack.split('\n').where((l) => l.trim().isNotEmpty).toList();
     final out = <String>[];

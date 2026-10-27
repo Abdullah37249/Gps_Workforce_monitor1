@@ -3292,9 +3292,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       }
 
       // Show the compatibility warning only after a successful clock-in.
-      unawaited(const MethodChannel(
-        'com.metaxperts.GPS_Workforce_Monitor/compatibility_warning',
-      ).invokeMethod('showLegacyAndroidWarning'));
+      // 27 Oct (prod ERR-2UQ228): the channel exists only on Android
+      if (Platform.isAndroid) {
+        unawaited(const MethodChannel(
+          'com.metaxperts.GPS_Workforce_Monitor/compatibility_warning',
+        ).invokeMethod('showLegacyAndroidWarning').then((_) {}, onError: (_) {}));
+      }
 
       // ── 9. START GPS TRACKING ──────────────────────────────────────────────
       await locationViewModel.onClockIn()

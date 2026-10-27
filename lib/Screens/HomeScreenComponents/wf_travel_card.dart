@@ -111,7 +111,7 @@ class _WfTravelCardState extends State<WfTravelCard> {
             FilledButton(style: _popPrimary, onPressed: () => Navigator.pop(context, true), child: Text(trT('Start Travel', 'بدء السفر'))),
         ],
       ));
-      unawaited(WfSelf.markRead(['${exit['id']}']));
+      unawaited(WfSelf.markRead(['${exit['id']}']).catchError((_) {}));   // 27 Oct (prod ERR-DQ5SQ2): offline stays unread
       if (start == true && mounted) await _start();
     } catch (_) {}
   }
