@@ -23,7 +23,10 @@ class WfDayBreaks {
         ? (day['maxBreaksPerDay'] as num?)?.toInt()
         : ((day?['maxBreaksPerDay'] as num?)?.toInt() ?? fallbackMax);
     final none = from == 'none';
-    final list = none ? <Map<String, dynamic>>[] : raw.whereType<Map>().map(normalise).toList();
+    // Work-Force (28 Oct): kind 'overtime' never comes in breaks[] (only shifts[].overtimeBreak);
+    // left out here as a guard so it is never offered as a break to start
+    final list = none ? <Map<String, dynamic>>[] :
+        raw.whereType<Map>().where((b) => b['kind'] != 'overtime').map(normalise).toList();
     return (breaks: list, maxBreaksPerDay: max, noBreak: hasKey && (none || list.isEmpty), from: hasKey ? from : 'policy');
   }
 
@@ -38,6 +41,27 @@ class WfDayBreaks {
       'start': b['start'] ?? w['start'],
       'end': b['end'] ?? w['end'],
     };
+  }
+
+  /// Server 1.14.2: the overtimeBreak id of the shift that ended in the 12 h before [now] (no shift
+  /// running), for a break started in overtime; null when not in overtime or the shift has none.
+  static String? overtimeBreakId(DateTime now, List<dynamic> shifts) {
+    final n = now.toUtc();
+    String? id;
+    DateTime? latest;
+    for (final s in shifts) {
+      if (s is! Map) continue;
+      final start = DateTime.tryParse('${s['start'] ?? ''}')?.toUtc();
+      final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
+      if (start == null || end == null) continue;
+      if (!n.isBefore(start) && n.isBefore(end)) return null;   // inside a shift
+      if (!n.isBefore(end) && n.difference(end) <= const Duration(hours: 12) && (latest == null || end.isAfter(latest))) {
+        latest = end;
+        final ot = s['overtimeBreak'];
+        id = ot is Map ? ot['id']?.toString() : null;
+      }
+    }
+    return (id == null || id.isEmpty) ? null : id;
   }
 
   /// The /config shifts[] entry for [dateKey] (yyyy-MM-dd), or null.

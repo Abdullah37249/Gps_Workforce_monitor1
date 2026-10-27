@@ -616,10 +616,13 @@ class BreakViewModel extends GetxController {
   }
 
   /// Server 1.14.2: the id of the lunch break (the running shift's, else today's first break with
-  /// a window) for BREAK_START; null on an old server or when it cannot be read.
+  /// a window) for BREAK_START; in overtime the shift's overtimeBreak id. Null on an old server or
+  /// when it cannot be read.
   Future<String?> _lunchBreakId() async {
     try {
       final cfg = await WfConfig.cached();
+      final ot = WfDayBreaks.overtimeBreakId(DateTime.now(), (cfg?['shifts'] as List?) ?? const []);
+      if (ot != null) return ot;
       final day = WfShiftClock.runningShift(DateTime.now(), (cfg?['shifts'] as List?) ?? const []) ??
           WfDayBreaks.configDay(cfg, DateFormat('yyyy-MM-dd').format(await WfToday.companyToday()));
       for (final b in WfDayBreaks.select(day).breaks) {
