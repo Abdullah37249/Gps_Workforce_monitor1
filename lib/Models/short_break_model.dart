@@ -5,12 +5,14 @@ class ShortBreakModel {
   final int countLimit;          // e.g. 2
   final String shortBreakTime;   // "MM:SS" e.g. "15:00"
   int usedCount;                 // tracked locally per session
+  final String? breakId;         // server 1.14.2: /config breaks[].id, sent with BREAK_START
 
   ShortBreakModel({
     required this.breakType,
     required this.countLimit,
     required this.shortBreakTime,
     this.usedCount = 0,
+    this.breakId,
   });
 
   // ── Parse API response (UPPERCASE keys from Oracle ORDS) ─────────────────

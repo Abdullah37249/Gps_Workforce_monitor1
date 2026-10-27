@@ -615,6 +615,20 @@ class BreakViewModel extends GetxController {
     }
   }
 
+  /// Server 1.14.2: the id of the lunch break (the running shift's, else today's first break with
+  /// a window) for BREAK_START; null on an old server or when it cannot be read.
+  Future<String?> _lunchBreakId() async {
+    try {
+      final cfg = await WfConfig.cached();
+      final day = WfShiftClock.runningShift(DateTime.now(), (cfg?['shifts'] as List?) ?? const []) ??
+          WfDayBreaks.configDay(cfg, DateFormat('yyyy-MM-dd').format(await WfToday.companyToday()));
+      for (final b in WfDayBreaks.select(day).breaks) {
+        if (b['start'] != null && b['end'] != null) return b['id']?.toString();
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// 26 Oct (stale-data audit): forgets the saved break window (no break today).
   Future<void> _clearScheduledBreak() async {
     scheduledBreak.value = null;
@@ -780,7 +794,8 @@ class BreakViewModel extends GetxController {
 
       // v10.5: BREAK_START through the break queue (stable clientRef, sent offline later)
       // v10.10 (audit P17): the screen shows "on break" only when the break really started
-      final started = await WfBreaks.start(type: 'lunch', name: 'Lunch break', plannedEnd: _scheduledEndToday(), at: position);
+      final started = await WfBreaks.start(type: 'lunch', name: 'Lunch break', plannedEnd: _scheduledEndToday(), at: position,
+          breakId: await _lunchBreakId());
       if (!started) {
         if (WfBreaks.lastStartOverLimit) {
           AppToast.getSnackbar('Daily break limit reached', 'No more breaks today.', snackPosition: SnackPosition.TOP);
