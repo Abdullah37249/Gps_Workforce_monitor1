@@ -293,14 +293,16 @@ class WfErrors {
   }
 
   static const String appPackage = 'package:GPS_Workforce_Monitor/';
-  static const int maxFrames = 40;
+  static const int maxFrames = 60;
 
-  /// Pure: only frame lines of our code and of dart: libraries, at most [maxFrames], sanitized.
+  /// Pure: the stack's frame lines (ours, Flutter's, packages', dart:), at most [maxFrames], sanitized.
+  /// 27 Oct (prod 0c53a18f): only our and dart: frames were kept, so a null check inside Flutter's
+  /// gesture code arrived as "#14 … #24" with no location at all.
   static String sanitizeStack(String stack, {String? name}) {
     final keep = stack
         .split('\n')
         .map((l) => l.trim())
-        .where((l) => l.startsWith('#') && (l.contains(appPackage) || l.contains('(dart:')))
+        .where((l) => l.startsWith('#'))
         .take(maxFrames)
         .map((l) => sanitize(l, name: name));
     return keep.join('\n');

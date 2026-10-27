@@ -25,6 +25,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import '../Database/db_helper.dart';
 import 'crash_log_service.dart';
 import 'wf_api.dart';
 import 'wf_auth.dart';
@@ -63,7 +64,7 @@ class WfErrorReporter {
       FlutterError.onError = (d) {
         if (!kReleaseMode) FlutterError.presentError(d);
         unawaited(CrashLogService.postCrashToServer(error: d.exception.toString(), stack: d.stack?.toString() ?? '',
-            errorType: 'flutter_error', kind: d.exception.runtimeType.toString(), screenName: d.context?.toString() ?? ''));
+            errorType: 'flutter_error', kind: d.exception.runtimeType.toString(), screenName: d.context?.toDescription() ?? ''));
       };
       PlatformDispatcher.instance.onError = (e, s) {
         unawaited(CrashLogService.postCrashToServer(error: e.toString(), stack: s.toString(), errorType: 'async_error', kind: e.runtimeType.toString()));
@@ -112,6 +113,7 @@ class WfErrorReporter {
       String? code, String? apiPath, int? httpStatus, String? serverReferenceId, String? screen, String? module,
       String? localRef, String? type}) async {
     if (_depth > 0) return null;   // an error while reporting is never reported
+    DBHelper.forgetIfClosed('$error');   // 27 Oct (prod ERR-WUAZL7): reopen on the next use
     _depth++;
     try {
       final prefs = await SharedPreferences.getInstance();

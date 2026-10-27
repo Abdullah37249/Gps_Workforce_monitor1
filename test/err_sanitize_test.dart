@@ -16,7 +16,7 @@ void main() {
     expect(s, contains('<app>'));
   });
 
-  test('stack: only app and dart: frames, at most 40', () {
+  test('stack: every frame line (ours, Flutter, dart:), at most 60', () {
     final lines = [
       for (var i = 0; i < 60; i++) '#$i      f$i (package:GPS_Workforce_Monitor/a.dart:$i:1)',
       '#61 x (package:flutter/src/widgets/framework.dart:1:1)',
@@ -24,8 +24,12 @@ void main() {
       'some text 03001234567',
     ].join('\n');
     final s = WfErrors.sanitizeStack(lines);
-    expect(s.split('\n').length, 40);
-    expect(s.contains('package:flutter'), isFalse);
+    expect(s.split('\n').length, 60);
+    expect(s.contains('03001234567'), isFalse);
+    final short = WfErrors.sanitizeStack(['#0 a (package:flutter/src/gestures/recognizer.dart:9:1)',
+        '#1 b (dart:_compact_hash:721)', 'not a frame'].join('\n'));
+    expect(short.split('\n').length, 2);
+    expect(short, contains('package:flutter/src/gestures/recognizer.dart'));
     expect(s.contains('03001234567'), isFalse);
   });
 

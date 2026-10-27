@@ -68,6 +68,17 @@ class DBHelper {
     _pointsHaveSpeedAccuracy = null;
   }
 
+  /// 27 Oct (prod ERR-WUAZL7 / ERR-ZY39MJ, "database_closed N"): the database is one native
+  /// instance per file, shared by every engine (UI + background service). When one engine closes it
+  /// (sign-out / server-switch wipe), the others' handles fail on every use — forget ours so the next
+  /// [database] call opens it again. Returns true when [error] was that.
+  static bool forgetIfClosed(Object? error) {
+    if (!'$error'.contains('database_closed')) return false;
+    _database = null;
+    _openedPlain = false;
+    return true;
+  }
+
   // ── Security (15 Oct): DB encryption key + one-time plain → encrypted migration ──
   /// Secure-storage key name of the DB passphrase (same store / options as WfAuth, like `wf_vault_key`).
   static const String dbKeyName = 'wf_db_key';

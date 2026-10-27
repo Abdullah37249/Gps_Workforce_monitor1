@@ -303,7 +303,7 @@ void _installFirebaseHooks() {
       kind: errorDetails.exception.runtimeType.toString(),
       details: _errorDetailsText(errorDetails),
       // v10.10: where it happened — route + the widget Flutter names (e.g. "while laying out Row")
-      screenName: '${Get.currentRoute}${errorDetails.context != null ? ' · ${errorDetails.context}' : ''}'
+      screenName: '${Get.currentRoute}${errorDetails.context != null ? ' · ${errorDetails.context!.toDescription()}' : ''}'
           '${errorDetails.library != null ? ' · ${errorDetails.library}' : ''}',
     );
   };

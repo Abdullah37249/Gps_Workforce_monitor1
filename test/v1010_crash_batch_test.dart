@@ -11,19 +11,19 @@ void main() {
       '#$i      Foo.bar (package:${app ? 'GPS_Workforce_Monitor/Screens/x.dart' : 'flutter/src/rendering/box.dart'}:$i:1)';
 
   group('collapseStack', () {
-    test('keeps the first 10 frames and every app frame, hides runs of framework frames', () {
+    test('keeps the first 20 frames and every app frame, hides runs of framework frames', () {
       final lines = [for (var i = 0; i < 60; i++) frame(i, app: i == 30 || i == 31)];
       final out = CrashLogService.collapseStack(lines.join('\n')).split('\n');
-      expect(out.take(10), lines.take(10));
-      expect(out[10], '(20 framework frames hidden)');
-      expect(out[11], lines[30]);
-      expect(out[12], lines[31]);
-      expect(out[13], '(28 framework frames hidden)');
-      expect(out.length, 14);
+      expect(out.take(20), lines.take(20));
+      expect(out[20], '(10 framework frames hidden)');
+      expect(out[21], lines[30]);
+      expect(out[22], lines[31]);
+      expect(out[23], '(28 framework frames hidden)');
+      expect(out.length, 24);
     });
 
     test('a short stack is unchanged; one hidden frame is singular', () {
-      final lines = [for (var i = 0; i < 11; i++) frame(i)];
+      final lines = [for (var i = 0; i < 21; i++) frame(i)];
       expect(CrashLogService.collapseStack(lines.take(5).join('\n')), lines.take(5).join('\n'));
       expect(CrashLogService.collapseStack(lines.join('\n')).split('\n').last, '(1 framework frame hidden)');
     });
