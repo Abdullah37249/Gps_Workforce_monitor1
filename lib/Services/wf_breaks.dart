@@ -65,11 +65,12 @@ class WfBreaks {
   }
 
   /// [type] lunch | short; [plannedEnd] when the break should end (lunch: the scheduled end).
+  /// [breakId] server 1.14.2: the chosen /config shifts[].breaks[] id (per-break daily limits).
   /// v10.10 (audit P17): returns false when a break is already running. Reads the shared prefs
   /// fresh and runs one start at a time, so two quick taps (or both break screens) cannot start
   /// two breaks — and callers show "on break" only when this returned true.
-  static Future<bool> start({required String type, required String name, DateTime? plannedEnd, Position? at}) {
-    final run = _startLock.then((_) => _start(type: type, name: name, plannedEnd: plannedEnd, at: at));
+  static Future<bool> start({required String type, required String name, DateTime? plannedEnd, Position? at, String? breakId}) {
+    final run = _startLock.then((_) => _start(type: type, name: name, plannedEnd: plannedEnd, at: at, breakId: breakId));
     _startLock = run.then((_) {}, onError: (_) {});
     return run;
   }
@@ -79,7 +80,11 @@ class WfBreaks {
   /// The last start was refused by the server for the daily break limit (server v1.13.2).
   static bool lastStartOverLimit = false;
 
-  static Future<bool> _start({required String type, required String name, DateTime? plannedEnd, Position? at}) async {
+  /// BREAK_START data (without the evidence). Server 1.14.2: `breakId` only when the break has one.
+  static Map<String, dynamic> startData(String type, String name, String? breakId) =>
+      {'breakType': type, 'name': name, if (breakId != null && breakId.isNotEmpty) 'breakId': breakId};
+
+  static Future<bool> _start({required String type, required String name, DateTime? plannedEnd, Position? at, String? breakId}) async {
     final prefs = await SharedPreferences.getInstance();
     try { await prefs.reload(); } catch (_) {}
     lastStartOverLimit = false;
@@ -92,7 +97,7 @@ class WfBreaks {
     await prefs.setBool(kOnBreak, true);
     unawaited(WfDeviceEvents.noteFact('break', {'on': true}, at: now));   // v10.12 (P1 device events): GPS gap evidence
     await _enqueue({'type': 'BREAK_START', 'at': now.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
-      ..._fixOf(pos), 'seed': 'break|$seed|start', 'data': {'breakType': type, 'name': name, ...await _evidence()}});
+      ..._fixOf(pos), 'seed': 'break|$seed|start', 'data': {...startData(type, name, breakId), ...await _evidence()}});
     // Server v1.13.2 (§9.1): an online start over the daily limit is refused (BREAK_LIMIT) and the
     // phone must not go on break — wait briefly for the answer; offline it stays on break as before
     try { await syncQueue().timeout(const Duration(seconds: 8)); } catch (_) {}

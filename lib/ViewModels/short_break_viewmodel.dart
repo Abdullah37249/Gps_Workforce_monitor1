@@ -398,7 +398,7 @@ class ShortBreakViewModel extends GetxController {
     // attendance stays open, the tracker pauses during the break
     // v10.10 (audit P17): the screen shows the break only when it really started
     final started = await WfBreaks.start(type: 'short', name: breakModel.breakType,
-        plannedEnd: startedAt.add(breakModel.maxDuration), at: pos);
+        plannedEnd: startedAt.add(breakModel.maxDuration), at: pos, breakId: breakModel.breakId);
     if (!started) {
       statusMessage.value = WfBreaks.lastStartOverLimit ? 'Daily break limit reached — no more breaks today.'
           : 'A break is already running — end it first.';

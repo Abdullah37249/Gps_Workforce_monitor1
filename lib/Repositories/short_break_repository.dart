@@ -40,12 +40,7 @@ class ShortBreakRepository {
       final day = WfDayBreaks.fromConfig(cfg, today);
       maxBreaksPerDay = day.maxBreaksPerDay;   // §18.11: the day's limit for all breaks together
       noBreakToday = cfg != null && day.noBreak;
-      for (final b in day.breaks) {
-        if (b['start'] != null) continue;
-        final minutes = (b['minutes'] as num?)?.toInt() ?? 15;
-        out.add(ShortBreakModel(breakType: (b['name'] ?? 'Break').toString(), countLimit: maxBreaksPerDay ?? 99,
-            shortBreakTime: '${minutes.toString().padLeft(2, '0')}:00'));
-      }
+      out.addAll(modelsOf(day.breaks, maxBreaksPerDay));
       debugPrint('🟡 [SHORT BREAK] ${out.length} short break(s) from /config');
       return out;
     } catch (e) {
@@ -56,4 +51,16 @@ class ShortBreakRepository {
     }
   }
 
+  /// The breaks without a fixed window, as short breaks. Server 1.14.2: each keeps its `id`
+  /// (sent with BREAK_START) and its own `maxPerDay`; without one, the day's limit as before.
+  static List<ShortBreakModel> modelsOf(List<Map<String, dynamic>> breaks, int? dayMax) => [
+    for (final b in breaks)
+      if (b['start'] == null)
+        ShortBreakModel(
+          breakType: (b['name'] ?? 'Break').toString(),
+          countLimit: (b['maxPerDay'] as num?)?.toInt() ?? dayMax ?? 99,
+          shortBreakTime: '${((b['minutes'] as num?)?.toInt() ?? 15).toString().padLeft(2, '0')}:00',
+          breakId: b['id']?.toString(),
+        ),
+  ];
 }
