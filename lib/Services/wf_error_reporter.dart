@@ -58,7 +58,9 @@ class WfErrorReporter {
   // ── hooks ─────────────────────────────────────────────────────────────────
   /// wfIsolateInit: uncaught errors of THIS isolate are reported (main + every background isolate).
   static void installIsolateHooks() {
-    WfErrors.onUnknown = (e, ref) => unawaited(report(e, category: 'ui', severity: 'error', localRef: ref));
+    // 28 Oct (prod ERR-SU7RN3 …): a caught Error carries its own stack — sent, so the line is known
+    WfErrors.onUnknown = (e, ref) =>
+        unawaited(report(e, stack: e is Error ? e.stackTrace : null, category: 'ui', severity: 'error', localRef: ref));
     // CrashLogService sends to /events (CRASH) AND feeds report() — one path for both
     try {
       FlutterError.onError = (d) {
