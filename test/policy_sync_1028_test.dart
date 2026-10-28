@@ -4,6 +4,7 @@ import 'package:GPS_Workforce_Monitor/Repositories/short_break_repository.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_api.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_clock_in_window.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_day_breaks.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_timekeeper.dart';
 
 Map<String, dynamic> cfg({Map? dayRules, Map? top}) => {
   if (top != null) 'clockIn': top,
@@ -56,5 +57,33 @@ void main() {
       {'id': 'b', 'name': 'Tea', 'kind': 'short', 'durationMinutes': 10},
     ], 'maxBreaksPerDay': 3});
     expect(ShortBreakRepository.modelsOf(day.breaks, day.maxBreaksPerDay).map((m) => m.countLimit), [1, 3]);
+  });
+
+  test('Work-Force (28 Oct): with dayRules 0 is a real limit; only a null allowAfter means none', () {
+    final zero = {'clockIn': {'minutesBeforeShift': 0, 'allowAfterShiftStartMinutes': 0}};
+    expect(WfClockInWindow.check(DateTime.utc(2026, 10, 28, 3, 59), cfg(dayRules: zero))?.code, WfClockInWindow.notOpen);
+    expect(WfClockInWindow.check(DateTime.utc(2026, 10, 28, 4), cfg(dayRules: zero), lastClockIn: earlier), isNull);   // at the start
+    expect(WfClockInWindow.check(DateTime.utc(2026, 10, 28, 4, 1), cfg(dayRules: zero), lastClockIn: earlier)?.code, WfClockInWindow.closed);
+    // clocked in at the start, out, back again: allowed
+    expect(WfClockInWindow.check(DateTime.utc(2026, 10, 28, 6), cfg(dayRules: zero), lastClockIn: DateTime.utc(2026, 10, 28, 4)), isNull);
+    final open = {'clockIn': {'minutesBeforeShift': 0, 'allowAfterShiftStartMinutes': null}};
+    expect(WfClockInWindow.check(DateTime.utc(2026, 10, 28, 12), cfg(dayRules: open), lastClockIn: earlier), isNull);
+    expect(WfClockInWindow.text((code: WfClockInWindow.notOpen, minutes: 0, start: DateTime.utc(2026))), 'You can clock in when your shift starts.');
+  });
+
+  test('older server (top-level block only): 0 still means no limit, as before', () {
+    final at = DateTime.utc(2026, 10, 28, 2);
+    expect(WfClockInWindow.check(at, cfg(top: {'minutesBeforeShift': 0, 'allowAfterShiftStartMinutes': 0}), lastClockIn: earlier), isNull);
+    expect(WfClockInWindow.check(DateTime.utc(2026, 10, 28, 8), cfg(top: {'minutesBeforeShift': 0, 'allowAfterShiftStartMinutes': 0}), lastClockIn: earlier), isNull);
+  });
+
+  test('Timekeeper photoExempt: no photo for any mark, whatever the person rows say', () {
+    final ex = TkRules.fromJson({'photoAtIn': true, 'photoAtOut': true, 'photoExempt': true});
+    expect(ex.photoFor('in'), isFalse);
+    expect(WfTimekeeper.photoNeeded(ex, {'photo_required_in': true}, 'in'), isFalse);
+    final normal = TkRules.fromJson({'photoAtIn': true});
+    expect(normal.photoExempt, isFalse);
+    expect(WfTimekeeper.photoNeeded(normal, {}, 'in'), isTrue);
+    expect(WfTimekeeper.photoNeeded(normal, {'photo_required_in': false}, 'in'), isFalse);
   });
 }

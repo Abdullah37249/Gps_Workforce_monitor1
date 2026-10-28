@@ -276,7 +276,7 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
       title: const Text('Mark all present'),
       content: Text('Mark ${rows.length} ${rows.length == 1 ? 'person' : 'people'} in now?'
           '${away > 0 ? '\n\n$here can be marked here · $away ${away == 1 ? 'is' : 'are'} outside their site — those may not be counted.' : ''}'
-          '${rules.photoAtIn ? rules.groupPhoto ? '\n\nTake one group photo of everyone.' : '\n\nYou take a photo of each person.' : ''}'),
+          '${rules.photoFor('in') ? rules.groupPhoto ? '\n\nTake one group photo of everyone.' : '\n\nYou take a photo of each person.' : ''}'),
       actions: [
         AppButton(label: 'Cancel', kind: AppButtonKind.secondary, height: 44, onPressed: () => Navigator.pop(ctx, false)),
         AppButton(label: 'Mark all', kind: AppButtonKind.primary, height: 44, onPressed: () => Navigator.pop(ctx, true)),
