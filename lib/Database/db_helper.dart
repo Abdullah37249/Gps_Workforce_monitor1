@@ -79,6 +79,14 @@ class DBHelper {
     return true;
   }
 
+  /// 28 Oct (prod ERR-843N9Z, "database is locked (code 5): retrycount exceeded"): the UI and the
+  /// background engine share the file; one held the write lock too long. A locked read is skipped
+  /// and retried on the next sync run — never a crash.
+  static bool isLocked(Object? error) {
+    final s = '$error';
+    return s.contains('database is locked') || s.contains('SQLITE_BUSY');
+  }
+
   // ── Security (15 Oct): DB encryption key + one-time plain → encrypted migration ──
   /// Secure-storage key name of the DB passphrase (same store / options as WfAuth, like `wf_vault_key`).
   static const String dbKeyName = 'wf_db_key';
@@ -287,6 +295,10 @@ class DBHelper {
       path,
       password: password,
       version: 29, // v29: early_out on clock-outs (§7, D-107 C); v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
+      // 28 Oct (prod ERR-843N9Z): wait up to 5 s for the other engine's lock instead of failing
+      onConfigure: (db) async {
+        try { await db.rawQuery('PRAGMA busy_timeout = 5000'); } catch (_) {}
+      },
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
     );

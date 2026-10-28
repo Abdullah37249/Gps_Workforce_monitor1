@@ -598,7 +598,7 @@ class LocationBulkTracker {
           await _dbHelper.quarantinePoint(r['id'] as int, why);
           unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.setAside, seq: (r['seq'] as num?)?.toInt()));
           await WfRefused.add(stream: 'Location', what: 'point ${r['seq'] ?? r['id']}', message: why,
-              at: WfPointRules.pointTime(r));
+              at: WfPointRules.pointTime(r), report: false);
           setAside++;
         }
         if (setAside > 0) continue;   // fetch the batch again without them

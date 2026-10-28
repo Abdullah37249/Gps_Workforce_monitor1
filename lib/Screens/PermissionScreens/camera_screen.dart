@@ -1,4 +1,5 @@
 import '../../ui/app_ui.dart';
+import '../../Services/wf_permission_request.dart';
 
 ////responsive
 import 'package:flutter/material.dart';
@@ -107,7 +108,7 @@ class CameraScreen extends StatelessWidget {
                               ),
                               child: ElevatedButton(
                                 onPressed: () async {
-                                  final status = await Permission.camera.request();
+                                  final status = await Permission.camera.requestOnce();
 
                                   if (status.isGranted) {
                                     onNext?.call();

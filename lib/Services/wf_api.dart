@@ -141,8 +141,29 @@ class WfApi {
 
   // ── low level ─────────────────────────────────────────────────────────────
 
-  /// Pure: 502 / 503 / 504 — the gateway while the server restarts (not reported, 27 Oct).
-  static bool gatewayGap(int status) => status == 502 || status == 503 || status == 504;
+  /// Pure: 502 / 503 / 504 — the gateway while the server restarts (not reported, 27 Oct);
+  /// 520–530 — Cloudflare in front of it (tunnel drops, 28 Oct prod monitor ERR-TW3VMT).
+  static bool gatewayGap(int status) => status == 502 || status == 503 || status == 504 || (status >= 520 && status <= 530);
+
+  /// 28 Oct (prod monitor ERR-TW3VMT / NET-003): the prod tunnel drops every 5–15 min. These calls are
+  /// safe to send twice (the server de-duplicates points by seq), so a gateway answer or a dropped
+  /// connection is tried once more after [retryDelay] — at most one such retry a minute.
+  static bool retryablePath(String path) {
+    final p = path.split('?').first;
+    const exact = {'/live', '/heartbeat', '/device/heartbeat', '/locations', '/me/shift', '/config'};
+    return exact.contains(p) || exact.any((e) => p.startsWith('$e/'));
+  }
+
+  static Duration retryDelay = const Duration(milliseconds: 1500);
+  static DateTime? _lastRetry;
+
+  static bool _takeRetry(String path) {
+    if (!retryablePath(path)) return false;
+    final now = DateTime.now();
+    if (_lastRetry != null && now.difference(_lastRetry!) < const Duration(minutes: 1)) return false;
+    _lastRetry = now;
+    return true;
+  }
 
   static Future<http.Response> _send(
       String method, String path, {Object? body, Map<String, String>? extra}) async {
@@ -166,7 +187,16 @@ class WfApi {
     final zip = method == 'POST' && path == '/locations' && body != null && WfNetwork.gzip;
     if (zip) h['Content-Encoding'] = 'gzip';
     http.Response r;
-    final sw = Stopwatch()..start();   // 17 Oct (owner): NET_WEAK — round trips of the app's own requests
+    var sw = Stopwatch()..start();   // 17 Oct (owner): NET_WEAK — round trips of the app's own requests
+    var retried = false;
+    Future<bool> retry() async {
+      if (retried || !_takeRetry(path)) return false;
+      retried = true;
+      await Future.delayed(retryDelay);
+      sw = Stopwatch()..start();
+      return true;
+    }
+    while (true) {
     try {
       if (method == 'GET') {
         r = await http.get(uri, headers: h).timeout(const Duration(seconds: 30));
@@ -180,6 +210,8 @@ class WfApi {
             .post(uri, headers: h, body: body == null ? null : (zip ? gzip.encode(utf8.encode(jsonEncode(body))) : jsonEncode(body)))
             .timeout(const Duration(seconds: 30));
       }
+      if (gatewayGap(r.statusCode) && await retry()) continue;
+      break;
     } on TimeoutException {
       WfNetwork.noteNetworkError('timeout');   // v10.12 (P1 net): the reason feeds the honest state
       unawaited(WfDeviceEvents.noteRequestTime(path, timedOut: true));
@@ -187,6 +219,7 @@ class WfApi {
       if (kept != null) return kept;
       throw const SocketException('timeout');
     } on HandshakeException catch (e) {
+      if (await retry()) continue;
       WfNetwork.noteNetworkError(e);
       // owner (19 Oct, errors): a failed secure connection is not "no internet" — reported (no text)
       WfErrorReporter.apiFailure(path: path, error: e);
@@ -194,15 +227,18 @@ class WfApi {
       if (kept != null) return kept;
       throw SocketException('ssl: $e');
     } on http.ClientException catch (e) {
+      if (await retry()) continue;
       WfNetwork.noteNetworkError(e);
       final kept = method == 'GET' ? await WfReadCache.serve(path) : null;
       if (kept != null) return kept;
       throw SocketException(e.message);
     } on SocketException catch (e) {
+      if (await retry()) continue;
       WfNetwork.noteNetworkError(e);
       final kept = method == 'GET' ? await WfReadCache.serve(path) : null;
       if (kept != null) return kept;
       rethrow;
+    }
     }
     WfNetwork.noteOk(r.statusCode);   // v10.12 (P1 net): a 5xx means Work-Force, not the internet
     // Diagnostics "Last sync": a heartbeat / config answered by the server counts as a sync

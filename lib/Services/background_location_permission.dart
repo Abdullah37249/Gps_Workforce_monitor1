@@ -6,6 +6,7 @@
 // (or on a break) — never in the background otherwise.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
+import 'wf_permission_request.dart';
 import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -55,8 +56,8 @@ class BackgroundLocationPermission {
       ],
     ));
     if (go != true) return false;
-    if (!(await Permission.location.request()).isGranted) return false;
-    final s = await Permission.locationAlways.request();
+    if (!(await Permission.location.requestOnce()).isGranted) return false;
+    final s = await Permission.locationAlways.requestOnce();
     if (s.isPermanentlyDenied) await openAppSettings();
     return s.isGranted;
   }
