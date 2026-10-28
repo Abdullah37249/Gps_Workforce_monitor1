@@ -88,6 +88,23 @@ void main() {
     expect(await WfErrorReporter.referenceFor(firstRef!), 'ERR-AAAAA2');
   });
 
+  test('28 Oct: a refused batch is sent one by one — only the bad report is dropped', () async {
+    for (var i = 0; i < 3; i++) {
+      now = now.add(const Duration(seconds: 1));
+      await WfErrorReporter.enqueue(WfErrorReporter.buildItem('e$i'));
+    }
+    final sizes = <int>[];
+    WfErrorReporter.debugPost = (path, body) async {
+      final list = (body as Map)['errors'] as List;
+      sizes.add(list.length);
+      if (list.any((e) => '${(e as Map)['message']}'.contains('e1'))) return http.Response('{"code":"VALIDATION_FAILED"}', 400);
+      return http.Response(jsonEncode({'accepted': [for (final e in list) (e as Map)['clientRef']]}), 201);
+    };
+    await WfErrorReporter.flush();
+    expect(sizes, [3, 1, 1, 1]);
+    expect(dir.listSync(), isEmpty);   // two accepted, the bad one dropped
+  });
+
   test('server down: kept for later', () async {
     await WfErrorReporter.enqueue(WfErrorReporter.buildItem('x'));
     WfErrorReporter.debugPost = (p, b) async => http.Response('{"code":"INTERNAL_ERROR"}', 503);

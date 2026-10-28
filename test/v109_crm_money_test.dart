@@ -18,6 +18,7 @@ void main() {
     test('a 403 (FEATURE_NOT_ENTITLED / MODULE_DISABLED) hides the part; other errors do not', () {
       expect(WfCrm.notEntitled(const WfApiError(403, 'FEATURE_NOT_ENTITLED', 'x')), isTrue);
       expect(WfCrm.notEntitled(const WfApiError(409, 'INVALID_STATUS', 'x')), isFalse);
+      expect(WfCrm.notEntitled(const WfApiError(403, 'NOT_YOURS', 'x')), isFalse);   // 28 Oct: a coded refusal keeps the part
       expect(WfCrm.notEntitled(Exception('offline')), isFalse);
     });
   });

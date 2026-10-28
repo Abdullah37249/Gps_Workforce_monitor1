@@ -309,7 +309,26 @@ class WfErrorReporter {
         final body = {'errors': part};
         final r = debugPost != null ? await debugPost!('/errors', body) : await WfApi.post('/errors', body);
         if (r.statusCode == 400 || r.statusCode == 413 || r.statusCode == 422) {
-          await _remove(part.map((e) => '${e['clientRef']}').toSet());   // never accepted: not retried forever
+          if (part.length == 1) {
+            await _remove({'${part.single['clientRef']}'});   // never accepted: not retried forever
+            continue;
+          }
+          // 28 Oct (parity audit): one bad report must not take the other 49 with it — sent one by one,
+          // only the refused ones are dropped
+          for (final one in part) {
+            final b1 = {'errors': [one]};
+            final r1 = debugPost != null ? await debugPost!('/errors', b1) : await WfApi.post('/errors', b1);
+            if (r1.statusCode == 400 || r1.statusCode == 413 || r1.statusCode == 422) {
+              await _remove({'${one['clientRef']}'});
+            } else if (r1.statusCode >= 200 && r1.statusCode < 300) {
+              Object? j1;
+              try { j1 = jsonDecode(r1.body); } catch (_) {}
+              await _remove(accepted(j1));
+              await _keepRefs(prefs, referenceIds(j1));
+            } else {
+              return;   // later
+            }
+          }
           continue;
         }
         // prod (20 Oct): a server without /errors yet answers 404 — wait 6 h, don't retry every minute

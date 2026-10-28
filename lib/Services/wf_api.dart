@@ -167,7 +167,9 @@ class WfApi {
                 ? 'location_upload'
                 : (method != 'GET' && p.startsWith('/notifications'))
                     ? 'mark_read'
-                    : method == 'POST'
+                    : (method != 'GET' && p.startsWith('/tasks'))
+                        ? 'task_update'
+                        : method == 'POST'
                         ? const {
                             '/consent': 'consent_accept',
                             '/leave': 'leave_request',
@@ -277,6 +279,10 @@ class WfApi {
     }
     unawaited(WfDeviceEvents.noteRequestTime(path, rttMs: sw.elapsedMilliseconds));
     _noteUsage(method, path, r.statusCode);
+    // 28 Oct (§22.3, parity audit): pacing ("next") is read from EVERY reply, not only /locations and /live
+    if (r.statusCode >= 200 && r.statusCode < 300 && r.body.contains('"next"')) {
+      try { WfNetwork.applyNext((jsonDecode(r.body) as Map)['next']); } catch (_) {}
+    }
     await _afterResponse(r, path);
     // owner (19 Oct, errors): every 5xx is reported (path without query / ids, the server's ERR-…)
     // 27 Oct (Work-Force): 502 / 503 / 504 are the proxy while the server restarts (deploys) — the
@@ -1533,6 +1539,28 @@ class WfApi {
     }
   }
 
+  /// 28 Oct (§9, parity audit): charging now — null when the phone cannot tell.
+  static Future<bool?> _charging() async {
+    try {
+      final s = await Battery().batteryState;
+      return s == BatteryState.charging || s == BatteryState.full ? true : (s == BatteryState.discharging ? false : null);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Pure (28 Oct, §9): the accuracy of the saved last fix when it is the position sent.
+  static double? fixAccuracy(String? lastFixJson, double lat, double lng) {
+    try {
+      final j = jsonDecode(lastFixJson ?? '') as Map;
+      if ((j['lat'] as num).toDouble() != lat || (j['lng'] as num).toDouble() != lng) return null;
+      final a = (j['acc'] as num?)?.toDouble();
+      return a != null && a > 0 ? a : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Old clock-in payload → POST /files (selfie) + POST /attendance/clock-in.
   /// A successful answer is returned with an empty body so the old
   /// classifier reads it as success; the sessionId is saved in prefs.
@@ -2005,7 +2033,8 @@ class WfApi {
   }
 
   /// POST /heartbeat, at most once a minute (callers poll more often).
-  /// Acts on commands: RELOAD_CONFIG, SIGN_OUT, UPDATE_APP.
+  /// Acts on the commands RELOAD_CONFIG, REFRESH, SYNC_NOW, SIGN_OUT, SIGNED_IN_ELSEWHERE, UPDATE_APP,
+  /// WIPE, SESSION_CLOSED and SEND_LOGS.
   static Future<Map<String, dynamic>?> heartbeat({bool force = false, double? lat, double? lng}) async {
     final prefs = await SharedPreferences.getInstance();
     final last = DateTime.tryParse(prefs.getString(kLastHeartbeat) ?? '');
@@ -2018,7 +2047,9 @@ class WfApi {
     final cfg = await WfConfig.cached();
     final cfgVersion = heartbeatConfigVersion(cfg?['configVersion'], prefs.getString(WfConfig.kEtag));
     debugPrint('💓 [HEARTBEAT] configVersion=$cfgVersion');
-    final loc = (lat != null && lng != null) ? {'lat': lat, 'lng': lng, 'accuracyM': null} : null;
+    final loc = (lat != null && lng != null)
+        ? {'lat': lat, 'lng': lng, 'accuracyM': fixAccuracy(prefs.getString(LocationBulkTracker.prefLastFix), lat, lng)}
+        : null;
     final unsent = await WfDiagnostics.heartbeatUnsent();
     final r = await post('/heartbeat', {
       'at': utcIso(DateTime.now()),
@@ -2027,7 +2058,7 @@ class WfApi {
       'onBreak': prefs.getBool('isOnBreak') ?? false,
       'location': loc,
       'battery': await _battery(),
-      'charging': null,
+      'charging': await _charging(),
       // v10.12 (P1 send): the current network state (§9.5) only with reliabilityV1 on
       'network': WfPolicy.reliabilityV1 ? WfNetMonitor.heartbeatNetwork() : null,
       // F79: never null — right after an app start the stored /config may not be read yet; the
@@ -2134,10 +2165,15 @@ class WfApi {
 
   /// POST /consent — the employee's answer. Refusing ends the sign-in on the
   /// server. True when the server recorded it (204).
+  /// 28 Oct (parity audit): the code of the last refused answer (e.g. CONSENT_VERSION_CHANGED).
+  static String? lastConsentCode;
+
   static Future<bool> answerConsent(String version, bool accepted) async {
+    lastConsentCode = null;
     try {
       final r = await post('/consent', {'version': version, 'accepted': accepted, 'at': utcIso(DateTime.now())});
       final ok = r.statusCode == 204 || r.statusCode == 200;
+      if (!ok && r.statusCode == 409) lastConsentCode = errorCode(r);
       if (ok) debugPrint('✅ [WfApi] consent ${accepted ? 'accepted' : 'refused'} (version $version)');
       return ok;
     } on SocketException {
@@ -3521,7 +3557,8 @@ class WfMaps {
   }
 }
 
-/// App updates (v7): from /config app.latestBuild / storeUrl — no call to the Play Store.
+/// App updates (v7): from /config app.latestBuild / storeUrl. 28 Oct: Google Play itself is asked
+/// too (WfPlayUpdate, forced update); /config.update is the "update by …" banner.
 class WfAppVersion {
   WfAppVersion._();
   static Future<Map<String, dynamic>> _app() async {

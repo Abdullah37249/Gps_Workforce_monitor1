@@ -48,6 +48,7 @@
 // ══════════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
+import '../Services/wf_usage.dart';
 import '../Services/wf_permission_request.dart';
 import 'dart:io';
 import 'dart:math' as math;
@@ -427,6 +428,7 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
       // owner (19 Oct, MASVS): the camera's plaintext JPEG is not left in the cache folder
       try { await File(file.path).delete(); } catch (_) {}
       if (!mounted) return;
+      WfUsage.note('selfie_capture');   // Phase D (28 Oct)
       Navigator.of(context).pop<Uint8List>(bytes);
     } catch (e) {
       debugPrint('❌ [FACE-CAPTURE] takePicture error: $e');

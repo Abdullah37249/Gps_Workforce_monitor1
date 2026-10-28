@@ -23,6 +23,7 @@ void main() {
     expect(m.map((x) => x.breakId), ['b2', '3', null]);
     expect(m.map((x) => x.countLimit), [5, 2, 4]);
     expect(m.map((x) => x.shortBreakTime), ['10:00', '05:00', '15:00']);
+    expect(m.map((x) => x.deductExcess), [true, false, false]);   // 28 Oct: shown on the card
     expect(ShortBreakRepository.modelsOf(day.breaks, null).last.countLimit, 99);
   });
 

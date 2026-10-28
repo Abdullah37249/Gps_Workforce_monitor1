@@ -6,6 +6,9 @@ class ShortBreakModel {
   final String shortBreakTime;   // "MM:SS" e.g. "15:00"
   int usedCount;                 // tracked locally per session
   final String? breakId;         // server 1.14.2: /config breaks[].id, sent with BREAK_START
+  /// Work-Force (28 Oct, §6): minutes over the break's length are deducted from worked hours by
+  /// the server — shown on the break card (display only).
+  final bool deductExcess;
 
   ShortBreakModel({
     required this.breakType,
@@ -13,6 +16,7 @@ class ShortBreakModel {
     required this.shortBreakTime,
     this.usedCount = 0,
     this.breakId,
+    this.deductExcess = false,
   });
 
   // ── Parse API response (UPPERCASE keys from Oracle ORDS) ─────────────────

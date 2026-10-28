@@ -117,6 +117,12 @@ class WfNetwork {
     if (r is num && r > 0) holdUntil = DateTime.now().add(retryAfter(r));
   }
 
+  /// Pure (28 Oct, §22): the Retry-After header in seconds (an HTTP date is not used by the server).
+  static num? retryAfterHeader(Map<String, String> headers) {
+    final v = num.tryParse((headers['retry-after'] ?? '').trim());
+    return v != null && v > 0 ? v : null;
+  }
+
   /// 429 SLOW_DOWN on /locations: keep the points, wait retryAfterSeconds (+ jitter).
   static Duration slowDown(num? retryAfterSeconds) {
     final d = retryAfter(retryAfterSeconds ?? 30);

@@ -62,6 +62,7 @@ class ShortBreakRepository {
           countLimit: b.containsKey('maxPerDay') ? ((b['maxPerDay'] as num?)?.toInt() ?? 1) : (dayMax ?? 99),
           shortBreakTime: '${((b['minutes'] as num?)?.toInt() ?? 15).toString().padLeft(2, '0')}:00',
           breakId: b['id']?.toString(),
+          deductExcess: b['deductExcess'] == true,
         ),
   ];
 }

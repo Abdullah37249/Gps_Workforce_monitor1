@@ -629,6 +629,7 @@ class LocationBulkTracker {
         } else if (response.statusCode == 429) {
           num? after;
           try { after = (jsonDecode(response.body) as Map)['retryAfterSeconds'] as num?; } catch (_) {}
+          after ??= WfNetwork.retryAfterHeader(response.headers);   // 28 Oct (§22): the header when the body has none
           wait = WfNetwork.slowDown(after);
           debugPrint('🐢 [BULK] server busy (429) — ${rows.length} points kept, next try in ${wait.inSeconds}s');
           break;
