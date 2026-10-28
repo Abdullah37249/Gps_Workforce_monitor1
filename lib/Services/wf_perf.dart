@@ -33,6 +33,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../ui/app_busy.dart';
+import 'wf_action.dart';
 import 'wf_api.dart';
 import 'wf_errors.dart';
 import 'wf_usage.dart';
@@ -129,6 +130,7 @@ class WfPerf {
   static const String kSums = 'wf_perf_sums';
   static const String kEvents = 'wf_perf_events';
   static const String kOutbox = 'wf_perf_outbox';
+  static const String kCapped = 'wf_perf_capped';
   static const int maxItems = 100;
   static const int maxSamples = 500;   // per screen per hour; enough for p95
   static const Duration maxAge = Duration(days: 14);
@@ -189,13 +191,23 @@ class WfPerf {
         await p.remove(kSums);
         await p.remove(kEvents);
         await p.remove(kOutbox);
+        await p.remove(kCapped);
       } catch (_) {}
     }
   }
 
+  static bool get inFront => _inFront();
+
+  /// The connection now: wifi | mobile | none (same values in /perf and /errors).
+  static Future<String> networkNow() => _network();
+
   static bool _inFront() {
-    final s = WidgetsBinding.instance.lifecycleState;
-    return s == null || s == AppLifecycleState.resumed;
+    try {
+      final s = WidgetsBinding.instance.lifecycleState;
+      return s == null || s == AppLifecycleState.resumed;
+    } catch (_) {
+      return false;   // no UI binding (a background engine)
+    }
   }
 
   // ── recording ────────────────────────────────────────────────────────────────
@@ -287,6 +299,10 @@ class WfPerf {
       sums.forEach((k, s) => stored[k] = (stored[k] ?? PerfSum())..merge(s));
       await p.setString(kSums, jsonEncode({for (final e in stored.entries) e.key: e.value.toJson()}));
       final all = [..._decodeEvents(p.getString(kEvents)), ...events];
+      // APP-3b (29 Oct): how many the cap dropped, so the server shows "at least N"
+      final capped = decodeCounts(p.getString(kCapped));
+      droppedBy(all, rules.maxEventsPerHour).forEach((k, n) => capped[k] = (capped[k] ?? 0) + n);
+      await p.setString(kCapped, jsonEncode(capped));
       await p.setString(kEvents, jsonEncode(capEvents(all, rules.maxEventsPerHour)));
     } catch (_) {}
   }
@@ -326,6 +342,28 @@ class WfPerf {
     return out;
   }
 
+  /// Pure: the events [capEvents] leaves out, counted per "version|build|hour|kind".
+  static Map<String, int> droppedBy(List<Map<String, dynamic>> events, int perHour) {
+    final kept = capEvents(events, perHour).map((e) => e['clientRef']).toSet();
+    final out = <String, int>{};
+    for (final e in events) {
+      final at = DateTime.tryParse('${e['at']}');
+      if (at == null || kept.contains(e['clientRef'])) continue;
+      final k = '${e['v']}|${e['b']}|${WfUsage.hourOf(at).toIso8601String()}|${e['kind']}';
+      out[k] = (out[k] ?? 0) + 1;
+    }
+    return out;
+  }
+
+  static Map<String, int> decodeCounts(String? raw) {
+    try {
+      final m = jsonDecode(raw ?? '{}') as Map;
+      return {for (final e in m.entries) '${e.key}': (e.value as num).toInt()};
+    } catch (_) {
+      return {};
+    }
+  }
+
   /// Pure: the [q] percentile (nearest rank) of [samples].
   static int percentile(List<int> samples, double q) {
     if (samples.isEmpty) return 0;
@@ -334,11 +372,16 @@ class WfPerf {
     return s[i.clamp(0, s.length - 1)];
   }
 
-  /// Pure: finished hours and events as batches (one app version + build each, ≤ [max] of each),
-  /// and the screen-hours still open. Anything older than 14 days is dropped.
-  static ({List<Map<String, dynamic>> batches, Map<String, PerfSum> open}) pack(
-      Map<String, PerfSum> sums, List<Map<String, dynamic>> events, DateTime now, {int max = maxItems}) {
+  /// Pure: finished hours as batches (one app version + build each, ≤ [max] summaries and events
+  /// each, the cap counts in the first), and what is still open (the current hour: its events wait
+  /// until the hour is over, so the hourly cap sees all of them). Anything older than 14 days is dropped.
+  static ({List<Map<String, dynamic>> batches, Map<String, PerfSum> open, List<Map<String, dynamic>> openEvents,
+      Map<String, int> openCapped}) pack(Map<String, PerfSum> sums, List<Map<String, dynamic>> events, DateTime now,
+      {int max = maxItems, Map<String, int> capped = const {}}) {
     final open = <String, PerfSum>{};
+    final openEvents = <Map<String, dynamic>>[];
+    final openCapped = <String, int>{};
+    final caps = <String, List<Map<String, dynamic>>>{};
     final current = WfUsage.hourOf(now);
     final oldest = now.toUtc().subtract(maxAge);
     final summaries = <String, List<Map<String, dynamic>>>{};
@@ -367,25 +410,40 @@ class WfPerf {
     for (final e in events) {
       final at = DateTime.tryParse('${e['at']}');
       if (at == null || at.isBefore(oldest)) continue;
+      if (!WfUsage.hourOf(at).isBefore(current)) {
+        openEvents.add(e);
+        continue;
+      }
       evs.putIfAbsent('${e['v']}|${e['b']}', () => []).add({
         for (final f in e.entries)
           if (f.key != 'v' && f.key != 'b') f.key: f.value,
       });
     }
+    capped.forEach((k, n) {
+      final p = k.split('|');
+      final from = p.length == 4 ? DateTime.tryParse(p[2]) : null;
+      if (from == null || from.isBefore(oldest) || n <= 0) return;
+      if (!from.isBefore(current)) {
+        openCapped[k] = n;
+        return;
+      }
+      caps.putIfAbsent('${p[0]}|${p[1]}', () => []).add({'from': from.toIso8601String(), 'kind': p[3], 'dropped': n});
+    });
     final batches = <Map<String, dynamic>>[];
-    for (final vb in {...summaries.keys, ...evs.keys}) {
+    for (final vb in {...summaries.keys, ...evs.keys, ...caps.keys}) {
       final i = vb.indexOf('|');
       final s = summaries[vb] ?? const [], e = evs[vb] ?? const [];
-      for (var n = 0; n < math.max(s.length, e.length); n += max) {
+      for (var n = 0; n == 0 || n < math.max(s.length, e.length); n += max) {
         batches.add({
           'appVersion': vb.substring(0, i),
           'build': int.tryParse(vb.substring(i + 1)) ?? 0,
           'summaries': s.length > n ? s.sublist(n, math.min(n + max, s.length)) : const [],
           'events': e.length > n ? e.sublist(n, math.min(n + max, e.length)) : const [],
+          if (n == 0 && caps[vb] != null) 'capped': caps[vb],
         });
       }
     }
-    return (batches: batches, open: open);
+    return (batches: batches, open: open, openEvents: openEvents, openCapped: openCapped);
   }
 
   /// Pure: what happens to a sent batch — 'sent', 'drop' or 'keep' (same rules as usage:
@@ -404,7 +462,8 @@ class WfPerf {
       await save();
       final p = await SharedPreferences.getInstance();
       await p.reload();
-      final packed = pack(decodeSums(p.getString(kSums)), _decodeEvents(p.getString(kEvents)), clock());
+      final packed = pack(decodeSums(p.getString(kSums)), _decodeEvents(p.getString(kEvents)), clock(),
+          capped: decodeCounts(p.getString(kCapped)));
       final outbox = [...(p.getStringList(kOutbox) ?? const <String>[])];
       for (final b in packed.batches) {
         outbox.add(jsonEncode({'clientRef': const Uuid().v4(), ...b}));
@@ -416,6 +475,7 @@ class WfPerf {
           final times = [
             for (final x in b['summaries'] as List) '${x['to']}',
             for (final x in b['events'] as List) '${x['at']}',
+            for (final x in (b['capped'] as List?) ?? const []) '${x['from']}',
           ];
           return times.every((t) => (DateTime.tryParse(t) ?? cut).isBefore(cut));
         } catch (_) {
@@ -423,7 +483,8 @@ class WfPerf {
         }
       });
       await p.setString(kSums, jsonEncode({for (final e in packed.open.entries) e.key: e.value.toJson()}));
-      await p.setString(kEvents, '[]');
+      await p.setString(kEvents, jsonEncode(packed.openEvents));
+      await p.setString(kCapped, jsonEncode(packed.openCapped));
       await p.setStringList(kOutbox, outbox);
       if (outbox.isEmpty) return;
       final now = clock();
@@ -513,7 +574,9 @@ class WfPerf {
     return null;
   }
 
-  static void _front(String? key) => _screenNow = key;
+  static void _front(String? key) {
+    _screenNow = key;
+  }
 
   @visibleForTesting
   static void resetForTest() {
@@ -586,7 +649,7 @@ class WfPerfObserver extends NavigatorObserver {
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    _keys.remove(route);
+    WfAction.note('back', _keys.remove(route));   // APP-3a: the last action
     if (previousRoute != null && _keys.containsKey(previousRoute)) WfPerf._front(_keys[previousRoute]);
   }
 
@@ -595,8 +658,9 @@ class WfPerfObserver extends NavigatorObserver {
 
   void _track(Route<dynamic> route) {
     if (route is! ModalRoute) return;
-    // the first route is pushed before the saved /config is read: measured until the switch is known
-    if (WfPerf._loaded && !WfPerf.enabled) return;
+    // the first route is pushed before the saved /config is read: measured until the switch is known.
+    // Off: the screen is still named once (error reports carry it, APP-3a), nothing is timed.
+    final timed = !(WfPerf._loaded && !WfPerf.enabled);
     final sw = Stopwatch()..start();
     final cold = !WfPerf._coldDone;
     _keys[route] = null;
@@ -622,8 +686,17 @@ class WfPerfObserver extends NavigatorObserver {
         done = true;   // not a listed screen
         return;
       }
-      _keys[route] = key;
-      if (route.isCurrent) WfPerf._front(key);
+      if (_keys[route] == null) {
+        _keys[route] = key;
+        if (route.isCurrent) {
+          WfPerf._front(key);
+          WfAction.note('open', key);
+        }
+      }
+      if (!timed) {
+        done = true;
+        return;
+      }
       if (scan.loading) {
         _again(check);
         return;

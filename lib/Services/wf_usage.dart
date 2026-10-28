@@ -22,6 +22,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import 'wf_action.dart';
 import 'wf_api.dart';
 
 class WfUsage {
@@ -126,6 +127,7 @@ class WfUsage {
   /// Counts one use of [feature]. [offline] sets the mode on the features that carry one.
   /// Cheap (memory only; saved within 30 s) and never throws.
   static void note(String feature, {String outcome = 'ok', bool? offline}) {
+    if (outcome == 'ok') WfAction.feature(feature);   // APP-3a: the employee's last action
     if (!_loadStarted) {
       _loadStarted = true;   // a background engine reads the switch on its first count
       unawaited(load());

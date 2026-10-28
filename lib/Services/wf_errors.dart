@@ -321,7 +321,7 @@ class WfErrors {
         .split('\n')
         .where((l) => l.contains(appPackage))
         .take(3)
-        .map((l) => l.replaceFirst(RegExp(r'^#\d+\s+'), ''))
+        .map((l) => l.replaceFirst(RegExp(r'^#\d+\s+'), '').replaceAll(RegExp(r':\d+(:\d+)?(?=\)|$)'), ''))
         .join('|');
     final msg = (message ?? '').replaceAll(RegExp(r'\d+'), '#');
     final key = '$category|$type|${code ?? ''}|${apiPath ?? ''}|${frames.isNotEmpty ? frames : msg.substring(0, min(msg.length, 120))}';
@@ -333,6 +333,34 @@ class WfErrors {
       h = ((h ^ BigInt.from(b)) * prime) & mask64;
     }
     return h.toRadixString(16).padLeft(16, '0');
+  }
+
+  /// Pure: the network code of a connection failure (monitoring rebuild APP-1, 29 Oct: category
+  /// "network", not crash / api / ui), or null when it is not one. A proxy / tunnel answer
+  /// (502–504, 520–530) is NET_GATEWAY_<status>; a failed secure connection NET_HANDSHAKE; no
+  /// answer in time NET_TIMEOUT; an unknown host NET_DNS; a refused / dropped connection NET_RESET.
+  /// [fromApi]: it happened on a server call (a bare timeout elsewhere — the database, a start-up
+  /// step — is not a network failure).
+  static String? networkCode({Object? error, int? status, bool fromApi = false}) {
+    if (status != null && (status == 502 || status == 503 || status == 504 || (status >= 520 && status <= 530))) {
+      return 'NET_GATEWAY_$status';
+    }
+    if (error == null) return null;
+    if (error is WfApiError) return null;   // the server answered
+    final t = '${error.runtimeType} $error'.toLowerCase();
+    final gw = RegExp(r'\bhttp[ _](50[234]|52\d|530)\b').firstMatch(t);
+    if (gw != null) return 'NET_GATEWAY_${gw.group(1)}';
+    if (t.contains('handshake') || t.contains('certificate') || t.contains('ssl') || t.contains('net-003')) return 'NET_HANDSHAKE';
+    final timeout = error is TimeoutException || t.contains('timed out') || t.contains('timeout');
+    if (t.contains('net-002') || timeout && (fromApi || t.contains('socket') || t.contains('connection') || t.contains('http'))) return 'NET_TIMEOUT';
+    if (t.contains('host lookup') || t.contains('no address associated') || t.contains('nodename nor servname')) return 'NET_DNS';
+    if (error is SocketException || error is http.ClientException || error is HttpException ||
+        t.contains('socketexception') || t.contains('clientexception') || t.contains('connection refused') ||
+        t.contains('connection reset') || t.contains('connection closed') || t.contains('broken pipe') ||
+        t.contains('network is unreachable') || t.contains('net-001')) {
+      return 'NET_RESET';
+    }
+    return null;
   }
 
   /// Pure: an API path for a report — no query, ids (numbers, uuids, codes with digits) → :id.

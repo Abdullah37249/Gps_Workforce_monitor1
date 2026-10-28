@@ -29,6 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ui/app_busy.dart';
 import 'wf_api.dart';
+import 'wf_perf.dart';
 import '../ui/secure_screen.dart';
 
 /// The /config.uiStuck rules (defaults: off).
@@ -210,6 +211,7 @@ class WfUiStuck {
       }
       await WfApi.eventPostQueued('UI_STUCK', {
         'screen': screen,
+        if (WfPerf.currentScreen != null) 'screenKey': WfPerf.currentScreen,   // APP-3b (29 Oct): the §36 name
         'taps': spinnerSeconds == null ? _rules.taps : 0,
         'seconds': spinnerSeconds ?? _rules.withinSec,
         'lastAction': spinnerSeconds == null ? _lastAction : 'loading for ${spinnerSeconds}s after: $_lastAction',

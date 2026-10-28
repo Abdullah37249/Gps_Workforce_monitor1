@@ -1350,7 +1350,7 @@ class WfApi {
       case 'UI_STUCK': // v10.10 (owner point 11): taps that got no answer (WfUiStuck)
         return [
           ev('UI_STUCK', {
-            for (final k in const ['screen', 'taps', 'seconds', 'lastAction', 'appVersion', 'online', 'screenshotFileId'])
+            for (final k in const ['screen', 'screenKey', 'taps', 'seconds', 'lastAction', 'appVersion', 'online', 'screenshotFileId'])
               if (b[k] != null) k: b[k],
           }, when: atUtcOf(b))
         ];

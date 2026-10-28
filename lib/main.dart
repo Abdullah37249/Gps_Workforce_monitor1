@@ -41,6 +41,7 @@ import 'Services/wf_identity.dart';
 import 'Models/LoginModels/login_models.dart';
 import 'Services/power_off_service.dart';
 import 'Services/exit_reason_service.dart';
+import 'Services/wf_action.dart';
 import 'Services/wf_perf.dart';
 import 'Services/battery_sync.dart';
 import 'Services/crash_log_service.dart';
@@ -272,6 +273,8 @@ void main() {
     unawaited(WfErrorReporter.flush());   // owner (19 Oct, errors): reports kept while offline
     WfStoreUpdate.start();   // owner (28 Oct): ask the App Store on every open / return
     WfPerf.start();   // build 83 (§36): the perf switch and the freeze watch
+    WfAction.screenNow = () => WfPerf.currentScreen;   // monitoring rebuild APP-3a: the last action
+    WfAction.start();
     // Phase D (28 Oct): the usage switch from the saved /config, then app_start
     unawaited(WfUsage.load().then((_) {
       WfUsage.note('app_start');
