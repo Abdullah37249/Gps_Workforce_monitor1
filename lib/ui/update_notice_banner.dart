@@ -18,6 +18,7 @@ class UpdateNoticeBanner extends StatefulWidget {
 
 class _UpdateNoticeBannerState extends State<UpdateNoticeBanner> with WfRefreshOnChange<UpdateNoticeBanner> {
   ({String message, DateTime? requiredBy})? _n;
+  String? _maintenance;   // MOBILE_API §6: /config.maintenance (a notice; the app keeps working)
 
   @override
   Set<String> get refreshTopics => const {'config'};
@@ -36,15 +37,20 @@ class _UpdateNoticeBannerState extends State<UpdateNoticeBanner> with WfRefreshO
     try { cfg = await WfConfig.cached(); } catch (_) {}
     try { build = int.tryParse((await PackageInfo.fromPlatform()).buildNumber); } catch (_) {}
     final n = WfAppVersion.notice(cfg, DateTime.now(), currentBuild: build);
-    if (mounted) setState(() => _n = n);
+    final m = WfAppVersion.maintenance(cfg, DateTime.now());
+    if (mounted) setState(() { _n = n; _maintenance = m; });
   }
 
   @override
   Widget build(BuildContext context) {
     final n = _n;
-    if (n == null) return const SizedBox.shrink();
+    final m = _maintenance;
+    final notice = m == null
+        ? null
+        : Padding(padding: const EdgeInsets.only(bottom: 12), child: AppInfoBanner(icon: Icons.construction_rounded, message: m));
+    if (n == null) return notice ?? const SizedBox.shrink();
     final by = n.requiredBy == null ? '' : ' Update by ${DateFormat('d MMM, h:mm a').format(n.requiredBy!.toLocal())}.';
-    return Padding(
+    final update = Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: AppInfoBanner(
         icon: Icons.system_update_alt_rounded,
@@ -59,5 +65,6 @@ class _UpdateNoticeBannerState extends State<UpdateNoticeBanner> with WfRefreshO
         },
       ),
     );
+    return notice == null ? update : Column(mainAxisSize: MainAxisSize.min, children: [notice, update]);
   }
 }

@@ -2716,6 +2716,16 @@ class WfConfig {
   /// v10.5 (audit MEDIUM): the location the employee picked (its id), preferred over a name match.
   static const String kSelectedLocationId = 'selected_location_uuid';
 
+  /// Pure (MOBILE_API §6 / §7.1, 28 Oct): `employee.mustPickPlace` with geo-fencing and sites to choose
+  /// from, and no chosen site that is one of them → the clock-in would be refused PLACE_REQUIRED.
+  static bool placeMissing(Map<dynamic, dynamic>? cfg, String? pickedId) {
+    final emp = cfg?['employee'];
+    if (emp is! Map || emp['mustPickPlace'] != true) return false;
+    final locs = (cfg?['locations'] as List?) ?? const [];
+    if (locs.isEmpty) return false;   // nothing to choose from: the server decides
+    return !locs.any((l) => l is Map && '${l['id']}' == (pickedId ?? ''));
+  }
+
   static Future<Map<String, dynamic>?> locationByName(String name) async {
     final cfg = await cached();
     if (cfg == null) return null;
@@ -3631,6 +3641,16 @@ class WfAppVersion {
     final from = DateTime.tryParse('${app['forceFrom'] ?? ''}');
     if (min is! num || currentBuild >= min || from == null || !now.toUtc().isBefore(from.toUtc())) return null;
     return (message: 'A new version of the app is needed. Please update.', requiredBy: from);
+  }
+
+  /// Pure (MOBILE_API §6): `/config.maintenance = {on, message, until}` — a notice only, never blocks.
+  static String? maintenance(Map<dynamic, dynamic>? cfg, DateTime now) {
+    final m = cfg?['maintenance'];
+    if (m is! Map || m['on'] != true) return null;
+    final until = DateTime.tryParse('${m['until'] ?? ''}');
+    if (until != null && !now.toUtc().isBefore(until.toUtc())) return null;
+    final t = '${m['message'] ?? ''}'.trim();
+    return t.isNotEmpty ? t : 'Planned maintenance — some screens may be slow for a while. The app keeps working.';
   }
 
   /// Pure (§11): the closable reminder at most once a day ([lastShownDay] = 'yyyy-MM-dd').

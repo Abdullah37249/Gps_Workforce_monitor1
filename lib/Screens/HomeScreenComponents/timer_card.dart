@@ -3025,6 +3025,18 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       return;
     }
 
+    // ── 0c. PLACE REQUIRED (MOBILE_API §6 employee.mustPickPlace, 28 Oct) — before the camera,
+    // also offline (the server would refuse PLACE_REQUIRED)
+    try {
+      final prefs0 = await SharedPreferences.getInstance();
+      if (WfConfig.placeMissing(await WfConfig.cached(), prefs0.getString(WfConfig.kSelectedLocationId))) {
+        AppToast.getSnackbar('Choose your work place', AttendanceViewModel.clockInRefusalWords['PLACE_REQUIRED']!,
+            snackPosition: SnackPosition.TOP);
+        debugPrint('🚫 [CLOCK-IN] stopped: place required');
+        return;
+      }
+    } catch (_) {}
+
     // ══════════════════════════════════════════════════════════════════════
     // ✅ PRE-CLOCK-IN VALIDATION — animated checklist, all existing gates in
     //    one place. Camera and record creation only after every mandatory
