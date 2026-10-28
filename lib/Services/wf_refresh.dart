@@ -26,6 +26,7 @@ import '../Database/util.dart' as util;
 import '../ui/app_toast.dart';
 import '../ui/notification_tap.dart' show inboxRoute;
 import 'wf_api.dart';
+import 'wf_field_ops.dart';
 import 'wf_my_photo.dart';
 import 'wf_timekeeper.dart';
 import 'wf_today.dart';
@@ -119,6 +120,9 @@ class WfRefresh {
       try { await WfToday.shift(refresh: true).timeout(const Duration(seconds: 15)); } catch (_) {}
       if (!_changes.isClosed) _changes.add(const {'shift'});
     }
+    // server 1.15.1 (§20.2): shop visibility / beat changes — the saved shop list and plan follow
+    // at once, also with no Field Operations screen open (the offline picker uses that copy)
+    if (topics.contains(all) || topics.contains('fieldops')) unawaited(WfFieldOps.warmCache(force: true));
     // config topics are announced by the load itself, only when /config really changed
     final rest = topics.difference(configTopics);
     if (rest.isNotEmpty && !_changes.isClosed) _changes.add(rest);

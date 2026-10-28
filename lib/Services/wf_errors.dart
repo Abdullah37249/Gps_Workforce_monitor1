@@ -126,6 +126,8 @@ class WfErrors {
     'POOL_OFF': 'This is turned off for your company.',
     'LOCATION_REQUEST_OPEN': 'A location correction is already waiting for approval.',
     'NOT_OPEN': 'This can no longer be changed.',
+    // server 1.15.1 (§20.2 shop visibility)
+    'SHOP_NOT_IN_YOUR_LIST': 'This shop is not in your shop list any more. Your shops are being refreshed — pick the shop again.',
     // Work-Force (28 Oct): clock-in buffer policy
     'CLOCKIN_NOT_OPEN': 'Too early to clock in — your shift has not opened for clock-in yet.',
     'CLOCKIN_CLOSED': 'Clock-in for this shift has closed. Please contact your supervisor.',

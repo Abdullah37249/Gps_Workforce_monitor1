@@ -15,6 +15,7 @@ import 'package:latlong2/latlong.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_refresh.dart';
 import '../../ui/app_ui.dart';
 import 'fo_shop_detail_screen.dart';
 import 'fo_visit_form_screen.dart';
@@ -29,7 +30,13 @@ class FoShopsMapScreen extends StatefulWidget {
   State<FoShopsMapScreen> createState() => _FoShopsMapScreenState();
 }
 
-class _FoShopsMapScreenState extends State<FoShopsMapScreen> {
+class _FoShopsMapScreenState extends State<FoShopsMapScreen> with WfRefreshOnChange<FoShopsMapScreen> {
+  // server 1.15.1 (§20.2 shop visibility): the office changed who sees which shop, or a beat
+  @override
+  Set<String> get refreshTopics => const {'fieldops'};
+  @override
+  void onServerChange() => _load();
+
   MapController _map = MapController();
   WfMapSession? _session;
   FoFix? _fix;
