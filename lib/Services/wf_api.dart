@@ -343,6 +343,7 @@ class WfApi {
           if (!path.startsWith('/config')) {
             if (prefs.getBool(kUpdateRequired) ?? false) await prefs.setBool(kUpdateRequired, false);
             if (prefs.containsKey(WfAuthState.kUpdateRequiredBuild)) await prefs.remove(WfAuthState.kUpdateRequiredBuild);
+            if (prefs.containsKey(WfAppVersion.kRequiredStoreUrl)) await prefs.remove(WfAppVersion.kRequiredStoreUrl);
           }
         } catch (_) {}
       }
@@ -376,6 +377,13 @@ class WfApi {
       if (r.statusCode == 423) await prefs.setBool(kFrozen, true);
       if (r.statusCode == 426) {
         await prefs.setBool(kUpdateRequired, true);
+        // 28 Oct: the 426 names the store ({storeUrl, minimumBuild}) — kept for "Update Now"
+        try {
+          final j = jsonDecode(r.body);
+          if (j is Map && j['storeUrl'] is String && (j['storeUrl'] as String).isNotEmpty) {
+            await prefs.setString(WfAppVersion.kRequiredStoreUrl, j['storeUrl'] as String);
+          }
+        } catch (_) {}
         unawaited(WfSync.notePhone('update_required'));   // §30.3
       }
       // D-86: no accepted consent on the server (e.g. a new notice version):
@@ -3529,7 +3537,14 @@ class WfAppVersion {
     final from = DateTime.tryParse('${a['forceFrom'] ?? ''}');
     return from == null || !DateTime.now().toUtc().isBefore(from.toUtc());
   }
+  /// 28 Oct: the store address from the last 426 — preferred over /config's.
+  static const String kRequiredStoreUrl = 'wf_update_store_url';
+
   static Future<String?> storeUrl() async {
+    try {
+      final r = (await SharedPreferences.getInstance()).getString(kRequiredStoreUrl);
+      if (r != null && r.isNotEmpty) return r;
+    } catch (_) {}
     final u = (await _app())['storeUrl'];
     return u is String && u.isNotEmpty ? u : null;
   }
