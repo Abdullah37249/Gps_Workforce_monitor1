@@ -61,9 +61,11 @@ void main() {
     expect(WfUsage.outcomeOf(200), 'sent');
     expect(WfUsage.outcomeOf(400), 'drop');
     expect(WfUsage.outcomeOf(404), 'drop');
-    for (final s in [0, 401, 408, 409, 429, 500, 502]) {
+    for (final s in [0, 401, 408, 429, 500, 502]) {
       expect(WfUsage.outcomeOf(s), 'keep', reason: '$s');
     }
+    expect(WfUsage.outcomeOf(409, code: 'CONSENT_REQUIRED'), 'keep');
+    expect(WfUsage.outcomeOf(409, code: 'SOMETHING_ELSE'), 'drop');
   });
 
   test('error reports name the feature (only to a server that knows the field)', () {
