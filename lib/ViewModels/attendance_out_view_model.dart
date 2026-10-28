@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../Services/wf_usage.dart';
 import 'dart:convert';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -494,6 +495,7 @@ class AttendanceOutViewModel extends GetxController {
     try {
       await _repo.add(model);
       _outInProgress.remove(attendanceOutId);
+      WfUsage.note('clock_out', offline: model.attendance_mode == 'offline');   // Phase D (28 Oct)
     } catch (e) {
       _outInProgress.remove(attendanceOutId);
       AttendanceOutRepository.release(attendanceOutId);

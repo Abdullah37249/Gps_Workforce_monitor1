@@ -7,6 +7,7 @@
 // running request, another one waits for it; the "already running" error reads the status instead.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'package:flutter/services.dart';
+import 'wf_usage.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 extension WfPermissionRequest on Permission {
@@ -20,9 +21,14 @@ extension WfPermissionRequest on Permission {
     final f = () async {
       try { await before; } catch (_) {}
       try {
-        return await request();
+        final s = await request();
+        WfUsage.note('permission_request', outcome: s.isGranted || s.isLimited ? 'ok' : 'cancel');   // Phase D
+        return s;
       } on PlatformException catch (e) {
-        if (!'${e.message}'.contains('already running')) rethrow;
+        if (!'${e.message}'.contains('already running')) {
+          WfUsage.note('permission_request', outcome: 'fail');
+          rethrow;
+        }
         return status;
       }
     }();

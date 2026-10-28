@@ -1,4 +1,5 @@
 import 'wf_refused.dart';
+import 'wf_usage.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 // battery_sync.dart
 // Complete battery mode tracking: detect → save locally → sync in background
@@ -143,6 +144,7 @@ class BatterySyncService {
     } catch (e) {
       // 28 Oct (prod ERR-843N9Z): locked / closed by the other engine — the next run retries
       if (DBHelper.isLocked(e) || DBHelper.forgetIfClosed(e)) {
+        WfUsage.note('db_sync_battery', outcome: 'fail');   // Phase D (28 Oct)
         debugPrint('⚠️ [BatterySync] database busy — retried next run: $e');
         return;
       }
@@ -159,6 +161,7 @@ class BatterySyncService {
     }
 
     debugPrint('🔁 [BatterySync] ${pending.length} pending record(s) — sync shuru');
+    WfUsage.note('db_sync_battery');   // Phase D (28 Oct): the pending rows were read
 
     for (final row in pending) {
       debugPrint('🔁 [BatterySync] Syncing row id=${row['id']} → $row');

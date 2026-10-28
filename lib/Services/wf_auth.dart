@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'wf_usage.dart';
 import 'wf_company_demo.dart';
 import 'wf_server_switch.dart';
 import 'dart:convert';
@@ -337,6 +338,7 @@ class WfAuth {
         }
       } catch (_) {}
       await WfSetup.markRequired();   // §30.4: set-up screen before the first clock-in
+      WfUsage.note('sign_in');   // Phase D (28 Oct): success signal
       return WfSignInResult(200, 'OK', '',
           employee: data['employee'] is Map
               ? Map<String, dynamic>.from(data['employee'] as Map)
@@ -393,6 +395,8 @@ class WfAuth {
   static Future<int> signOut({String? withToken, Map<String, int>? pending}) async {
     final t = withToken ?? await token();
     if (t == null) return 401; // nothing to revoke
+    WfUsage.note('sign_out');   // Phase D (28 Oct): counted before the wipe
+    await WfUsage.save();
     try {
       final h = await WfCompanyCheck.headers();
       h['Authorization'] = 'Bearer $t';

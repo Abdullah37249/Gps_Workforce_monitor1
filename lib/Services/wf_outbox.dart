@@ -18,6 +18,7 @@
 // server answers 401 (the 7-day send-only pass ended: HR already has the count).
 // ═════════════════════════════════════════════════════════════════════════════
 import 'wf_server_switch.dart';
+import 'wf_usage.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -370,6 +371,7 @@ class WfOutbox {
     WfSyncScheduler.register('outbox', WfSyncOrder.outbox, sendStores);
     WfSyncScheduler.register('queues', WfSyncOrder.queues, syncQueues);   // run 1 (S7)
     WfSyncScheduler.register('errors', WfSyncOrder.outbox + 10, WfErrorReporter.flush);   // owner (19 Oct, errors)
+    WfSyncScheduler.register('usage', WfSyncOrder.outbox + 20, WfUsage.flush);   // Phase D (28 Oct): success signals
     _net ??= Connectivity().onConnectivityChanged.listen((r) {
       if (r.any((x) => x != ConnectivityResult.none)) unawaited(sendStores());
     });

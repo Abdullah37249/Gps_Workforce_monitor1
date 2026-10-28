@@ -62,6 +62,7 @@ import 'wf_visit_actions.dart';
 import 'wf_field_ops.dart';
 import 'wf_travel.dart';
 import 'wf_breaks.dart';
+import 'wf_usage.dart';
 import 'wf_network.dart';
 import 'wf_device_events.dart';
 import 'wf_read_cache.dart';
@@ -152,6 +153,27 @@ class WfApi {
     final p = path.split('?').first;
     const exact = {'/live', '/heartbeat', '/device/heartbeat', '/locations', '/me/shift', '/config'};
     return exact.contains(p) || exact.any((e) => p.startsWith('$e/'));
+  }
+
+  /// Phase D (28 Oct): the calls the server makes for the app on its own (heartbeat, /config, point
+  /// uploads, notices read) are counted as success signals; the server's own 5xx as a failure.
+  static void _noteUsage(String method, String path, int status) {
+    final p = path.split('?').first;
+    final f = p.contains('heartbeat')
+        ? 'heartbeat'
+        : p == '/config'
+            ? 'config_load'
+            : (method == 'POST' && p == '/locations')
+                ? 'location_upload'
+                : (method != 'GET' && p.startsWith('/notifications'))
+                    ? 'mark_read'
+                    : null;
+    if (f == null) return;
+    if (status >= 200 && status < 400) {
+      WfUsage.note(f);
+    } else if (status >= 500 && !gatewayGap(status)) {
+      WfUsage.note(f, outcome: 'fail');
+    }
   }
 
   static Duration retryDelay = const Duration(milliseconds: 1500);
@@ -246,6 +268,7 @@ class WfApi {
       unawaited(SharedPreferences.getInstance().then((p) => p.setString('wf_last_sync_any_at', DateTime.now().toIso8601String())).then((_) {}, onError: (_) {}));
     }
     unawaited(WfDeviceEvents.noteRequestTime(path, rttMs: sw.elapsedMilliseconds));
+    _noteUsage(method, path, r.statusCode);
     await _afterResponse(r, path);
     // owner (19 Oct, errors): every 5xx is reported (path without query / ids, the server's ERR-…)
     // 27 Oct (Work-Force): 502 / 503 / 504 are the proxy while the server restarts (deploys) — the
@@ -2587,6 +2610,7 @@ class WfConfig {
         final dayWas = prefs.getString(kLegacyDay);
         await applyToLegacyPrefs(cfg);
         await WfPolicy.reload();   // 26 Oct (stale-data audit): the rules' in-memory copy follows at once
+        await WfUsage.load();   // Phase D (28 Oct): the "usage" switch
         unawaited(WfTimekeeper.recheckRole());   // 26 Oct (stale-data audit): a Timekeeper role given back shows again
         // owner (17 Oct): open screens that show config data follow it — 26 Oct (stale-data audit):
         // only when the copy really changed (a screen reloading on it must not loop)

@@ -1,5 +1,6 @@
 import 'dart:ui' show DartPluginRegistrant;
 import 'Services/wf_consent.dart';
+import 'Services/wf_usage.dart';
 import 'Services/wf_wipe.dart';
 import 'Services/wf_server_switch.dart';
 import 'Services/wf_app_session.dart';
@@ -262,6 +263,8 @@ void main() {
     unawaited(PowerOffService.checkAndPostPowerOffEvent());
     unawaited(FakeGpsLog.syncPending());
     unawaited(WfErrorReporter.flush());   // owner (19 Oct, errors): reports kept while offline
+    // Phase D (28 Oct): the usage switch from the saved /config, then app_start
+    unawaited(WfUsage.load().then((_) => WfUsage.note('app_start')));
 
   }, (error, stack) {
     // ✅ Zone-level error catcher — Firebase + Oracle dono

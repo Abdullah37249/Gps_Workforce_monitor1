@@ -1,4 +1,5 @@
 import '../Services/wf_login_email_notice.dart';
+import '../Services/wf_usage.dart';
 import '../Services/wf_unsent_warning.dart';
 import '../Services/wf_refresh.dart';
 import '../Services/power_off_service.dart';
@@ -424,6 +425,7 @@ class _HomeScreenState extends State<HomeScreen>
     });
 
     WfAuthState.onUpdateRequired = () { if (mounted) _checkForUpdate(); };   // v10.5: a 426 from any call
+    WfUsage.note('home_open');   // Phase D (28 Oct): success signal
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Run 1 (G12): when Home was first drawn, counted from the app's launch
       debugPrint('⏱️ ${bootLine('first Home frame', bootClock.elapsedMilliseconds)}');
@@ -677,6 +679,7 @@ class _HomeScreenState extends State<HomeScreen>
                   empName     : _empName,
                   companyCode : _companyCodeOf(prefs),
                 );
+                WfUsage.note('update_prompt');   // Phase D (28 Oct)
                 final uri = Uri.parse(UpdateCheckService.playStoreUrlOr(await WfAppVersion.storeUrl()));
                 if (await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication);
               },
@@ -769,7 +772,11 @@ class _HomeScreenState extends State<HomeScreen>
     // Run 1 (G2): PopScope instead of WillPopScope. With predictive back on (Android 13+ and
     // enableOnBackInvokedCallback in the manifest) a WillPopScope on the first route is not
     // reported to the system, so one Back left the app at once (A32, DCODE). PopScope is.
-    return PopScope<Object?>(
+    // Phase D (28 Oct): home_tap = touches on Home that ended without an error (ERR-GYWQPW's success side)
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerUp: (_) => WfUsage.note('home_tap'),
+      child: PopScope<Object?>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
@@ -890,6 +897,7 @@ class _HomeScreenState extends State<HomeScreen>
           chatBadgeCount: 0,
           onTap: (i) => setState(() => _navIndex = i),
         ),
+      ),
       ),
     );
   }
