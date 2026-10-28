@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_error_reporter.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_field_ops.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_usage.dart';
 
 void main() {
@@ -103,5 +104,18 @@ void main() {
     expect(m.values.single, 2);
     expect(m.keys.single, endsWith('|clock_in|ok|online'));
     WfUsage.debugEnabled = null;
+  });
+
+  test('queued records map to their usage keys (deliveries are visits of kind stock_delivery)', () {
+    expect(WfFieldOps.usageKey('visit', '/field-ops/visits', {}), 'field_visit_submit');
+    expect(WfFieldOps.usageKey('visit', '/field-ops/visits', {'kind': 'stock_delivery'}), 'stock_delivery');
+    expect(WfFieldOps.usageKey('shop', '/field-ops/shops', {}), 'shop_add');
+    expect(WfFieldOps.usageKey('fo_order', '/field-ops/orders', {}), 'order_book');
+    expect(WfFieldOps.usageKey('tk_marks', '/timekeeper/marks', {}), 'tk_mark');
+    expect(WfFieldOps.usageKey('hd_job', '/helpdesk/jobs/1/checkin', {}), 'hd_job_checkin');
+    expect(WfFieldOps.usageKey('hd_job', '/helpdesk/jobs/1/parts/2/remove', {}), isNull);
+    for (final k in ['field_visit_submit', 'stock_delivery', 'shop_add', 'order_book', 'stock_receive', 'tk_mark', 'crm_visit', 'hd_job_checkin']) {
+      expect(WfUsage.features, contains(k));
+    }
   });
 }

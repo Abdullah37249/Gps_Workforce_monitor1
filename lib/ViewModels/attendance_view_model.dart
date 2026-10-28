@@ -549,8 +549,25 @@ class AttendanceViewModel extends GetxController {
 
   /// Pure (Phase 0): what the employee is told when the server refused a clock-in.
   /// [clockOutWaiting]: this phone still holds an unsent clock-out (the open session's).
+  /// 28 Oct (Work-Force parity, §7): the app's own words — what happened and what to do — for the
+  /// clock-in refusals an employee can act on (also by GEOFENCE_REFUSED geo.reason).
+  static const Map<String, String> clockInRefusalWords = {
+    'PLACE_REQUIRED': 'Choose your work place on the clock-in card first, then clock in again.',
+    'SELFIE_REQUIRED': 'Your company needs a selfie to clock in. Clock in again and take the selfie.',
+    'MOCK_LOCATION': 'A fake-location app is on. Turn it off, then clock in again.',
+    'WEAK_GPS': 'The GPS signal is too weak to clock in. Move to an open place, wait a moment and try again.',
+    'NO_SHIFT': 'You have no shift right now, so clock-in is not open. Check My shift, or ask your supervisor.',
+    'CLOCKIN_NOT_OPEN': 'Too early to clock in — your shift is not open for clock-in yet. Try again closer to your shift start.',
+    'CLOCKIN_CLOSED': 'Clock-in for this shift has closed. Please contact your supervisor.',
+    'TIMEZONE_NOT_ALLOWED': 'Your phone is set to a different time zone. Set it to the company’s time zone and try again.',
+    'OUTSIDE': 'You are outside your work area. Move inside it and clock in again.',
+    'NOT_ALLOCATED_HERE': 'You are not assigned to this place. Choose your own work place, or ask your supervisor.',
+    'NO_ALLOCATION': 'No work place is assigned to you yet. Please ask your supervisor.',
+    'EVENT_NOT_ALLOWED': 'Clock-in is not allowed here right now. Please ask your supervisor.',
+  };
+
   static String clockInRefusalText({required String code, required String message, required int status, num? distanceM,
-      bool clockOutWaiting = false, DateTime? openSince}) {
+      bool clockOutWaiting = false, DateTime? openSince, String? geoReason}) {
     if (code == 'ALREADY_CLOCKED_IN') {
       if (openSince != null && !clockOutWaiting) {
         return 'You are already clocked in on the server since ${DateFormat('d MMM, h:mm a').format(openSince)} — '
@@ -563,7 +580,12 @@ class AttendanceViewModel extends GetxController {
               'This clock-in was not saved. If that is wrong, ask your manager to close the open session.';
     }
     final dist = distanceM == null ? '' : ' (${distanceM.round()} m away)';
-    return message.isNotEmpty ? '$message$dist' : 'Clock-in refused (${code.isEmpty ? status : code})$dist';
+    final own = code == 'GEOFENCE_REFUSED'
+        ? (clockInRefusalWords[geoReason ?? ''] ?? clockInRefusalWords['OUTSIDE'])
+        : clockInRefusalWords[code];
+    if (own != null) return '$own$dist';
+    // never a raw code (owner: never show errors) — the server's own words, else plain words
+    return message.isNotEmpty ? '$message$dist' : 'This clock-in was not accepted. Please try again, or ask your supervisor.$dist';
   }
 
   /// v10.5 (audit 3): online clock-in. Returns '' = clocked in (accepted), a message = refused by
@@ -620,7 +642,7 @@ class AttendanceViewModel extends GetxController {
           try { outWaiting = (await AttendanceOutRepository().getUnposted()).isNotEmpty; } catch (_) {}
         }
         return clockInRefusalText(code: res.code, message: res.message, status: res.status, distanceM: res.distanceM,
-            clockOutWaiting: outWaiting, openSince: res.openSince);
+            clockOutWaiting: outWaiting, openSince: res.openSince, geoReason: res.geoReason);
       }
       if (!res.ok) {
         // not reached / server busy: the SAME record (same clientRef, so a copy the server may

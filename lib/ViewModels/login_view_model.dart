@@ -103,7 +103,16 @@ class LoginViewModel extends GetxController {
 
   /// D-147: [email] = email sign-in (default screen); without it the old-ID sign-in with
   /// [employeeId] and the verified company code.
-  Future<bool> login(String employeeId, String password, {String? email}) async {
+  /// 28 Oct (Work-Force §5): while this phone waits for the admin's approval, the wait screen signs in
+  /// again by itself; true here = approved and signed in (the sign-in screen then finishes as usual).
+  Completer<bool>? _deviceWait;
+  Future<bool>? get deviceWait => _deviceWait?.future;
+
+  Future<bool> login(String employeeId, String password, {String? email, bool recheck = false}) async {
+    if (!recheck && _deviceWait != null) {
+      if (!_deviceWait!.isCompleted) _deviceWait!.complete(false);
+      _deviceWait = null;
+    }
     try {
       isLoading.value  = true;
       loginError.value = '';
@@ -257,7 +266,14 @@ class LoginViewModel extends GetxController {
           // v7: this phone is not authorized — a clear screen with what to tell the administrator
           loginError.value = result.errorMessage ??
               'This phone is not authorized for your account. Ask your administrator to authorize this phone.';
-          Get.to(() => DeviceNotAuthorizedScreen(message: loginError.value, rejected: result.code == 'DEVICE_REJECTED'), preventDuplicates: false);
+          if (recheck) break;   // still waiting: the open wait screen tries again later
+          final rejected = result.code == 'DEVICE_REJECTED';
+          final wait = rejected ? null : (_deviceWait = Completer<bool>());
+          // the credentials stay in this closure (memory only) while the wait screen is open
+          Get.to<bool>(() => DeviceNotAuthorizedScreen(message: loginError.value, rejected: rejected,
+                  recheck: rejected ? null : () => login(employeeId, password, email: email, recheck: true)),
+              preventDuplicates: false)
+              ?.then((ok) { if (wait != null && !wait.isCompleted) wait.complete(ok == true); });
           break;
         case LoginStatus.serverMessage:
           loginError.value = result.errorMessage ?? 'Login failed. Please try again.';

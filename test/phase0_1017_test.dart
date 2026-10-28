@@ -87,9 +87,18 @@ void main() {
           contains('already clocked in on the server'));
       expect(AttendanceViewModel.clockInRefusalText(code: 'ALREADY_CLOCKED_IN', message: 'x', status: 409, clockOutWaiting: true),
           contains('last clock-out has not reached it yet'));
+      // 28 Oct (§7): the app's own words with what to do, by geo.reason; never a raw code
       expect(AttendanceViewModel.clockInRefusalText(code: 'GEOFENCE_REFUSED', message: 'Outside the site', status: 409, distanceM: 312.4),
-          'Outside the site (312 m away)');
-      expect(AttendanceViewModel.clockInRefusalText(code: '', message: '', status: 400), 'Clock-in refused (400)');
+          'You are outside your work area. Move inside it and clock in again. (312 m away)');
+      expect(AttendanceViewModel.clockInRefusalText(code: 'GEOFENCE_REFUSED', message: 'x', status: 409, geoReason: 'NOT_ALLOCATED_HERE'),
+          contains('not assigned to this place'));
+      for (final c in ['PLACE_REQUIRED', 'SELFIE_REQUIRED', 'MOCK_LOCATION', 'WEAK_GPS', 'NO_SHIFT', 'CLOCKIN_NOT_OPEN', 'CLOCKIN_CLOSED']) {
+        final t = AttendanceViewModel.clockInRefusalText(code: c, message: 'server words', status: 409);
+        expect(t, isNot(contains(c)), reason: c);
+        expect(t, isNot('server words'), reason: c);
+      }
+      expect(AttendanceViewModel.clockInRefusalText(code: 'SOMETHING_NEW', message: 'Server says why.', status: 409), 'Server says why.');
+      expect(AttendanceViewModel.clockInRefusalText(code: '', message: '', status: 400), isNot(contains('400')));
       expect(WfOvertimeRules.refusedMessage('{"refused":true,"code":"GEOFENCE_REFUSED"}'),
           'The server did not accept this clock-in (GEOFENCE_REFUSED).');
       expect(WfOvertimeRules.refusedMessage('{"refused":true,"code":"OVERTIME_NOT_ALLOWED"}'), contains('overtime is not allowed'));

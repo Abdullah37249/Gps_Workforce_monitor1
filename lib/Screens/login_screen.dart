@@ -252,6 +252,23 @@ class _LoginScreenState extends State<LoginScreen>
           context,
           onConsentGranted: () => Get.offAllNamed(route),
         );
+      } else if (loginViewModel.deviceWait != null) {
+        // 28 Oct (§5): the wait screen is open — when the admin approves, it signs in and comes back
+        final approved = await loginViewModel.deviceWait!;
+        if (approved && mounted) {
+          await (await SharedPreferences.getInstance()).remove(kOldIdMode);
+          if (!_oldId) {
+            _policy = await WfSignInPolicy.load();
+            if (isChecked && _policy.rememberPassword) {
+              await WfSavedLogin.save(code, password);
+            } else {
+              await WfSavedLogin.forget();
+            }
+          }
+          final route = loginViewModel.getHomeRoute();
+          if (!mounted) return;
+          await LocationConsentDialog.show(context, onConsentGranted: () => Get.offAllNamed(route));
+        }
       } else {
         _showSnackbar(
           title:   'Sign-in failed',
