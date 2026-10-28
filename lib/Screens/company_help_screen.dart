@@ -1,5 +1,7 @@
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../Services/wf_api.dart';
 import '../AppColors.dart';
 
 import '../ui/app_toast.dart';
@@ -51,7 +53,22 @@ class CompanyHelpTab extends StatefulWidget {
   State<CompanyHelpTab> createState() => _CompanyHelpTabState();
 }
 
+/// Pure (MOBILE_API §6, 28 Oct): the seller's public contacts from `/config.support`
+/// {name, url, whatsapp, phone, email} as (label, link) pairs; empty when none.
+List<(String, String)> supportLinks(dynamic support) {
+  if (support is! Map) return const [];
+  String v(String k) => '${support[k] ?? ''}'.trim();
+  final digits = v('whatsapp').replaceAll(RegExp(r'[^0-9]'), '');
+  return [
+    if (v('phone').isNotEmpty) ('Call ${v('phone')}', 'tel:${v('phone').replaceAll(' ', '')}'),
+    if (digits.isNotEmpty) ('WhatsApp', 'https://wa.me/$digits'),
+    if (v('email').isNotEmpty) (v('email'), 'mailto:${v('email')}'),
+    if (v('url').startsWith('https://') || v('url').startsWith('http://')) ('Website', v('url')),
+  ];
+}
+
 class _CompanyHelpTabState extends State<CompanyHelpTab> {
+  Map<dynamic, dynamic>? _support;   // /config.support (MOBILE_API §6)
   // ── Design tokens — mirrors CompanyScreen's palette for visual consistency ──
   static Color get _bgCream => AppColors.tealDarkLt;
   static Color get _teal => AppColors.tealLight;
@@ -378,6 +395,35 @@ class _CompanyHelpTabState extends State<CompanyHelpTab> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_support == null) {
+      WfConfig.cached().then((c) {
+        final s = c?['support'];
+        if (mounted && s is Map) setState(() => _support = s);
+      }).catchError((_) {});
+    }
+  }
+
+  /// MOBILE_API §6: "Help" shows the seller's contacts.
+  Widget _buildSupportCard() {
+    final name = '${_support?['name'] ?? ''}'.trim();
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(name.isEmpty ? 'Need more help?' : 'Need more help? Contact $name', style: AppUi.title),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final (label, link) in supportLinks(_support))
+            ActionChip(
+              label: Text(label, overflow: TextOverflow.ellipsis),
+              onPressed: () => launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication).catchError((_) => false),
+            ),
+        ]),
+      ]),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final topics = _filteredTopics;
     final activeCategory = _selectedCategoryTitle;
@@ -391,6 +437,7 @@ class _CompanyHelpTabState extends State<CompanyHelpTab> {
       children: [
         _buildInfoBanner(),
         const SizedBox(height: 14),
+        if (supportLinks(_support).isNotEmpty) ...[_buildSupportCard(), const SizedBox(height: 14)],
         _buildSearchBar(),
         const SizedBox(height: 18),
         // v10.10 (run 1, C2): while searching, the results come right under the search box
