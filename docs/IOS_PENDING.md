@@ -30,6 +30,8 @@ the owner's uncommitted `pubspec.yaml` change in this worktree must stay untouch
 - `2f3313f`: mustPickPlace before the camera, maintenance notice, support contacts on Help
 - build 83 perf (§36, Android commit after `13b51f6`): `wf_perf.dart` is Dart-only except the
   cold start (Android `processAgeMs`); on iOS the cold start falls back to the time from main()
+- monitoring rebuild (29 Oct, Android `b921173`): network category, report context (`wf_action.dart`),
+  line-free fingerprints, /perf capped counts
 
 ## Before the next iPhone build
 - Raise the version name (e.g. 8.6.0 → 8.7.0): the App Store forced-update check compares the
