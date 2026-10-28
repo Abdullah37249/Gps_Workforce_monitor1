@@ -62,6 +62,7 @@ import 'wf_visit_actions.dart';
 import 'wf_field_ops.dart';
 import 'wf_travel.dart';
 import 'wf_breaks.dart';
+import 'wf_perf.dart';
 import 'wf_usage.dart';
 import 'wf_network.dart';
 import 'wf_device_events.dart';
@@ -245,6 +246,7 @@ class WfApi {
       if (gatewayGap(r.statusCode) && await retry()) continue;
       break;
     } on TimeoutException {
+      WfPerf.call(path, sw.elapsedMilliseconds);   // build 83 (§36): no answer at all is the slowest call
       WfNetwork.noteNetworkError('timeout');   // v10.12 (P1 net): the reason feeds the honest state
       unawaited(WfDeviceEvents.noteRequestTime(path, timedOut: true));
       final kept = method == 'GET' ? await WfReadCache.serve(path) : null;   // owner 17 Oct: never an error
@@ -272,6 +274,7 @@ class WfApi {
       rethrow;
     }
     }
+    WfPerf.call(path, sw.elapsedMilliseconds, status: r.statusCode);   // build 83 (§36): slow_call
     WfNetwork.noteOk(r.statusCode);   // v10.12 (P1 net): a 5xx means Work-Force, not the internet
     // Diagnostics "Last sync": a heartbeat / config answered by the server counts as a sync
     if (r.statusCode >= 200 && r.statusCode < 400 && (path.startsWith('/heartbeat') || path.startsWith('/device/heartbeat') || path.startsWith('/config'))) {
@@ -2669,6 +2672,7 @@ class WfConfig {
         await applyToLegacyPrefs(cfg);
         await WfPolicy.reload();   // 26 Oct (stale-data audit): the rules' in-memory copy follows at once
         await WfUsage.load();   // Phase D (28 Oct): the "usage" switch
+        await WfPerf.load();   // build 83 (§36): the "perf" switch and thresholds
         unawaited(WfTimekeeper.recheckRole());   // 26 Oct (stale-data audit): a Timekeeper role given back shows again
         // owner (17 Oct): open screens that show config data follow it — 26 Oct (stale-data audit):
         // only when the copy really changed (a screen reloading on it must not loop)
