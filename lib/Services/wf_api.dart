@@ -3545,8 +3545,26 @@ class WfAppVersion {
       final r = (await SharedPreferences.getInstance()).getString(kRequiredStoreUrl);
       if (r != null && r.isNotEmpty) return r;
     } catch (_) {}
+    try {
+      final upd = (await WfConfig.cached())?['update'];
+      final s = upd is Map ? upd['storeUrl'] : null;
+      if (s is String && s.isNotEmpty) return s;
+    } catch (_) {}
     final u = (await _app())['storeUrl'];
     return u is String && u.isNotEmpty ? u : null;
+  }
+
+  /// Pure (Work-Force 28 Oct, §11): /config.update = {version, requiredBy, message, storeUrl} or null —
+  /// a banner until requiredBy (after it the server answers 426 and the blocking screen takes over).
+  static ({String message, DateTime? requiredBy})? notice(Map<dynamic, dynamic>? cfg, DateTime now) {
+    final u = cfg?['update'];
+    if (u is! Map) return null;
+    final by = DateTime.tryParse('${u['requiredBy'] ?? ''}');
+    if (by != null && !now.toUtc().isBefore(by.toUtc())) return null;
+    final m = '${u['message'] ?? ''}'.trim();
+    final v = '${u['version'] ?? ''}'.trim();
+    final text = m.isNotEmpty ? m : (v.isNotEmpty ? 'A new version ($v) is available. Please update.' : 'A new version is available. Please update.');
+    return (message: text, requiredBy: by);
   }
 }
 
