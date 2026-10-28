@@ -77,7 +77,7 @@ dependencies:
   device_info_plus: ^11.2.1
   #  background_locator_2: ^2.0.6
   android_intent_plus: ^5.3.0
-  #  in_app_update: ^4.2.3
+  in_app_update: 4.2.5   # owner (28 Oct): forced update when Google Play has a newer version
   #  flutter_asset_generator: ^1.2.0
   flutter_foreground_task: ^9.1.0
   package_info_plus: ^9.0.1
