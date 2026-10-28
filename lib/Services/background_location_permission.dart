@@ -39,7 +39,7 @@ class BackgroundLocationPermission {
         'screen is off, choose "Allow all the time" on the next screen.\n\n'
         '• Locations are recorded ONLY between Clock in and Clock out (and on breaks).\n'
         // owner (19 Oct, MASVS privacy): what really runs, on and off shift and after sign-out
-        '• While clocked in, the app also notes battery level, network and SIM changes, phone '
+        '• While clocked in, the app also notes battery level, network changes, phone '
         'settings changes, and when the screen turns on or off.\n'
         '• When you are clocked out, your location is not recorded. The app only notes changes to '
         'the phone\'s date, time, time zone and location access.\n'

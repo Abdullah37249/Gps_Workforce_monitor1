@@ -73,8 +73,8 @@ const List<String> kDeviceEventTypes = [
   'SCREEN_ON', 'SCREEN_OFF', 'SCREEN_UNLOCKED', 'CHARGING', 'APP_NETWORK_BLOCKED', 'APP_BACKGROUND_DATA_RESTRICTED',
   'APP_BATTERY_RESTRICTED', 'APP_STANDBY_BUCKET', 'NOTIFICATIONS_BLOCKED', 'DO_NOT_DISTURB', 'USB_DEBUGGING',
   'DATA_USAGE', 'APP_SWIPED_AWAY', 'EVENTS_DROPPED', 'LOCATION_ACCURACY', 'BACKGROUND_LOCATION', 'VPN',
-  // 17 Oct (owner): SIM taken out / put in / replaced; weak internet measured on the app's own requests
-  'SIM_CHANGED', 'NET_WEAK',
+  // 17 Oct (owner): weak internet measured on the app's own requests (SIM_CHANGED removed 29 Oct, owner)
+  'NET_WEAK',
   // 21 Oct (owner): tracker ticks that saved no point, counted by reason (GpsSkipLedger)
   'GPS_FIX_SKIPPED',
   // 23 Oct (v1.14.0): the old store app's kept records after the switch (Employee 360)
@@ -139,43 +139,6 @@ class DeviceFactClassifier {
     ];
   }
 
-  /// 17 Oct (owner): the SIM fact (WfDeviceEvents.kt pollSim) → SIM_CHANGED. The first reading
-  /// after install is the baseline, not a change. The phone cannot see the SIM's serial number
-  /// without a permission the app does not ask for: a swap to another SIM of the same network is
-  /// not seen, and that is said in the event.
-  List<DevEvent> simChanged(Map f) {
-    if (_b(f['initial']) == true || f['prev'] == null) return const [];
-    final prev = '${f['prev']}'.split('|');
-    final prevState = prev.first;
-    final prevOp = prev.length > 1 && prev[1].isNotEmpty ? prev[1] : null;
-    final state = '${f['state'] ?? ''}';
-    final op = f['operator']?.toString();
-    final String change;
-    if (state == 'absent') {
-      change = 'removed';
-    } else if (state == 'ready' && prevState == 'ready') {
-      change = 'replaced';   // the key changed, so the network did
-    } else if (state == 'ready') {
-      change = 'inserted';
-    } else {
-      change = 'state_changed';
-    }
-    const summaries = {
-      'removed': 'SIM card removed', 'inserted': 'SIM card inserted',
-      'replaced': 'SIM card replaced by one of another network', 'state_changed': 'SIM card state changed',
-    };
-    return [
-      _point(f, 'SIM_CHANGED', {
-        'change': change, 'state': state, 'previousState': prevState,
-        'operator': op, 'previousOperator': prevOp,
-        'operatorName': f['operatorName'], 'country': f['country'],
-        'summary': summaries[change],
-        'limits': 'SIM serial not readable without a phone permission the app does not request; '
-            'a swap to another SIM of the same network is not seen; default SIM only',
-      }),
-    ];
-  }
-
   static int? _durMs(dynamic a, dynamic b) {
     final x = _t(a), y = _t(b);
     return x == null || y == null ? null : y.difference(x).inMilliseconds;
@@ -212,7 +175,7 @@ class DeviceFactClassifier {
         return [
           _point(f, 'MOBILE_DATA_TURNED_OFF', {
             'settingBefore': prev, 'settingNow': now, 'dataEnabledApi': _b(f['dataEnabled']),
-            'simReady': _b(before['hasSim']), 'signalLevelBefore': level,
+            'signalLevelBefore': level,   // 29 Oct (owner): no SIM details sent
             'inServiceBefore': before['cellOutOfService'] == null ? null : before['cellOutOfService'] != true,
             'screenOn': interactive, if (byEmployee) 'byEmployee': true,
             'summary': byEmployee ? 'Mobile data turned off by the employee' : 'Mobile data switched off',
@@ -350,7 +313,7 @@ class DeviceFactClassifier {
       case 'vpn':
         return _interval(f, 'vpn', 'VPN', _b(f['on']) ?? false, {'summary': 'A VPN was on'});
       case 'sim':
-        return simChanged(f);
+        return const [];   // 29 Oct (owner): SIM change removed from the product; old queued facts send nothing
       case 'net_weak':
         // 17 Oct (owner): from [NetWeakTracker] — the start carries what made it weak, the end how it ended
         final on = _b(f['on']) ?? false;

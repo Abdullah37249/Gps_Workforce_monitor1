@@ -33,7 +33,6 @@ package com.metaxperts.GPS_Workforce_Monitor
 //   data_usage      {mobileRx, mobileTx, wifiRx, wifiTx, otherRx, otherTx, sinceMs, method}   (poll, every 30 min on shift)
 //   task_removed    {clockedIn}                                               (the app swiped away from recents)
 //   facts_dropped   {count}                                                   (the fact file was full: never silent)
-//   sim             {state: ready|absent|locked, operator (MCC+MNC), operatorName, country}   (poll + network changes)
 // Readings that need a permission the app does not hold (READ_PHONE_STATE for isDataEnabled on
 // Android 8–11 / per-SIM data, SSID) are null — never guessed.
 // Owner (19 Oct, MASVS privacy): clocked out, only time_set / timezone / auto_time / permission are
@@ -111,7 +110,6 @@ object WfDeviceEvents {
                 p.edit().putBoolean("vpn_on", vpn).apply()
                 if (!first || vpn) record("vpn") { put("on", vpn) }
             }
-            try { pollSim() } catch (_: Exception) {}   // 17 Oct: a SIM taken out / put in shows up here first
             lastNet = m; lastNetElapsed = now
             if (m["transport"] == "wifi" || m["underlying"] == "wifi") { lastWifiNet = m; lastWifiElapsed = now }
             checkNotices()
@@ -307,30 +305,7 @@ object WfDeviceEvents {
         record("task_removed", shiftRecord = clockedIn) { put("clockedIn", clockedIn) }
     }
 
-    /**
-     * 17 Oct (owner): SIM taken out, put in, or replaced by one of another network. No new
-     * permission: the state and the SIM's network (MCC+MNC) only. The SIM's serial number (ICCID)
-     * needs READ_PHONE_STATE, so a swap between two SIMs of the same network is not seen. Only the
-     * default SIM is read (the list of SIMs on a dual-SIM phone needs the same permission).
-     * Passing states (not ready while the phone starts) are not recorded.
-     */
-    private fun pollSim() {
-        val tm = app.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
-        val state = when (tm.simState) {
-            TelephonyManager.SIM_STATE_READY -> "ready"
-            TelephonyManager.SIM_STATE_ABSENT -> "absent"
-            TelephonyManager.SIM_STATE_PIN_REQUIRED, TelephonyManager.SIM_STATE_PUK_REQUIRED,
-            TelephonyManager.SIM_STATE_NETWORK_LOCKED -> "locked"
-            else -> return
-        }
-        val op = if (state == "ready") tm.simOperator?.takeIf { it.isNotBlank() } else null
-        val name = if (state == "ready") tm.simOperatorName?.takeIf { it.isNotBlank() } else null
-        val country = tm.simCountryIso?.takeIf { it.isNotBlank() }
-        changed("sim", "sim", "$state|${op ?: ""}") {
-            put("state", state); put("operator", op ?: JSONObject.NULL)
-            put("operatorName", name ?: JSONObject.NULL); put("country", country ?: JSONObject.NULL)
-        }
-    }
+    // 29 Oct (owner): SIM change removed from the product — the SIM is no longer read or sent.
 
     /** Records [kind] when its state [key] changed (the first reading too, marked initial). */
     private fun changed(kind: String, key: String, value: String, fill: JSONObject.() -> Unit) {
@@ -525,7 +500,6 @@ object WfDeviceEvents {
         } catch (_: Exception) {}
         try { pollPermission() } catch (_: Exception) {}
         try { pollSettings() } catch (_: Exception) {}   // Phase 1
-        try { pollSim() } catch (_: Exception) {}   // 17 Oct (owner): SIM_CHANGED
         try { sampleDataUsage() } catch (_: Exception) {}   // Phase 1
         checkNotices()
     }

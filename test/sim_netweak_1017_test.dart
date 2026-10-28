@@ -1,4 +1,4 @@
-// 17 Oct (owner): SIM_CHANGED and NET_WEAK device events — pure rules.
+// 17 Oct (owner): NET_WEAK device events — pure rules. SIM_CHANGED removed 29 Oct (owner).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_device_events.dart';
 
@@ -8,23 +8,13 @@ Map<String, dynamic> sim(String state, String? op, {String? prev, bool initial =
     };
 
 void main() {
-  group('SIM_CHANGED', () {
-    test('the first reading is the baseline, not a change', () {
-      expect(DeviceFactClassifier().feed(sim('ready', '41001', initial: true)), isEmpty);
+  group('SIM change removed (29 Oct, owner)', () {
+    test('a queued SIM fact sends nothing', () {
+      expect(DeviceFactClassifier().feed(sim('absent', null, prev: 'ready|41001')), isEmpty);
+      expect(DeviceFactClassifier().feed(sim('ready', '41006', prev: 'ready|41001')), isEmpty);
     });
-    test('removed, inserted, replaced', () {
-      final removed = DeviceFactClassifier().feed(sim('absent', null, prev: 'ready|41001')).single;
-      expect(removed.type, 'SIM_CHANGED');
-      expect(removed.data['change'], 'removed');
-      expect(removed.data['previousOperator'], '41001');
-      expect(DeviceFactClassifier().feed(sim('ready', '41006', prev: 'absent|')).single.data['change'], 'inserted');
-      final replaced = DeviceFactClassifier().feed(sim('ready', '41006', prev: 'ready|41001')).single;
-      expect(replaced.data['change'], 'replaced');
-      expect(replaced.data['operator'], '41006');
-      expect(replaced.data['limits'], contains('same network is not seen'));
-    });
-    test('locked SIM is a state change', () {
-      expect(DeviceFactClassifier().feed(sim('locked', null, prev: 'ready|41001')).single.data['change'], 'state_changed');
+    test('SIM_CHANGED is not an event type any more', () {
+      expect(kDeviceEventTypes, isNot(contains('SIM_CHANGED')));
     });
   });
 
@@ -120,10 +110,9 @@ void main() {
       expect(WfDeviceEvents.timedPath('/device/logs'), false);
     });
 
-    test('both types are in the list sent to Work-Force', () {
-      expect(kDeviceEventTypes, containsAll(['SIM_CHANGED', 'NET_WEAK']));
-      final re = RegExp(r'^[A-Z][A-Z0-9_]{1,40}$');
-      expect(re.hasMatch('SIM_CHANGED') && re.hasMatch('NET_WEAK'), true);
+    test('NET_WEAK is in the list sent to Work-Force', () {
+      expect(kDeviceEventTypes, contains('NET_WEAK'));
+      expect(RegExp(r'^[A-Z][A-Z0-9_]{1,40}$').hasMatch('NET_WEAK'), true);
     });
   });
 }
