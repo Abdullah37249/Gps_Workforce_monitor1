@@ -86,4 +86,9 @@ void main() {
     expect(WfTimekeeper.photoNeeded(normal, {}, 'in'), isTrue);
     expect(WfTimekeeper.photoNeeded(normal, {'photo_required_in': false}, 'in'), isFalse);
   });
+
+  test('Timekeeper: clock-in window refusals in plain words', () {
+    expect(WfTimekeeper.errorWords('CLOCKIN_NOT_OPEN', null), startsWith('Too early'));
+    expect(WfTimekeeper.notCountedWords('CLOCKIN_CLOSED'), startsWith('Too late'));
+  });
 }
