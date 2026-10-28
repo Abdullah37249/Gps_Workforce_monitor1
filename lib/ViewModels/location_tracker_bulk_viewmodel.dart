@@ -595,7 +595,7 @@ class LocationBulkTracker {
           if (why == null) continue;
           await _dbHelper.quarantinePoint(r['id'] as int, why);
           await WfRefused.add(stream: 'Location', what: 'point ${r['seq'] ?? r['id']}', message: why,
-              at: WfPointRules.pointTime(r));
+              at: WfPointRules.pointTime(r), report: false);
           setAside++;
         }
         if (setAside > 0) continue;   // fetch the batch again without them

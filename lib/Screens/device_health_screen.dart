@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../Services/wf_permission_request.dart';
 // ═════════════════════════════════════════════════════════════════════════════
 // v10.12 (P3): Device Health Check screen.
 //
@@ -91,7 +92,7 @@ Future<void> runHealthFix(BuildContext context, HealthFix f, {Future<void> Funct
 /// still on it explains and opens the "Battery optimisation" list. App info last.
 Future<void> openBatteryFix(BuildContext context) async {
   try {
-    final st = await Permission.ignoreBatteryOptimizations.request();
+    final st = await Permission.ignoreBatteryOptimizations.requestOnce();
     if (st.isGranted || await _batteryOptOff()) return;
   } catch (_) {
     try {

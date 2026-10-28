@@ -1,4 +1,5 @@
 import '../../ui/app_ui.dart';
+import '../../Services/wf_permission_request.dart';
 
 
 ///responsive
@@ -107,7 +108,7 @@ class NotificationScreen extends StatelessWidget {
                               ),
                               child: ElevatedButton(
                                 onPressed: () async {
-                                  final status = await Permission.notification.request();
+                                  final status = await Permission.notification.requestOnce();
 
                                   if (status.isGranted) {
                                     onNext?.call();

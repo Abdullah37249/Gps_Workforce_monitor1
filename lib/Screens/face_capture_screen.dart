@@ -48,6 +48,7 @@
 // ══════════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
+import '../Services/wf_permission_request.dart';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -177,7 +178,7 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
       _permanentlyDenied = false;
       PermissionStatus status = await Permission.camera.status;
       if (!status.isGranted) {
-        status = await Permission.camera.request();
+        status = await Permission.camera.requestOnce();
       }
 
       if (!status.isGranted) {

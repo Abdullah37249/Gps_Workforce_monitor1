@@ -137,7 +137,17 @@ class BatterySyncService {
   static Future<void> _sync() async {
     debugPrint('🔁 [BatterySync] syncPendingBatteryEvents() CALLED');
     final dbHelper = DBHelper();
-    final pending = await dbHelper.getPendingBatteryEvents();
+    final List<Map<String, dynamic>> pending;
+    try {
+      pending = await dbHelper.getPendingBatteryEvents();
+    } catch (e) {
+      // 28 Oct (prod ERR-843N9Z): locked / closed by the other engine — the next run retries
+      if (DBHelper.isLocked(e) || DBHelper.forgetIfClosed(e)) {
+        debugPrint('⚠️ [BatterySync] database busy — retried next run: $e');
+        return;
+      }
+      rethrow;
+    }
 
     debugPrint('🔁 [BatterySync] Pending rows fetched from SQLite: ${pending.length}');
 

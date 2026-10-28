@@ -6,6 +6,7 @@
 // while still restricted. It never blocks clock-in: it opens after the clock-in is done and
 // only when nothing else is on top.
 import 'dart:io';
+import '../Services/wf_permission_request.dart';
 
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/material.dart';
@@ -73,7 +74,7 @@ class BatteryGuide {
   static Future<void> openSettings({required bool backgroundRestricted}) async {
     if (!backgroundRestricted) {
       try {
-        final st = await Permission.ignoreBatteryOptimizations.request();
+        final st = await Permission.ignoreBatteryOptimizations.requestOnce();
         if (st.isGranted) return;
       } catch (_) {}
     }

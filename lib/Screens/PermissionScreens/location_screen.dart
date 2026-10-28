@@ -1,4 +1,5 @@
 import '../../ui/app_ui.dart';
+import '../../Services/wf_permission_request.dart';
 
 
 ///responsive
@@ -111,7 +112,7 @@ class LocationScreen extends StatelessWidget {
                               child: ElevatedButton(
                                 onPressed: () async {
                                   // First request regular location
-                                  PermissionStatus status = await Permission.location.request();
+                                  PermissionStatus status = await Permission.location.requestOnce();
 
                                   if (status.isGranted) {
                                     // v9.5: "Allow all the time" only when the company uses tracking,

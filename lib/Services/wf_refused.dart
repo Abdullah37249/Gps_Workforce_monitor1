@@ -28,9 +28,12 @@ class WfRefused {
     String code = '',
     String message = '',
     DateTime? at,
+    bool report = true,
   }) async {
     // owner (19 Oct, errors): an unexpected failure (no answer / 5xx) is reported; refusals are not.
-    if (status <= 0 || status >= 500) {
+    // 28 Oct (prod ERR-3CFXXN): a point the phone itself sets aside by the server's rules is listed
+    // only ([report] false) — expected, not an error.
+    if (report && (status <= 0 || status >= 500)) {
       unawaited(WfErrorReporter.reportSync(stream: stream, status: status <= 0 ? null : status,
           code: code.isEmpty ? null : code, message: message));
     }

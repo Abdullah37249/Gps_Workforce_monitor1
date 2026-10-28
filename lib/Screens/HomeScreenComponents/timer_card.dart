@@ -1,4 +1,5 @@
 import 'package:GPS_Workforce_Monitor/Services/shift_start_window.dart';
+import '../../Services/wf_permission_request.dart';
 import '../../Services/wf_sites.dart';
 import '../../Services/wf_refresh.dart';
 import '../site_map_screen.dart';
@@ -2651,7 +2652,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           id: 'notif', title: 'Notifications', icon: Icons.notifications_active_rounded,
           actionLabel: 'Allow',
           onAction: () async {
-            final st = await ph.Permission.notification.request();
+            final st = await ph.Permission.notification.requestOnce();
             if (!st.isGranted) await _openAppSettings();
           },
           mandatory: false, timeout: const Duration(seconds: 5),
@@ -2669,7 +2670,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           // system "Alarms & reminders" page for this app (Android 12+).
           actionLabel: 'Allow',
           onAction: () async {
-            final st = await ph.Permission.scheduleExactAlarm.request();
+            final st = await ph.Permission.scheduleExactAlarm.requestOnce();
             if (!(st.isGranted || st.isLimited)) await _openAppSettings();
           },
           // Phase 0 (17 Oct audit M1): required. Off by default on Android 14+ installs; without it
