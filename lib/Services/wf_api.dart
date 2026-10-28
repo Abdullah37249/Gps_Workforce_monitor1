@@ -2375,6 +2375,12 @@ class WfApi {
         // Phase 0: remembered for THIS build only — after the update the reminder stops by itself
         await prefs.setBool('wf_update_prompt', true);
         try { await prefs.setString('wf_update_prompt_build', (await PackageInfo.fromPlatform()).buildNumber); } catch (_) {}
+        // server 1.17 (28 Oct): "Remind to update" sends payload {storeUrl, reason: 'reminder'} — the
+        // closable prompt opens that store page, at once when Home is open
+        final pl = cmd?['payload'] is Map ? cmd!['payload'] as Map : cmd;
+        final su = pl?['storeUrl'];
+        if (su is String && su.isNotEmpty) await prefs.setString(WfAppVersion.kReminderStoreUrl, su);
+        WfAuthState.onUpdateReminder?.call();
         break;
       case 'WIPE':   // Contract (15 Oct): like SIGN_OUT, with the wipe (unsent records are kept and sent)
         if (WfBackgroundSync.inBackground) {
@@ -3584,11 +3590,16 @@ class WfAppVersion {
   }
   /// 28 Oct: the store address from the last 426 — preferred over /config's.
   static const String kRequiredStoreUrl = 'wf_update_store_url';
+  /// server 1.17: the store page of the last "Remind to update" (UPDATE_APP payload).
+  static const String kReminderStoreUrl = 'wf_update_reminder_store_url';
 
   static Future<String?> storeUrl() async {
     try {
-      final r = (await SharedPreferences.getInstance()).getString(kRequiredStoreUrl);
-      if (r != null && r.isNotEmpty) return r;
+      final prefs = await SharedPreferences.getInstance();
+      for (final k in const [kRequiredStoreUrl, kReminderStoreUrl]) {
+        final r = prefs.getString(k);
+        if (r != null && r.isNotEmpty) return r;
+      }
     } catch (_) {}
     try {
       final upd = (await WfConfig.cached())?['update'];

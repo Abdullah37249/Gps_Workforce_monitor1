@@ -40,6 +40,8 @@ class WfAuthState {
 
   /// Set by Home: shows the blocking update dialog.
   static VoidCallback? onUpdateRequired;
+  /// server 1.17 (28 Oct): an UPDATE_APP reminder arrived — Home shows the closable prompt.
+  static VoidCallback? onUpdateReminder;
 
   static bool _signingOut = false, _consentOpen = false;
   static DateTime? _consentAskedAt;

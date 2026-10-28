@@ -378,6 +378,7 @@ class AttendanceViewModel extends GetxController {
     }
     _clockInBusy = true;
     lastClockInRefusalCode = '';
+    lastClockInWarnings = const [];
     // Phase 0: a new session — an earlier "recording stopped by the server" no longer applies
     try { await WfBackgroundSync.clearStop(await SharedPreferences.getInstance()); } catch (_) {}
     try {
@@ -546,6 +547,8 @@ class AttendanceViewModel extends GetxController {
   /// Phase 0 (17 Oct audit A1): the server's code of the last refused online clock-in ('' = none),
   /// e.g. ALREADY_CLOCKED_IN — Home then offers the session that is open on the server.
   String lastClockInRefusalCode = '';
+  /// 28 Oct (§7.1): the server's warnings about the phone on the last accepted clock-in (never blocking).
+  List<String> lastClockInWarnings = const [];
 
   /// Pure (Phase 0): what the employee is told when the server refused a clock-in.
   /// [clockOutWaiting]: this phone still holds an unsent clock-out (the open session's).
@@ -559,6 +562,8 @@ class AttendanceViewModel extends GetxController {
     'NO_SHIFT': 'You have no shift right now, so clock-in is not open. Check My shift, or ask your supervisor.',
     'CLOCKIN_NOT_OPEN': 'Too early to clock in — your shift is not open for clock-in yet. Try again closer to your shift start.',
     'CLOCKIN_CLOSED': 'Clock-in for this shift has closed. Please contact your supervisor.',
+    // TIMEZONE_NOT_ALLOWED: the server's message names the phone's zone and the allowed ones (§7, 28 Oct) —
+    // shown as it is; this text only when it has none
     'TIMEZONE_NOT_ALLOWED': 'Your phone is set to a different time zone. Set it to the company’s time zone and try again.',
     'OUTSIDE': 'You are outside your work area. Move inside it and clock in again.',
     'NOT_ALLOCATED_HERE': 'You are not assigned to this place. Choose your own work place, or ask your supervisor.',
@@ -580,6 +585,7 @@ class AttendanceViewModel extends GetxController {
               'This clock-in was not saved. If that is wrong, ask your manager to close the open session.';
     }
     final dist = distanceM == null ? '' : ' (${distanceM.round()} m away)';
+    if (code == 'TIMEZONE_NOT_ALLOWED' && message.trim().isNotEmpty) return message.trim();
     final own = code == 'GEOFENCE_REFUSED'
         ? (clockInRefusalWords[geoReason ?? ''] ?? clockInRefusalWords['OUTSIDE'])
         : clockInRefusalWords[code];
@@ -650,6 +656,7 @@ class AttendanceViewModel extends GetxController {
         await _keepAsOffline(model, when);
         return null;
       }
+      lastClockInWarnings = ClockInPostResult.warnings(res.checks);
       return await _clockedInLocally(attendanceId, when, 'online');
     } catch (e) {
       // v10.10 (audit C1): EVERY failure after the row exists — not only a timeout — keeps the

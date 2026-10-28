@@ -429,6 +429,11 @@ class _HomeScreenState extends State<HomeScreen>
     });
 
     WfAuthState.onUpdateRequired = () { if (mounted) _checkForUpdate(); };   // v10.5: a 426 from any call
+    WfAuthState.onUpdateReminder = () {   // server 1.17: "Remind to update" — shown again for a new reminder
+      if (!mounted) return;
+      _updateReminderShown = false;
+      _checkForUpdate();
+    };
     WfUsage.note('home_open');   // Phase D (28 Oct): success signal
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Run 1 (G12): when Home was first drawn, counted from the app's launch

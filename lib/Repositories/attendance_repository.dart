@@ -35,7 +35,20 @@ class ClockInPostResult {
   final DateTime? openSince;
   /// 28 Oct (§7): GEOFENCE_REFUSED geo.reason (OUTSIDE, NOT_ALLOCATED_HERE, NO_ALLOCATION, WEAK_GPS, MOCK_LOCATION …).
   final String? geoReason;
-  const ClockInPostResult({required this.ok, required this.rejected, required this.status, required this.code, required this.message, this.distanceM, this.openSince, this.geoReason});
+  /// 28 Oct (§7.1): the reply's phone checks [{check, passed, severity, blocking, message, exemptUntil?}].
+  final List<Map<String, dynamic>> checks;
+  const ClockInPostResult({required this.ok, required this.rejected, required this.status, required this.code, required this.message, this.distanceM, this.openSince, this.geoReason, this.checks = const []});
+
+  /// Pure (§7.1): the server's words for the failed phone checks, worst first. Never blocking; an
+  /// exempt test (severity info + exemptUntil) and passed tests give no warning.
+  static List<String> warnings(List<Map<String, dynamic>> checks) {
+    const rank = {'high': 0, 'medium': 1, 'low': 2};
+    final bad = [
+      for (final c in checks)
+        if (c['passed'] != true && rank.containsKey(c['severity']) && c['exemptUntil'] == null && '${c['message'] ?? ''}'.trim().isNotEmpty) c,
+    ]..sort((a, b) => rank[a['severity']]!.compareTo(rank[b['severity']]!));
+    return [for (final c in bad) '${c['message']}'.trim()];
+  }
 }
 
 class AttendanceRepository {
@@ -497,6 +510,7 @@ class AttendanceRepository {
     num? distance;
     DateTime? openSince;
     String? geoReason;
+    var checks = const <Map<String, dynamic>>[];
     try {
       final j = jsonDecode(r?.body ?? '');
       if (j is Map) {
@@ -505,6 +519,8 @@ class AttendanceRepository {
         final geo = j['geo'];
         if (geo is Map && geo['distanceM'] is num) distance = geo['distanceM'] as num;
         if (geo is Map && geo['reason'] is String) geoReason = geo['reason'] as String;
+        final cl = j['checks'];
+        if (cl is List) checks = [for (final c in cl) if (c is Map) Map<String, dynamic>.from(c)];
         final ses = j['session'];
         if (ses is Map) openSince = DateTime.tryParse('${ses['clockInAt'] ?? ''}')?.toLocal();
       }
@@ -517,7 +533,7 @@ class AttendanceRepository {
       await deleteSelfie(id);
     }
     return ClockInPostResult(ok: outcome == _InPostOutcome.success, rejected: outcome == _InPostOutcome.rejected,
-        status: r?.statusCode ?? 0, code: code, message: message, distanceM: distance, openSince: openSince, geoReason: geoReason);
+        status: r?.statusCode ?? 0, code: code, message: message, distanceM: distance, openSince: openSince, geoReason: geoReason, checks: checks);
   }
 
   /// v10.5: the date / time strings exactly as sent (the clientRef seed, WfApi.clockInSeed).
