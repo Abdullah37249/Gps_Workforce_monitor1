@@ -3612,9 +3612,9 @@ class WfAppVersion {
 
   /// Pure (Work-Force 28 Oct, §11): /config.update = {version, requiredBy, message, storeUrl} or null —
   /// a banner until requiredBy (after it the server answers 426 and the blocking screen takes over).
-  static ({String message, DateTime? requiredBy})? notice(Map<dynamic, dynamic>? cfg, DateTime now) {
+  static ({String message, DateTime? requiredBy})? notice(Map<dynamic, dynamic>? cfg, DateTime now, {int? currentBuild}) {
     final u = cfg?['update'];
-    if (u is! Map) return null;
+    if (u is! Map) return beforeForce(cfg?['app'], now, currentBuild);
     final by = DateTime.tryParse('${u['requiredBy'] ?? ''}');
     if (by != null && !now.toUtc().isBefore(by.toUtc())) return null;
     final m = '${u['message'] ?? ''}'.trim();
@@ -3622,6 +3622,24 @@ class WfAppVersion {
     final text = m.isNotEmpty ? m : (v.isNotEmpty ? 'A new version ($v) is available. Please update.' : 'A new version is available. Please update.');
     return (message: text, requiredBy: by);
   }
+
+  /// Pure (MOBILE_API §11): below the minimum build before `forceFrom` — "Please update before {date}"
+  /// (from forceFrom on, the server answers 426 and the blocking screen takes over).
+  static ({String message, DateTime? requiredBy})? beforeForce(dynamic app, DateTime now, int? currentBuild) {
+    if (app is! Map || currentBuild == null) return null;
+    final min = app['minimumBuild'];
+    final from = DateTime.tryParse('${app['forceFrom'] ?? ''}');
+    if (min is! num || currentBuild >= min || from == null || !now.toUtc().isBefore(from.toUtc())) return null;
+    return (message: 'A new version of the app is needed. Please update.', requiredBy: from);
+  }
+
+  /// Pure (§11): the closable reminder at most once a day ([lastShownDay] = 'yyyy-MM-dd').
+  static bool reminderDue(String? lastShownDay, DateTime now) {
+    final d = now.toLocal();
+    final today = '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    return lastShownDay != today;
+  }
+  static const String kReminderDay = 'wf_update_reminder_day';
 }
 
 /// v9.5: who the records belong to — the server's employee id (uuid) and code (EMP-0007).

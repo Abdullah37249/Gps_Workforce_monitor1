@@ -1089,13 +1089,14 @@ class WfTimekeeper {
   }
 
   /// The termination reasons (label, reasonCode) — round 4: the server's codes (HEALTH).
+  /// MOBILE_API §27.8 (Work-Force 28 Oct): the fixed list, kept in the app (no /config key).
   static const List<(String, String)> termReasons = [
     ('Misconduct', 'MISCONDUCT'),
-    ('Poor Performance', 'POOR_PERFORMANCE'),
-    ('Contract Ended', 'CONTRACT_ENDED'),
+    ('Poor performance', 'POOR_PERFORMANCE'),
+    ('Contract ended', 'CONTRACT_ENDED'),
     ('Redundancy', 'REDUNDANCY'),
     ('Resignation', 'RESIGNATION'),
-    ('Health Issues', 'HEALTH'),
+    ('Health issues', 'HEALTH'),
     ('Absconding', 'ABSCONDING'),
     ('Other', 'OTHER'),
   ];
