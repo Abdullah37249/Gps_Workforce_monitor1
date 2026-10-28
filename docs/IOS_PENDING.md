@@ -25,6 +25,7 @@ the owner's uncommitted `pubspec.yaml` change in this worktree must stay untouch
 - `94e47ec` (28 Oct parity gaps): last usage keys, CRM 403 rule,
   PERSON_INACTIVE wording, CONSENT_VERSION_CHANGED, Retry-After / pacing, /errors batch split,
   deductExcess chip, heartbeat charging + accuracy
+- `a77cc30`: clock-in checks note, TIMEZONE_NOT_ALLOWED message + settings button, UPDATE_APP reminder prompt
 
 ## Before the next iPhone build
 - Raise the version name (e.g. 8.6.0 → 8.7.0): the App Store forced-update check compares the
