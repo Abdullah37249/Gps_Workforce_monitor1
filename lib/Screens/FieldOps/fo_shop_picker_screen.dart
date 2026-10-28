@@ -12,6 +12,7 @@ import 'package:get/get.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_field_ops.dart';
+import '../../Services/wf_refresh.dart';
 import '../../ui/app_ui.dart';
 import '../SelfService/self_service_ui.dart';
 import 'fo_add_shop_screen.dart';
@@ -24,7 +25,13 @@ class FoShopPickerScreen extends StatefulWidget {
   State<FoShopPickerScreen> createState() => _FoShopPickerScreenState();
 }
 
-class _FoShopPickerScreenState extends State<FoShopPickerScreen> {
+class _FoShopPickerScreenState extends State<FoShopPickerScreen> with WfRefreshOnChange<FoShopPickerScreen> {
+  // server 1.15.1 (§20.2 shop visibility): the office changed who sees which shop, or a beat
+  @override
+  Set<String> get refreshTopics => const {'fieldops'};
+  @override
+  void onServerChange() => _load();
+
   FoFix? _fix;
   String _q = '';
   List<Map<String, dynamic>>? _rows;

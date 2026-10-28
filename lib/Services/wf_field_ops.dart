@@ -438,8 +438,14 @@ class WfFieldOps {
       // Audit (15 Oct): a dropped connection is offline too (queued, same clientRef)
       await _enqueue(kind, path, body, photos, label: label);
       return const FoResult.queued();
+    } on WfApiError catch (e) {
+      // server 1.15.1 (§20.2): the shop left my list — the list is read again, the screen says why
+      if (e.code == shopNotInList) unawaited(warmCache(force: true));
+      rethrow;
     }
   }
+
+  static const String shopNotInList = 'SHOP_NOT_IN_YOUR_LIST';
 
   // ── clientRef → server id (v10.8): a later queued request may name an earlier one ──
 
