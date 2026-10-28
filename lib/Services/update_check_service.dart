@@ -14,7 +14,19 @@ class UpdateCheckService {
   // ✅ Home screen yeh use karta hai
   /// v7: the store address from /config (app.storeUrl); the market:// link opens the
   /// Play Store app without the app contacting any other server.
-  static String playStoreUrlOr([String? fromConfig]) => fromConfig ?? 'market://details?id=$_packageName';
+  static String playStoreUrlOr([String? fromConfig]) => storeLink(fromConfig, ios: Platform.isIOS);
+
+  /// iPhone (28 Oct): the App Store search for the app when the server gave no App Store address.
+  static const String appStoreSearch = 'https://apps.apple.com/search?term=GPS%20Workforce%20Monitor';
+
+  /// Pure (28 Oct): the address "Update Now" opens. On iPhone only an App Store address is used —
+  /// a Play Store one (or none) opens the App Store search, never an Android-only market:// link.
+  static String storeLink(String? url, {required bool ios}) {
+    final u = (url ?? '').trim();
+    if (!ios) return u.isNotEmpty ? u : 'market://details?id=$_packageName';
+    final apple = u.startsWith('itms-apps://') || RegExp(r'^https://(apps|itunes)\.apple\.com/').hasMatch(u);
+    return apple ? u : appStoreSearch;
+  }
 
   // ✅ Home screen yeh call karta hai
   /// v10.5: a newer build exists (reminder only, can be closed — never blocks clock-out).
