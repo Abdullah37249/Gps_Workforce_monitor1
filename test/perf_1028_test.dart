@@ -140,7 +140,7 @@ void main() {
       for (var i = 0; i < 150; i++) k('s$i', DateTime.utc(2026, 10, 28, 9)): sum([100]),
     };
     final events = [
-      {'clientRef': 'e1', 'kind': 'slow_call', 'at': '2026-10-28T10:05:00.000Z', 'durationMs': 6000,
+      {'clientRef': 'e1', 'kind': 'slow_call', 'at': '2026-10-28T09:05:00.000Z', 'durationMs': 6000,
         'apiPath': '/tasks', 'httpStatus': 200, 'network': 'wifi', 'v': '8.7.0', 'b': 83},
     ];
     final p = WfPerf.pack(sums, events, now);
@@ -149,7 +149,7 @@ void main() {
     expect(b83.length, 2);
     expect((b83[0]['summaries'] as List).length, 100);
     expect((b83[1]['summaries'] as List).length, 51);
-    expect((b83[0]['events'] as List).single, {'clientRef': 'e1', 'kind': 'slow_call', 'at': '2026-10-28T10:05:00.000Z',
+    expect((b83[0]['events'] as List).single, {'clientRef': 'e1', 'kind': 'slow_call', 'at': '2026-10-28T09:05:00.000Z',
         'durationMs': 6000, 'apiPath': '/tasks', 'httpStatus': 200, 'network': 'wifi'});
     final home = (b83[0]['summaries'] as List).firstWhere((s) => s['screen'] == 'home');
     expect(home, {'screen': 'home', 'from': '2026-10-28T09:00:00.000Z', 'to': '2026-10-28T10:00:00.000Z',

@@ -28,7 +28,11 @@ import 'package:uuid/uuid.dart';
 
 import '../Database/db_helper.dart';
 import 'crash_log_service.dart';
+import 'wf_action.dart';
 import 'wf_api.dart';
+import 'wf_background_sync.dart';
+import 'wf_perf.dart';
+import 'wf_time_check.dart';
 import 'wf_auth.dart';
 import 'wf_errors.dart';
 import 'wf_server_switch.dart';
@@ -124,7 +128,8 @@ class WfErrorReporter {
       final item = buildItem(error,
           stack: stack, category: category, severity: severity, code: code, apiPath: apiPath,
           httpStatus: httpStatus, serverReferenceId: serverReferenceId, screen: screen ?? _route(), module: module,
-          localRef: localRef, type: type, name: name, meta: await _meta(), feature: feature);
+          localRef: localRef, type: type, name: name, meta: await _meta(), feature: feature,
+          context: await reportContext(feature: feature ?? WfUsage.featureOf(apiPath: apiPath, screen: screen, module: module, message: '$error')));
       // the same problem at most once a minute; the repeats are counted in the next report
       final fp = item['fingerprint'] as String;
       final now = clock();
@@ -151,8 +156,14 @@ class WfErrorReporter {
   static Map<String, dynamic> buildItem(Object error, {StackTrace? stack, String category = 'crash',
       String severity = 'error', String? code, String? apiPath, int? httpStatus, String? serverReferenceId,
       String? screen, String? module, String? localRef, String? type, String? name, Map<String, dynamic>? meta,
-      String? feature, bool? withFeature}) {
+      String? feature, bool? withFeature, Map<String, dynamic>? context}) {
     final t = type ?? (error is String ? 'Error' : error.runtimeType.toString());
+    // monitoring rebuild APP-1 (29 Oct): connection failures are "network" with a NET_* code
+    final net = WfErrors.networkCode(error: error, status: httpStatus, fromApi: apiPath != null);
+    if (net != null) {
+      category = 'network';
+      code = net;
+    }
     final raw = error is String ? error : '$t: $error';
     final st = WfErrors.sanitizeStack(stack?.toString() ?? '', name: name);
     var msg = WfErrors.sanitize(raw, name: name);
@@ -179,12 +190,54 @@ class WfErrorReporter {
       'message': msg,
       'stack': clip(st, 20000),
       'fingerprint': WfErrors.fingerprint(category: category, type: t, code: code, message: msg, stack: st, apiPath: apiPath),
+      // monitoring rebuild APP-3a (29 Oct): screenKey, action, online, network, occurredAtServer
+      ...?context,
       // Phase D (28 Oct): the feature the error belongs to (issues match on feature + fingerprint) —
       // only to a server that knows the field (server 1.17: /config has a "usage" block)
       if (withFeature ?? WfUsage.serverKnowsFeature)
         'feature': feature ?? WfUsage.featureOf(apiPath: apiPath, screen: screen, module: module, message: raw),
     };
   }
+
+  /// The facts around a report (APP-3a): the §36 screen in front, the employee's last action
+  /// (or auto:<feature> in the background), the connection now and the phone time corrected by
+  /// the last measured server clock offset (null when none in the last 7 days).
+  static Future<Map<String, dynamic>> reportContext({String? feature}) async {
+    final front = !WfBackgroundSync.inBackground && WfPerf.inFront;
+    final network = await WfPerf.networkNow();
+    int? offsetMs;
+    try {
+      final p = await SharedPreferences.getInstance();
+      final last = jsonDecode(p.getString(WfTimeCheck.kLast) ?? '{}') as Map;
+      final at = DateTime.tryParse('${last['at'] ?? ''}');
+      if (at != null && clock().difference(at).abs() < const Duration(days: 7) && last['offsetMs'] is num) {
+        offsetMs = (last['offsetMs'] as num).toInt();
+      }
+    } catch (_) {}
+    return contextOf(
+        screenKey: front ? WfPerf.currentScreen : null,
+        action: WfAction.actionFor(inFront: front, last: WfAction.last, feature: feature),
+        network: network,
+        offsetMs: offsetMs,
+        now: clock());
+  }
+
+  /// Pure: the APP-3a fields. [offsetMs] = phone − server.
+  static Map<String, dynamic> contextOf({String? screenKey, required String action, required String network,
+      int? offsetMs, required DateTime now}) => {
+        'screenKey': screenKey,
+        'action': action,
+        'online': network != 'none',
+        'network': network,
+        'occurredAtServer': offsetMs == null ? null : now.toUtc().subtract(Duration(milliseconds: offsetMs)).toIso8601String(),
+      };
+
+  /// Pure: a report as a server before 1.18 takes it — category "api", no APP-3a fields.
+  static Map<String, dynamic> olderShape(Map<String, dynamic> item) => {
+        for (final e in item.entries)
+          if (!const {'screenKey', 'action', 'online', 'network', 'occurredAtServer'}.contains(e.key)) e.key: e.value,
+        'category': 'api',
+      };
 
   /// Pure: [s] cut to at most [max] characters.
   static String clip(String s, int max) => s.length > max ? s.substring(0, max) : s;
@@ -309,16 +362,26 @@ class WfErrorReporter {
         final body = {'errors': part};
         final r = debugPost != null ? await debugPost!('/errors', body) : await WfApi.post('/errors', body);
         if (r.statusCode == 400 || r.statusCode == 413 || r.statusCode == 422) {
-          if (part.length == 1) {
-            await _remove({'${part.single['clientRef']}'});   // never accepted: not retried forever
-            continue;
-          }
           // 28 Oct (parity audit): one bad report must not take the other 49 with it — sent one by one,
-          // only the refused ones are dropped
+          // only the refused ones are dropped (a batch of one: its answer is already here)
           for (final one in part) {
             final b1 = {'errors': [one]};
-            final r1 = debugPost != null ? await debugPost!('/errors', b1) : await WfApi.post('/errors', b1);
-            if (r1.statusCode == 400 || r1.statusCode == 413 || r1.statusCode == 422) {
+            final r1 = part.length == 1 ? r : debugPost != null ? await debugPost!('/errors', b1) : await WfApi.post('/errors', b1);
+            if ((r1.statusCode == 400 || r1.statusCode == 422) && one['category'] == 'network') {
+              // a server before 1.18 refuses category "network": the same report as before (api)
+              final old = olderShape(one);
+              final b2 = {'errors': [old]};
+              final r2 = debugPost != null ? await debugPost!('/errors', b2) : await WfApi.post('/errors', b2);
+              if (r2.statusCode >= 200 && r2.statusCode < 300) {
+                Object? j2;
+                try { j2 = jsonDecode(r2.body); } catch (_) {}
+                await _remove({'${one['clientRef']}', ...accepted(j2)});
+                await _keepRefs(prefs, referenceIds(j2));
+                continue;
+              }
+              if (r2.statusCode != 400 && r2.statusCode != 413 && r2.statusCode != 422) return;   // later
+              await _remove({'${one['clientRef']}'});
+            } else if (r1.statusCode == 400 || r1.statusCode == 413 || r1.statusCode == 422) {
               await _remove({'${one['clientRef']}'});
             } else if (r1.statusCode >= 200 && r1.statusCode < 300) {
               Object? j1;
