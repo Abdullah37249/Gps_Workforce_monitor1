@@ -1,4 +1,5 @@
 import '../Services/wf_login_email_notice.dart';
+import '../ui/update_notice_banner.dart';
 import '../Services/wf_usage.dart';
 import '../Services/wf_unsent_warning.dart';
 import '../Services/wf_refresh.dart';
@@ -832,6 +833,7 @@ class _HomeScreenState extends State<HomeScreen>
                         delegate: SliverChildListDelegate([
                           // v10.10 (spec §18): says so when there is no connection (no height when online)
                           const OfflineBanner(),
+                          const UpdateNoticeBanner(),   // §11 (28 Oct): "please update by …" until requiredBy
                           // Clock In / Clock Out card — scrolls with the page (approved preview)
                           Padding(
                             padding: EdgeInsets.symmetric(horizontal: context.rs(5)),
