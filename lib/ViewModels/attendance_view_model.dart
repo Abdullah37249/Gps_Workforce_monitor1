@@ -1,5 +1,6 @@
 
 import 'dart:async';
+import '../Services/wf_usage.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -653,6 +654,7 @@ class AttendanceViewModel extends GetxController {
   }
 
   Future<String> _clockedInLocally(String attendanceId, DateTime when, String mode) async {
+    WfUsage.note('clock_in', offline: mode == 'offline');   // Phase D (28 Oct): success signal
     final prefs = await SharedPreferences.getInstance();
     {
       _clockInTime = when;

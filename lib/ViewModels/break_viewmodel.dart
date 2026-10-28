@@ -1,4 +1,5 @@
 import '../ui/app_strings.dart';
+import '../Services/wf_usage.dart';
 import '../ui/app_feedback.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
@@ -813,6 +814,7 @@ class BreakViewModel extends GetxController {
       activeBreak.value = record;
       isOnBreak.value = true;
       await _saveStateLocally();
+      unawaited(WfUsage.noteNow('break_start'));   // Phase D (28 Oct): success signal
 
       // 🔔 NEW: schedule break-end notification — fires even when app is killed
       await _scheduleBreakEndNotification();
@@ -904,6 +906,7 @@ class BreakViewModel extends GetxController {
       todayBreaks.add(record);
       isOnBreak.value = false;
       activeBreak.value = null;
+      unawaited(WfUsage.noteNow('break_end'));   // Phase D (28 Oct): success signal
       _breakStartTime = null;
       breakElapsed.value = '00:00';
       await _saveStateLocally();

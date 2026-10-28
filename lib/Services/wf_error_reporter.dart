@@ -12,6 +12,7 @@
 // Expected conditions are never reported: offline / timeouts, 401/403, known 4xx refusals.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:async';
+import 'wf_usage.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -113,7 +114,7 @@ class WfErrorReporter {
   /// Never throws. [localRef] = the ERR- id the screen showed (kept with the report).
   static Future<String?> report(Object error, {StackTrace? stack, String category = 'crash', String severity = 'error',
       String? code, String? apiPath, int? httpStatus, String? serverReferenceId, String? screen, String? module,
-      String? localRef, String? type}) async {
+      String? localRef, String? type, String? feature}) async {
     if (_depth > 0) return null;   // an error while reporting is never reported
     DBHelper.forgetIfClosed('$error');   // 27 Oct (prod ERR-WUAZL7): reopen on the next use
     _depth++;
@@ -123,7 +124,7 @@ class WfErrorReporter {
       final item = buildItem(error,
           stack: stack, category: category, severity: severity, code: code, apiPath: apiPath,
           httpStatus: httpStatus, serverReferenceId: serverReferenceId, screen: screen ?? _route(), module: module,
-          localRef: localRef, type: type, name: name, meta: await _meta());
+          localRef: localRef, type: type, name: name, meta: await _meta(), feature: feature);
       // the same problem at most once a minute; the repeats are counted in the next report
       final fp = item['fingerprint'] as String;
       final now = clock();
@@ -149,7 +150,8 @@ class WfErrorReporter {
   /// Pure: one /errors item.
   static Map<String, dynamic> buildItem(Object error, {StackTrace? stack, String category = 'crash',
       String severity = 'error', String? code, String? apiPath, int? httpStatus, String? serverReferenceId,
-      String? screen, String? module, String? localRef, String? type, String? name, Map<String, dynamic>? meta}) {
+      String? screen, String? module, String? localRef, String? type, String? name, Map<String, dynamic>? meta,
+      String? feature, bool? withFeature}) {
     final t = type ?? (error is String ? 'Error' : error.runtimeType.toString());
     final raw = error is String ? error : '$t: $error';
     final st = WfErrors.sanitizeStack(stack?.toString() ?? '', name: name);
@@ -177,6 +179,10 @@ class WfErrorReporter {
       'message': msg,
       'stack': clip(st, 20000),
       'fingerprint': WfErrors.fingerprint(category: category, type: t, code: code, message: msg, stack: st, apiPath: apiPath),
+      // Phase D (28 Oct): the feature the error belongs to (issues match on feature + fingerprint) —
+      // only to a server that knows the field (server 1.17: /config has a "usage" block)
+      if (withFeature ?? WfUsage.serverKnowsFeature)
+        'feature': feature ?? WfUsage.featureOf(apiPath: apiPath, screen: screen, module: module, message: raw),
     };
   }
 
