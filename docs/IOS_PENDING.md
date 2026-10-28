@@ -32,6 +32,8 @@ the owner's uncommitted `pubspec.yaml` change in this worktree must stay untouch
   cold start (Android `processAgeMs`); on iOS the cold start falls back to the time from main()
 - monitoring rebuild (29 Oct, Android `b921173`): network category, report context (`wf_action.dart`),
   line-free fingerprints, /perf capped counts
+- SIM change removed (owner, 29 Oct, Android `44284bd`): drop SIM_CHANGED and `simReady` from
+  `wf_device_events.dart` (the iPhone never read the SIM; the shared Dart rules still name it)
 
 ## Before the next iPhone build
 - Raise the version name (e.g. 8.6.0 → 8.7.0): the App Store forced-update check compares the
