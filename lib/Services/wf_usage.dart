@@ -9,7 +9,7 @@
 //     collects and sends nothing.
 //   - Finished hours only; older than 14 days skipped; 200 items a batch; each batch keeps its
 //     clientRef across retries (the server answers a repeat with its first answer).
-//   - 2xx: sent. 400 / other 4xx: dropped. 401 / 408 / 409 (consent hold) / 429 / 5xx / offline: kept.
+//   - 2xx: sent. 400 / other 4xx: dropped. 401 / 408 / 409 CONSENT_REQUIRED / 429 / 5xx / offline: kept.
 // Feature keys are fixed: only additions later, never renames. Error reports carry the same key.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:async';
@@ -206,9 +206,11 @@ class WfUsage {
   }
 
   /// Pure: what happens to a sent batch — 'sent', 'drop' or 'keep'.
-  static String outcomeOf(int status) {
+  /// 409 is kept only for the consent hold (CONSENT_REQUIRED); another 409 is final.
+  static String outcomeOf(int status, {String? code}) {
     if (status >= 200 && status < 300) return 'sent';
-    if (status == 0 || status == 401 || status == 408 || status == 409 || status == 429 || status >= 500) return 'keep';
+    if (status == 409) return code == 'CONSENT_REQUIRED' ? 'keep' : 'drop';
+    if (status == 0 || status == 401 || status == 408 || status == 429 || status >= 500) return 'keep';
     return 'drop';
   }
 
@@ -244,6 +246,7 @@ class WfUsage {
       _lastSend = now;
       final batch = Map<String, dynamic>.from(jsonDecode(outbox.first) as Map);
       int status;
+      String? code;
       try {
         final r = await WfApi.post('/usage', {
           ...batch,
@@ -251,10 +254,11 @@ class WfUsage {
           'os': _os(),
         });
         status = r.statusCode;
+        if (status == 409) code = WfApi.errorCode(r);
       } catch (_) {
         status = 0;
       }
-      if (outcomeOf(status) == 'keep') return;
+      if (outcomeOf(status, code: code) == 'keep') return;
       await p.reload();
       final now2 = [...(p.getStringList(kOutbox) ?? const <String>[])]..remove(outbox.first);
       await p.setStringList(kOutbox, now2);
