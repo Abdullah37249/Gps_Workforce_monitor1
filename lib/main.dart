@@ -1,6 +1,7 @@
 import 'dart:ui' show DartPluginRegistrant;
 import 'Services/wf_consent.dart';
 import 'Services/wf_usage.dart';
+import 'Services/wf_store_update.dart';
 import 'Services/wf_wipe.dart';
 import 'Services/wf_server_switch.dart';
 import 'Services/wf_app_session.dart';
@@ -263,6 +264,7 @@ void main() {
     unawaited(PowerOffService.checkAndPostPowerOffEvent());
     unawaited(FakeGpsLog.syncPending());
     unawaited(WfErrorReporter.flush());   // owner (19 Oct, errors): reports kept while offline
+    WfStoreUpdate.start();   // owner (28 Oct): ask the App Store on every open / return
     // Phase D (28 Oct): the usage switch from the saved /config, then app_start
     unawaited(WfUsage.load().then((_) => WfUsage.note('app_start')));
 
@@ -494,7 +496,8 @@ class MyApp extends StatelessWidget {
         valueListenable: ThemeController.instance.textScale,
         builder: (context, scale, _) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
-          child: child ?? const SizedBox.shrink(),
+          // owner (28 Oct): a newer version in the App Store blocks every screen until updated
+          child: WfUpdateGate(child: child ?? const SizedBox.shrink()),
         ),
       ),
       defaultTransition: Transition.fade,
