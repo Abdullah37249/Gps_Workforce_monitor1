@@ -52,13 +52,14 @@ class ShortBreakRepository {
   }
 
   /// The breaks without a fixed window, as short breaks. Server 1.14.2: each keeps its `id`
-  /// (sent with BREAK_START) and its own `maxPerDay`; without one, the day's limit as before.
+  /// (sent with BREAK_START) and its own `maxPerDay`. Work-Force (28 Oct): the key is always sent
+  /// now and null there = once a day; only an older server without the key uses the day's limit.
   static List<ShortBreakModel> modelsOf(List<Map<String, dynamic>> breaks, int? dayMax) => [
     for (final b in breaks)
       if (b['start'] == null)
         ShortBreakModel(
           breakType: (b['name'] ?? 'Break').toString(),
-          countLimit: (b['maxPerDay'] as num?)?.toInt() ?? dayMax ?? 99,
+          countLimit: b.containsKey('maxPerDay') ? ((b['maxPerDay'] as num?)?.toInt() ?? 1) : (dayMax ?? 99),
           shortBreakTime: '${((b['minutes'] as num?)?.toInt() ?? 15).toString().padLeft(2, '0')}:00',
           breakId: b['id']?.toString(),
         ),

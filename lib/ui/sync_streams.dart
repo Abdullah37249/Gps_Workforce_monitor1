@@ -36,6 +36,9 @@ String plainError(String raw) {
   }
   if (s.contains('timeout') || s.contains('timed out')) return 'The server took too long to answer. It will be tried again.';
   if (s.contains('401') || s.contains('unauthor') || s.contains('token')) return 'You were signed out. Sign in again to send it.';
+  // Work-Force (28 Oct): clock-in buffer policy — stored "refused", never sent again
+  if (s.contains('clockin_not_open')) return 'Refused: the clock-in was earlier than your shift allows.';
+  if (s.contains('clockin_closed')) return 'Refused: the clock-in was after the shift\'s clock-in had closed.';
   if (s.contains('409')) return 'The server already has a different record for this.';
   if (s.contains('400') || s.contains('422') || s.contains('invalid')) return 'The server did not accept this record.';
   if (s.contains('500') || s.contains('502') || s.contains('503') || s.contains('server')) {

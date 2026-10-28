@@ -126,6 +126,9 @@ class WfErrors {
     'POOL_OFF': 'This is turned off for your company.',
     'LOCATION_REQUEST_OPEN': 'A location correction is already waiting for approval.',
     'NOT_OPEN': 'This can no longer be changed.',
+    // Work-Force (28 Oct): clock-in buffer policy
+    'CLOCKIN_NOT_OPEN': 'Too early to clock in — your shift has not opened for clock-in yet.',
+    'CLOCKIN_CLOSED': 'Clock-in for this shift has closed. Please contact your supervisor.',
   };
 
   // ── safety check ──────────────────────────────────────────────────────────

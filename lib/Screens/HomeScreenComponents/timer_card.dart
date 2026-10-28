@@ -42,6 +42,7 @@ import '../../Services/wf_geo_fence.dart';
 import '../../Services/wf_setup.dart';
 import '../setup_screen.dart';
 import '../../Services/wf_shift_clock.dart';
+import '../../Services/wf_clock_in_window.dart';
 import '../../Services/wf_loc_off_grace.dart';
 import '../../Services/wf_worked_today.dart';
 import '../../Services/wf_today.dart';
@@ -2229,6 +2230,29 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
   Future<bool> _isBeforeShiftBlockedOnce({required bool toast}) async {
     try {
+      // Work-Force (28 Oct): the clock-in buffer policy from /config — the day's own dayRules
+      // (too early, and too late for the shift's first clock-in); the old fields only without it
+      final cfg = await WfConfig.cached();
+      final now0 = DateTime.now();
+      final shift0 = WfShiftClock.runningShift(now0, (cfg?['shifts'] as List?) ?? const []);
+      if (shift0 != null && WfClockInWindow.rulesFor(cfg, shift0) != null) {
+        final r = WfClockInWindow.check(now0, cfg, lastClockIn: await WfClockInWindow.lastClockIn());
+        if (r == null) return false;
+        if (mounted && toast) {
+          AppToast.getSnackbar(
+            r.code == WfClockInWindow.notOpen ? 'Too early to clock in' : 'Clock-in closed',
+            WfClockInWindow.text(r),
+            snackPosition: SnackPosition.TOP,
+            backgroundColor: Colors.orange.shade700,
+            colorText: Colors.white,
+            duration: const Duration(seconds: 4),
+            icon: const Icon(Icons.access_time_filled_rounded, color: Colors.white),
+          );
+        }
+        debugPrint('🚫 [CLOCK-IN WINDOW] ${r.code} (${r.minutes} min, start ${r.start})');
+        return true;
+      }
+
       final prefs = await SharedPreferences.getInstance();
 
 

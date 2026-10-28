@@ -2417,9 +2417,15 @@ class WfConfig {
 
   /// Whether the company's selfie policy asks for a selfie at clock-in / clock-out
   /// (GET /config → selfie.clockIn / selfie.clockOut). Without a config yet: true.
-  static Future<bool> selfieRequired({required bool clockIn}) async {
-    final cfg = await cached();
-    final sp = cfg?['selfie'];
+  static Future<bool> selfieRequired({required bool clockIn}) async => selfieRuleAt(await cached(), DateTime.now(), clockIn: clockIn);
+
+  /// Pure. Work-Force (28 Oct): the day's own shifts[].dayRules.selfie (the shift running at [now]),
+  /// else the top-level selfie block (today's, for older builds). Without a config yet: true.
+  static bool selfieRuleAt(Map<dynamic, dynamic>? cfg, DateTime now, {required bool clockIn}) {
+    final shift = WfShiftClock.runningShift(now, (cfg?['shifts'] as List?) ?? const []);
+    final dr = shift?['dayRules'];
+    final day = dr is Map ? dr['selfie'] : null;
+    final sp = day is Map ? day : cfg?['selfie'];
     if (sp is! Map) return true;
     return (clockIn ? sp['clockIn'] : sp['clockOut']) == true;
   }
