@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../Services/wf_usage.dart';
 import 'dart:io';
 import 'dart:math';
 
@@ -252,6 +253,10 @@ class DBHelper {
     final f = _opening ??= _initDB();
     try {
       _database = await f;
+      WfUsage.note('db_open');   // Phase D (28 Oct)
+    } catch (e) {
+      WfUsage.note('db_open', outcome: 'fail');
+      rethrow;
     } finally {
       _opening = null;
     }

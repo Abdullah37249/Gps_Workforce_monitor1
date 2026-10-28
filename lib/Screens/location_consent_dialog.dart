@@ -301,6 +301,13 @@ class LocationConsentDialog {
     final ok = await WfApi.answerConsent(notice['version'].toString(), true);
     if (ok) {
       await _markAccepted(await SharedPreferences.getInstance());
+    } else if (WfApi.lastConsentCode == 'CONSENT_VERSION_CHANGED') {
+      // 28 Oct (§10): the notice changed on the server while it was open — the new text is shown
+      // (the dialog redraws from [notice]) and must be read and accepted again
+      final fresh = await WfApi.consentNotice();
+      if (fresh != null) notice..clear()..addAll(fresh);
+      AppToast.getSnackbar('Notice updated', 'The notice has just been updated. Please read it again and tap "I Agree".',
+          snackPosition: SnackPosition.BOTTOM);
     } else {
       AppToast.getSnackbar('Not saved', 'Your answer could not reach the server. Check the internet and tap "I Agree" again.',
           snackPosition: SnackPosition.BOTTOM);

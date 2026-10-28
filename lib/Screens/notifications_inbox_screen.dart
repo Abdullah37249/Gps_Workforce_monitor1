@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../Services/wf_usage.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 // notifications_inbox_screen.dart — the employee's inbox (D-87)
 //
@@ -76,6 +77,7 @@ class _NotificationsInboxScreenState extends State<NotificationsInboxScreen> wit
   @override
   void initState() {
     super.initState();
+    WfUsage.note('notifications_open');   // Phase D (28 Oct)
     _load();
     // 22 Oct (iPhone): new items show without a pull — back in the app, or a push raised the count
     WidgetsBinding.instance.addObserver(this);

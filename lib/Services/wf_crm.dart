@@ -244,7 +244,10 @@ class WfCrm {
   // ── pure rules (unit-tested in test/v108_crm_test.dart) ──────────────────
 
   /// 403 FEATURE_NOT_ENTITLED / MODULE_DISABLED: that part is not in the company's package — hide it.
-  static bool notEntitled(Object e) => e is WfApiError && e.status == 403;
+  /// 28 Oct (parity audit): only a module / plan 403 hides it, as in Help Desk and Fleet (Contract
+  /// 15 Oct) — a coded refusal (NOT_YOURS …) is shown as a refusal, the part stays.
+  static bool notEntitled(Object e) =>
+      e is WfApiError && e.status == 403 && const {'MODULE_DISABLED', 'FEATURE_NOT_ENTITLED', 'HTTP_403'}.contains(e.code);
 
   /// Audit (crm): the kept copy is used for any network failure — no connection, a timeout or a dropped socket.
   static bool isOffline(Object e) => e is SocketException || e is TimeoutException || e is http.ClientException;

@@ -1086,6 +1086,14 @@ class _ShortBreakCard extends StatelessWidget {
                           color: exhausted ? AppColors.error : color,
                           dim: exhausted,
                         ),
+                        // Work-Force (28 Oct, §6): extra minutes count off worked hours (display only)
+                        if (breakModel.deductExcess)
+                          _InfoChip(
+                            icon: Icons.remove_circle_outline_rounded,
+                            label: 'Extra time deducted',
+                            color: AppColors.warning,
+                            dim: exhausted,
+                          ),
                       ]),
                     ],
                   ),

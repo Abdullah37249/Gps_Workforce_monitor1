@@ -55,6 +55,9 @@ import 'Services/app_usage_service.dart';
 import 'Services/theme_controller.dart';
 // ✅ FIX: void main (not async) + runZonedGuarded wraps everything
 // — solves "Zone mismatch" warning from Flutter bindings
+/// Phase D (28 Oct): this start moved the phone to another server (server_switch).
+bool _serverSwitched = false;
+
 void main() {
   // v10.5 (audit 10) + owner (19 Oct, MASVS): no release logs + the server certificate pin
   wfIsolateInit();   // + owner (19 Oct, errors): the reporter's error hooks, before Firebase
@@ -119,6 +122,7 @@ void main() {
     // request (nothing is sent to the new server); then this phone belongs to WfServer.host
     if (await WfServerSwitch.blocked()) {
       await _bootStep('new server wipe', WfWipe.forNewServer, max: const Duration(seconds: 20));
+      _serverSwitched = true;   // Phase D: counted once the usage switch is read
     }
     await WfServerSwitch.settle();
 
@@ -266,7 +270,10 @@ void main() {
     unawaited(WfErrorReporter.flush());   // owner (19 Oct, errors): reports kept while offline
     WfStoreUpdate.start();   // owner (28 Oct): ask the App Store on every open / return
     // Phase D (28 Oct): the usage switch from the saved /config, then app_start
-    unawaited(WfUsage.load().then((_) => WfUsage.note('app_start')));
+    unawaited(WfUsage.load().then((_) {
+      WfUsage.note('app_start');
+      if (_serverSwitched) WfUsage.note('server_switch');
+    }));
 
   }, (error, stack) {
     // ✅ Zone-level error catcher — Firebase + Oracle dono

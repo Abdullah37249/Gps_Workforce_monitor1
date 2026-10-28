@@ -70,7 +70,8 @@ class WfErrors {
     'TENANT_DEACTIVATED': 'Your company account is on hold. Please contact your HR.',
     'HTTP_423': 'Your company account is on hold. Please contact your HR.',
     'EMPLOYEE_INACTIVE': 'Your employee record is not active. Please contact your HR.',
-    'PERSON_INACTIVE': 'Your employee record is not active. Please contact your HR.',
+    // 28 Oct (contract): PERSON_INACTIVE (409) is about ANOTHER person (Timekeeper routes), never the user
+    'PERSON_INACTIVE': 'This person is not active any more. Please check with your HR.',
     'MOCK_LOCATION': 'A fake-location app is on. Turn it off to continue.',
     'STORAGE_FULL': 'Your company’s storage is full. Please tell your HR.',
     'HTTP_403': 'This is not part of your company’s plan.',

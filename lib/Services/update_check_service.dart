@@ -12,8 +12,8 @@ class UpdateCheckService {
   static const String _packageName = 'com.metaxperts.GPS_Workforce_Monitor';
 
   // ✅ Home screen yeh use karta hai
-  /// v7: the store address from /config (app.storeUrl); the market:// link opens the
-  /// Play Store app without the app contacting any other server.
+  /// v7: the store address (426 body, /config.update or app.storeUrl); else the market:// link
+  /// opens the Play Store app. 28 Oct: on iPhone only an App Store address is used.
   static String playStoreUrlOr([String? fromConfig]) => storeLink(fromConfig, ios: Platform.isIOS);
 
   /// iPhone (28 Oct): the App Store search for the app when the server gave no App Store address.

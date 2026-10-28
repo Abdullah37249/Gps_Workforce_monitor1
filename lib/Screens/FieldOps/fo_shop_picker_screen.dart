@@ -6,6 +6,7 @@
 // last downloaded list, sorted by distance on the phone.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:async';
+import '../../Services/wf_usage.dart';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -85,6 +86,7 @@ class _FoShopPickerScreenState extends State<FoShopPickerScreen> with WfRefreshO
   }
 
   Future<void> _visit(Map<String, dynamic> s) async {
+    WfUsage.note('shop_pick');   // Phase D (28 Oct)
     final done = await Get.to(() => FoVisitFormScreen(shop: s), preventDuplicates: false);
     if (done == true && mounted) Navigator.pop(context, true);
   }
