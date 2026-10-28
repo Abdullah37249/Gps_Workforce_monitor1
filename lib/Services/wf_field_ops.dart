@@ -31,6 +31,7 @@
 // 409 AFTER_SIGN_OUT (made after the sign-out / no recordedAt) = refused and dropped.
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:async';
+import 'wf_usage.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -394,7 +395,32 @@ class WfFieldOps {
   /// A path with `{ref:<clientRef>}` (a CRM check-out of a visit checked in offline) is always queued.
   /// [afterQueued] (v10.10 HD 3): an earlier item of the same record is still waiting — this one
   /// goes into the queue behind it, never ahead of it.
+  /// Pure (Phase D, 28 Oct): the usage key of a queued record (null = not counted).
+  static String? usageKey(String kind, String path, Map<String, dynamic> body) => switch (kind) {
+        'visit' => body['kind'] == 'stock_delivery' ? 'stock_delivery' : 'field_visit_submit',
+        'shop' => 'shop_add',
+        'fo_order' => 'order_book',
+        'fo_receive' => 'stock_receive',
+        'tk_marks' => 'tk_mark',
+        'crm_visit' => 'crm_visit',
+        'hd_job' => path.endsWith('/checkin') || path.endsWith('/check-in') ? 'hd_job_checkin' : null,
+        _ => null,
+      };
+
   static Future<FoResult> submitQueued(String kind, String path, Map<String, dynamic> body, List<(String, String, FoPhoto)> photos,
+      {String? label, bool afterQueued = false}) async {
+    final key = usageKey(kind, path, body);
+    try {
+      final r = await _submitQueued(kind, path, body, photos, label: label, afterQueued: afterQueued);
+      if (key != null) WfUsage.note(key, offline: r.queued);   // Phase D (28 Oct): success signal
+      return r;
+    } on WfApiError {
+      if (key != null) WfUsage.note(key, outcome: 'fail');
+      rethrow;
+    }
+  }
+
+  static Future<FoResult> _submitQueued(String kind, String path, Map<String, dynamic> body, List<(String, String, FoPhoto)> photos,
       {String? label, bool afterQueued = false}) async {
     body = await WfEvidence.attach(body);   // v10.10 (week 2): trusted time, captured when the record is made
     final clientRef = '${body['clientRef']}';
@@ -867,6 +893,9 @@ class WfFieldOps {
     await prefs.setStringList(_kRefused, l);
     // v10.10 (audit week 1): also in the app-wide list shown in Sync details
     await WfRefused.add(stream: streamOf(k0), what: what, status: status, code: code, message: msg);
+    // 28 Oct (§20.2): a saved visit / delivery / order for a shop no longer in my list — the shop list
+    // is re-read at once (as on a direct send), so the next pick shows only my shops
+    if (code == shopNotInList) unawaited(warmCache(force: true));
     // v10.10 (HD 3): a refused field job step (e.g. 400 recordedAt) is also shown on its job
     final jm = item['kind'] == 'hd_job' ? RegExp(r'^/helpdesk/jobs/([^/]+)/').firstMatch(path) : null;
     if (jm != null) {

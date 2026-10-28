@@ -167,7 +167,15 @@ class WfApi {
                 ? 'location_upload'
                 : (method != 'GET' && p.startsWith('/notifications'))
                     ? 'mark_read'
-                    : null;
+                    : method == 'POST'
+                        ? const {
+                            '/consent': 'consent_accept',
+                            '/leave': 'leave_request',
+                            '/expenses': 'expense_submit',
+                            '/travel/start': 'travel_start',
+                            '/travel/end': 'travel_end',
+                          }[p]
+                        : null;
     if (f == null) return;
     if (status >= 200 && status < 400) {
       WfUsage.note(f);
