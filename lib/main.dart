@@ -41,6 +41,7 @@ import 'Services/wf_identity.dart';
 import 'Models/LoginModels/login_models.dart';
 import 'Services/power_off_service.dart';
 import 'Services/exit_reason_service.dart';
+import 'Services/wf_perf.dart';
 import 'Services/battery_sync.dart';
 import 'Services/crash_log_service.dart';
 import 'Services/wf_error_reporter.dart';
@@ -66,7 +67,8 @@ void main() {
   WfErrorReporter.routeOf = () => Get.currentRoute;
   runZonedGuarded(() async {
 
-    bootClock.start();   // Run 1 (G12): every start-up step is logged with its time since launch
+    bootClock.start();   // Run 1 (G12)
+    WfPerfObserver.mainClock = () => bootClock.elapsedMilliseconds;   // build 83 (§36): cold start: every start-up step is logged with its time since launch
     WidgetsFlutterBinding.ensureInitialized();
     WfAppSession.markLaunch();   // v10.10: "Time on app" counts from the launch, splash included
     // Run 1 (#12): the first frame is drawn NOW (a plain screen in the launch-screen colour).
@@ -269,6 +271,7 @@ void main() {
     unawaited(FakeGpsLog.syncPending());
     unawaited(WfErrorReporter.flush());   // owner (19 Oct, errors): reports kept while offline
     WfStoreUpdate.start();   // owner (28 Oct): ask the App Store on every open / return
+    WfPerf.start();   // build 83 (§36): the perf switch and the freeze watch
     // Phase D (28 Oct): the usage switch from the saved /config, then app_start
     unawaited(WfUsage.load().then((_) {
       WfUsage.note('app_start');
@@ -519,7 +522,7 @@ class MyApp extends StatelessWidget {
         GetPage(name: routeLogin, page: () => const LoginScreen()),
         GetPage(name: routeHome, page: () => const HomeScreen()),
       ],
-      navigatorObservers: [AppLifecycleObserver()],
+      navigatorObservers: [AppLifecycleObserver(), WfPerf.observer],   // build 83 (§36): screen open times
     );
   }
 }

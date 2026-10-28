@@ -39,6 +39,10 @@ object ExitReasonPlugin {
                         result.error("EXIT_REASON_ERROR", e.message, null)
                     }
                 }
+                // build 83 (MOBILE_API §36): the cold start is measured from the process start
+                "processAgeMs" -> result.success(
+                    android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
+                )
                 else -> result.notImplemented()
             }
         }
