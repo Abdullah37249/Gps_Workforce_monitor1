@@ -128,8 +128,9 @@ class _TkHubScreenState extends State<TkHubScreen> with WfRefreshOnChange<TkHubS
                 ])),
             ]),
           SectionCard(title: 'Rules', children: [
-            _rule(rules.photoAtIn ? 'A photo of the person is required when marking in' : 'No photo needed when marking in'),
-            _rule(rules.photoAtOut ? 'A photo is required when marking out' : 'No photo needed when marking out'),
+            _rule(rules.photoExempt ? 'Photos are optional for your marks (photo exception)'
+                : rules.photoAtIn ? 'A photo of the person is required when marking in' : 'No photo needed when marking in'),
+            if (!rules.photoExempt) _rule(rules.photoAtOut ? 'A photo is required when marking out' : 'No photo needed when marking out'),
             if (rules.groupPhoto) _rule('One group photo is allowed for "Mark all present"'),
             if (rules.requireOwnClockIn) _rule('You must be clocked in to mark'),   // round 7
             _rule(switch (rules.siteCheck) {

@@ -37,10 +37,13 @@ class TkRules {
   final bool photoAtIn, photoAtOut, groupPhoto, markAllPresent;
   /// Round 7: I must be clocked in myself before marking my crew.
   final bool requireOwnClockIn;
+  /// Work-Force (28 Oct, §27): this timekeeper has a running photo exception — no photo needed for
+  /// any mark (in or out), for anyone.
+  final bool photoExempt;
   final String siteCheck;
   final int maxBackdateHours;
   const TkRules({this.photoAtIn = true, this.photoAtOut = false, this.groupPhoto = false, this.siteCheck = 'flag',
-      this.maxBackdateHours = 12, this.markAllPresent = true, this.requireOwnClockIn = false});
+      this.maxBackdateHours = 12, this.markAllPresent = true, this.requireOwnClockIn = false, this.photoExempt = false});
 
   factory TkRules.fromJson(dynamic j) {
     if (j is! Map) return const TkRules();
@@ -53,11 +56,12 @@ class TkRules {
       siteCheck: '${j['siteCheck'] ?? 'flag'}',
       maxBackdateHours: (j['maxBackdateHours'] as num?)?.toInt() ?? 12,
       requireOwnClockIn: b('requireOwnClockIn', false),
+      photoExempt: b('photoExempt', false),
     );
   }
 
   /// Pure: does a mark of [kind] ('in' | 'out') need a photo?
-  bool photoFor(String kind) => kind == 'in' ? photoAtIn : photoAtOut;
+  bool photoFor(String kind) => !photoExempt && (kind == 'in' ? photoAtIn : photoAtOut);
 }
 
 /// One person to mark (from the crew list).
@@ -1142,6 +1146,7 @@ class WfTimekeeper {
   /// Pure: does [row]'s mark of [kind] need a photo? `photo_required_in` / `photo_required_out` on
   /// the crew row override [rules] for that person.
   static bool photoNeeded(TkRules rules, Map row, String kind) {
+    if (rules.photoExempt) return false;   // Work-Force (28 Oct): photo optional for every mark
     final v = row[kind == 'in' ? 'photo_required_in' : 'photo_required_out'];
     return v is bool ? v : rules.photoFor(kind);
   }
