@@ -346,6 +346,16 @@ class _TkAttendanceScreenState extends State<TkAttendanceScreen> with WidgetsBin
     final out = [for (final h in hints) if (h.$2.$1 == true) h];
     if (out.isEmpty || !mounted) return true;
     final name = out.length == 1 ? out.first.$2.$2 : null;
+    // Work-Force (28 Oct, §27): siteCheck 'refuse' — the server refuses these marks; not sent
+    if (_rules.siteCheck == 'refuse') {
+      await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+        title: Text(name == null ? 'Outside the site' : 'Outside $name'),
+        content: Text('You are outside the allowed location of ${out.length == 1 ? '${out.first.$1['full_name'] ?? ''}' : '${out.length} people'}. '
+            'Marks away from the site are not accepted. Go to the site and mark again.'),
+        actions: [AppButton(label: 'OK', height: 44, onPressed: () => Navigator.pop(ctx))],
+      ));
+      return false;
+    }
     final go = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: Text(name == null ? 'Outside the site?' : 'Outside $name?'),
       content: Text('You seem to be outside the allowed location of ${out.length == 1 ? '${out.first.$1['full_name'] ?? ''}' : '${out.length} people'}. '

@@ -30,6 +30,7 @@ import '../Services/wf_sync_scheduler.dart';
 import '../Services/wf_policy.dart';
 import '../Services/wf_background_sync.dart';
 import '../Services/wf_today.dart';
+import '../Services/wf_clock_in_window.dart';
 class AttendanceViewModel extends GetxController {
   final AttendanceRepository _repo = AttendanceRepository();
   final LocationViewModel _locationVM = Get.put(LocationViewModel());
@@ -449,6 +450,7 @@ class AttendanceViewModel extends GetxController {
     try {
       final prefsEarly = await SharedPreferences.getInstance();
       await prefsEarly.setString(_keyClockInTime, _clockInTime!.toIso8601String());
+      await WfClockInWindow.noteClockIn(_clockInTime!);   // Work-Force (28 Oct): first clock-in of a shift
       await prefsEarly.setString(_keyCurrentId, attendanceId);
       await prefsEarly.setString(_keyAttendanceId, attendanceId);
       await prefsEarly.setString('clockInAttendanceId', attendanceId);
@@ -658,6 +660,7 @@ class AttendanceViewModel extends GetxController {
       elapsedTime.value = '00:00:00';
       _startTimer();
       await prefs.setString(_keyClockInTime, when.toIso8601String());
+      await WfClockInWindow.noteClockIn(when);   // Work-Force (28 Oct): first clock-in of a shift
       await prefs.setString(_keyCurrentId, attendanceId);
       await prefs.setString(_keyAttendanceId, attendanceId);
       await prefs.setString('clockInAttendanceId', attendanceId);
