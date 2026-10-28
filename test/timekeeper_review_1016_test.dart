@@ -195,7 +195,7 @@ void main() {
       expect(WfTimekeeper.timerText(null, now), '');
     });
     test('reason code', () {
-      expect(WfTimekeeper.reasonCode('Poor Performance'), 'POOR_PERFORMANCE');
+      expect(WfTimekeeper.reasonCode('Poor performance'), 'POOR_PERFORMANCE');
       expect(WfTimekeeper.reasonCode('Absconding'), 'ABSCONDING');
       expect(WfTimekeeper.reasonCode('??'), 'OTHER');
       expect(WfTimekeeper.termReasons.length, 8);
@@ -216,8 +216,8 @@ void main() {
 
   group('round 4', () {
     test('Health Issues → HEALTH; labels back from reason_code', () {
-      expect(WfTimekeeper.reasonCode('Health Issues'), 'HEALTH');
-      expect(WfTimekeeper.reasonLabel('HEALTH'), 'Health Issues');
+      expect(WfTimekeeper.reasonCode('Health issues'), 'HEALTH');
+      expect(WfTimekeeper.reasonLabel('HEALTH'), 'Health issues');
       expect(WfTimekeeper.reasonLabel(null), isNull);
       expect(WfTimekeeper.reasonLabel('NOPE'), isNull);
     });

@@ -2,6 +2,7 @@
 // After requiredBy the server answers 426 and the blocking update screen takes over.
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../Services/update_check_service.dart';
@@ -31,8 +32,10 @@ class _UpdateNoticeBannerState extends State<UpdateNoticeBanner> with WfRefreshO
 
   Future<void> _load() async {
     Map<String, dynamic>? cfg;
+    int? build;
     try { cfg = await WfConfig.cached(); } catch (_) {}
-    final n = WfAppVersion.notice(cfg, DateTime.now());
+    try { build = int.tryParse((await PackageInfo.fromPlatform()).buildNumber); } catch (_) {}
+    final n = WfAppVersion.notice(cfg, DateTime.now(), currentBuild: build);
     if (mounted) setState(() => _n = n);
   }
 

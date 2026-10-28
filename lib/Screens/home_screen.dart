@@ -429,6 +429,7 @@ class _HomeScreenState extends State<HomeScreen>
     WfAuthState.onUpdateReminder = () {   // server 1.17: "Remind to update" — shown again for a new reminder
       if (!mounted) return;
       _updateReminderShown = false;
+      _reminderNow = true;
       _checkForUpdate();
     };
     WfUsage.note('home_open');   // Phase D (28 Oct): success signal
@@ -624,6 +625,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   bool _updateDialogShown = false, _updateReminderShown = false;
+  bool _reminderNow = false;   // server 1.17: a "Remind to update" shows even if one was shown today
   // 26 Oct (stale-data audit): the update check also runs on resume and on a /config change — at
   // most every 10 min from those, and never a second update dialog over an open one
   bool _updateDialogOpen = false;
@@ -641,13 +643,21 @@ class _HomeScreenState extends State<HomeScreen>
     if (_updateDialogOpen) return;
     final required = await UpdateCheckService.isUpdateRequired();
     // v10.5 (§11): a newer build without a forced minimum is a reminder that can be closed
-    final optional = !required && !_updateReminderShown && await UpdateCheckService.isUpdateAvailable();
+    // MOBILE_API §11: the closable reminder at most once a day (a "Remind to update" from the portal
+    // shows at once: [_reminderNow])
+    final prefs = await SharedPreferences.getInstance();
+    final dayOk = _reminderNow || WfAppVersion.reminderDue(prefs.getString(WfAppVersion.kReminderDay), DateTime.now());
+    final optional = !required && !_updateReminderShown && dayOk && await UpdateCheckService.isUpdateAvailable();
     if (!mounted || _updateDialogShown || _updateDialogOpen) return;
     if (required) {
       _updateDialogShown = true;
       _showForceUpdateDialog();
     } else if (optional) {
       _updateReminderShown = true;
+      _reminderNow = false;
+      final d = DateTime.now();
+      await prefs.setString(WfAppVersion.kReminderDay, '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
+      if (!mounted) return;
       _showForceUpdateDialog(dismissible: true);
     }
   }

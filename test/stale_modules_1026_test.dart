@@ -37,11 +37,11 @@ void main() {
       final l = WfTimekeeper.termReasonsOf({'lists': {'terminationReasons': [
         {'code': 'THEFT', 'label': 'Theft'},
         {'reasonCode': 'HEALTH', 'name': 'Health'},
-        'Contract Ended',
+        'Contract ended',
         {'code': 'MISCONDUCT'},
         {'code': '', 'label': ''},
       ]}});
-      expect(l, [('Theft', 'THEFT'), ('Health', 'HEALTH'), ('Contract Ended', 'CONTRACT_ENDED'), ('Misconduct', 'MISCONDUCT'), ('Other', 'OTHER')]);
+      expect(l, [('Theft', 'THEFT'), ('Health', 'HEALTH'), ('Contract ended', 'CONTRACT_ENDED'), ('Misconduct', 'MISCONDUCT'), ('Other', 'OTHER')]);
       expect(WfTimekeeper.reasonCode('Theft', l), 'THEFT');
       expect(WfTimekeeper.reasonCode('Unknown', l), 'OTHER');
       expect(WfTimekeeper.reasonLabel('THEFT', l), 'Theft');
@@ -52,8 +52,8 @@ void main() {
       expect(l, [('Something else', 'OTHER')]);
     });
     test('defaults unchanged', () {
-      expect(WfTimekeeper.reasonCode('Poor Performance'), 'POOR_PERFORMANCE');
-      expect(WfTimekeeper.reasonLabel('HEALTH'), 'Health Issues');
+      expect(WfTimekeeper.reasonCode('Poor performance'), 'POOR_PERFORMANCE');
+      expect(WfTimekeeper.reasonLabel('HEALTH'), 'Health issues');
     });
   });
 
