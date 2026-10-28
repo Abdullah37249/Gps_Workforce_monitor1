@@ -39,6 +39,8 @@ String plainError(String raw) {
   // Work-Force (28 Oct): clock-in buffer policy — stored "refused", never sent again
   if (s.contains('clockin_not_open')) return 'Refused: the clock-in was earlier than your shift allows.';
   if (s.contains('clockin_closed')) return 'Refused: the clock-in was after the shift\'s clock-in had closed.';
+  // Work-Force (28 Oct, §7): an offline clock-in in a time zone the company does not allow
+  if (s.contains('timezone_not_allowed')) return 'Your phone\'s time zone was not allowed, so this clock-in was not counted.';
   if (s.contains('409')) return 'The server already has a different record for this.';
   if (s.contains('400') || s.contains('422') || s.contains('invalid')) return 'The server did not accept this record.';
   if (s.contains('500') || s.contains('502') || s.contains('503') || s.contains('server')) {

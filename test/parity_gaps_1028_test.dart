@@ -2,7 +2,10 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:GPS_Workforce_Monitor/Repositories/attendance_repository.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_api.dart';
+import 'package:GPS_Workforce_Monitor/ViewModels/attendance_view_model.dart';
+import 'package:GPS_Workforce_Monitor/ui/sync_streams.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_errors.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_network.dart';
 
@@ -27,5 +30,23 @@ void main() {
     final t = WfErrors.serverTexts['PERSON_INACTIVE']!;
     expect(t, contains('This person'));
     expect(t, isNot(contains('Your employee record')));
+  });
+
+  test('§7.1 checks: failed ones as the server words them, worst first; exempt / passed / info give none', () {
+    final w = ClockInPostResult.warnings([
+      {'check': 'weak_gps', 'passed': false, 'severity': 'low', 'blocking': false, 'message': 'Weak GPS.'},
+      {'check': 'root', 'passed': false, 'severity': 'high', 'blocking': false, 'message': 'The phone is rooted.'},
+      {'check': 'mock_location', 'passed': false, 'severity': 'info', 'blocking': false, 'message': 'Exempt.', 'exemptUntil': '2026-11-30T00:00:00Z'},
+      {'check': 'emulator', 'passed': true, 'severity': 'info', 'blocking': false, 'message': 'OK'},
+    ]);
+    expect(w, ['The phone is rooted.', 'Weak GPS.']);
+    expect(ClockInPostResult.warnings(const []), isEmpty);
+  });
+
+  test('§7 TIMEZONE_NOT_ALLOWED: the server message as it is; offline record status in plain words', () {
+    const m = 'Your phone\'s time zone (Asia/Dubai) is not allowed. Set it to Asia/Karachi.';
+    expect(AttendanceViewModel.clockInRefusalText(code: 'TIMEZONE_NOT_ALLOWED', message: m, status: 409), m);
+    expect(AttendanceViewModel.clockInRefusalText(code: 'TIMEZONE_NOT_ALLOWED', message: '', status: 409), contains('time zone'));
+    expect(plainError('409 TIMEZONE_NOT_ALLOWED'), 'Your phone\'s time zone was not allowed, so this clock-in was not counted.');
   });
 }

@@ -1,4 +1,6 @@
 import 'package:GPS_Workforce_Monitor/Services/shift_start_window.dart';
+import '../device_health_screen.dart';
+import '../../Services/wf_health.dart' show HealthFix;
 import '../../Services/wf_permission_request.dart';
 import '../../Services/wf_sites.dart';
 import '../../Services/wf_refresh.dart';
@@ -3304,7 +3306,18 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
               icon: const Icon(Icons.block_rounded, color: Colors.red, size: 34),
               title: const Text('Clock-in not accepted'),
               content: Text(refused),
-              actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
+              actions: [
+                // 28 Oct (§7): a time zone the company does not allow — straight to the phone's setting
+                if (Platform.isAndroid && attendanceViewModel.lastClockInRefusalCode == 'TIMEZONE_NOT_ALLOWED')
+                  TextButton(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      unawaited(runHealthFix(context, HealthFix.dateSettings));
+                    },
+                    child: const Text('Open date & time settings'),
+                  ),
+                TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK')),
+              ],
             ),
           );
         }
@@ -3314,6 +3327,14 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           unawaited(SessionRecoveryDialog.checkAndShow(context, force: true));
         }
         return;
+      }
+
+      // 28 Oct (§7.1): the server's notes about this phone (root, fake GPS, weak GPS …) — shown,
+      // never blocking; exempt tests give none
+      final warn = attendanceViewModel.lastClockInWarnings;
+      if (warn.isNotEmpty) {
+        AppToast.getSnackbar('Clocked in — note about this phone', warn.join('\n'),
+            snackPosition: SnackPosition.BOTTOM, duration: const Duration(seconds: 6));
       }
 
       // Show the compatibility warning only after a successful clock-in.
