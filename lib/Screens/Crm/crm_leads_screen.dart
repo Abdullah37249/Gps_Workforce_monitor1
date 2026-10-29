@@ -15,6 +15,7 @@ import '../SelfService/self_service_ui.dart';
 import 'crm_lead_form_screen.dart';
 import 'crm_lead_screen.dart';
 import 'crm_widgets.dart';
+import '../FieldOps/fo_widgets.dart' show FoQueuedCards;
 
 class CrmLeadsScreen extends StatefulWidget {
   const CrmLeadsScreen({super.key});
@@ -89,6 +90,7 @@ class _CrmLeadsScreenState extends State<CrmLeadsScreen> with WfRefreshOnChange<
         // Audit (15 Oct): the last copy kept on the phone is marked, like Products / Contacts
         if (_data?['offline'] == true)
           const AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning, message: 'You are offline: leads from your last visit to this page.'),
+        if (_tab == 0) const FoQueuedCards(kind: 'crm_lead', nameKey: 'fullName', fallback: 'Lead'),
         // Owner (17 Oct): never an error — a failed refresh keeps the data on screen; nothing saved yet: AppNoDataYet
         if (_error != null && _data == null)
           AppNoDataYet(what: 'your leads', onRefresh: _load)
