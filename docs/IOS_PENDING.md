@@ -34,6 +34,9 @@ the owner's uncommitted `pubspec.yaml` change in this worktree must stay untouch
   line-free fingerprints, /perf capped counts
 - SIM change removed (owner, 29 Oct, Android `44284bd`): drop SIM_CHANGED and `simReady` from
   `wf_device_events.dart` (the iPhone never read the SIM; the shared Dart rules still name it)
+- Infinix audit fixes (29 Oct, Android `5b345a9`, `9f4baee`, `7ed932f`, `de3a705`, build 85): event chain
+  keeps links on a lost answer / busy lock, timeline shows the day for earlier items, offline leads /
+  contacts / tickets as "waiting to be sent", Sync status pill wraps
 
 ## Before the next iPhone build
 - Raise the version name (e.g. 8.6.0 → 8.7.0): the App Store forced-update check compares the
