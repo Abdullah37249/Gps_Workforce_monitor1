@@ -364,3 +364,51 @@ List<int> foPinSteps(List<(double, double)> pts, {double nearM = 25}) {
   }
   return out;
 }
+
+/// 29 Oct (Infinix offline test): records of [kind] saved offline, as "<name> · waiting to be sent"
+/// cards above a list. Before, a lead / contact / ticket made offline showed nowhere until it was
+/// sent, so it read as lost. Reloads when the queue count changes.
+class FoQueuedCards extends StatefulWidget {
+  final String kind;
+  final String nameKey;
+  final String fallback;
+  const FoQueuedCards({super.key, required this.kind, required this.nameKey, required this.fallback});
+  @override
+  State<FoQueuedCards> createState() => _FoQueuedCardsState();
+}
+
+class _FoQueuedCardsState extends State<FoQueuedCards> {
+  List<Map<String, dynamic>> _items = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    WfFieldOps.queued.addListener(_load);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    WfFieldOps.queued.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final q = (await WfFieldOps.queuedItems()).where((e) => e['kind'] == widget.kind).toList();
+    if (mounted) setState(() => _items = q);
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        for (final q in _items)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: AppCard(child: Row(children: [
+              IconTile(icon: Icons.schedule_send_rounded, color: AppColors.tealLight, background: AppColors.tealDarkLt, size: 36),
+              const SizedBox(width: 10),
+              Expanded(child: Text('${(q['body'] as Map?)?[widget.nameKey] ?? widget.fallback} · waiting to be sent',
+                  style: AppUi.body.copyWith(fontSize: 13))),
+            ])),
+          ),
+      ]);
+}

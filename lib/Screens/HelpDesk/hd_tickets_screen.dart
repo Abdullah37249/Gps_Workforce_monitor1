@@ -16,7 +16,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/online_gate.dart';
-import '../FieldOps/fo_widgets.dart' show FoNoData, foWhen;
+import '../FieldOps/fo_widgets.dart' show FoNoData, FoQueuedCards, foWhen;
 import '../SelfService/self_service_ui.dart';
 import 'hd_fields.dart';
 import 'hd_new_ticket_screen.dart';
@@ -197,6 +197,7 @@ class _HdTicketsScreenState extends State<HdTicketsScreen> with WfRefreshOnChang
           onChanged: (v) { _q = v.trim(); _debounce?.cancel(); _debounce = Timer(const Duration(milliseconds: 400), _load); },
         ),
         const SizedBox(height: 10),
+        if (_tabs[_tab] == 'mine') const FoQueuedCards(kind: 'hd_ticket', nameKey: 'subject', fallback: 'Ticket'),
         // Owner (17 Oct): never an error — tickets on screen stay; saved copy or AppNoDataYet
         if (_error != null && _data == null)
           FoNoData(error: _error, what: 'your tickets', onRefresh: _load)

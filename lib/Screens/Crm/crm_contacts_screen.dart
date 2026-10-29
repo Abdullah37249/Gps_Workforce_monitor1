@@ -18,6 +18,7 @@ import '../../ui/app_ui.dart';
 import '../../ui/unsaved_guard.dart';
 import '../../ui/wf_identity_fields.dart';
 import '../SelfService/self_service_ui.dart';
+import '../FieldOps/fo_widgets.dart' show FoQueuedCards;
 import 'crm_deal_screen.dart';
 import 'crm_lead_form_screen.dart' show crmConfirmDuplicates;
 import 'crm_lead_screen.dart';
@@ -78,6 +79,7 @@ class _CrmContactsScreenState extends State<CrmContactsScreen> {
         const SizedBox(height: 10),
         if (_data?['offline'] == true)
           AppInfoBanner(icon: Icons.cloud_off_rounded, tone: InfoTone.warning, message: '${netOfflineLabel()}: the last list you saw.'),
+        const FoQueuedCards(kind: 'crm_contact', nameKey: 'fullName', fallback: 'Contact'),
         // Owner (17 Oct): never an error — a failed refresh keeps the data on screen; nothing saved yet: AppNoDataYet
         if (_error != null && _data == null)
           AppNoDataYet(what: 'your contacts', onRefresh: _load)
