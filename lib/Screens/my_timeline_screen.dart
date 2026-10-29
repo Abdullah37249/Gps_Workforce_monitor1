@@ -230,8 +230,9 @@ class _MyTimelineScreenState extends State<MyTimelineScreen>
 
   Widget _row(TimelineRow r) {
     // UI (15 Oct): app-wide time format.
-    final time = r.at == null ? '' : AppDateFmt.time(r.at!);
-    final end = r.endedAt == null ? '' : '–${AppDateFmt.time(r.endedAt!)}';
+    // 29 Oct (prod): an item still open from an earlier day showed only "6:33 PM" (read as later today)
+    final time = r.at == null ? '' : stampFor(r.at!, _date);
+    final end = r.endedAt == null ? '' : '–${stampFor(r.endedAt!, _date)}';
     final tone = _tone(r.severity);
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -360,4 +361,12 @@ class _ExplainSheetState extends State<_ExplainSheet> {
           ]),
         ),
       );
+}
+
+/// Pure: the time of day, with the day in front when [at] is not on the [shown] day
+/// ("Mon 19 Oct, 6:33 PM").
+String stampFor(DateTime at, DateTime shown) {
+  final l = at.toLocal();
+  final same = l.year == shown.year && l.month == shown.month && l.day == shown.day;
+  return same ? AppDateFmt.time(at) : '${AppDateFmt.shortDay(at)}, ${AppDateFmt.time(at)}';
 }
