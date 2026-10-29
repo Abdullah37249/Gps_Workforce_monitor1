@@ -15,6 +15,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -86,7 +87,8 @@ class WfEventChain {
         });
         if (took) return true;
       } catch (_) {
-        return false;
+        // 29 Oct (prod, seq_reused on CRASH events): a busy database (the other isolate writing)
+        // is a wait, not "go on unlocked" — two engines appending at once forked the chain
       }
       if (DateTime.now().isAfter(end)) return false;
       await Future.delayed(const Duration(milliseconds: 200));
@@ -102,8 +104,8 @@ class WfEventChain {
 
   /// Run 2 (F50): links [items] (each a wire event with clientRef/type/at/data; `chain` is added
   /// in place), runs [post], and KEEPS the new links only when [ok] says the server took the
-  /// batch. A batch that fails (no internet, refused) gives its seq numbers back, so an event that
-  /// is dropped later never leaves a hole in the chain. An event already linked and delivered
+  /// batch. A batch the server refused (4xx) gives its seq numbers back; one that may have reached
+  /// it (no answer, 5xx) keeps them (29 Oct), since a reused seq is a tamper alert and a hole is not. An event already linked and delivered
   /// (re-send after a lost answer) keeps its first link.
   static Future<T> linkAndSend<T>(List<Map<String, dynamic>> items, Future<T> Function() post, bool Function(T) ok) =>
       _serial(() async {
@@ -131,21 +133,40 @@ class WfEventChain {
           made[ref] = link;
           prev = hash;
         }
-        final r = await post();
-        if (made.isNotEmpty && ok(r)) {
-          links.addAll(made);
-          if (links.length > _keepLinks) {
-            final keys = links.keys.toList()
-              ..sort((a, b) => ((links[a] as Map)['seq'] as num).compareTo((links[b] as Map)['seq'] as num));
-            for (final k in keys.take(links.length - _keepLinks)) {
-              links.remove(k);
-            }
-          }
-          await prefs.setString(kLinks, jsonEncode(links));
-          await prefs.setString(kHead, jsonEncode({'seq': seq, 'hash': prev}));
+        // 29 Oct (prod, seq_reused): a send that may have reached the server (no answer, 5xx) keeps
+        // its links too. The server stored seq N, the app gave N back, and the next event took N
+        // again. A re-send reuses the kept link; a link never delivered is only a gap.
+        T r;
+        try {
+          r = await post();
+        } catch (_) {
+          if (made.isNotEmpty) await _keep(prefs, links, made, seq, prev);
+          rethrow;
+        }
+        if (made.isNotEmpty && (ok(r) || mayHaveStored(r is http.Response ? r.statusCode : null))) {
+          await _keep(prefs, links, made, seq, prev);
         }
         return r;
       });
+
+  /// Pure: a reply after which the server may hold the batch (a gateway or server error).
+  /// A 4xx is a refusal before storing: its seq numbers are given back.
+  @visibleForTesting
+  static bool mayHaveStored(int? status) => status != null && status >= 500;
+
+  static Future<void> _keep(SharedPreferences prefs, Map<String, dynamic> links,
+      Map<String, Map<String, dynamic>> made, int seq, String prev) async {
+    links.addAll(made);
+    if (links.length > _keepLinks) {
+      final keys = links.keys.toList()
+        ..sort((a, b) => ((links[a] as Map)['seq'] as num).compareTo((links[b] as Map)['seq'] as num));
+      for (final k in keys.take(links.length - _keepLinks)) {
+        links.remove(k);
+      }
+    }
+    await prefs.setString(kLinks, jsonEncode(links));
+    await prefs.setString(kHead, jsonEncode({'seq': seq, 'hash': prev}));
+  }
 
   /// One event's link, kept at once (tests and callers that send on their own).
   static Future<Map<String, dynamic>> linkFor({
