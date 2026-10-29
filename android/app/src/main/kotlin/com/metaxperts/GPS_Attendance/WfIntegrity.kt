@@ -1,9 +1,11 @@
 package com.metaxperts.GPS_Workforce_Monitor
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import java.io.File
+import java.security.MessageDigest
 
 // Contract (15 Oct): best-effort phone tests sent in clock-in / clock-out `checks`.
 // Nothing here blocks the employee; the server only judges and reports.
@@ -21,7 +23,14 @@ object WfIntegrity {
     // OEM clone / dual-app spaces (TECNO / Infinix / itel use user 999, Xiaomi "dual apps" 999, …)
     private val cloneUserIds = setOf(999, 95, 128, 150)
 
-    fun check(ctx: Context): Map<String, Any> {
+    // D-173 (§7.1 signatureOk): SHA-256 of the certificates our release copies are signed with.
+    // A Play install carries Play's app signing key, not the upload key: until that key's
+    // SHA-256 (Play Console → App integrity → App signing) is added here, signatureOk is null
+    // (not checked), never false — a wrong list would flag every honest phone as changed.
+    private const val UPLOAD_CERT = "C50FA05A0C1439287B9CA1CB7DBF6408CD7E724412C4A0CAEA9542888652180C"
+    private const val PLAY_SIGNING_CERT = ""   // owner to supply
+
+    fun check(ctx: Context): Map<String, Any?> {
         val root = rootSignals(ctx)
         val emu = emulatorSignals()
         val clone = cloneSignals(ctx)
@@ -29,9 +38,40 @@ object WfIntegrity {
             "root" to root.isNotEmpty(), "rootSignals" to root,
             "emulator" to emu.isNotEmpty(), "emulatorSignals" to emu,
             "clone" to clone.isNotEmpty(), "cloneSignals" to clone,
-            "androidSdk" to Build.VERSION.SDK_INT
+            "androidSdk" to Build.VERSION.SDK_INT,
+            "signatureOk" to signatureOk(ctx),
+            "installer" to installer(ctx)
         )
     }
+
+    /** true = signed with one of our release keys, false = another key, null = not checked. */
+    private fun signatureOk(ctx: Context): Boolean? {
+        if (PLAY_SIGNING_CERT.isEmpty()) return null
+        val ours = setOf(UPLOAD_CERT, PLAY_SIGNING_CERT)
+        val certs = try { signingCerts(ctx) } catch (_: Throwable) { return null }
+        if (certs.isEmpty()) return null
+        return certs.any { it in ours }
+    }
+
+    private fun signingCerts(ctx: Context): List<String> {
+        val pm = ctx.packageManager
+        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo ?: return emptyList()
+            if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNATURES).signatures
+        } ?: return emptyList()
+        val md = MessageDigest.getInstance("SHA-256")
+        return sigs.map { sig -> md.digest(sig.toByteArray()).joinToString("") { "%02X".format(it) } }
+    }
+
+    /** The package that installed this app ("com.android.vending" = Play Store); null when unknown. */
+    private fun installer(ctx: Context): String? = try {
+        val pm = ctx.packageManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) pm.getInstallSourceInfo(ctx.packageName).installingPackageName
+        else @Suppress("DEPRECATION") pm.getInstallerPackageName(ctx.packageName)
+    } catch (_: Throwable) { null }
 
     private fun rootSignals(ctx: Context): List<String> {
         val out = mutableListOf<String>()
