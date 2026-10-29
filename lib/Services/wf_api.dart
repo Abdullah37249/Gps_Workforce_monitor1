@@ -1756,7 +1756,7 @@ class WfApi {
           last.timestamp.difference(when).inMinutes.abs() <= 10) {
         return _Fix(lat, lng, last.accuracy > 0 ? last.accuracy : null, last.isMocked);
       }
-      return _Fix(lat, lng, null, false);
+      return _Fix(lat, lng, null, null);   // D-173: not checked → null, never false
     }
     if (!lookUp) return null;
     try {
@@ -1775,7 +1775,9 @@ class WfApi {
     final kept = await WfEvidence.recallFix(key);
     final acc = kept?['accuracy'];
     if (acc is! num) return fix;
-    return _Fix(fix.lat, fix.lng, acc.toDouble(), fix.mock || kept?['mock'] == true);
+    final km = kept?['mock'];
+    return _Fix(fix.lat, fix.lng, acc.toDouble(),
+        fix.mock == true || km == true ? true : (fix.mock ?? (km is bool ? km : null)));
   }
 
   /// Work-Force #5: {evidence: signed punch text, evidenceHash} for a clock-in / clock-out body.
@@ -3091,7 +3093,7 @@ class _Fix {
   final double lat;
   final double lng;
   final double? accuracy;
-  final bool mock;
+  final bool? mock;   // null = the phone could not tell (D-173)
   const _Fix(this.lat, this.lng, this.accuracy, this.mock);
 }
 

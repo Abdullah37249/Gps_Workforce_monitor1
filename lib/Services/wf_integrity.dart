@@ -21,7 +21,7 @@ class WfIntegrity {
   static Map<String, dynamic>? _cache;
   static DateTime? _cachedAt;
 
-  /// The native answer {root, emulator, clone, androidSdk, *Signals}; null off Android / on error.
+  /// The native answer {root, emulator, clone, androidSdk, signatureOk, installer, *Signals}; null off Android / on error.
   /// Cached 5 minutes (the tests read files and package lists).
   static Future<Map<String, dynamic>?> read() async {
     if (Platform.isIOS) return _readIos();
@@ -80,6 +80,9 @@ class WfIntegrity {
         if (n?['emulator'] is bool) 'emulator': n!['emulator'],
         if (n?['clone'] is bool) 'clone': n!['clone'],
         if (n?['androidSdk'] is int) 'androidSdk': n!['androidSdk'],
+        // D-173 (§7.1): own release signature and the installing app; null = not known, left out
+        if (n?['signatureOk'] is bool) 'signatureOk': n!['signatureOk'],
+        if (n?['installer'] is String && (n!['installer'] as String).isNotEmpty) 'installer': n['installer'],
         if (mock != null) 'mock': mock,
         if (satellites != null && satellites >= 0) 'satellites': satellites,
         if (accuracyM != null && accuracyM > 0) 'accuracyM': accuracyM,
