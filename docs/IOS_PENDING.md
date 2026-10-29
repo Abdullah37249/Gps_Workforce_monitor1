@@ -37,6 +37,9 @@ the owner's uncommitted `pubspec.yaml` change in this worktree must stay untouch
 - Infinix audit fixes (29 Oct, Android `5b345a9`, `9f4baee`, `7ed932f`, `de3a705`, build 85): event chain
   keeps links on a lost answer / busy lock, timeline shows the day for earlier items, offline leads /
   contacts / tickets as "waiting to be sent", Sync status pill wraps
+- D-173 (29 Oct, Android after `0d2bf74`): unknown `mock` is null, never false (shared Dart
+  `_fixFor` / `_withKeptFix`); `signatureOk` / `installer` are Android-only — the iPhone leaves
+  them out (null) until App Attest
 
 ## Before the next iPhone build
 - Raise the version name (e.g. 8.6.0 → 8.7.0): the App Store forced-update check compares the
