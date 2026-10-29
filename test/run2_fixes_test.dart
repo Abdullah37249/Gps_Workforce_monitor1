@@ -36,12 +36,25 @@ void main() {
     expect(again['chain'], b['chain'], reason: 're-send keeps its first link');
   });
 
-  test('F50: a send that throws keeps nothing', () async {
+  test('29 Oct (prod seq_reused): a send with no answer keeps its link; the re-send reuses it', () async {
     SharedPreferences.setMockInitialValues({});
-    final a = <String, dynamic>{'clientRef': 'a', 'type': 'X', 'at': '2026-10-14T07:51:02.120Z', 'data': {}};
-    await expectLater(WfEventChain.linkAndSend<bool>([a], () async => throw Exception('offline'), (v) => v), throwsException);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString(WfEventChain.kHead), isNull);
+    final a = <String, dynamic>{'clientRef': 'a', 'type': 'CRASH', 'at': '2026-10-20T11:21:43.583Z', 'data': {}};
+    await expectLater(WfEventChain.linkAndSend<bool>([a], () async => throw Exception('timeout'), (v) => v), throwsException);
+    final b = <String, dynamic>{'clientRef': 'b', 'type': 'CRASH', 'at': '2026-10-20T11:21:43.693Z', 'data': {}};
+    await WfEventChain.linkAndSend<bool>([b], () async => true, (v) => v);
+    expect((b['chain'] as Map)['seq'], 2, reason: 'seq 1 may be on the server: never reused');
+    expect((b['chain'] as Map)['prevHash'], (a['chain'] as Map)['hash']);
+    final again = <String, dynamic>{'clientRef': 'a', 'type': 'CRASH', 'at': '2026-10-20T11:21:43.583Z', 'data': {}};
+    await WfEventChain.linkAndSend<bool>([again], () async => true, (v) => v);
+    expect(again['chain'], a['chain']);
+  });
+
+  test('29 Oct: only a 5xx may have stored the batch; a 4xx gives the seq back', () {
+    expect(WfEventChain.mayHaveStored(502), isTrue);
+    expect(WfEventChain.mayHaveStored(500), isTrue);
+    expect(WfEventChain.mayHaveStored(400), isFalse);
+    expect(WfEventChain.mayHaveStored(429), isFalse);
+    expect(WfEventChain.mayHaveStored(null), isFalse);
   });
 
   test('F7: a new notice version after an earlier acceptance keeps recording; decline stops it', () async {
