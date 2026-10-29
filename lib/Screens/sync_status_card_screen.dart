@@ -329,18 +329,22 @@ class _SyncStatusCardState extends State<SyncStatusCard>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        // 29 Oct (Infinix, offline): "Internet turned off" cut the title to "Sync …";
+                        // the pill now moves under the title when both do not fit on one line
+                        Wrap(
+                          spacing: 8, runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Icon(
-                              allGood ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded,
-                              size: 18, color: allGood ? _onlineTxt : _offlineTxt,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text('Sync status',
-                                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                            Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(
+                                allGood ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded,
+                                size: 18, color: allGood ? _onlineTxt : _offlineTxt,
+                              ),
+                              const SizedBox(width: 6),
+                              Text('Sync status',
+                                  maxLines: 1,
                                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _textPri)),
-                            ),
+                            ]),
                             _connPill(online, syncing),
                           ],
                         ),
