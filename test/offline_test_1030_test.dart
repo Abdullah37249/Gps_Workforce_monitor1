@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import 'package:GPS_Workforce_Monitor/Screens/sync_status_card_screen.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_error_reporter.dart';
+import 'package:GPS_Workforce_Monitor/Screens/HomeScreenComponents/timer_card.dart' show gpsWaitSec;
 import 'package:GPS_Workforce_Monitor/Services/wf_my_views.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_read_cache.dart';
 import 'package:GPS_Workforce_Monitor/ui/no_gps_dialog.dart';
@@ -72,5 +73,9 @@ void main() {
       expect(WfErrorReporter.errorScreen('/home', ErrorDescription('building SyncStatusCard')), '/home · building SyncStatusCard');
       expect(WfErrorReporter.errorScreen('/home', null), '/home');
     });
+  });
+  test('clock-in GPS wait: 90 s offline, 30 s online (owner, 30 Oct)', () {
+    expect(gpsWaitSec(offline: true), 90);
+    expect(gpsWaitSec(offline: false), 30);
   });
 }
