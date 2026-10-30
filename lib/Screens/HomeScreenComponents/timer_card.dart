@@ -115,6 +115,10 @@ String? todaySessionSummary(DateTime? inAt, DateTime? outAt, DateTime now) {
   return 'Today ${nb(fmt.format(inAt))} – ${nb(fmt.format(outAt))} · ${nb(cardDurationLabel(Duration(minutes: (outAt.difference(inAt).inSeconds + 30) ~/ 60)))} worked';
 }
 
+/// Seconds the clock-in GPS check waits for a fix. Owner (30 Oct): offline 90 s — without internet
+/// help a phone can need one to three minutes to find the satellites, even outdoors.
+int gpsWaitSec({required bool offline}) => offline ? 90 : 30;
+
 /// Device audit (20 Oct): the card's last session = the newest of the one the card kept and the
 /// newest clock-out on the phone (the shift service's automatic one at shift end included). The
 /// card kept 4:51–4:56 while the 5:00 automatic clock-out closed a later session.
@@ -2694,7 +2698,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         ),
       PreCheck(
         id: 'gpsfix', title: 'GPS Fix & Accuracy', icon: Icons.gps_fixed_rounded,
-        timeout: const Duration(seconds: 35),
+        timeout: Duration(seconds: gpsWaitSec(offline: !netOnline(online)) + 5),
         progress: gpsProgress,
         run: () async {
           // Run 2 retest (F68): location off → fail at once (asking opened Google's prompt each time)
@@ -2703,12 +2707,14 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           }
           // v10.10 (audit S1): a fresh fix only (≤10 s old, up to 30 s, asked again every 3 s) —
           // never the phone's last-known position, which could be from somewhere else
-          final left = ValueNotifier<int>(30);
+          // owner (30 Oct): offline the phone finds satellites with no internet help — 90 s, not 30
+          final wait = gpsWaitSec(offline: !netOnline(online));
+          final left = ValueNotifier<int>(wait);
           void show() => gpsProgress.value = 'Waiting for GPS · ${left.value} s';
           left.addListener(show);
           show();
           try {
-            fix = await WfFreshFix.get(secondsLeft: left);
+            fix = await WfFreshFix.get(wait: Duration(seconds: wait), secondsLeft: left);
           } finally {
             left.removeListener(show);
             left.dispose();
@@ -3956,7 +3962,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     while (true) {
       if (WfFreshFix.checkFix() != null) return true;
       if (!context.mounted) return false;
-      final fix = await WfWait.run(context, () => WfFreshFix.get(wait: const Duration(seconds: 15)),
+      final fix = await WfWait.run(context, () => WfFreshFix.get(wait: const Duration(seconds: 10)),   // owner (30 Oct): 10 s
           what: const WfWaitText('Finding your location…', 'Still looking for a GPS signal…'));
       if (fix != null) return true;
       if (!context.mounted) return false;
