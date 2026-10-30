@@ -16,7 +16,8 @@ import 'package:flutter/services.dart';
 import '../Services/wf_ios_points.dart';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import '../Services/wf_net_monitor.dart' show netOnline;
+import '../Services/wf_net_monitor.dart' show WfNetMonitor;
+import '../Services/wf_net_state.dart' show NetKind;
 import '../Services/wf_location_settings.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -867,10 +868,19 @@ class LocationBulkTracker {
       'LT-$userId-${now.microsecondsSinceEpoch}-$_owner';
 
   /// 1 = no usable connection when the point is taken, 0 = connected, null = unknown.
+  /// DS-BD3 (30 Oct, prod check): after a reboot in Airplane mode 3 points went out without the
+  /// flag — the shift service's engine has no network monitor, and its connectivity answer can be
+  /// missing. Then the network itself is asked (no route = fails at once).
   Future<int?> _offlineNow() async {
+    bool? os;
     try {
       final r = await Connectivity().checkConnectivity();
-      return netOnline(r.isNotEmpty && r.any((e) => e != ConnectivityResult.none)) ? 0 : 1;
+      os = r.isNotEmpty && r.any((e) => e != ConnectivityResult.none);
+    } catch (_) {}
+    if (os == false) return 1;
+    if (WfNetMonitor.view.value.state.kind != NetKind.unknown) return WfNetMonitor.view.value.online ? 0 : 1;
+    try {
+      return await _hasInternetConnection() ? 0 : 1;
     } catch (_) {
       return null;
     }
