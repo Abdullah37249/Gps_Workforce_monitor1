@@ -48,6 +48,8 @@ the owner's uncommitted `pubspec.yaml` change in this worktree must stay untouch
 - heartbeat 500 retried once (30 Oct, Android after `1bd87e3`, `WfApi.retryStatus`) — shared Dart
 - offline test fixes (30 Oct, Android `e069651`): hub 'Today' date, kept open session 'no clock-out', 'No location' for 0,0,
   offline pill while syncing, one-line worked time, early leave in hours — shared Dart
+- offline follow-ups + prod APP-001 (30 Oct, Android `7161fb4`): No GPS signal popups, 'Airplane mode on' label,
+  per-screen 'Last updated', SyncController put back after sign-out, error screen names — shared Dart
 
 ## Before the next iPhone build
 - Raise the version name (e.g. 8.6.0 → 8.7.0): the App Store forced-update check compares the
