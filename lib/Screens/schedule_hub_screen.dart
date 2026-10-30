@@ -791,8 +791,11 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen>
       bottomNavigationBar: AppBottomNavBar(
         currentIndex: widget.currentIndex,
         chatBadgeCount: widget.chatBadgeCount,
+        // prod ERR-RC9EQR (iPhone, 30 Oct): a second quick tap reached this screen after it closed —
+        // Navigator.of on a gone context crashed. Once closing, taps are ignored.
         onTap: (i) {
-          Navigator.pop(context);
+          if (!mounted) return;
+          Navigator.of(context).maybePop();
           widget.onNavTap(i);
         },
       ),
