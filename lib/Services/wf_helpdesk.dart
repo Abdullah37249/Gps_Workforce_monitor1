@@ -39,6 +39,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -808,10 +809,10 @@ class WfHelpDesk {
     ].join(' · ');
   }
 
-  /// "Today 10:00–12:00", "Fri 9 Oct 14:00" (window times are company time "HH:MM").
+  /// "Today 10:00 AM–12:00 PM", "Fri 9 Oct 02:00 PM" (window times are company time "HH:MM").
   static String jobWindow(Map j, DateTime today) {
     final d = DateTime.tryParse('${j['planned_date'] ?? ''}');
-    final ws = '${j['window_start'] ?? ''}'.trim(), we = '${j['window_end'] ?? ''}'.trim();
+    final ws = AppDateFmt.clock(j['window_start']), we = AppDateFmt.clock(j['window_end']);
     String day;
     if (d == null) {
       day = '';

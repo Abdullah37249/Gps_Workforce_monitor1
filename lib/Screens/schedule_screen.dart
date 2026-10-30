@@ -3,6 +3,7 @@
 
 import '../Services/wf_api.dart';
 import 'dart:convert';
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../ui/app_ui.dart';
@@ -265,8 +266,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> with WfRefreshOnChange<
         r['FROM_TIME']  ?? r['from_time']  ?? '';
     final end   = r['END_TIME']   ?? r['end_time']   ??
         r['TO_TIME']    ?? r['to_time']     ?? '';
-    if (start.toString().isEmpty && end.toString().isEmpty) return '';
-    return '${start.toString()} – ${end.toString()}';
+    return AppDateFmt.clockRange(start, end);   // 12-hour display (owner, 30 Oct)
   }
 
   String _getRouteName(Map<String, dynamic> r) =>

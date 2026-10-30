@@ -66,7 +66,7 @@ class _TkProfileScreenState extends State<TkProfileScreen> {
     final shift = r['shift'] is Map ? r['shift'] as Map : null;
     final shiftText = [
       _s(r['shift_name']).isNotEmpty ? _s(r['shift_name']) : shift == null ? _s(r['shift']) : _s(shift['name']),
-      if (shift != null && _s(shift['start']).isNotEmpty) '${_s(shift['start'])}–${_s(shift['end'])}',
+      if (shift != null && _s(shift['start']).isNotEmpty) AppDateFmt.clockRange(shift['start'], shift['end'], sep: '–'),
       _s(r['shift_summary']),
     ].where((e) => e.isNotEmpty).join(' · ');
     final phone = _s(r['phone']);
@@ -156,7 +156,7 @@ class _TkProfileScreenState extends State<TkProfileScreen> {
         SizedBox(width: 100, child: Text(date == null ? '${d['date'] ?? ''}' : foDay(date), style: AppUi.caption)),
         Expanded(child: Text(
             sessions.isEmpty ? dayStatusWords('${d['status'] ?? ''}')
-                : [for (final s in sessions) '${s['inLocal'] ?? '?'} → ${s['outLocal'] ?? '?'}'].join(', '),
+                : [for (final s in sessions) '${s['inLocal'] == null ? '?' : AppDateFmt.clock(s['inLocal'])} → ${s['outLocal'] == null ? '?' : AppDateFmt.clock(s['outLocal'])}'].join(', '),
             style: AppUi.caption.copyWith(color: red ? AppColors.error : null))),
         if ((d['totalMinutes'] ?? 0) != 0) Text(WfTimekeeper.minutesText(d['totalMinutes']), style: AppUi.caption),
       ]),

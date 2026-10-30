@@ -1,9 +1,9 @@
 // v10.10 (spec V2): slim amber "No connection" bar + "Saved copy, as of <time>" label helper.
 import 'dart:async';
 
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../AppColors.dart';
 
@@ -66,12 +66,12 @@ class _OfflineBannerState extends State<OfflineBanner> {
   }
 }
 
-/// v10.10 (spec V2): "Saved copy, as of 14:05" (today) / "Saved copy, as of 3 Oct, 14:05".
+/// v10.10 (spec V2): "Saved copy, as of 02:05 PM" (today) / "Saved copy, as of 03 Oct 2026, 02:05 PM".
 String savedCopyLabel(DateTime asOf, {DateTime? now}) {
   final n = now ?? DateTime.now();
   final local = asOf.toLocal();
   final sameDay = local.year == n.year && local.month == n.month && local.day == n.day;
-  final t = DateFormat(sameDay ? 'HH:mm' : 'd MMM, HH:mm').format(local);
+  final t = sameDay ? AppDateFmt.time(local) : AppDateFmt.dateTime(local);
   return 'Saved copy, as of $t';
 }
 

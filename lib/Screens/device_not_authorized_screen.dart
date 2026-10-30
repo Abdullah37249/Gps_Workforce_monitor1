@@ -9,6 +9,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:async';
 
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -103,7 +104,7 @@ class _DeviceNotAuthorizedScreenState extends State<DeviceNotAuthorizedScreen> {
             message: _checks >= DeviceNotAuthorizedScreen.maxChecks
                 ? 'Not authorized yet. Tap Check now once your administrator has authorized this phone.'
                 : 'Waiting for your administrator. This screen checks again every minute and signs you in by itself once the phone is authorized.'
-                    '${_lastCheck == null ? '' : ' Last checked ${TimeOfDay.fromDateTime(_lastCheck!).format(context)}.'}',
+                    '${_lastCheck == null ? '' : ' Last checked ${AppDateFmt.time(_lastCheck!)}.'}',
           ),
         AppCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -7,6 +7,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:async';
 
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -113,7 +114,7 @@ class _ChatsScreenState extends State<ChatsScreen>
     final d = DateTime.tryParse('${iso ?? ''}')?.toLocal();
     if (d == null) return '';
     final now = DateTime.now();
-    if (d.year == now.year && d.month == now.month && d.day == now.day) return DateFormat('h:mm a').format(d);
+    if (d.year == now.year && d.month == now.month && d.day == now.day) return AppDateFmt.time(d);
     if (now.difference(d).inDays < 7) return DateFormat('EEE').format(d);
     return DateFormat('d MMM').format(d);
   }

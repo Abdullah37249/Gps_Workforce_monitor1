@@ -6,6 +6,7 @@
 // shows offline, with the steps saved on this phone.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:get/get.dart';
@@ -255,7 +256,7 @@ class _HdJobsScreenState extends State<HdJobsScreen> with WfRefreshOnChange<HdJo
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(color: j['is_late'] == true ? AppColors.error : AppColors.tealLight,
                               borderRadius: BorderRadius.circular(6), border: Border.all(color: Colors.white, width: 1.5)),
-                          child: Text(hdJoin([j['code'], j['window_start']]), maxLines: 1, overflow: TextOverflow.ellipsis,
+                          child: Text(hdJoin([j['code'], j['window_start'] == null ? null : AppDateFmt.clock(j['window_start'])]), maxLines: 1, overflow: TextOverflow.ellipsis,
                               style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
                         ),
                         Icon(Icons.location_on_rounded, color: j['is_late'] == true ? AppColors.error : AppColors.tealLight, size: 30),

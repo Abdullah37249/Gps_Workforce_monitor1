@@ -4,6 +4,7 @@
 //   person: the totals, then each day with every in → out, the time and the number of sessions.
 //   A missing in or out is shown in red; sessions made offline are labelled.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
 
 import '../../AppColors.dart';
@@ -131,7 +132,7 @@ class _TkReportScreenState extends State<TkReportScreen> {
           else if ('${d['status'] ?? ''}'.isNotEmpty) StatusChip(label: dayStatusWords('${d['status']}')),
         ]),
         for (final s in sessions)
-          Text('${s['inLocal'] ?? 'Missing in'} → ${s['outLocal'] ?? 'Missing out'}'
+          Text('${s['inLocal'] == null ? 'Missing in' : AppDateFmt.clock(s['inLocal'])} → ${s['outLocal'] == null ? 'Missing out' : AppDateFmt.clock(s['outLocal'])}'
               '${s['minutes'] == null ? '' : ' · ${WfTimekeeper.minutesText(s['minutes'])}'}'
               '${WfTimekeeper.sessionOffline(s) ? ' · made offline' : ''}${WfTimekeeper.overtimeTag(s)}',
               style: AppUi.caption.copyWith(color: s['in'] == null || s['out'] == null ? AppColors.error : null)),

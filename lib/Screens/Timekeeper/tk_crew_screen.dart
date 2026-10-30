@@ -7,6 +7,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
 
 import '../../AppColors.dart';
@@ -201,7 +202,7 @@ class _TkCrewScreenState extends State<TkCrewScreen> with WfRefreshOnChange<TkCr
             if ('${r['department'] ?? ''}'.isNotEmpty) r['department'],
             if ('${r['designation'] ?? ''}'.isNotEmpty) r['designation'],   // round 4
             if ('${r['site_name'] ?? ''}'.isNotEmpty) r['site_name'],
-            if (shift != null) '${shift['start'] ?? ''}–${shift['end'] ?? ''}',
+            if (shift != null) AppDateFmt.clockRange(shift['start'], shift['end'], sep: '–'),
             if (shift == null && '${r['shift_name'] ?? ''}'.isNotEmpty) r['shift_name'],
           ].join(' · '), style: AppUi.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
           if ('${r['wage_basis'] ?? ''}'.isNotEmpty || r['leave'] is Map)

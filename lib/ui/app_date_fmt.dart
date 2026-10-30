@@ -2,11 +2,14 @@
 // app_date_fmt.dart — v10.10 (audit weeks 3–4): ONE way to show dates and times on screen.
 //
 //   date(d)      9 Oct 2026
-//   time(d)      2:43 PM
-//   dateTime(d)  9 Oct, 2:43 PM        (this year)   ·   9 Oct 2025, 2:43 PM   (another year)
+//   time(d)      02:43 PM
+//   dateTime(d)  09 Oct 2026, 02:43 PM
+//   clock("14:30") 02:30 PM   (a server "HH:MM" / "HH:MM:SS" text; keeps a "+1" next-day mark)
 //   shortDay(d)  Fri 9 Oct
 //
-// Display only — the server formats (yyyy-MM-dd, ISO UTC) stay where they are.
+// Owner, 30 Oct (server 1.24): every time a person reads is the 12-hour clock, zero-padded.
+// Display only — the server formats (yyyy-MM-dd, ISO UTC, 24-hour "HH:MM") stay where they are,
+// and everything the app sends stays 24-hour.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'package:intl/intl.dart';
 
@@ -14,18 +17,39 @@ class AppDateFmt {
   AppDateFmt._();
 
   static final _date = DateFormat('d MMM yyyy');
-  static final _time = DateFormat('h:mm a');
-  static final _dtThisYear = DateFormat('d MMM, h:mm a');
-  static final _dtOtherYear = DateFormat('d MMM yyyy, h:mm a');
+  static final _time = DateFormat('hh:mm a');
+  static final _dateTime = DateFormat('dd MMM yyyy, hh:mm a');
   static final _shortDay = DateFormat('EEE d MMM');
 
   static String date(DateTime d) => _date.format(d.toLocal());
   static String time(DateTime d) => _time.format(d.toLocal());
   static String shortDay(DateTime d) => _shortDay.format(d.toLocal());
 
-  static String dateTime(DateTime d, {DateTime? now}) {
-    final l = d.toLocal();
-    return (l.year == (now ?? DateTime.now()).year ? _dtThisYear : _dtOtherYear).format(l);
+  static String dateTime(DateTime d) => _dateTime.format(d.toLocal());
+
+  static final _hhmm = RegExp(r'^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(\s*\+\d+)?$');
+
+  /// A server 24-hour "HH:MM" / "HH:MM:SS" text (optionally "… +1") as "hh:mm AM/PM" (+1 kept);
+  /// a company-local "yyyy-MM-ddTHH:MM" (no zone) as its time; '' when missing; any other text
+  /// unchanged (never guessed at).
+  static String clock(dynamic hhmm) {
+    final s = '${hhmm ?? ''}'.trim();
+    final m = _hhmm.firstMatch(s);
+    if (m == null) {
+      final local = RegExp(r'^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$').hasMatch(s) ? DateTime.tryParse(s) : null;
+      return local == null ? s : _time.format(local);
+    }
+    final h = int.parse(m.group(1)!), min = int.parse(m.group(2)!);
+    if (h > 23 || min > 59) return s;
+    final next = (m.group(3) ?? '').trim();
+    return '${_time.format(DateTime(2000, 1, 1, h, min))}${next.isEmpty ? '' : ' $next'}';
+  }
+
+  /// "start – end" of two server "HH:MM" texts; '' when both are missing.
+  static String clockRange(dynamic start, dynamic end, {String sep = ' – '}) {
+    final a = clock(start), b = clock(end);
+    if (a.isEmpty && b.isEmpty) return '';
+    return '$a$sep$b';
   }
 
   /// v10.10 (run 1, P3/P7): a server calendar date ("2007-05-10", or ISO with a time) as "10 May 2007";

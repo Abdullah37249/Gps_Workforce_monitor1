@@ -10,13 +10,13 @@ void main() {
 
   test('admin sign-out with an open shift: signed out and the shift ended at the time', () {
     expect(WfSessionEnd.message(reason: 'admin_signout', clockOut: true, closedAt: at),
-        'Your company signed you out on this phone. Your company ended your shift at 3:42 PM.');
+        'Your company signed you out on this phone. Your company ended your shift at 03:42 PM.');
   });
 
   test('takeover: clock in again on the new phone', () {
     final m = WfSessionEnd.messageOf({'reason': 'signed_in_elsewhere', 'clockOut': true, 'closedAt': at.toUtc().toIso8601String()});
     expect(m, contains('You signed in on another phone'));
-    expect(m, contains('ended your shift at 3:42 PM'));
+    expect(m, contains('ended your shift at 03:42 PM'));
     expect(m, endsWith('Clock in again on the new phone.'));
   });
 

@@ -1,7 +1,7 @@
 // Work-Force (28 Oct, §11): /config.update — "please update by …" on Home until requiredBy.
 // After requiredBy the server answers 426 and the blocking update screen takes over.
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -49,7 +49,7 @@ class _UpdateNoticeBannerState extends State<UpdateNoticeBanner> with WfRefreshO
         ? null
         : Padding(padding: const EdgeInsets.only(bottom: 12), child: AppInfoBanner(icon: Icons.construction_rounded, message: m));
     if (n == null) return notice ?? const SizedBox.shrink();
-    final by = n.requiredBy == null ? '' : ' Update by ${DateFormat('d MMM, h:mm a').format(n.requiredBy!.toLocal())}.';
+    final by = n.requiredBy == null ? '' : ' Update by ${AppDateFmt.dateTime(n.requiredBy!)}.';
     final update = Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: AppInfoBanner(

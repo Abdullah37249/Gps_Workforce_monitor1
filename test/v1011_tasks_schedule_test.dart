@@ -74,10 +74,10 @@ void main() {
 
   group('TK11/TK12 humanizeDatesIn', () {
     final now = DateTime(2026, 10, 10);
-    test('date-time', () => expect(humanizeDatesIn('due 2026-10-10 16:21', now: now), 'due 10 Oct, 4:21 PM'));
-    test('T separator', () => expect(humanizeDatesIn('due 2026-10-10T09:05', now: now), 'due 10 Oct, 9:05 AM'));
+    test('date-time', () => expect(humanizeDatesIn('due 2026-10-10 16:21', now: now), 'due 10 Oct 2026, 04:21 PM'));
+    test('T separator', () => expect(humanizeDatesIn('due 2026-10-10T09:05', now: now), 'due 10 Oct 2026, 09:05 AM'));
     test('date only', () => expect(humanizeDatesIn('from 2026-10-01', now: now), 'from 1 Oct 2026'));
-    test('other year keeps the year', () => expect(humanizeDatesIn('2025-01-02 08:00', now: now), '2 Jan 2025, 8:00 AM'));
+    test('other year keeps the year', () => expect(humanizeDatesIn('2025-01-02 08:00', now: now), '02 Jan 2025, 08:00 AM'));
     test('text without dates unchanged', () => expect(humanizeDatesIn('TSK-00013 started', now: now), 'TSK-00013 started'));
   });
 

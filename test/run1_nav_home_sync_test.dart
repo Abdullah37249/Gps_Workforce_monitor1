@@ -61,8 +61,8 @@ void main() {
       expect(SyncSheetText.day(null), '—');
       expect(SyncSheetText.day('junk'), 'junk');
       expect(SyncSheetText.clock('10:58:01'), '10:58 AM');
-      expect(SyncSheetText.clock('16:05'), '4:05 PM');
-      expect(SyncSheetText.clock('2026-10-10 16:05:07.123'), '4:05 PM');
+      expect(SyncSheetText.clock('16:05'), '04:05 PM');
+      expect(SyncSheetText.clock('2026-10-10 16:05:07.123'), '04:05 PM');
       expect(SyncSheetText.clock(null), '—');
     });
     test('server ISO time shown in local time, hidden when the same minute', () {

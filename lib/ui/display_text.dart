@@ -9,6 +9,7 @@
 //
 // Display only: what is sent to the server never goes through here.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:intl/intl.dart';
 
 class PlainLabel {
@@ -65,7 +66,7 @@ class InboxText {
       if (d == null) return m[0]!;
       if (m[4] == null) return DateFormat('d MMM yyyy').format(DateTime(d.year, d.month, d.day));
       final l = m[6] != null ? d.toLocal() : d;
-      return DateFormat('d MMM yyyy, h:mm a').format(l);
+      return AppDateFmt.dateTime(l);
     });
     out = out.replaceAllMapped(_clock24, (m) {
       final h = int.parse(m[1]!);

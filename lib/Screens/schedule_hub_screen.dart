@@ -310,8 +310,7 @@ class _ScheduleHubScreenState extends State<ScheduleHubScreen>
   String _getLocationTimeRange(Map<String, dynamic> r) {
     final start = r['START_TIME'] ?? r['start_time'] ?? '';
     final end = r['END_TIME'] ?? r['end_time'] ?? '';
-    if (start.toString().isEmpty && end.toString().isEmpty) return '';
-    return '${start.toString()} - ${end.toString()}';
+    return AppDateFmt.clockRange(start, end, sep: ' - ');   // 12-hour display (owner, 30 Oct)
   }
 
   String _getLocationTitle(Map<String, dynamic> r) =>

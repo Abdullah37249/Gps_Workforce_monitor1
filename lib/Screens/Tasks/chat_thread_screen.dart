@@ -13,13 +13,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../Services/wf_location_settings.dart';
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:intl/intl.dart';
 import 'package:open_file/open_file.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
@@ -544,7 +544,7 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final kind = '${m['kind']}';
-    final time = DateFormat('h:mm a').format((DateTime.tryParse('${m['created_at']}') ?? DateTime.now()).toLocal());
+    final time = AppDateFmt.time(DateTime.tryParse('${m['created_at']}') ?? DateTime.now());
     if (kind == 'system') {
       return Center(
         child: Container(
