@@ -859,6 +859,9 @@ class WfApi {
       if (lat != null && lng != null && !(lat == 0 && lng == 0)) {
         m['lat'] = lat;
         m['lng'] = lng;
+        // Work-Force Dev (30 Oct): how old that fix was (breaks; ignored before server 1.24.5)
+        final age = _i(e['locationAgeS']);
+        if (age != null && age > 0) m['locationAgeS'] = age;
       }
       // Work-Force #5: a break start / end is a punch — `evidence` is the signed punch text,
       // `evidenceHash` its SHA-256, the trusted time is in `timeEvidence` (liftToItem)
