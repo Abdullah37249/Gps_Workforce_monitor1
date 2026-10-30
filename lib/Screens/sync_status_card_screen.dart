@@ -335,8 +335,16 @@ class _SyncStatusCardState extends State<SyncStatusCard>
                             valueColor: AlwaysStoppedAnimation<Color>(ringColor),
                           ),
                         ),
-                        Text(total == 0 ? '—' : '$pct%',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ringColor)),
+                        // iPhone test (30 Oct): at Larger text "100%" ran into the ring — it shrinks to fit inside
+                        SizedBox(
+                          width: 50,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(total == 0 ? '—' : '$pct%',
+                                maxLines: 1,
+                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ringColor)),
+                          ),
+                        ),
                       ],
                     ),
                   ),
