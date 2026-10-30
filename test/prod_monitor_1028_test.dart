@@ -34,6 +34,17 @@ void main() {
     }
   });
 
+  // 30 Oct (Work-Force): a 500 during a deploy's version switch — retried on the heartbeat only
+  test('a 500 is retried on the heartbeat only; gateway gaps everywhere', () {
+    expect(WfApi.retryStatus(500, '/heartbeat'), isTrue);
+    expect(WfApi.retryStatus(500, '/device/heartbeat?x=1'), isTrue);
+    expect(WfApi.retryStatus(500, '/locations'), isFalse);
+    expect(WfApi.retryStatus(500, '/config'), isFalse);
+    expect(WfApi.retryStatus(502, '/locations'), isTrue);
+    expect(WfApi.retryStatus(501, '/heartbeat'), isFalse);
+    expect(WfApi.retryStatus(400, '/heartbeat'), isFalse);
+  });
+
   group('ERR-USM7SE: one permission request at a time', () {
     const ch = MethodChannel('flutter.baseflow.com/permissions/methods');
     var calls = 0;
