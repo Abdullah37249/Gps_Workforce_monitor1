@@ -867,9 +867,11 @@ class SyncSheetText {
   }
 
   /// "32.501500, 74.497770" (the app's one coordinate format); null when there are none.
+  /// 0,0 is the row's "no GPS fix" (an offline clock-out indoors): "No location", never 0.000000.
   static String? coords(String? lat, String? lng) {
     final a = double.tryParse((lat ?? '').trim()), b = double.tryParse((lng ?? '').trim());
     if (a == null || b == null) return null;
+    if (a.abs() < 0.001 && b.abs() < 0.001) return 'No location';
     return WfGeoPlace.coords(a, b);
   }
 }

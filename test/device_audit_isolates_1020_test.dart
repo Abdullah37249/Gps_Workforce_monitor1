@@ -87,7 +87,7 @@ void main() {
       final s = latestCardSession(in451, out456, in456, out500);
       expect(s.inAt, in456);
       expect(s.outAt, out500);
-      expect(todaySessionSummary(s.inAt, s.outAt, DateTime(2026, 10, 20, 17, 5)), contains('04:56 PM – 05:00 PM'));
+      expect(todaySessionSummary(s.inAt, s.outAt, DateTime(2026, 10, 20, 17, 5))?.replaceAll('\u00A0', ' '), contains('04:56 PM – 05:00 PM'));
     });
 
     test('the card\'s own session stays when it is the newest (or nothing on the phone)', () {

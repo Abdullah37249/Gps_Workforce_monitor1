@@ -63,8 +63,8 @@ void main() {
       final now = DateTime(2026, 10, 10, 18, 0);
       final inAt = DateTime(2026, 10, 10, 9, 2);
       final outAt = DateTime(2026, 10, 10, 17, 10);
-      expect(todaySessionSummary(inAt, outAt, now), 'Today 09:02 AM – 05:10 PM · 8 h 8 m worked');
-      expect(todaySessionSummary(null, outAt, now), 'Clocked out at 05:10 PM');
+      expect(todaySessionSummary(inAt, outAt, now)?.replaceAll('\u00A0', ' '), 'Today 09:02 AM – 05:10 PM · 8 h 8 m worked');
+      expect(todaySessionSummary(null, outAt, now)?.replaceAll('\u00A0', ' '), 'Clocked out at 05:10 PM');
       expect(todaySessionSummary(inAt, null, now), isNull);
       expect(todaySessionSummary(inAt.subtract(const Duration(days: 1)), outAt.subtract(const Duration(days: 1)), now), isNull);
     });

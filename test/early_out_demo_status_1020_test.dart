@@ -234,4 +234,10 @@ void main() {
       expect(WfNetMonitor.lastServerOkAt.value, isNotNull);
     });
   });
+
+  test('early-out amount: minutes under an hour, else hours and minutes', () {
+    expect(earlyOutAmount(45), '45 min');
+    expect(earlyOutAmount(149), '2 h 29 m');
+    expect(earlyOutAmount(120), '2 h');
+  });
 }

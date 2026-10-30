@@ -25,7 +25,11 @@ void main() {
     expect(l[1].breakCount, 2);
     expect(l[2].ended, 'In progress');
     expect(l[2].place, 'Place not recorded');
-    expect(l[2].times(DateTime.now()).endsWith('– now'), isTrue);
+    final sameDay = DateTime.parse('2026-10-15T09:24:10Z').toLocal().add(const Duration(minutes: 5));
+    expect(l[2].times(sameDay).endsWith('– now'), isTrue);
+    // Infinix offline test (30 Oct): a saved copy's open session on the next day is not "now"
+    expect(l[2].times(sameDay.add(const Duration(days: 1))).endsWith('– no clock-out'), isTrue);
+    expect(l[2].runningAt(sameDay.add(const Duration(days: 1))), isFalse);
   });
 
   test('server label wins; user clock-out is not automatic', () {

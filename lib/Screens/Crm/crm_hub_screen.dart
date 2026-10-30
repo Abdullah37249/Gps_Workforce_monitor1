@@ -100,7 +100,7 @@ class _CrmHubScreenState extends State<CrmHubScreen> with WfRefreshOnChange<CrmH
     final h = _home;
     final cur = h?['currency'];
     return BannerScaffold(
-      banner: AppBanner(eyebrow: 'CRM', title: 'Leads & customers', subtitle: h == null ? null : 'Today · ${foDay(DateTime.tryParse('${h['today']}') ?? DateTime.now())}',
+      banner: AppBanner(eyebrow: 'CRM', title: 'Leads & customers', subtitle: h == null ? null : 'Today · ${foDay(foToday())}',
           leading: const BannerBackButton()),
       onRefresh: _load,
       // Same bottom bar as the other tabs (CRM is tab 6). Home pops back to the home screen.

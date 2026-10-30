@@ -698,15 +698,17 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
 
   /// A session: where, how long, when; an automatic clock-out shows an amber icon, an open one "now".
   Widget _sessionRow(ClockSession x, DateTime now) {
-    final icon = x.open ? Icons.radio_button_checked_rounded : (x.automatic ? Icons.timer_off_outlined : Icons.place_outlined);
-    final color = x.open ? AppColors.success : (x.automatic ? AppColors.warning : AppColors.tealLight);
+    final running = x.runningAt(now);
+    final icon = running ? Icons.radio_button_checked_rounded : (x.automatic ? Icons.timer_off_outlined : Icons.place_outlined);
+    final color = running ? AppColors.success : (x.automatic ? AppColors.warning : AppColors.tealLight);
+    final end = x.outP?.at ?? (running ? now : null);
     final mins = x.workedMinutes ??
-        (x.inP?.at != null ? ((x.outP?.at ?? now).difference(x.inP!.at!).inMinutes) : null);
+        (x.inP?.at != null && end != null ? end.difference(x.inP!.at!).inMinutes : null);
     return _line(
       icon: icon, iconColor: color, title: x.place,
       duration: mins == null || mins <= 0 ? null : _minutesToLabel(mins),
       times: x.times(now),
-      durationColor: x.open ? AppColors.success : null,
+      durationColor: running ? AppColors.success : null,
     );
   }
 

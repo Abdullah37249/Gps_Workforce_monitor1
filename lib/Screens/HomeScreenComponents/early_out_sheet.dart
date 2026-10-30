@@ -67,7 +67,7 @@ class _EarlyOutSheetState extends State<EarlyOutSheet> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    trT('You are leaving $n min early', 'أنت تغادر قبل $n دقيقة من نهاية الوردية'),
+                    trT('You are leaving ${earlyOutAmount(n)} early', 'أنت تغادر قبل $n دقيقة من نهاية الوردية'),
                     style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ),
@@ -134,3 +134,6 @@ class _EarlyOutSheetState extends State<EarlyOutSheet> {
     );
   }
 }
+
+/// "45 min" / "2 h 29 m" (Infinix offline test, 30 Oct: "149 min early" beside "Shift left 2 h 28 m").
+String earlyOutAmount(int n) => n < 60 ? '$n min' : (n % 60 == 0 ? '${n ~/ 60} h' : '${n ~/ 60} h ${n % 60} m');

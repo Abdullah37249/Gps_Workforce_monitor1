@@ -18,7 +18,7 @@ import 'fleet_fuel_history_screen.dart';
 import 'fleet_fuel_screen.dart';
 import 'fleet_trips_screen.dart';
 import 'fleet_vehicle_form_screen.dart';
-import '../FieldOps/fo_widgets.dart' show FoNoData;
+import '../FieldOps/fo_widgets.dart' show FoNoData, foToday;
 import 'fleet_widgets.dart';
 
 class FleetHubScreen extends StatefulWidget {
@@ -90,7 +90,7 @@ class _FleetHubScreenState extends State<FleetHubScreen> with WidgetsBindingObse
     final off = WfFleet.disabled(_error ?? '');
     return BannerScaffold(
       banner: AppBanner(eyebrow: 'FLEET', title: 'My vehicle',
-          subtitle: h == null ? null : 'Today · ${AppDateFmt.calendarDate(h['today'])}', leading: const BannerBackButton()),
+          subtitle: h == null ? null : 'Today · ${AppDateFmt.date(foToday())}', leading: const BannerBackButton()),
       onRefresh: _load,
       children: [
         // Owner (17 Oct): never an error — saved copy or AppNoDataYet; outside the plan said neutrally

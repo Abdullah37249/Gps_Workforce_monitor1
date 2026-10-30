@@ -184,11 +184,13 @@ class _NavbarState extends State<Navbar> {
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(color: Colors.white.withOpacity(0.16)),
               ),
+              // Infinix offline test (30 Oct): the open sync sheet said "Syncing…" in Airplane mode —
+              // offline, the pill keeps saying so
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Container(
                   width: 8, height: 8,
                   decoration: BoxDecoration(
-                    color: _isSyncing ? const Color(0xFF93C5FD) : (netOnline(_online) ? const Color(0xFF6EE7B7) : const Color(0xFFFBBF24)),
+                    color: !netOnline(_online) ? const Color(0xFFFBBF24) : (_isSyncing ? const Color(0xFF93C5FD) : const Color(0xFF6EE7B7)),
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -198,7 +200,7 @@ class _NavbarState extends State<Navbar> {
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      _isSyncing ? 'Syncing…' : (!netOnline(_online) ? netOfflineLabel() : (lv.isEmpty ? 'Sync now' : 'Verified $lv')),
+                      !netOnline(_online) ? netOfflineLabel() : (_isSyncing ? 'Syncing…' : (lv.isEmpty ? 'Sync now' : 'Verified $lv')),
                       maxLines: 1,
                       softWrap: false,
                       style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
@@ -206,7 +208,7 @@ class _NavbarState extends State<Navbar> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                _isSyncing
+                _isSyncing && netOnline(_online)
                     ? const SizedBox(
                         width: 14, height: 14,
                         child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(Colors.white)),
