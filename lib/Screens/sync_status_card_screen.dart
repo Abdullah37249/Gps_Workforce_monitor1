@@ -22,7 +22,8 @@ import '../Database/db_helper.dart';
 import '../Services/attendance_sync_service.dart';
 import 'attendance_sync_dialog_screen.dart';
 import 'sync_details_screen.dart';
-import '../ui/sync_streams.dart'; // v10.10 (spec V1)
+import '../ui/sync_streams.dart';
+import '../Services/wf_outbox.dart'; // v10.10 (spec V1)
 
 
 // ───────────────────────────────────────────────────────────────────────────────
@@ -168,8 +169,17 @@ class SyncController extends GetxController {
         other.forEach((k, v) => counts[k] = (counts[k] ?? 0) + v);
       } catch (_) {}
 
+      // DS-BD3 test (30 Oct): sign-out said "66 records" while this card said 37 — the phone's own
+      // small event queues (Airplane mode, dead zones, network states …) were counted there only
+      try {
+        final shown = counts.values.fold(0, (sum, v) => sum + v);
+        final all = WfOutbox.total(await WfOutbox.pendingCounts());
+        if (all > shown) counts['Phone events'] = (counts['Phone events'] ?? 0) + all - shown;
+      } catch (_) {}
+
       pendingBreakdown.value = counts;
       pendingCount.value = counts.values.fold(0, (sum, v) => sum + v);
+      WfOutbox.lastShownTotal = pendingCount.value;
       try { refusedCount.value = await SyncStreams.refusedCount(); } catch (_) {}
 
       // Attendance sessions — identical rule to the Sync dialog

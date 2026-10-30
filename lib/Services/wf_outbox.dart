@@ -159,6 +159,10 @@ class WfOutbox {
 
   static int total(Map<String, int> c) => c.values.fold(0, (a, b) => a + b);
 
+  /// The total the Home sync card last showed — the sign-out question never shows fewer (30 Oct).
+  static int lastShownTotal = 0;
+  static int signOutTotal(Map<String, int> c) => total(c) == 0 ? 0 : (lastShownTotal > total(c) ? lastShownTotal : total(c));
+
   /// Phase 0 (17 Oct audit E2): records a sign-out cannot keep, because their routes are not
   /// send-only ([captured]): queued items such as vehicle (Fleet) forms, and Scheduler visit
   /// results. They are sent only while signed in; the sign-out wipe deletes them, so the

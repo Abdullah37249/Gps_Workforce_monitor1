@@ -269,6 +269,7 @@ class LocationBulkTracker {
       await prefs.setString(_prefLease, jsonEncode({'owner': _owner, 'until': DateTime.now().millisecondsSinceEpoch + interval * 2500}));
 
       Position position;
+      var lastKnown = false;   // Work-Force (30 Oct, §8.2): the phone's cached position, not a new fix
       try {
         position = await _getCurrentPosition();
       } catch (e) {
@@ -284,8 +285,9 @@ class LocationBulkTracker {
         }
         debugPrint('🛰️ [BULK] GPS request failed ($e) — using the phone\'s fix from ${fallback.timestamp.toIso8601String()}');
         position = fallback;
+        lastKnown = true;
       }
-      await _recordPosition(prefs, position);
+      await _recordPosition(prefs, position, lastKnown: lastKnown);
     } catch (e) {
       debugPrint('❌ [BULK] Tick error: $e');
     } finally {
@@ -296,7 +298,7 @@ class LocationBulkTracker {
 
   /// One fix → the points queue (same rules for the loop's own fix and, on iOS, the native
   /// tracker's drained fixes). [weak]: a bad fix saves a "weak" point (only for the loop's own).
-  Future<void> _recordPosition(SharedPreferences prefs, Position position, {bool weak = true}) async {
+  Future<void> _recordPosition(SharedPreferences prefs, Position position, {bool weak = true, bool lastKnown = false}) async {
     if (position.latitude.abs() < 0.001 && position.longitude.abs() < 0.001) {   // no fix
       if (weak) await _saveWeak(prefs, null);
       unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.zeroFix));
@@ -384,6 +386,7 @@ class LocationBulkTracker {
     if (position.speedAccuracy > 0) record['speed_accuracy'] = position.speedAccuracy;
 
     // §21.2: saved on the phone BEFORE any sending
+    if (lastKnown) record['last_known'] = 1;   // Work-Force (30 Oct, §8.2): the phone's cached position
     final int seq = await _dbHelper.insertPoint(record);
     if (seq == 0) {   // prod (30 Oct): the other recorder saved this same fix already
       debugPrint('⏭️ [BULK] fix ${record['at_utc']} already saved — not saved twice');

@@ -4186,12 +4186,19 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           DateTime.tryParse(p.getString(_kCardLastOut) ?? ''), db.inAt, db.outAt);
       // 21 Oct (iPhone, re-sign-in): the phone's tables were empty → no "Today …" line although
       // the server had five sessions. Server sessions + the phone's own (unsent), no duplicates.
-      final day = todayFromSpans(mergeDaySpans(DaySpan.fromServerDay(_summaryDay), [
+      final spans = mergeDaySpans(DaySpan.fromServerDay(_summaryDay), [
         if (latest.inAt != null) DaySpan(inAt: latest.inAt!, outAt: latest.outAt),
-      ]), DateTime.now());
+      ]);
+      final day = todayFromSpans(spans, DateTime.now());
       final lastIn = day?.lastOut != null ? day!.lastIn : latest.inAt;
       final lastOut = day?.lastOut ?? latest.outAt;
-      final dayLine = (day == null || _summaryDay == null) ? null : WfWorkedToday.todayLine(day.minutes * 60, day.count);
+      // DS-BD3 test (30 Oct): right after a clock-out the kept server day still had the session
+      // open with its old minutes (29 + 30 = "Today 59 m") until the phone's own clock-out was read —
+      // while clocked out, an open session keeps the line as it was
+      final halfDone = !(p.getBool('isClockedIn') ?? false) && spans.any((x) => x.outAt == null);
+      final dayLine = halfDone
+          ? _cardDayLine
+          : (day == null || _summaryDay == null) ? null : WfWorkedToday.todayLine(day.minutes * 60, day.count);
       if (!mounted ||
           (s == _cardShiftStart && e == _cardShiftEnd && ot == _cardOvertime && otEnd == _cardOtEnd &&
               geo == _cardGeoFencing && site == _cardSiteName &&

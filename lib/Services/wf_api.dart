@@ -1991,6 +1991,9 @@ class WfApi {
         'screenOn': r['screen_on'] == null ? null : _i(r['screen_on']) == 1,   // run 2 (F62)
         // Work-Force (30 Oct, §8.2): recorded with no connection — sent only when the phone knew it
         if (_i(r['offline']) == 1) 'offline': true,
+        // Work-Force (30 Oct, §8.2): the phone's cached last-known position after the live request
+        // timed out — not a new fix (fixAgeS is left out: Android re-dates the cached fix)
+        if (_i(r['last_known']) == 1) 'lastKnown': true,
         // v10.5 (audit 13): a point without a usable position is a 'weak' fix (the only kind the
         // server accepts without lat/lng) instead of a 400 that blocked every later point
         'kind': (_d(r['lat_in']) == null || _d(r['lng_in']) == null || (_d(r['lat_in'])!.abs() < 0.001 && _d(r['lng_in'])!.abs() < 0.001))

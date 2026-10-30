@@ -71,6 +71,11 @@ void main() {
       final k = jsonDecode(await body({...row, 'offline': 0})) as Map;
       expect((k['points'] as List).first.containsKey('offline'), isFalse);
     });
+    test('Work-Force (30 Oct): lastKnown only for the cached position', () async {
+      final j = jsonDecode(await body({...row, 'last_known': 1})) as Map;
+      expect((j['points'] as List).first['lastKnown'], isTrue);
+      expect((jsonDecode(await body()) as Map)['points'][0].containsKey('lastKnown'), isFalse);
+    });
     test('on: speedAccuracyMps from the saved column', () async {
       WfPolicy.reliabilityV1Override = true;
       final j = jsonDecode(await body()) as Map;

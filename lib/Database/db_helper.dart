@@ -299,7 +299,7 @@ class DBHelper {
     return await openDatabase(
       path,
       password: password,
-      version: 31, // v31: one row per fix (unique at_utc + place, prod 30 Oct); v30: offline on points (Work-Force, 30 Oct, §8.2); v29: early_out on clock-outs (§7, D-107 C); v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
+      version: 32, // v32: last_known on points (Work-Force, 30 Oct, §8.2); v31: one row per fix (unique at_utc + place, prod 30 Oct); v30: offline on points (Work-Force, 30 Oct, §8.2); v29: early_out on clock-outs (§7, D-107 C); v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
       // 28 Oct (prod ERR-843N9Z): wait up to 5 s for the other engine's lock instead of failing
       onConfigure: (db) async {
         try { await db.rawQuery('PRAGMA busy_timeout = 5000'); } catch (_) {}
@@ -678,6 +678,17 @@ class DBHelper {
         debugPrint('❌ [DB] v27 — speed_accuracy not added (points are saved without it): $e');
       }
     }
+    // ── v32 (Work-Force, 30 Oct, §8.2): the point is the phone's cached last-known position ──
+    if (oldVersion < 32) {
+      try {
+        if (!await _hasColumn(db, locationTrackingTable, 'last_known')) {
+          await _safeAlter(db, 'ALTER TABLE $locationTrackingTable ADD COLUMN last_known INTEGER',
+              '✅ [DB] v32 — last_known added to $locationTrackingTable');
+        }
+      } catch (e) {
+        debugPrint('❌ [DB] v32 — last_known not added (points are saved without it): $e');
+      }
+    }
     // ── v30 (Work-Force, 30 Oct, §8.2): the point was recorded with no connection (1/0, null = unknown) ──
     if (oldVersion < 30) {
       try {
@@ -775,6 +786,7 @@ class DBHelper {
   static bool? _pointsHaveSpeedAccuracy;
   static bool? _pointsHaveScreenOn;   // run 2 (F62)
   static bool? _pointsHaveOffline;    // v30
+  static bool? _pointsHaveLastKnown;  // v32
 
   Future<void> _safeAlter(Database db, String sql, String successMsg) async {
     try {
@@ -947,7 +959,8 @@ class DBHelper {
       session_id            TEXT,
       speed_accuracy        REAL,
       screen_on             INTEGER,
-      offline               INTEGER
+      offline               INTEGER,
+      last_known            INTEGER
     )
     ''');
     {
@@ -1426,6 +1439,12 @@ class DBHelper {
         _pointsHaveOffline ??= await _hasColumn(db, locationTrackingTable, 'offline');
       } catch (_) {}
       if (_pointsHaveOffline != true) data.remove('offline');
+    }
+    if (data.containsKey('last_known')) {
+      try {
+        _pointsHaveLastKnown ??= await _hasColumn(db, locationTrackingTable, 'last_known');
+      } catch (_) {}
+      if (_pointsHaveLastKnown != true) data.remove('last_known');
     }
     // prod (30 Oct, EMP-0005): the app and the shift service both stood in the phone's same last
     // fix when GPS failed — one fix saved twice under two seqs (server seq 312/313, 288/289). The
