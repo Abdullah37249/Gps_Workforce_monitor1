@@ -299,7 +299,7 @@ class DBHelper {
     return await openDatabase(
       path,
       password: password,
-      version: 30, // v30: offline on points (Work-Force, 30 Oct, §8.2); v29: early_out on clock-outs (§7, D-107 C); v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
+      version: 31, // v31: one row per fix (unique at_utc + place, prod 30 Oct); v30: offline on points (Work-Force, 30 Oct, §8.2); v29: early_out on clock-outs (§7, D-107 C); v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
       // 28 Oct (prod ERR-843N9Z): wait up to 5 s for the other engine's lock instead of failing
       onConfigure: (db) async {
         try { await db.rawQuery('PRAGMA busy_timeout = 5000'); } catch (_) {}
@@ -736,12 +736,28 @@ class DBHelper {
       await db.execute('CREATE INDEX IF NOT EXISTS idx_location_tracking_seq ON $locationTrackingTable(seq)');
       debugPrint('✅ [DB] v24 migration complete');
     }
+    // v31 last: it needs the v24 columns (at_utc)
+    if (oldVersion < 31) await _ensureFixIndex(db);
   }
 
   /// `seq = base + id` (id = AUTOINCREMENT, atomic across isolates). A new database (new install,
   /// or after the sign-out wipe) starts from the last seq this install used (pref
   /// `wf_point_seq_last`, kept by the wipe), so numbers are never reused on this phone.
   static const String pointSeqLastPref = 'wf_point_seq_last';
+  /// prod (30 Oct, DS-BD3 seq 27/28): the app's tracker and the shift service saved one fix twice
+  /// within 14 ms — a check-then-insert can race. SQLite itself now refuses a second row for the
+  /// same fix (time + place); weak points (no position) are not covered. Unsent repeats go first.
+  static Future<void> _ensureFixIndex(DatabaseExecutor db) async {
+    try {
+      await db.execute('DELETE FROM $locationTrackingTable WHERE at_utc IS NOT NULL AND lat_in IS NOT NULL AND id NOT IN '
+          '(SELECT min(id) FROM $locationTrackingTable WHERE at_utc IS NOT NULL AND lat_in IS NOT NULL GROUP BY at_utc, lat_in, lng_in)');
+      await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_location_tracking_fix ON $locationTrackingTable(at_utc, lat_in, lng_in) '
+          'WHERE at_utc IS NOT NULL AND lat_in IS NOT NULL');
+    } catch (e) {
+      debugPrint('❌ [DB] v31 — one-row-per-fix index not made (the meta list still guards): $e');
+    }
+  }
+
   Future<void> _createPointMeta(Database db, int base) async {
     await db.execute('CREATE TABLE IF NOT EXISTS wf_meta(key TEXT PRIMARY KEY, value TEXT)');
     await db.insert('wf_meta', {'key': 'point_seq_base', 'value': '$base'}, conflictAlgorithm: ConflictAlgorithm.ignore);
@@ -943,6 +959,7 @@ class DBHelper {
       } catch (_) {}
       await _createPointMeta(db, base);
       await db.execute('CREATE INDEX IF NOT EXISTS idx_location_tracking_seq ON $locationTrackingTable(seq)');
+      await _ensureFixIndex(db);
     }
 
     await db.execute('''
@@ -1422,7 +1439,8 @@ class DBHelper {
         await txn.insert('wf_meta', {'key': 'point_recent_fixes', 'value': jsonEncode([...recent, fixKey].reversed.take(30).toList().reversed.toList())},
             conflictAlgorithm: ConflictAlgorithm.replace);
       }
-      final id = await txn.insert(locationTrackingTable, data);
+      final id = await txn.insert(locationTrackingTable, data, conflictAlgorithm: ConflictAlgorithm.ignore);
+      if (id <= 0) return 0;   // v31: this fix has a row already
       final meta = await txn.query('wf_meta', where: 'key = ?', whereArgs: ['point_seq_base']);
       final base = meta.isEmpty ? 0 : int.tryParse('${meta.first['value']}') ?? 0;
       final seq = base + id;
