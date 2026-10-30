@@ -366,6 +366,10 @@ class LocationBulkTracker {
         unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.saveFailed));
         rethrow;
       }
+      if (seq == 0) {   // prod (30 Oct): the other recorder saved this same fix already
+        debugPrint('⏭️ [BULK] fix ${record['at_utc']} already saved — not saved twice');
+        return;
+      }
       await prefs.setString(_prefLastPoint, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
         'bearing': knownBearing(position.heading, position.headingAccuracy), 'atMs': DateTime.now().millisecondsSinceEpoch,
         'fixMs': position.timestamp.millisecondsSinceEpoch, 'moving': kind == 'move', 'acc': position.accuracy}));
