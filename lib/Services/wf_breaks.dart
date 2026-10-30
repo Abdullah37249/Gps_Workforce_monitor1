@@ -31,6 +31,14 @@ import 'wf_refused.dart';
 import 'wf_short_break_reminders.dart';
 import 'wf_vault.dart';
 
+/// Work-Force Dev (30 Oct): seconds from the fix's own time to the break event (item-level
+/// locationAgeS, read from server 1.24.5); nothing for a fresh fix or no fix.
+Map<String, dynamic> fixAgeOf(Position? pos, DateTime at) {
+  if (pos == null) return const {};
+  final s = at.difference(pos.timestamp).inSeconds;
+  return s > 0 ? {'locationAgeS': s} : const {};
+}
+
 class WfBreaks {
   WfBreaks._();
 
@@ -97,7 +105,7 @@ class WfBreaks {
     await prefs.setBool(kOnBreak, true);
     unawaited(WfDeviceEvents.noteFact('break', {'on': true}, at: now));   // v10.12 (P1 device events): GPS gap evidence
     await _enqueue({'type': 'BREAK_START', 'at': now.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
-      ..._fixOf(pos), 'seed': 'break|$seed|start', 'data': {...startData(type, name, breakId), ...await _evidence()}});
+      ..._fixOf(pos), ...fixAgeOf(pos, now), 'seed': 'break|$seed|start', 'data': {...startData(type, name, breakId), ...await _evidence()}});
     // Server v1.13.2 (§9.1): an online start over the daily limit is refused (BREAK_LIMIT) and the
     // phone must not go on break — wait briefly for the answer; offline it stays on break as before
     try { await syncQueue().timeout(const Duration(seconds: 8)); } catch (_) {}
@@ -125,7 +133,7 @@ class WfBreaks {
       selfiePath = f.path;
     }
     await _enqueue({'type': 'BREAK_END', 'at': t.toUtc().toIso8601String(), 'lat': pos?.latitude, 'lng': pos?.longitude,
-      ..._fixOf(pos), 'seed': 'break|${cur['seed']}|end', 'data': {'breakType': cur['type'], if (autoEnded) 'autoEnded': true, ...await _evidence()}, 'selfie': selfiePath});
+      ..._fixOf(pos), ...fixAgeOf(pos, t), 'seed': 'break|${cur['seed']}|end', 'data': {'breakType': cur['type'], if (autoEnded) 'autoEnded': true, ...await _evidence()}, 'selfie': selfiePath});
     unawaited(syncQueue());
     unawaited(WfStatus.refresh());   // run 2 (F27)
   }
@@ -262,7 +270,7 @@ class WfBreaks {
           }
         }
         final r = await WfApi.sendEvents([{'type': e['type'], 'at': at, 'lat': e['lat'], 'lng': e['lng'], 'seed': e['seed'], 'data': data,
-          'accuracy': e['accuracy'], 'mock': e['mock']}]);
+          'accuracy': e['accuracy'], 'mock': e['mock'], 'locationAgeS': e['locationAgeS']}]);
         if (WfApi.isHold(r.statusCode, WfApi.codeOf(r.body))) break;   // later (v10.10: incl. module off / consent)
         if (e['type'] == 'BREAK_START' && breakLimitRefused(r.body)) await _undoRefusedStart('${e['seed']}');
         if (r.statusCode >= 400) {

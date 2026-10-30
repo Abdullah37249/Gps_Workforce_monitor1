@@ -7,7 +7,9 @@ import 'package:GPS_Workforce_Monitor/Screens/sync_status_card_screen.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_error_reporter.dart';
 import 'package:GPS_Workforce_Monitor/Screens/HomeScreenComponents/timer_card.dart' show gpsWaitSec;
 import 'package:GPS_Workforce_Monitor/Database/db_helper.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_breaks.dart' show fixAgeOf;
 import 'package:GPS_Workforce_Monitor/Services/wf_evidence.dart';
+import 'package:geolocator/geolocator.dart' show Position;
 import 'package:GPS_Workforce_Monitor/Services/wf_my_views.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_health.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_net_state.dart';
@@ -106,5 +108,13 @@ void main() {
     expect(WfEvidence.fixAgeFor(32.5014009874627, 74.4979850603198, fix, now), 90);
     expect(WfEvidence.fixAgeFor(32.6, 74.4979850603198, fix, now), isNull);   // another place: not this fix
     expect(WfEvidence.fixAgeFor(32.5014009874627, 74.4979850603198, null, now), isNull);
+  });
+  test('breaks: locationAgeS from the fix time to the break event (Work-Force Dev, 30 Oct)', () {
+    final at = DateTime.utc(2026, 10, 30, 15, 0, 43);
+    Position p(DateTime t) => Position(latitude: 32.5, longitude: 74.4, timestamp: t, accuracy: 10, altitude: 0,
+        altitudeAccuracy: 0, heading: 0, headingAccuracy: 0, speed: 0, speedAccuracy: 0);
+    expect(fixAgeOf(p(at.subtract(const Duration(seconds: 90))), at), {'locationAgeS': 90});
+    expect(fixAgeOf(p(at), at), isEmpty);
+    expect(fixAgeOf(null, at), isEmpty);
   });
 }
