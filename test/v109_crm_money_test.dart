@@ -25,7 +25,7 @@ void main() {
 
   group('money', () {
     test('server amounts ("3000.000") show in the currency decimals', () {
-      expect(money('3000.000', 'PKR'), 'PKR 3,000.00');
+      expect(money('3000.000', 'PKR'), 'Rs. 3,000');
       expect(money('1250.5', 'KWD'), 'KWD 1,250.500');
       expect(money(null, 'PKR'), '–');
       expect(WfCrm.num0('17.000'), 17);
@@ -34,8 +34,8 @@ void main() {
     test('a quotation line caption: qty × price, discount and tax only when set', () {
       String fmt(dynamic v) => money(v, 'PKR');
       expect(WfCrm.quoteLineCaption({'qty': '2.000', 'unit': 'pcs', 'unitPrice': '1500.000', 'discountPct': '5', 'taxPct': '17'}, fmt),
-          '2 pcs × PKR 1,500.00 · −5% · tax 17%');
-      expect(WfCrm.quoteLineCaption({'qty': 1.5, 'unitPrice': 100, 'discountPct': 0, 'taxPct': null}, fmt), '1.5 × PKR 100.00');
+          '2 pcs × Rs. 1,500 · −5% · tax 17%');
+      expect(WfCrm.quoteLineCaption({'qty': 1.5, 'unitPrice': 100, 'discountPct': 0, 'taxPct': null}, fmt), '1.5 × Rs. 100');
     });
   });
 

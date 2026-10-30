@@ -189,7 +189,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> with WfRefreshOnChang
                         child: Column(children: [
                           Row(children: [
                             IconButton(icon: const Icon(Icons.chevron_left_rounded), onPressed: () => _week(-1)),
-                            Expanded(child: Text('${DateFormat('d MMM').format(_weekStart)} – ${DateFormat('d MMM yyyy').format(_weekStart.add(const Duration(days: 6)))}',
+                            Expanded(child: Text('${DateFormat('dd MMM').format(_weekStart)} – ${DateFormat('dd MMM yyyy').format(_weekStart.add(const Duration(days: 6)))}',
                                 textAlign: TextAlign.center, style: AppUi.title.copyWith(fontSize: 14))),
                             IconButton(icon: const Icon(Icons.chevron_right_rounded), onPressed: () => _week(1)),
                           ]),
@@ -206,7 +206,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> with WfRefreshOnChang
                         AppInfoBanner(icon: Icons.undo_rounded, tone: InfoTone.warning, message: 'Sent back by ${d!['returned_by_label'] ?? ''}: ${d['return_note'] ?? ''}'),
                       if (submitted) const AppInfoBanner(icon: Icons.check_circle_rounded, tone: InfoTone.success, message: 'This day is submitted.'),
                       if (entries.isEmpty)
-                        AppEmptyState(icon: Icons.schedule_rounded, title: 'Nothing recorded', message: 'Start a task or add other work for ${DateFormat('EEE d MMM').format(_day)}.')
+                        AppEmptyState(icon: Icons.schedule_rounded, title: 'Nothing recorded', message: 'Start a task or add other work for ${DateFormat('EEE dd MMM').format(_day)}.')
                       else
                         AppCard(
                           padding: EdgeInsets.zero,
@@ -282,7 +282,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> with WfRefreshOnChang
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Remove this entry?'),
-        content: Text('$what · ${hm(e['minutes'])} will be taken off ${DateFormat('EEE d MMM').format(_day)}.'),
+        content: Text('$what · ${hm(e['minutes'])} will be taken off ${DateFormat('EEE dd MMM').format(_day)}.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
           FilledButton(
@@ -337,7 +337,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> with WfRefreshOnChang
         builder: (ctx, set) => Padding(
           padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Add work · ${DateFormat('EEE d MMM').format(_day)}', style: AppUi.title.copyWith(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
+            Text('Add work · ${DateFormat('EEE dd MMM').format(_day)}', style: AppUi.title.copyWith(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 4, children: [
               for (final k in kWorkKinds.entries)

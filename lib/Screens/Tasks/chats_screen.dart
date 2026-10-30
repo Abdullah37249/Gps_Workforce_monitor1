@@ -116,7 +116,7 @@ class _ChatsScreenState extends State<ChatsScreen>
     final now = DateTime.now();
     if (d.year == now.year && d.month == now.month && d.day == now.day) return AppDateFmt.time(d);
     if (now.difference(d).inDays < 7) return DateFormat('EEE').format(d);
-    return DateFormat('d MMM').format(d);
+    return DateFormat('dd MMM').format(d);
   }
 
   String _preview(Map<String, dynamic> c) {

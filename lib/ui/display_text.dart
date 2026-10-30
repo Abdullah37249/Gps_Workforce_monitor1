@@ -64,7 +64,7 @@ class InboxText {
     var out = text.replaceAllMapped(_isoDay, (m) {
       final d = DateTime.tryParse(m[0]!.replaceFirst(' ', 'T'));
       if (d == null) return m[0]!;
-      if (m[4] == null) return DateFormat('d MMM yyyy').format(DateTime(d.year, d.month, d.day));
+      if (m[4] == null) return DateFormat('dd MMM yyyy').format(DateTime(d.year, d.month, d.day));
       final l = m[6] != null ? d.toLocal() : d;
       return AppDateFmt.dateTime(l);
     });

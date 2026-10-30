@@ -41,7 +41,7 @@ String scheduleDayText(dynamic raw, {DateTime? now}) {
   final d = DateTime.tryParse(s.length >= 10 ? s.substring(0, 10) : s);
   if (d == null) return s;
   // UI (15 Oct): company today (server clock + shift) when no [now] is given.
-  return DateFormat(d.year == (now ?? WfToday.lastCompanyToday ?? DateTime.now()).year ? 'EEE d MMM' : 'EEE d MMM yyyy').format(d);
+  return DateFormat(d.year == (now ?? WfToday.lastCompanyToday ?? DateTime.now()).year ? 'EEE dd MMM' : 'EEE dd MMM yyyy').format(d);
 }
 
 /// 850 → '850 m', 1530 → '1.5 km', 109325 → '109 km' (SC11).

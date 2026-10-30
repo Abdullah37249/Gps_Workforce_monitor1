@@ -6,6 +6,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -74,9 +75,7 @@ class WfLoginEmailNotice {
   static String windowText({DateTime? endsAt, String? email, required DateTime now}) {
     if (endsAt == null || !endsAt.isAfter(now) || email == null || email.trim().isEmpty) return '';
     final d = endsAt.toLocal();
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
-    final when = '${d.day} ${months[d.month - 1]}, $h:${d.minute.toString().padLeft(2, '0')} ${d.hour < 12 ? 'AM' : 'PM'}';
+    final when = AppDateFmt.dateTime(d);   // owner, 30 Oct: "30 Oct 2026, 09:05 AM"
     return 'Your old ID works until $when. After that, sign in with ${email.trim()} and your new password.';
   }
 

@@ -16,10 +16,10 @@ import 'package:intl/intl.dart';
 class AppDateFmt {
   AppDateFmt._();
 
-  static final _date = DateFormat('d MMM yyyy');
+  static final _date = DateFormat('dd MMM yyyy');
   static final _time = DateFormat('hh:mm a');
   static final _dateTime = DateFormat('dd MMM yyyy, hh:mm a');
-  static final _shortDay = DateFormat('EEE d MMM');
+  static final _shortDay = DateFormat('EEE dd MMM');
 
   static String date(DateTime d) => _date.format(d.toLocal());
   static String time(DateTime d) => _time.format(d.toLocal());

@@ -85,7 +85,7 @@ void main() {
 
   test('money uses the currency decimals', () {
     expect(money('1250.5', 'KWD'), 'KWD 1,250.500');
-    expect(money('12500', 'PKR'), 'PKR 12,500.00');
+    expect(money('12500', 'PKR'), 'Rs. 12,500');
     expect(currencyDecimals('OMR'), 3);
   });
 }

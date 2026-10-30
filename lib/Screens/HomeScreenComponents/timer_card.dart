@@ -4281,7 +4281,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                     child: Row(
                       children: [
                         Text(
-                          DateFormat('EEE d MMM').format(now).toUpperCase(),
+                          DateFormat('EEE dd MMM').format(now).toUpperCase(),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,

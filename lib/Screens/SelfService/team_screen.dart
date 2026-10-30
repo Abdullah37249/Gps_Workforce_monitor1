@@ -172,7 +172,7 @@ class _TeamTodayViewState extends State<TeamTodayView> with WfRefreshOnChange<Te
           child: Row(children: [
             Icon(Icons.calendar_month_rounded, color: AppColors.tealLight),
             const SizedBox(width: 10),
-            Expanded(child: Text(DateFormat('EEEE, d MMM yyyy').format(_date), style: AppUi.title)),
+            Expanded(child: Text(DateFormat('EEEE, dd MMM yyyy').format(_date), style: AppUi.title)),
             Text(_loading ? '' : '${n('onDuty')} on duty now', style: AppUi.caption),
           ]),
         ),

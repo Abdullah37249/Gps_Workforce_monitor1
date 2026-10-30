@@ -821,7 +821,7 @@ class WfHelpDesk {
     } else {
       const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
       const mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      day = '${wd[d.weekday - 1]} ${d.day} ${mo[d.month - 1]}';
+      day = '${wd[d.weekday - 1]} ${d.day.toString().padLeft(2, '0')} ${mo[d.month - 1]}';
     }
     final win = ws.isEmpty ? '' : (we.isEmpty ? ws : '$ws–$we');
     return [day, win].where((e) => e.isNotEmpty).join(' ');

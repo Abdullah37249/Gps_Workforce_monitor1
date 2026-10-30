@@ -317,7 +317,7 @@ class _CompanyScreenState extends State<CompanyScreen> with WfRefreshOnChange {
       'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
     ];
-    return '${d.day} ${months[d.month - 1]} ${d.year}';
+    return '${d.day.toString().padLeft(2, '0')} ${months[d.month - 1]} ${d.year}';
   }
 
   void _onTabSelected(_CompanyTab tab) {

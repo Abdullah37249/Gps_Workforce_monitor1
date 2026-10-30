@@ -473,7 +473,7 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(d == null ? 'Choose' : DateFormat('EEE, d MMM yyyy').format(d), maxLines: 1),
+            child: Text(d == null ? 'Choose' : DateFormat('EEE, dd MMM yyyy').format(d), maxLines: 1),
           ),
         ),
       );

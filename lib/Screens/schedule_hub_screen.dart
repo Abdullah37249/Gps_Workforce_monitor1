@@ -1621,7 +1621,7 @@ class _MiniCalendar extends StatelessWidget {
     final a = days.first, b = days.last;
     return a.month == b.month
         ? '${a.day} – ${AppDateFmt.date(b)}'
-        : '${DateFormat('d MMM').format(a)} – ${AppDateFmt.date(b)}';
+        : '${DateFormat('dd MMM').format(a)} – ${AppDateFmt.date(b)}';
   }
 
   @override
@@ -1639,7 +1639,7 @@ class _MiniCalendar extends StatelessWidget {
         child: Semantics(
           button: true,
           selected: isSelected,
-          label: DateFormat('EEEE d MMMM').format(day),
+          label: DateFormat('EEEE dd MMMM').format(day),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => onDateSelected(day),
