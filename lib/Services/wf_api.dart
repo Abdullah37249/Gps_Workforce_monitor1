@@ -1623,6 +1623,8 @@ class WfApi {
               'mock': fix.mock,
               'provider': 'fused',
               'satellites': null,
+              // Work-Force Dev (30 Oct): seconds from the fix's own time to the punch (ignored before 1.24.5)
+              if (await WfEvidence.recallFixAge('in|$id') case final age? when age > 0) 'ageS': age,
             },
       'locationId': loc?['id'],
       'visitId': null,
@@ -1868,7 +1870,9 @@ class WfApi {
       'reason': mapReason(p['reason']?.toString()),
       ...await stamp(when),
       // clock-out is always allowed: without a position no location is sent (never 0,0)
-      'location': fix == null ? null : {'lat': fix.lat, 'lng': fix.lng, 'accuracyM': fix.accuracy, 'mock': fix.mock, 'provider': 'fused'},
+      'location': fix == null ? null : {'lat': fix.lat, 'lng': fix.lng, 'accuracyM': fix.accuracy, 'mock': fix.mock, 'provider': 'fused',
+        // Work-Force Dev (30 Oct): a reused check fix says how old it was (ignored before 1.24.5)
+        if (await WfEvidence.recallFixAge('out|$id') case final age? when age > 0) 'ageS': age},
       'locationId': loc?['id'],
       'selfieFileId': fileId,
       if (b64.isNotEmpty && fileId == null) 'selfieTaken': true,   // v10.10 (§7.6)

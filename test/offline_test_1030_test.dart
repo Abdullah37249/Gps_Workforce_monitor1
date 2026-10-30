@@ -7,6 +7,7 @@ import 'package:GPS_Workforce_Monitor/Screens/sync_status_card_screen.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_error_reporter.dart';
 import 'package:GPS_Workforce_Monitor/Screens/HomeScreenComponents/timer_card.dart' show gpsWaitSec;
 import 'package:GPS_Workforce_Monitor/Database/db_helper.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_evidence.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_my_views.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_health.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_net_state.dart';
@@ -98,5 +99,12 @@ void main() {
     expect(labelFor(classify(f), f), 'No connection');
     final cell = NetFacts.fromMap(const {'transport': 'none', 'cellOutOfService': true});
     expect(labelFor(classify(cell), cell), 'No signal');
+  });
+  test('location.ageS (Work-Force Dev, 30 Oct): age of the record\'s own fix, else nothing', () {
+    final now = DateTime.utc(2026, 10, 30, 15, 0, 43);
+    final fix = (lat: 32.5014009874627, lng: 74.4979850603198, at: DateTime.utc(2026, 10, 30, 14, 59, 13));
+    expect(WfEvidence.fixAgeFor(32.5014009874627, 74.4979850603198, fix, now), 90);
+    expect(WfEvidence.fixAgeFor(32.6, 74.4979850603198, fix, now), isNull);   // another place: not this fix
+    expect(WfEvidence.fixAgeFor(32.5014009874627, 74.4979850603198, null, now), isNull);
   });
 }
