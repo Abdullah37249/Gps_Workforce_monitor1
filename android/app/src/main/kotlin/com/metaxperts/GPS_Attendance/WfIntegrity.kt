@@ -24,11 +24,10 @@ object WfIntegrity {
     private val cloneUserIds = setOf(999, 95, 128, 150)
 
     // D-173 (§7.1 signatureOk): SHA-256 of the certificates our release copies are signed with.
-    // A Play install carries Play's app signing key, not the upload key: until that key's
-    // SHA-256 (Play Console → App integrity → App signing) is added here, signatureOk is null
-    // (not checked), never false — a wrong list would flag every honest phone as changed.
+    // A Play install carries Play's app signing key (owner, 30 Oct: Play Console → App integrity →
+    // App signing); a copy installed from our own bundle carries the upload key. Any other key = false.
     private const val UPLOAD_CERT = "C50FA05A0C1439287B9CA1CB7DBF6408CD7E724412C4A0CAEA9542888652180C"
-    private const val PLAY_SIGNING_CERT = ""   // owner to supply
+    private const val PLAY_SIGNING_CERT = "4C4F6C79272F62CDA4CCA5EFA9ABDD17F8DC323FF6B1AD5CFC1DFAAA1B4E8B54"
 
     fun check(ctx: Context): Map<String, Any?> {
         val root = rootSignals(ctx)
@@ -46,7 +45,9 @@ object WfIntegrity {
 
     /** true = signed with one of our release keys, false = another key, null = not checked. */
     private fun signatureOk(ctx: Context): Boolean? {
-        if (PLAY_SIGNING_CERT.isEmpty()) return null
+        // a debug build is signed with the debug key: not checked (a re-signed release copy still
+        // carries the release code, where DEBUG is false)
+        if (BuildConfig.DEBUG) return null
         val ours = setOf(UPLOAD_CERT, PLAY_SIGNING_CERT)
         val certs = try { signingCerts(ctx) } catch (_: Throwable) { return null }
         if (certs.isEmpty()) return null

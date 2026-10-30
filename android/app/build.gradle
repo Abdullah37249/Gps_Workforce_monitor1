@@ -34,6 +34,8 @@ configurations.all {
 
 android {
     namespace = "com.metaxperts.GPS_Workforce_Monitor"
+    // D-173 (30 Oct): BuildConfig.DEBUG — debug builds skip the release-signature check
+    buildFeatures { buildConfig = true }
     ndkVersion = "29.0.14206865"
     compileSdkVersion 36
 
