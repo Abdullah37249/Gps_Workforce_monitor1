@@ -8,6 +8,8 @@ import 'package:GPS_Workforce_Monitor/Services/wf_error_reporter.dart';
 import 'package:GPS_Workforce_Monitor/Screens/HomeScreenComponents/timer_card.dart' show gpsWaitSec;
 import 'package:GPS_Workforce_Monitor/Database/db_helper.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_my_views.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_health.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_net_state.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_read_cache.dart';
 import 'package:GPS_Workforce_Monitor/ui/no_gps_dialog.dart';
 
@@ -82,5 +84,13 @@ void main() {
   test('prod (30 Oct): one fix = time + place; a weak point has no key', () {
     expect(DBHelper.pointFixKey({'at_utc': '2026-10-30T12:01:21.754Z', 'lat_in': 32.5, 'lng_in': 74.4}), '2026-10-30T12:01:21.754Z|32.5|74.4');
     expect(DBHelper.pointFixKey({'at_utc': '2026-10-30T12:01:21.754Z', 'lat_in': null, 'lng_in': null}), isNull);
+  });
+  test('DS-BD3 (30 Oct): Airplane mode — Work-Force server is "not checked", never OK', () {
+    const net = NetState(NetKind.internetOff, reason: NetReason.airplane);
+    final checks = buildHealthChecks(HealthInputs(net: net, facts: NetFacts.fromMap(const {'transport': 'none', 'airplane': true})));
+    final api = checks.firstWhere((c) => c.key == 'api_reachable');
+    expect(api.ok, isNull);
+    expect(api.explain, contains('no internet'));
+    expect(checks.firstWhere((c) => c.key == 'network').ok, isFalse);
   });
 }

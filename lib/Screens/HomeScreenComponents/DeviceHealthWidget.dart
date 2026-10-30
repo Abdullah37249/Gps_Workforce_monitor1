@@ -276,11 +276,15 @@ class _DeviceHealthWidgetState extends State<DeviceHealthWidget>
               // owner (17 Oct): the title gives way, never the links (no Spacer — it squeezed "Details ›")
               Expanded(
                 child: Row(children: [
+                  // DS-BD3 test (30 Oct): "Device he…" at Larger text — the title shrinks, never cut
                   Flexible(
-                    child: Text('Device health',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: AppColors.textPrimary)),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text('Device health',
+                          maxLines: 1,
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: AppColors.textPrimary)),
+                    ),
                   ),
                   const SizedBox(width: 6),
                   GestureDetector(
