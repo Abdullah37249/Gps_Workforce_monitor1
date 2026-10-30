@@ -2,6 +2,7 @@ import 'dart:ui' show DartPluginRegistrant;
 import 'Services/wf_consent.dart';
 import 'Services/wf_usage.dart';
 import 'Services/wf_store_update.dart';
+import 'Services/wf_read_cache.dart';
 import 'Services/wf_wipe.dart';
 import 'Services/wf_server_switch.dart';
 import 'Services/wf_app_session.dart';
@@ -72,6 +73,7 @@ void main() {
     WfPerfObserver.mainClock = () => bootClock.elapsedMilliseconds;   // build 83 (§36): cold start: every start-up step is logged with its time since launch
     WidgetsFlutterBinding.ensureInitialized();
     WfAppSession.markLaunch();   // v10.10: "Time on app" counts from the launch, splash included
+    WfReadCache.routeNow = () => Get.currentRoute;   // 30 Oct: "Last updated" per screen
     // Run 1 (#12): the first frame is drawn NOW (a plain screen in the launch-screen colour).
     // Before, Android's launch screen stayed up until every start-up step below had finished —
     // one step that never returned (secure storage, the database, Firebase) left a signed-in

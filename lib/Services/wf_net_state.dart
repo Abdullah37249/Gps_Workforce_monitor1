@@ -63,7 +63,14 @@ class NetState {
       case NetKind.ethernet: return 'Ethernet';
       case NetKind.connectedNoInternet:
         return reason == NetReason.captive ? 'Wi-Fi sign-in needed' : 'Connected, no internet';
-      case NetKind.internetOff: return 'Internet turned off';
+      // owner (30 Oct): say which switch is off — "Airplane mode on" (was "Internet turned off")
+      case NetKind.internetOff:
+        return switch (reason) {
+          NetReason.airplane => 'Airplane mode on',
+          NetReason.dataOff => 'Mobile data off',
+          NetReason.wifiOff => 'Wi-Fi off',
+          _ => 'Internet turned off',
+        };
       case NetKind.noSignal: return 'No signal';
       case NetKind.unstable: return 'Connection unstable';
       case NetKind.serverUnreachable: return 'Work-Force not reachable';

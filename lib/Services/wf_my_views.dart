@@ -100,6 +100,18 @@ class WfMyViews {
   }
 
   /// Pure: tone for a §18.12 day status.
+  /// The day's status for the card: a saved copy can keep yesterday "in_progress" after the
+  /// server closed it (Infinix offline test, 30 Oct) — an earlier day then reads "missing_punch"
+  /// ("Missing clock-out") until the next refresh brings the server's word.
+  static String dayStatus(Map day, DateTime now) {
+    final status = '${day['status'] ?? ''}';
+    if (status != 'in_progress') return status;
+    final d = DateTime.tryParse('${day['date'] ?? ''}');
+    if (d == null) return status;
+    final today = DateTime(now.year, now.month, now.day);
+    return DateTime(d.year, d.month, d.day).isBefore(today) ? 'missing_punch' : status;
+  }
+
   static String tone(String status) => switch (status) {
         'present' || 'weekly_off_worked' || 'holiday_worked' => 'success',
         'late' || 'half_day' || 'missing_punch' => 'warning',

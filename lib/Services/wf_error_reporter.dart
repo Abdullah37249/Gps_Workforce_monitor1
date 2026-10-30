@@ -87,7 +87,7 @@ class WfErrorReporter {
     ErrorWidget.builder = (d) {
       final ref = WfErrors.refFor(d.exception);
       unawaited(report(d.exception, stack: d.stack, category: 'ui', severity: 'error', localRef: ref,
-          code: 'APP-001', screen: d.context?.toString()));
+          code: 'APP-001', screen: errorScreen(_route(), d.context)));
       return WfErrorPanel(reference: ref);
     };
   }
@@ -249,6 +249,17 @@ class WfErrorReporter {
 
   /// main sets this to the GetX route (Get.currentRoute); background isolates have none.
   static String Function() routeOf = () => '';
+  /// prod (30 Oct, APP-001): `context.toString()` of an ErrorDescription is "Instance of
+  /// 'ErrorDescription'" in a release build — the route, then the description's own text.
+  static String errorScreen(String route, DiagnosticsNode? context) {
+    String what = '';
+    try {
+      what = context?.toDescription() ?? '';
+    } catch (_) {}
+    if (what.startsWith('Instance of ')) what = '';
+    return [route, what].where((x) => x.isNotEmpty).join(' · ');
+  }
+
   static String _route() {
     try {
       return routeOf();

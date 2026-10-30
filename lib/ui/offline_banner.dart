@@ -6,6 +6,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 
 import '../AppColors.dart';
+import '../Services/wf_net_monitor.dart' show WfNetMonitor, netOfflineLabel;
 
 class OfflineBanner extends StatefulWidget {
   const OfflineBanner({super.key});
@@ -54,9 +55,13 @@ class _OfflineBannerState extends State<OfflineBanner> {
                   Icon(Icons.cloud_off_rounded, size: 16, color: AppColors.warning),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      'No connection — your attendance is saved on this phone and will be sent by itself',
+                    // owner (30 Oct): names the switch ("Airplane mode on — …"), like the header pill
+                    child: ValueListenableBuilder(
+                      valueListenable: WfNetMonitor.view,
+                      builder: (_, __, ___) => Text(
+                      '${netOfflineLabel()} — your attendance is saved on this phone and will be sent by itself',
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.warning, height: 1.3),
+                    ),
                     ),
                   ),
                 ]),

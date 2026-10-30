@@ -34,6 +34,40 @@ class WfReadCache {
   /// When the last read answered from the kept copy, the time that copy was made (null = fresh).
   static final ValueNotifier<DateTime?> staleSince = ValueNotifier<DateTime?>(null);
 
+  // Infinix offline test (30 Oct): one global time put ANY read's copy on every screen — Task
+  // notifications read "Last updated 29 Oct, 05:08 PM", then "02:48 PM" when a read in the
+  // background was served a newer copy. Now each screen (the route on top when the read was asked)
+  // keeps the age of each of its reads; its note shows the OLDEST copy it is showing.
+
+  /// The screen a read belongs to: the route on top when it is asked (set by WfApi: Get.currentRoute).
+  static String Function() routeNow = () => '';
+  static final Map<String, Map<String, DateTime>> _staleByRoute = {};
+  /// Bumped whenever a screen's ages change (the notes listen).
+  static final ValueNotifier<int> staleChanged = ValueNotifier<int>(0);
+
+  /// Pure on the map: the oldest kept copy [route] is showing, null when all its reads were fresh.
+  static DateTime? staleFor(String route) {
+    final m = _staleByRoute[route];
+    if (m == null || m.isEmpty) return null;
+    return m.values.reduce((a, b) => a.isBefore(b) ? a : b);
+  }
+
+  /// A screen opened: its ages start empty.
+  static void resetRoute(String route) {
+    if (_staleByRoute.remove(route) != null) staleChanged.value++;
+  }
+
+  @visibleForTesting
+  static void markForTest(String route, String path, DateTime? at) => _mark(route, path, at);
+
+  static void _mark(String? route, String path, DateTime? at) {
+    final r = route ?? routeNow();
+    final m = _staleByRoute.putIfAbsent(r, () => {});
+    final changed = at == null ? m.remove(path) != null : m[path] != at;
+    if (at != null) m[path] = at;
+    if (changed) staleChanged.value++;
+  }
+
   /// Pure: is this GET path kept? (/config has its own ETag copy.)
   static bool keeps(String path) => !path.split('?').first.startsWith('/config');
 
@@ -108,8 +142,9 @@ class WfReadCache {
   }
 
   /// A 2xx GET reply → kept (and the screen is fresh again).
-  static Future<void> keep(String path, http.Response r) async {
+  static Future<void> keep(String path, http.Response r, {String? route}) async {
     staleSince.value = null;
+    _mark(route, path, null);
     if (!keeps(path) || r.bodyBytes.length > maxBytes) return;
     try {
       if (!isJsonReply(r.headers['content-type'], r.body)) return;   // Audit 23 Oct (SB-03)
@@ -122,7 +157,7 @@ class WfReadCache {
   }
 
   /// The kept reply for [path] as a 200 response, or null when none was kept.
-  static Future<http.Response?> serve(String path) async {
+  static Future<http.Response?> serve(String path, {String? route}) async {
     if (!keeps(path)) return null;
     try {
       final f = await _file(path);
@@ -147,6 +182,7 @@ class WfReadCache {
       }
       final at = DateTime.tryParse('${m['at']}') ?? DateTime.now();
       staleSince.value = at.toLocal();
+      _mark(route, path, at.toLocal());
       return http.Response.bytes(utf8.encode(servedBody('${m['body']}', at)), 200,
           headers: {'content-type': 'application/json; charset=utf-8', 'x-wf-cached-at': at.toUtc().toIso8601String()});
     } catch (_) {
@@ -161,6 +197,8 @@ class WfReadCache {
   /// Sign-out: nothing of this employee stays on the phone.
   static Future<void> clear() async {
     staleSince.value = null;
+    _staleByRoute.clear();
+    staleChanged.value++;
     try {
       final dir = await _dir();
       if (await dir.exists()) await dir.delete(recursive: true);

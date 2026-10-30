@@ -9,6 +9,8 @@
 // Badges from GET /crm/home (counts); items made offline are sent from here too.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import 'dart:async';
+
 import '../../Services/wf_modules.dart';
 import '../../Services/wf_refresh.dart';
 import 'package:flutter/material.dart';
@@ -75,6 +77,9 @@ class _CrmHubScreenState extends State<CrmHubScreen> with WfRefreshOnChange<CrmH
     try {
       final h = await WfCrm.home();
       if (mounted) setState(() { _home = h; _error = null; _openVisit = open; if (refused.isNotEmpty) _refused = refused; });
+      // Infinix offline test (30 Oct): the hub said "1 open lead" offline but My leads had never
+      // been opened, so it had no saved copy — keep the open list too while online
+      unawaited(WfCrm.leads().then((_) {}, onError: (_) {}));
     } catch (e) {
       // Audit (15 Oct): a 403 is shown as "Not enabled"; other errors show the last copy marked as such
       final cached = WfCrm.notEntitled(e) ? null : await WfCrm.cachedHome();

@@ -212,6 +212,7 @@ class WfApi {
     // v9.4 (D-94): at a sign-out the queues' requests are kept for the send-only sender
     final captured = WfOutbox.captureJson(method, path, body);
     if (captured != null) return captured;
+    final screen = WfReadCache.routeNow();   // 30 Oct: a saved copy's age goes to the screen that asked
     // Work-Force finding #2 (D-86): while the consent notice is not accepted the server answers
     // every call except consent / password / sign-out with 409 CONSENT_REQUIRED. Those calls are
     // answered here, without the network (queues hold them as they do for the server's 409).
@@ -258,7 +259,7 @@ class WfApi {
       WfPerf.call(path, sw.elapsedMilliseconds);   // build 83 (§36): no answer at all is the slowest call
       WfNetwork.noteNetworkError('timeout');   // v10.12 (P1 net): the reason feeds the honest state
       unawaited(WfDeviceEvents.noteRequestTime(path, timedOut: true));
-      final kept = method == 'GET' ? await WfReadCache.serve(path) : null;   // owner 17 Oct: never an error
+      final kept = method == 'GET' ? await WfReadCache.serve(path, route: screen) : null;   // owner 17 Oct: never an error
       if (kept != null) return kept;
       throw const SocketException('timeout');
     } on HandshakeException catch (e) {
@@ -266,19 +267,19 @@ class WfApi {
       WfNetwork.noteNetworkError(e);
       // owner (19 Oct, errors): a failed secure connection is not "no internet" — reported (no text)
       WfErrorReporter.apiFailure(path: path, error: e);
-      final kept = method == 'GET' ? await WfReadCache.serve(path) : null;
+      final kept = method == 'GET' ? await WfReadCache.serve(path, route: screen) : null;
       if (kept != null) return kept;
       throw SocketException('ssl: $e');
     } on http.ClientException catch (e) {
       if (await retry()) continue;
       WfNetwork.noteNetworkError(e);
-      final kept = method == 'GET' ? await WfReadCache.serve(path) : null;
+      final kept = method == 'GET' ? await WfReadCache.serve(path, route: screen) : null;
       if (kept != null) return kept;
       throw SocketException(e.message);
     } on SocketException catch (e) {
       if (await retry()) continue;
       WfNetwork.noteNetworkError(e);
-      final kept = method == 'GET' ? await WfReadCache.serve(path) : null;
+      final kept = method == 'GET' ? await WfReadCache.serve(path, route: screen) : null;
       if (kept != null) return kept;
       rethrow;
     }
@@ -303,9 +304,9 @@ class WfApi {
     // Owner (17 Oct): every read is kept; a server that is down / busy answers with the kept copy
     if (method == 'GET') {
       if (r.statusCode >= 200 && r.statusCode < 300) {
-        unawaited(WfReadCache.keep(path, r));
+        unawaited(WfReadCache.keep(path, r, route: screen));
       } else if (WfReadCache.fallsBack(status: r.statusCode)) {
-        final kept = await WfReadCache.serve(path);
+        final kept = await WfReadCache.serve(path, route: screen);
         if (kept != null) return kept;
       }
     }

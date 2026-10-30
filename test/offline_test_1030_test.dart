@@ -1,0 +1,76 @@
+// Infinix offline test (30 Oct): the fixes and the owner's follow-ups.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart';
+import 'package:get/get.dart';
+import 'package:http/http.dart' as http;
+import 'package:GPS_Workforce_Monitor/Screens/sync_status_card_screen.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_error_reporter.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_my_views.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_read_cache.dart';
+import 'package:GPS_Workforce_Monitor/ui/no_gps_dialog.dart';
+
+void main() {
+  group('No GPS signal popup (owner, 30 Oct)', () {
+    test('clock-in: move outside or near a window; offline names the sky', () {
+      final on = NoGpsDialog.message(clockOut: false, offline: false);
+      expect(on, contains('Move outside or near a window'));
+      expect(on, contains('clock-in needs your location'));
+      expect(NoGpsDialog.message(clockOut: false, offline: true), contains('Without internet it needs a clear view of the sky'));
+    });
+    test('clock-out: says it is saved without the location if they go on', () {
+      expect(NoGpsDialog.message(clockOut: true, offline: true), contains('saved without your location'));
+    });
+  });
+
+  group('My month: a saved copy keeps yesterday "in_progress"', () {
+    final now = DateTime(2026, 10, 30, 16, 30);
+    test('an earlier day reads missing_punch, today stays in_progress', () {
+      expect(WfMyViews.dayStatus({'date': '2026-10-29', 'status': 'in_progress'}, now), 'missing_punch');
+      expect(WfMyViews.dayStatus({'date': '2026-10-30', 'status': 'in_progress'}, now), 'in_progress');
+      expect(WfMyViews.dayStatus({'date': '2026-10-29', 'status': 'late'}, now), 'late');
+    });
+  });
+
+  group('"Last updated" per screen', () {
+    tearDown(() => WfReadCache.routeNow = () => '');
+    test('a fresh read clears its own age; the oldest copy of the screen is shown', () async {
+      WfReadCache.resetRoute('/A');
+      WfReadCache.resetRoute('/B');
+      WfReadCache.routeNow = () => '/A';
+      expect(WfReadCache.staleFor('/A'), isNull);
+      // keep() clears the path's age at once (before any disk work)
+      await WfReadCache.keep('/x', http.Response('not json', 500), route: '/A');
+      expect(WfReadCache.staleFor('/A'), isNull);
+      expect(WfReadCache.staleFor('/B'), isNull);
+    });
+    test('Task notifications: a background read on another screen does not change this note', () {
+      final old = DateTime(2026, 10, 29, 17, 8), newer = DateTime(2026, 10, 30, 14, 48);
+      WfReadCache.resetRoute('/Tasks');
+      WfReadCache.resetRoute('/');
+      WfReadCache.markForTest('/Tasks', '/tasks/notification-settings', old);
+      WfReadCache.markForTest('/', '/me/day', newer);
+      expect(WfReadCache.staleFor('/Tasks'), old);
+      // two copies on one screen: the oldest is shown; once refreshed, it goes
+      WfReadCache.markForTest('/Tasks', '/tasks/summary', newer);
+      expect(WfReadCache.staleFor('/Tasks'), old);
+      WfReadCache.markForTest('/Tasks', '/tasks/notification-settings', null);
+      expect(WfReadCache.staleFor('/Tasks'), newer);
+      WfReadCache.markForTest('/Tasks', '/tasks/summary', null);
+      expect(WfReadCache.staleFor('/Tasks'), isNull);
+    });
+  });
+
+  group('prod APP-001 (8.6.0 build 80)', () {
+    test('SyncController is put back after a sign-out removed every controller', () async {
+      SyncController.init();
+      await Get.deleteAll(force: true);
+      expect(Get.isRegistered<SyncController>(), isFalse);
+      expect(SyncController.to, isA<SyncController>());
+      await Get.deleteAll(force: true);
+    });
+    test('the screen of a build error is the route and the text, never "Instance of"', () {
+      expect(WfErrorReporter.errorScreen('/home', ErrorDescription('building SyncStatusCard')), '/home · building SyncStatusCard');
+      expect(WfErrorReporter.errorScreen('/home', null), '/home');
+    });
+  });
+}
