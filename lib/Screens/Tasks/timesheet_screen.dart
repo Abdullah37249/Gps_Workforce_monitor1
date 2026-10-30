@@ -6,6 +6,7 @@
 //   removes own entries while the day is open, and submits each day.
 //   A lead may send a day back with a note ("Sent back by … : …").
 // ═══════════════════════════════════════════════════════════════════════════
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -252,7 +253,7 @@ class _TimesheetScreenState extends State<TimesheetScreen> with WfRefreshOnChang
     final auto = e['source'] == 'auto';
     final from = DateTime.tryParse('${e['started_at'] ?? ''}')?.toLocal();
     final to = DateTime.tryParse('${e['ended_at'] ?? ''}')?.toLocal();
-    final span = from == null ? '' : '${DateFormat('h:mm a').format(from)} – ${running ? 'now' : to == null ? '' : DateFormat('h:mm a').format(to)}';
+    final span = from == null ? '' : '${AppDateFmt.time(from)} – ${running ? 'now' : to == null ? '' : AppDateFmt.time(to)}';
     return ListTile(
       leading: Icon(e['kind'] == 'task' ? Icons.task_alt_rounded : Icons.work_outline_rounded, color: running ? AppColors.success : AppColors.tealLight),
       title: Text(e['task_code'] != null ? '${e['task_code']} · ${e['task_title']}' : kWorkKinds['${e['kind']}'] ?? '${e['kind']}',

@@ -16,7 +16,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 
-import 'package:intl/intl.dart';
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class WfSessionEnd {
@@ -56,7 +56,7 @@ class WfSessionEnd {
     };
     if (!clockOut) return base;
     if (base.contains('ended your shift')) return base;   // the notice already says it
-    final at = closedAt == null ? '' : ' at ${DateFormat('h:mm a').format(closedAt.toLocal())}';
+    final at = closedAt == null ? '' : ' at ${AppDateFmt.time(closedAt)}';
     final again = reason == 'signed_in_elsewhere' ? ' Clock in again on the new phone.' : '';
     return '$base Your company ended your shift$at.$again';
   }

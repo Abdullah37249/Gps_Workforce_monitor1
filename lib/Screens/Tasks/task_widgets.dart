@@ -1,7 +1,6 @@
 // Task Manager (v8): shared bits — task card, status / priority chips, dates.
 import '../../ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_tasks.dart';
@@ -208,7 +207,7 @@ class OfflineCopyNote extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!isOffline(data)) return const SizedBox.shrink();
     final at = DateTime.tryParse('${data?['_savedAt'] ?? ''}')?.toLocal();
-    final when = at == null ? '' : ' — last updated ${DateFormat('d MMM, h:mm a').format(at)}';
+    final when = at == null ? '' : ' — last updated ${AppDateFmt.dateTime(at)}';
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(children: [

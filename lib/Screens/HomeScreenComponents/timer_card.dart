@@ -1,3 +1,4 @@
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:GPS_Workforce_Monitor/Services/shift_start_window.dart';
 import '../device_health_screen.dart';
 import '../../Services/wf_health.dart' show HealthFix;
@@ -103,7 +104,7 @@ String? todaySessionSummary(DateTime? inAt, DateTime? outAt, DateTime now) {
   if (outAt == null) return null;
   final sameDay = outAt.year == now.year && outAt.month == now.month && outAt.day == now.day;
   if (!sameDay || outAt.isAfter(now.add(const Duration(minutes: 5)))) return null;
-  final fmt = DateFormat('h:mm a');
+  final fmt = DateFormat('hh:mm a');
   if (inAt == null || inAt.isAfter(outAt)) return 'Clocked out at ${fmt.format(outAt)}';
   return 'Today ${fmt.format(inAt)} – ${fmt.format(outAt)} · ${cardDurationLabel(outAt.difference(inAt))} worked';
 }
@@ -200,7 +201,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   // 21 Oct: today's /me/day for the clocked-out summary — the live reply, else the kept copy (offline)
   Map<String, dynamic>? _summaryDay;
   Timer? _serverDayTimer;
-  String _hm(DateTime d) => DateFormat('h:mm a').format(d);
+  String _hm(DateTime d) => AppDateFmt.time(d);
 
   /// Contract (15 Oct): reads today's shift and today's day from the server (start, resume, 5 min).
   Future<void> _refreshServerToday() async {
@@ -673,14 +674,13 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             '🚨 [CRITICAL EVENT] Occurred at: $eventTime, Reason: $eventReason');
         // Owner (15 Oct): said on the home card for the rest of the day
         await WfWorkedToday.noteAutoOut(prefs, eventTime.toLocal(), eventReason ?? '');
-        _autoOutLine = WfWorkedToday.autoOutLine(prefs.getString(WfWorkedToday.kLastAutoOut), DateTime.now(), (d) => DateFormat('h:mm a').format(d));
+        _autoOutLine = WfWorkedToday.autoOutLine(prefs.getString(WfWorkedToday.kLastAutoOut), DateTime.now(), (d) => AppDateFmt.time(d));
         unawaited(_refreshServerToday());   // Contract (15 Oct): the server's version once it has it
 
         AppToast.getSnackbar(
           'Automatically clocked out',
           'Event: ${_getReasonMessage(
-              eventReason ?? 'unknown')}\nTime: ${DateFormat('HH:mm:ss').format(
-              eventTime)}',
+              eventReason ?? 'unknown')}\nTime: ${AppDateFmt.time(eventTime)}',
           snackPosition: SnackPosition.TOP,
           backgroundColor: Colors.orange.shade700,
           colorText: Colors.white,
@@ -1919,7 +1919,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
               // Contract (15 Oct): the phone's pref only while the server's day is unknown
               if (_serverDay == null) {
                 _autoOutLine = WfWorkedToday.autoOutLine(prefs.getString(WfWorkedToday.kLastAutoOut),
-                    WfToday.lastCompanyToday ?? DateTime.now(), (d) => DateFormat('h:mm a').format(d));
+                    WfToday.lastCompanyToday ?? DateTime.now(), (d) => AppDateFmt.time(d));
               }
             }
           }
@@ -4211,7 +4211,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           shiftGone = (now.difference(shift.start!).inSeconds / total).clamp(0.0, 1.0);
         }
       }
-      final String shiftEndLabel = shift.end != null ? DateFormat('h:mm a').format(shift.end!) : '— : —';
+      final String shiftEndLabel = shift.end != null ? AppDateFmt.time(shift.end!) : '— : —';
       // Run 1 (A10): today's finished session, shown while not clocked in
       final String? todaySummary = isClockedIn ? null : todaySessionSummary(_cardLastIn, _cardLastOut, now);
       final bool showLastIn = !isClockedIn && todaySummary != null && _cardLastIn != null;
@@ -4499,8 +4499,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                           icon: Icons.login_rounded,
                           label: 'Clock in',
                           value: _localClockInTime != null
-                              ? DateFormat('h:mm a').format(_localClockInTime!)
-                              : showLastIn ? DateFormat('h:mm a').format(_cardLastIn!)
+                              ? AppDateFmt.time(_localClockInTime!)
+                              : showLastIn ? AppDateFmt.time(_cardLastIn!)
                               : '— : —',
                         ),
                         const SizedBox(width: 8),

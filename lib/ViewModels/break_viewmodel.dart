@@ -1030,7 +1030,7 @@ class BreakViewModel extends GetxController {
   String _p(int n) => n.toString().padLeft(2, '0');
 
   String _formatTimeOfDay(TimeOfDay t) {
-    final hour = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
+    final hour = (t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod).toString().padLeft(2, '0');   // 09:05 AM (owner, 30 Oct)
     final min = t.minute.toString().padLeft(2, '0');
     final period = t.period == DayPeriod.am ? 'AM' : 'PM';
     return '$hour:$min $period';

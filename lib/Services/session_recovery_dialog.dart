@@ -1,6 +1,6 @@
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Services/session_beacon_service.dart';
@@ -30,7 +30,7 @@ class SessionRecoveryDialog {
 
   static bool _showing = false;
 
-  static String _t(DateTime? d) => d == null ? '—' : DateFormat('dd MMM, hh:mm a').format(d);
+  static String _t(DateTime? d) => d == null ? '—' : AppDateFmt.dateTime(d);
 
   /// Call once from Home (post-frame). Silent when nothing to recover.
   static Future<void> checkAndShow(BuildContext context, {bool force = false}) async {

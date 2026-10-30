@@ -17,6 +17,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
@@ -455,14 +456,13 @@ String chatDayLabel(DateTime d, DateTime now) {
 /// True when [cur] starts a new day after [prev] (local time). [prev] null = first message.
 bool startsNewDay(DateTime? prev, DateTime cur) => prev == null || _dayOf(prev.toLocal()) != _dayOf(cur.toLocal());
 
-/// Server text with raw "2026-10-10 16:21" / "2026-10-10T16:21" / "2026-10-10" → "10 Oct, 4:21 PM" / "10 Oct 2026" (TK11/TK12).
+/// Server text with raw "2026-10-10 16:21" / "2026-10-10T16:21" / "2026-10-10" → "10 Oct 2026, 04:21 PM" / "10 Oct 2026" (TK11/TK12).
 String humanizeDatesIn(String text, {DateTime? now}) {
-  final year = (now ?? DateTime.now()).year;
   var s = text.replaceAllMapped(RegExp(r'\b(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?\b'), (m) {
     final d = DateTime.tryParse(m.group(0)!.replaceFirst(' ', 'T'));
     if (d == null) return m.group(0)!;
     final l = m.group(6) != null ? d.toLocal() : d;
-    return DateFormat(l.year == year ? 'd MMM, h:mm a' : 'd MMM yyyy, h:mm a').format(l);
+    return AppDateFmt.dateTime(l);
   });
   s = s.replaceAllMapped(RegExp(r'\b(\d{4})-(\d{2})-(\d{2})\b'), (m) {
     final d = DateTime.tryParse(m.group(0)!);

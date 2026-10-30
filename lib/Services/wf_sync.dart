@@ -10,8 +10,8 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
 
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/foundation.dart';
-import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The outcome of a /locations reply for the rows that were sent.
@@ -216,5 +216,5 @@ class WfSync {
   }
 
   static String _records(int n) => n == 1 ? 'record' : 'records';
-  static String _hm(DateTime d) => DateFormat('HH:mm').format(d);
+  static String _hm(DateTime d) => AppDateFmt.time(d);
 }

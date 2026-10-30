@@ -9,7 +9,7 @@
 // the time between them; and no place at all. Each session now shows where, when, how long,
 // how it ended and whether it was sent later.
 // ═══════════════════════════════════════════════════════════════════════════
-import 'package:intl/intl.dart';
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 
 class ClockPunch {
   final DateTime? at, sentAt;
@@ -73,7 +73,7 @@ class ClockSession {
 
   /// "9:31 AM – 9:46 AM" / "2:24 PM – now".
   String times(DateTime now) {
-    String hm(DateTime? d) => d == null ? '—' : DateFormat('h:mm a').format(d);
+    String hm(DateTime? d) => d == null ? '—' : AppDateFmt.time(d);
     return '${hm(inP?.at)} – ${open ? 'now' : hm(outP?.at)}';
   }
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import '../Services/wf_usage.dart';
 import 'dart:convert';
 
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
@@ -575,7 +576,7 @@ class AttendanceViewModel extends GetxController {
       bool clockOutWaiting = false, DateTime? openSince, String? geoReason}) {
     if (code == 'ALREADY_CLOCKED_IN') {
       if (openSince != null && !clockOutWaiting) {
-        return 'You are already clocked in on the server since ${DateFormat('d MMM, h:mm a').format(openSince)} — '
+        return 'You are already clocked in on the server since ${AppDateFmt.dateTime(openSince)} — '
             'that session is still open. This clock-in was not saved.';
       }
       return clockOutWaiting
