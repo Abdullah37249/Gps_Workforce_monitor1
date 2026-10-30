@@ -26,6 +26,13 @@ channel, the iPhone tracker's `_recordPosition` (now with the one-fix-once check
 the iPhone auto-time wording in `withServerText`. 1,475 tests pass. Built and installed on the
 iPhone 12 as 8.7.3 (86) with `--build-name/--build-number` (pubspec.yaml left as the owner has it).
 
+## iPhone test, 30 Oct (iPhone 12, iOS 27, METAX1 EMP-0011)
+Screens, offline clock-out (sent on reconnect), No GPS signal popup offline, Larger text: passed.
+Fixed in app (`f3769ba`, `2cc11fe`): "Always" wording, iOS version on the not-authorized screen,
+"No connection" offline, sync-ring percent at Larger text.
+Waiting on the server: /setup texts ("All the time", battery "Unrestricted" check) and timeline
+"Reported by Android" are Android words on iPhones — asked Work-Force Dev; needed before App Store.
+
 ## Before the next iPhone build
 - Raise the version name (e.g. 8.6.0 → 8.7.0): the App Store forced-update check compares the
   version name only.
