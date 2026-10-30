@@ -232,7 +232,9 @@ class _MyTimelineScreenState extends State<MyTimelineScreen>
     // UI (15 Oct): app-wide time format.
     // 29 Oct (prod): an item still open from an earlier day showed only "6:33 PM" (read as later today)
     final time = r.at == null ? '' : stampFor(r.at!, _date);
-    final end = r.endedAt == null ? '' : '–${stampFor(r.endedAt!, _date)}';
+    // 30 Oct (build 86 test): "Wed 28 Oct, 03:23 PM–02:36 PM" — the end of an item that started on
+    // another day names its day too
+    final end = r.endedAt == null ? '' : '–${spanEndFor(r.at, r.endedAt!, _date)}';
     final tone = _tone(r.severity);
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -365,6 +367,13 @@ class _ExplainSheetState extends State<_ExplainSheet> {
 
 /// Pure: the time of day, with the day in front when [at] is not on the [shown] day
 /// ("Mon 19 Oct, 6:33 PM").
+/// The end of a period: with its day when the start or the end is not on [shown].
+String spanEndFor(DateTime? start, DateTime end, DateTime shown) {
+  final s = start?.toLocal();
+  final sameStart = s == null || (s.year == shown.year && s.month == shown.month && s.day == shown.day);
+  return sameStart ? stampFor(end, shown) : '${AppDateFmt.shortDay(end)}, ${AppDateFmt.time(end)}';
+}
+
 String stampFor(DateTime at, DateTime shown) {
   final l = at.toLocal();
   final same = l.year == shown.year && l.month == shown.month && l.day == shown.day;

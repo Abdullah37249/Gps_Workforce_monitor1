@@ -10,6 +10,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:get/get.dart';
@@ -513,11 +514,9 @@ class _HdJobScreenState extends State<HdJobScreen> {
 }
 
 /// Pure (v10.10 run 1, H9): 24-hour times in a server text ("15:00–20:00") as the app writes
-/// times ("3:00 PM–8:00 PM").
-String hdTimes12(String text) => text.replaceAllMapped(RegExp(r'\b([01]?\d|2[0-3]):([0-5]\d)\b(?!\s?[AaPp][Mm])'), (m) {
-      final h = int.parse(m.group(1)!);
-      return '${h % 12 == 0 ? 12 : h % 12}:${m.group(2)} ${h < 12 ? 'AM' : 'PM'}';
-    });
+/// times ("03:00 PM–08:00 PM").
+String hdTimes12(String text) => text.replaceAllMapped(RegExp(r'\b([01]?\d|2[0-3]):([0-5]\d)\b(?!\s?[AaPp][Mm])'),
+    (m) => AppDateFmt.clock('${m.group(1)}:${m.group(2)}'));
 
 /// The warranty state as a chip.
 Widget hdWarrantyChip(String label, String tone) => StatusChip(

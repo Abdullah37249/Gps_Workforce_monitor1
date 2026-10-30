@@ -39,12 +39,12 @@ void main() {
   group('Notification text (N2)', () {
     test('ISO dates and 24-hour times read like the rest of the app', () {
       expect(InboxText.tidy('Your request 2026-10-26 was approved'), 'Your request 26 Oct 2026 was approved');
-      expect(InboxText.tidy('Due 10 Oct 16:21'), 'Due 10 Oct 4:21 PM');
-      expect(InboxText.tidy('Starts 09:05'), 'Starts 9:05 AM');
+      expect(InboxText.tidy('Due 10 Oct 16:21'), 'Due 10 Oct 04:21 PM');
+      expect(InboxText.tidy('Starts 09:05'), 'Starts 09:05 AM');
       expect(InboxText.tidy('At 00:30'), 'At 12:30 AM');
     });
     test('text already in 12-hour form is kept', () {
-      expect(InboxText.tidy('Due 10 Oct 4:21 PM'), 'Due 10 Oct 4:21 PM');
+      expect(InboxText.tidy('Due 10 Oct 04:21 PM'), 'Due 10 Oct 04:21 PM');
       expect(InboxText.tidy('Meeting 10:00 AM'), 'Meeting 10:00 AM');
     });
     test('codes and plain numbers are not touched', () {

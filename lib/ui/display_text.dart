@@ -58,7 +58,7 @@ class InboxText {
   static final _clock24 = RegExp(r'(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])(?!\s?(?:AM|PM|am|pm))');
 
   /// Pure: notification text with the server's ISO dates ("2026-10-26") as "26 Oct 2026" and
-  /// 24-hour times ("16:21") as "4:21 PM", so every notice reads like the rest of the app.
+  /// 24-hour times ("16:21") as "04:21 PM", so every notice reads like the rest of the app.
   static String tidy(String text) {
     if (text.isEmpty) return text;
     var out = text.replaceAllMapped(_isoDay, (m) {
@@ -69,9 +69,7 @@ class InboxText {
       return AppDateFmt.dateTime(l);
     });
     out = out.replaceAllMapped(_clock24, (m) {
-      final h = int.parse(m[1]!);
-      final h12 = h % 12 == 0 ? 12 : h % 12;
-      return '$h12:${m[2]} ${h < 12 ? 'AM' : 'PM'}';
+      return AppDateFmt.clock('${m[1]}:${m[2]}');
     });
     return out;
   }
