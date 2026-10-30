@@ -25,6 +25,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'device_info_service.dart';
+import 'wf_fresh_fix.dart';
 import 'wf_time_check.dart';
 
 class WfEvidence {
@@ -339,6 +340,44 @@ class WfEvidence {
     } catch (_) {}
   }
 
+  // Work-Force Dev (30 Oct, location.ageS): how old the punch's own fix was when it was saved —
+  // a clock-out may use the clock-in check's fix up to 5 min old (21 Oct); the server shows it
+  static const String kFixAgeByRecord = 'wf_fix_age_by_record';
+
+  /// Pure: seconds from the fix's own time to [now] when [fix] is the record's position (≤ 2 m),
+  /// else null.
+  static int? fixAgeFor(double lat, double lng, ({double lat, double lng, DateTime at})? fix, DateTime now) {
+    if (fix == null || _metres(lat, lng, fix.lat, fix.lng) > 2) return null;
+    final s = now.difference(fix.at).inSeconds;
+    return s < 0 ? 0 : s;
+  }
+
+  static Future<int?> recallFixAge(String key) async {
+    try {
+      final m = jsonDecode((await SharedPreferences.getInstance()).getString(kFixAgeByRecord) ?? '{}');
+      final v = m is Map ? m[key] : null;
+      return v is num ? v.toInt() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> _rememberFixAge(String key, double lat, double lng) async {
+    try {
+      final f = WfFreshFix.checkFix();
+      final age = fixAgeFor(lat, lng, f == null ? null : (lat: f.latitude, lng: f.longitude, at: f.timestamp), DateTime.now());
+      if (age == null) return;
+      final prefs = await SharedPreferences.getInstance();
+      Map<String, dynamic> m;
+      try { m = Map<String, dynamic>.from(jsonDecode(prefs.getString(kFixAgeByRecord) ?? '{}') as Map); } catch (_) { m = {}; }
+      m[key] = age;
+      while (m.length > _byRecordCap) {
+        m.remove(m.keys.first);
+      }
+      await prefs.setString(kFixAgeByRecord, jsonEncode(m));
+    } catch (_) {}
+  }
+
   /// [rememberFix] with the phone's last known fix (the clock-in / clock-out screen has just
   /// taken one). Never waits more than 2 s; nothing is kept when there is none.
   static Future<void> rememberFixNow(String key, dynamic lat, dynamic lng) async {
@@ -346,6 +385,7 @@ class WfEvidence {
       final la = lat is num ? lat.toDouble() : double.tryParse('${lat ?? ''}');
       final ln = lng is num ? lng.toDouble() : double.tryParse('${lng ?? ''}');
       if (la == null || ln == null) return;
+      await _rememberFixAge(key, la, ln);
       final p = await Geolocator.getLastKnownPosition().timeout(const Duration(seconds: 2));
       if (p == null) return;
       await rememberFix(key, la, ln,
