@@ -1,6 +1,7 @@
 // Owner (30 Oct, Infinix offline test): indoors without internet the phone finds no GPS signal —
 // the clock-in check failed with only a red row, and a clock-out was saved at "0.000000, 0.000000".
 // One popup tells the employee what to do: move to an open area / near a window, then try again.
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 
 import '../Services/wf_net_monitor.dart' show netOnline;
@@ -25,10 +26,19 @@ class NoGpsDialog {
         : '$why\n\n$ask Your $what needs your location.';
   }
 
-  static bool get _offline => !netOnline(true);
+  // 30 Oct (iPhone): the iPhone has no native network monitor — the OS connectivity answer decides
+  static Future<bool> _offline() async {
+    var os = true;
+    try {
+      final r = await Connectivity().checkConnectivity();
+      os = r.isNotEmpty && r.any((e) => e != ConnectivityResult.none);
+    } catch (_) {}
+    return !netOnline(os);
+  }
 
   /// Clock-in: the check failed for want of a fix — one OK; the check sheet keeps "Re-check".
   static Future<void> showForClockIn(BuildContext context) async {
+    final offline = await _offline();
     if (!context.mounted) return;
     await showDialog<void>(
       context: context,
@@ -36,7 +46,7 @@ class NoGpsDialog {
         icon: Icons.gps_off_rounded,
         tone: ChipTone.warning,
         title: title,
-        message: message(clockOut: false, offline: _offline),
+        message: message(clockOut: false, offline: offline),
         actions: [AppButton(label: 'OK', height: 48, onPressed: () => closeOwnRoute<void>(d))],
       ),
     );
@@ -45,6 +55,7 @@ class NoGpsDialog {
   /// Clock-out: 'retry', 'without' (clock out without the location) or null (cancel).
   /// A clock-out is never blocked (§7.2) — the employee can always go on without the location.
   static Future<String?> askForClockOut(BuildContext context) async {
+    final offline = await _offline();
     if (!context.mounted) return null;
     return showDialog<String>(
       context: context,
@@ -52,7 +63,7 @@ class NoGpsDialog {
         icon: Icons.gps_off_rounded,
         tone: ChipTone.warning,
         title: title,
-        message: message(clockOut: true, offline: _offline),
+        message: message(clockOut: true, offline: offline),
         actions: [
           Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             AppButton(label: 'Try again', icon: Icons.gps_fixed_rounded, height: 48,
