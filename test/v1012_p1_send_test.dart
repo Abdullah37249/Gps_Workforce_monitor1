@@ -48,11 +48,11 @@ void main() {
         '"accuracyM":5.0,"speedMps":1.5,"bearing":90.0,"altitudeM":10.0,"battery":80,"charging":null,"mock":false,'
         '"provider":"fused","screenOn":null,"kind":"move"}]}';
 
-    Future<String> body() async {
+    Future<String> body([Map<String, dynamic>? r0]) async {
       String? out;
       WfOutbox.capturing = true;
       try {
-        final r = await WfApi.postLocations([row]);
+        final r = await WfApi.postLocations([r0 ?? row]);
         expect(r.statusCode, 200);
         out = WfOutbox.capturedForTest.last['body'] is Map ? jsonEncode(WfOutbox.capturedForTest.last['body']) : null;
       } finally {
@@ -64,6 +64,12 @@ void main() {
 
     test('off: byte-for-byte unchanged (no speedAccuracyMps even when saved)', () async {
       expect(await body(), today);
+    });
+    test('Work-Force (30 Oct): offline only when recorded with no connection', () async {
+      final j = jsonDecode(await body({...row, 'offline': 1})) as Map;
+      expect((j['points'] as List).first['offline'], isTrue);
+      final k = jsonDecode(await body({...row, 'offline': 0})) as Map;
+      expect((k['points'] as List).first.containsKey('offline'), isFalse);
     });
     test('on: speedAccuracyMps from the saved column', () async {
       WfPolicy.reliabilityV1Override = true;
