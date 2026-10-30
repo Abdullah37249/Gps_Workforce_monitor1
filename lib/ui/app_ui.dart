@@ -11,6 +11,7 @@
 // No business logic lives here.
 // ═══════════════════════════════════════════════════════════════════════════
 import 'dart:math' as math;
+import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
 import '../AppColors.dart';
 import 'app_feedback.dart';
@@ -1306,18 +1307,14 @@ void blockTapsBriefly(BuildContext context, [Duration d = const Duration(millise
   });
 }
 
-/// Owner (17 Oct): "Last updated 3:02 PM" while the screen shows the copy saved on the phone
+/// Owner (17 Oct): "Last updated 03:02 PM" while the screen shows the copy saved on the phone
 /// (WfReadCache) because the latest could not be loaded. Quiet, never an error.
 class LastUpdatedNote extends StatelessWidget {
   const LastUpdatedNote({super.key});
 
   static String text(DateTime at, DateTime now) {
-    String two(int n) => n.toString().padLeft(2, '0');
-    final h = at.hour % 12 == 0 ? 12 : at.hour % 12;
-    final time = '$h:${two(at.minute)} ${at.hour < 12 ? 'AM' : 'PM'}';
     final sameDay = at.year == now.year && at.month == now.month && at.day == now.day;
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return 'Last updated ${sameDay ? time : '${at.day} ${months[at.month - 1]}, $time'}';
+    return 'Last updated ${sameDay ? AppDateFmt.time(at) : AppDateFmt.dateTime(at)}';
   }
 
   @override

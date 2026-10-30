@@ -44,8 +44,8 @@ void main() {
 
   test('"Last updated" wording', () {
     final now = DateTime(2026, 10, 17, 15, 30);
-    expect(LastUpdatedNote.text(DateTime(2026, 10, 17, 15, 2), now), 'Last updated 3:02 PM');
-    expect(LastUpdatedNote.text(DateTime(2026, 10, 16, 9, 5), now), 'Last updated 16 Oct, 9:05 AM');
+    expect(LastUpdatedNote.text(DateTime(2026, 10, 17, 15, 2), now), 'Last updated 03:02 PM');
+    expect(LastUpdatedNote.text(DateTime(2026, 10, 16, 9, 5), now), 'Last updated 16 Oct 2026, 09:05 AM');
   });
 
   test('stored clock-in dates read as days (phone records when nothing else is there)', () {

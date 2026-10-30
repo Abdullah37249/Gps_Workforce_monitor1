@@ -392,19 +392,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
 
   String _formatTime(String raw) {
     if (raw == '—') return '—';
-    try {
-      final parts = raw.split(':');
-      if (parts.length < 2) return raw;
-      int h = int.parse(parts[0]);
-      int m = int.parse(parts[1]);
-      final period = h >= 12 ? 'PM' : 'AM';
-      if (h == 0) {
-        h = 12;
-      } else if (h > 12) {
-        h -= 12;
-      }
-      return '$h:${m.toString().padLeft(2, '0')} $period';
-    } catch (_) { return raw; }
+    return AppDateFmt.clock(raw);   // owner, 30 Oct: 09:05 AM
   }
 
   String _formatDateHeader(String raw) {
@@ -412,10 +400,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
     if (raw == 'pending') return 'Waiting to send';
     final d = DateTime.tryParse(raw);
     if (d == null) return raw;
-    const days   = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-    const months = ['Jan','Feb','Mar','Apr','May','Jun',
-      'Jul','Aug','Sep','Oct','Nov','Dec'];
-    return '${days[d.weekday - 1]}, ${months[d.month - 1]} ${d.day}';
+    return AppDateFmt.shortDay(d);   // owner, 30 Oct: "Fri 30 Oct"
   }
 
   int _toMinutes(String raw) {

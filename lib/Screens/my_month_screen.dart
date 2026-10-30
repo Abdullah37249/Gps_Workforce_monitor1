@@ -149,7 +149,7 @@ class _MyMonthScreenState extends State<MyMonthScreen> with WfRefreshOnChange<My
     final date = DateTime.tryParse('${day['date']}');
     final status = '${day['status'] ?? ''}';
     final lines = <String>[
-      if (day['firstIn'] != null || day['lastOut'] != null) 'In ${day['firstIn'] ?? '—'} · Out ${day['lastOut'] ?? '—'}',
+      if (day['firstIn'] != null || day['lastOut'] != null) 'In ${day['firstIn'] == null ? '—' : AppDateFmt.clock(day['firstIn'])} · Out ${day['lastOut'] == null ? '—' : AppDateFmt.clock(day['lastOut'])}',
       if ((day['workedMinutes'] as num? ?? 0) > 0) 'Worked ${WfMyViews.hm(day['workedMinutes'])}',
       if ((day['lateMinutes'] as num? ?? 0) > 0) 'Late ${WfMyViews.hm(day['lateMinutes'])}',
       if ((day['earlyMinutes'] as num? ?? 0) > 0) 'Left early ${WfMyViews.hm(day['earlyMinutes'])}',

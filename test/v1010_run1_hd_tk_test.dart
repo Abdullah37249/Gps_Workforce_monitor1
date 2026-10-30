@@ -189,7 +189,7 @@ void main() {
       expect(WfHelpDesk.words('something_new'), 'Something new');
       expect(WfHelpDesk.statusLabel({'status': 'assigned'}), 'Assigned');
       expect(WfHelpDesk.statusLabel({'status': 'assigned', 'status_label': 'Given to you'}), 'Given to you');
-      expect(hdTimes12('09 Oct 2026 15:00–20:00'), '09 Oct 2026 3:00 PM–8:00 PM');
+      expect(hdTimes12('09 Oct 2026 15:00–20:00'), '09 Oct 2026 03:00 PM–08:00 PM');
       expect(hdTimes12('at 9:05 AM'), 'at 9:05 AM');
       expect(hdTimes12('00:30'), '12:30 AM');
     });
