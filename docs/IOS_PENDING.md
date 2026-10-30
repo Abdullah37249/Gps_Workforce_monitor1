@@ -43,6 +43,8 @@ the owner's uncommitted `pubspec.yaml` change in this worktree must stay untouch
 - 12-hour times (owner, 30 Oct; server 1.24, Android `c8e4719`): `AppDateFmt` "09:05 AM" /
   "30 Oct 2026, 09:05 AM", `AppDateFmt.clock` for server "HH:MM" texts — shared Dart, ports as is
 - event chain lease renewal (30 Oct, Android after `c8e4719`): wait 90 s, renew every 20 s
+- one display format (owner, 30 Oct; server 1.24.1, Android `1bd87e3`): "01 Oct 2026", money "Rs. 1,000,000"
+  (decimals only for a fraction) — shared Dart, ports as is
 
 ## Before the next iPhone build
 - Raise the version name (e.g. 8.6.0 → 8.7.0): the App Store forced-update check compares the
