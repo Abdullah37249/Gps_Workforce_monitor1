@@ -13,6 +13,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import '../Services/wf_net_monitor.dart' show netOnline;
 import '../Services/wf_location_settings.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -832,6 +833,8 @@ class LocationBulkTracker {
       'is_mock':               position.isMocked ? 1 : 0,
       'battery':               await _batteryLevel(),
       'screen_on':             await _screenOn(),   // run 2 (F62)
+      // Work-Force (30 Oct, §8.2): what the phone knew at the fix — no connection = an offline point
+      'offline':               await _offlineNow(),
     };
   }
 
@@ -839,6 +842,16 @@ class LocationBulkTracker {
   /// refuses a point (locationtracking_id is UNIQUE).
   String _createLocationTrackingId(String userId, DateTime now) =>
       'LT-$userId-${now.microsecondsSinceEpoch}-$_owner';
+
+  /// 1 = no usable connection when the point is taken, 0 = connected, null = unknown.
+  Future<int?> _offlineNow() async {
+    try {
+      final r = await Connectivity().checkConnectivity();
+      return netOnline(r.isNotEmpty && r.any((e) => e != ConnectivityResult.none)) ? 0 : 1;
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Run 2 (F62): the screen state the native service saved (every 10 s); null = unknown.
   Future<int?> _screenOn() async {

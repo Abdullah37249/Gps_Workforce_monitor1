@@ -1989,6 +1989,8 @@ class WfApi {
         'mock': _i(r['is_mock']) == 1,
         'provider': 'fused',
         'screenOn': r['screen_on'] == null ? null : _i(r['screen_on']) == 1,   // run 2 (F62)
+        // Work-Force (30 Oct, §8.2): recorded with no connection — sent only when the phone knew it
+        if (_i(r['offline']) == 1) 'offline': true,
         // v10.5 (audit 13): a point without a usable position is a 'weak' fix (the only kind the
         // server accepts without lat/lng) instead of a 400 that blocked every later point
         'kind': (_d(r['lat_in']) == null || _d(r['lng_in']) == null || (_d(r['lat_in'])!.abs() < 0.001 && _d(r['lng_in'])!.abs() < 0.001))

@@ -299,7 +299,7 @@ class DBHelper {
     return await openDatabase(
       path,
       password: password,
-      version: 29, // v29: early_out on clock-outs (§7, D-107 C); v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
+      version: 30, // v30: offline on points (Work-Force, 30 Oct, §8.2); v29: early_out on clock-outs (§7, D-107 C); v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
       // 28 Oct (prod ERR-843N9Z): wait up to 5 s for the other engine's lock instead of failing
       onConfigure: (db) async {
         try { await db.rawQuery('PRAGMA busy_timeout = 5000'); } catch (_) {}
@@ -678,6 +678,17 @@ class DBHelper {
         debugPrint('❌ [DB] v27 — speed_accuracy not added (points are saved without it): $e');
       }
     }
+    // ── v30 (Work-Force, 30 Oct, §8.2): the point was recorded with no connection (1/0, null = unknown) ──
+    if (oldVersion < 30) {
+      try {
+        if (!await _hasColumn(db, locationTrackingTable, 'offline')) {
+          await _safeAlter(db, 'ALTER TABLE $locationTrackingTable ADD COLUMN offline INTEGER',
+              '✅ [DB] v30 — offline added to $locationTrackingTable');
+        }
+      } catch (e) {
+        debugPrint('❌ [DB] v30 — offline not added (points are saved without it): $e');
+      }
+    }
     // ── v28 (run 2, F62): screen on/off when the point was taken (1/0, null = unknown) ──
     // ── v29 (§7, D-107 C): the early-leave reason of a clock-out (JSON), sent as earlyOut ──
     if (oldVersion < 29) {
@@ -747,6 +758,7 @@ class DBHelper {
   /// v10.12 (P1 send): does location_tracking have speed_accuracy (null = not checked yet).
   static bool? _pointsHaveSpeedAccuracy;
   static bool? _pointsHaveScreenOn;   // run 2 (F62)
+  static bool? _pointsHaveOffline;    // v30
 
   Future<void> _safeAlter(Database db, String sql, String successMsg) async {
     try {
@@ -918,7 +930,8 @@ class DBHelper {
       kind                  TEXT,
       session_id            TEXT,
       speed_accuracy        REAL,
-      screen_on             INTEGER
+      screen_on             INTEGER,
+      offline               INTEGER
     )
     ''');
     {
@@ -1390,6 +1403,12 @@ class DBHelper {
         _pointsHaveScreenOn ??= await _hasColumn(db, locationTrackingTable, 'screen_on');
       } catch (_) {}
       if (_pointsHaveScreenOn != true) data.remove('screen_on');
+    }
+    if (data.containsKey('offline')) {
+      try {
+        _pointsHaveOffline ??= await _hasColumn(db, locationTrackingTable, 'offline');
+      } catch (_) {}
+      if (_pointsHaveOffline != true) data.remove('offline');
     }
     // prod (30 Oct, EMP-0005): the app and the shift service both stood in the phone's same last
     // fix when GPS failed — one fix saved twice under two seqs (server seq 312/313, 288/289). The
