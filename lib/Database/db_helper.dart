@@ -1358,6 +1358,14 @@ class DBHelper {
   // ── v10.2 (D-100, MOBILE_API §21.2): points saved first, sent in seq order, deleted after a 200 ──
 
   /// Saves one point and returns its seq. Throws if it cannot be saved (never silently dropped).
+  /// Pure: one fix = its time and place; null for a weak point (no position, its own time).
+  static String? pointFixKey(Map data) {
+    final at = data['at_utc'], lat = data['lat_in'], lng = data['lng_in'];
+    if (at == null || lat == null || lng == null || '$lat'.isEmpty || '$lng'.isEmpty) return null;
+    return '$at|$lat|$lng';
+  }
+
+  /// 0 = the same fix was already saved (nothing new).
   Future<int> insertPoint(Map<String, dynamic> record) async {
     final db = await database;
     final data = Map<String, dynamic>.from(record)..remove('id');
@@ -1383,7 +1391,18 @@ class DBHelper {
       } catch (_) {}
       if (_pointsHaveScreenOn != true) data.remove('screen_on');
     }
+    // prod (30 Oct, EMP-0005): the app and the shift service both stood in the phone's same last
+    // fix when GPS failed — one fix saved twice under two seqs (server seq 312/313, 288/289). The
+    // last fixes saved are kept here (shared by both, sent rows are deleted) and a repeat is dropped.
+    final fixKey = pointFixKey(data);
     final seq = await db.transaction((txn) async {
+      if (fixKey != null) {
+        final r = await txn.query('wf_meta', where: 'key = ?', whereArgs: ['point_recent_fixes']);
+        final recent = r.isEmpty ? <String>[] : ((jsonDecode('${r.first['value']}') as List?) ?? const []).map((e) => '$e').toList();
+        if (recent.contains(fixKey)) return 0;
+        await txn.insert('wf_meta', {'key': 'point_recent_fixes', 'value': jsonEncode([...recent, fixKey].reversed.take(30).toList().reversed.toList())},
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
       final id = await txn.insert(locationTrackingTable, data);
       final meta = await txn.query('wf_meta', where: 'key = ?', whereArgs: ['point_seq_base']);
       final base = meta.isEmpty ? 0 : int.tryParse('${meta.first['value']}') ?? 0;
@@ -1391,6 +1410,7 @@ class DBHelper {
       await txn.update(locationTrackingTable, {'seq': seq}, where: 'id = ?', whereArgs: [id]);
       return seq;
     });
+    if (seq == 0) return 0;   // the same fix was saved already
     try {
       final prefs = await SharedPreferences.getInstance();
       if (seq > (prefs.getInt(pointSeqLastPref) ?? 0)) await prefs.setInt(pointSeqLastPref, seq);

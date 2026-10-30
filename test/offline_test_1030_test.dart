@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:GPS_Workforce_Monitor/Screens/sync_status_card_screen.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_error_reporter.dart';
 import 'package:GPS_Workforce_Monitor/Screens/HomeScreenComponents/timer_card.dart' show gpsWaitSec;
+import 'package:GPS_Workforce_Monitor/Database/db_helper.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_my_views.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_read_cache.dart';
 import 'package:GPS_Workforce_Monitor/ui/no_gps_dialog.dart';
@@ -77,5 +78,9 @@ void main() {
   test('clock-in GPS wait: 90 s offline, 30 s online (owner, 30 Oct)', () {
     expect(gpsWaitSec(offline: true), 90);
     expect(gpsWaitSec(offline: false), 30);
+  });
+  test('prod (30 Oct): one fix = time + place; a weak point has no key', () {
+    expect(DBHelper.pointFixKey({'at_utc': '2026-10-30T12:01:21.754Z', 'lat_in': 32.5, 'lng_in': 74.4}), '2026-10-30T12:01:21.754Z|32.5|74.4');
+    expect(DBHelper.pointFixKey({'at_utc': '2026-10-30T12:01:21.754Z', 'lat_in': null, 'lng_in': null}), isNull);
   });
 }

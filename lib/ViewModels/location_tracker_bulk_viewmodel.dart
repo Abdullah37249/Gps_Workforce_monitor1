@@ -383,6 +383,10 @@ class LocationBulkTracker {
 
     // §21.2: saved on the phone BEFORE any sending
     final int seq = await _dbHelper.insertPoint(record);
+    if (seq == 0) {   // prod (30 Oct): the other recorder saved this same fix already
+      debugPrint('⏭️ [BULK] fix ${record['at_utc']} already saved — not saved twice');
+      return;
+    }
     await prefs.setString(_prefLastPoint, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
       'bearing': knownBearing(position.heading, position.headingAccuracy), 'atMs': DateTime.now().millisecondsSinceEpoch, 'acc': position.accuracy,
       'fixMs': position.timestamp.millisecondsSinceEpoch, 'moving': kind == 'move'}));
