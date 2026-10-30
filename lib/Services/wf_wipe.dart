@@ -244,7 +244,7 @@ class WfWipe {
       }
       if (tellServer) _closeProgress();
       while (tellServer && askUnsent && WfOutbox.total(pending) > 0) {
-        final choice = await _askUnsent(WfOutbox.total(pending), await WfOutbox.notKeptAtSignOut());
+        final choice = await _askUnsent(WfOutbox.signOutTotal(pending), await WfOutbox.notKeptAtSignOut());   // same number as the sync card
         if (choice == null) return;                 // the employee closed the question: stay signed in
         if (choice == 'anyway') break;
         _progress('Sending your data…');

@@ -257,6 +257,7 @@ class LocationBulkTracker {
 
       final double maxAccuracy = prefs.getDouble(_prefMaxAccuracyKey) ?? _defaultMaxAccuracyMeters;
       Position position;
+      var lastKnown = false;   // Work-Force (30 Oct, §8.2): the phone's cached position, not a new fix
       try {
         position = await _getCurrentPosition();
       } catch (e) {
@@ -271,6 +272,7 @@ class LocationBulkTracker {
         }
         debugPrint('🛰️ [BULK] GPS request failed ($e) — using the phone\'s fix from ${fallback.timestamp.toIso8601String()}');
         position = fallback;
+        lastKnown = true;
       }
       if (position.latitude.abs() < 0.001 && position.longitude.abs() < 0.001) {   // no fix
         await _saveWeak(prefs, null, reason: GpsSkip.zeroFix);
@@ -356,6 +358,7 @@ class LocationBulkTracker {
       }
       record['at_utc'] = at.toIso8601String();
       record['kind'] = kind;
+      if (lastKnown) record['last_known'] = 1;
       // v10.12 (P1 send): the fix's speed accuracy (m/s) when the phone reports one; stored only
       // if the column exists (DBHelper.insertPoint), sent only with reliabilityV1 on
       if (position.speedAccuracy > 0) record['speed_accuracy'] = position.speedAccuracy;
