@@ -40,6 +40,9 @@ the owner's uncommitted `pubspec.yaml` change in this worktree must stay untouch
 - D-173 (29 Oct, Android after `0d2bf74`): unknown `mock` is null, never false (shared Dart
   `_fixFor` / `_withKeptFix`); `signatureOk` / `installer` are Android-only — the iPhone leaves
   them out (null) until App Attest
+- 12-hour times (owner, 30 Oct; server 1.24, Android `c8e4719`): `AppDateFmt` "09:05 AM" /
+  "30 Oct 2026, 09:05 AM", `AppDateFmt.clock` for server "HH:MM" texts — shared Dart, ports as is
+- event chain lease renewal (30 Oct, Android after `c8e4719`): wait 90 s, renew every 20 s
 
 ## Before the next iPhone build
 - Raise the version name (e.g. 8.6.0 → 8.7.0): the App Store forced-update check compares the
