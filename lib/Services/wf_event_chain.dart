@@ -38,11 +38,15 @@ class WfEventChain {
     final done = Completer<T>();
     _lock = _lock.then((_) async {
       final held = await _acquire();
+      // 30 Oct: a send can outlast the lease (30-s timeout + one retry); the holder renews it while
+      // it works, so the other isolate never takes a lease that is still in use
+      final renew = held ? Timer.periodic(_renewEvery, (_) => _renew()) : null;
       try {
         done.complete(await f());
       } catch (e, s) {
         done.completeError(e, s);
       } finally {
+        renew?.cancel();
         if (held) await _release();
       }
     });
@@ -50,7 +54,10 @@ class WfEventChain {
   }
 
   static final String _me = '${DateTime.now().microsecondsSinceEpoch}-${identityHashCode(Object())}';
-  static const Duration _lease = Duration(seconds: 60), _waitMax = Duration(seconds: 45);
+  // 30 Oct: the wait is longer than the lease — a holder that died frees it after 60 s, a live one
+  // renews it every 20 s; going on unlocked is left for a database that stays unusable
+  static const Duration _lease = Duration(seconds: 60), _waitMax = Duration(seconds: 90),
+      _renewEvery = Duration(seconds: 20);
 
   /// Pure: may [me] take the lease held by [owner] until [until] (ms) at [nowMs]?
   @visibleForTesting
@@ -67,8 +74,8 @@ class WfEventChain {
     }
   }
 
-  /// true = this isolate holds the lease. Waits up to [_waitMax], then goes on without it (a lost
-  /// lease must never stop events; the worst case is the old behaviour).
+  /// true = this isolate holds the lease. Waits up to [_waitMax] (longer than [_lease]), then goes
+  /// on without it (a lost lease must never stop events; the worst case is the old behaviour).
   static Future<bool> _acquire() async {
     final db = await _db();
     if (db == null) return false;
@@ -93,6 +100,14 @@ class WfEventChain {
       if (DateTime.now().isAfter(end)) return false;
       await Future.delayed(const Duration(milliseconds: 200));
     }
+  }
+
+  static Future<void> _renew() async {
+    try {
+      final db = await _db();
+      await db?.update('wf_chain_lock', {'until': DateTime.now().millisecondsSinceEpoch + _lease.inMilliseconds},
+          where: 'id = 1 AND owner = ?', whereArgs: [_me]);
+    } catch (_) {}
   }
 
   static Future<void> _release() async {
