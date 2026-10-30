@@ -48,9 +48,8 @@ Future<FoLine?> foEditLine(BuildContext context, {required String productId, req
   );
 }
 
-/// Pure (F11): "PKR 15 per Piece" / "15 per Piece" when the currency is not known.
-String foPriceText(double price, String unit, String? currency) =>
-    '${currency == null || currency.isEmpty ? '' : '$currency '}${FoQty.text(price)} per $unit';
+/// Pure (F11): "Rs. 15 per Piece" / "15 per Piece" when the currency is not known.
+String foPriceText(double price, String unit, String? currency) => '${money(price, currency)} per $unit';
 
 /// Pure (F6): the error for a return line above the stock held, or null.
 String? foOverHeldError(FoLine line, double? heldBase, String baseUnit) {
@@ -326,7 +325,7 @@ class FoLineList extends StatelessWidget {
                   if (lines[i].discountPct != null && lines[i].discountPct! > 0) '${FoQty.text(lines[i].discountPct!)}% off',
                   if (lines[i].orderLineId != null) 'fills an order',
                   if (showPrices && lines[i].orderLineId == null && lines[i].unit.price != null)
-                    '≈ ${currency == null || currency!.isEmpty ? '' : '${currency!} '}${FoQty.text(lines[i].qty * lines[i].unit.price! * (1 - (lines[i].discountPct ?? 0) / 100))}',
+                    '≈ ${money(lines[i].qty * lines[i].unit.price! * (1 - (lines[i].discountPct ?? 0) / 100), currency)}',
                   if (shortfall.containsKey(lines[i].productId)) 'more than you hold',
                 ].join(' · '), style: AppUi.caption),
                 if (errors[i] != null) Text(errors[i]!, style: AppUi.caption.copyWith(color: AppColors.error)),

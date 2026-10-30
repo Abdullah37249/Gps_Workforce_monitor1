@@ -60,13 +60,19 @@ int currencyDecimals(dynamic currency) => const {'KWD', 'BHD', 'OMR', 'JOD', 'TN
 TextInputFormatter amountInput(dynamic currency) =>
     FilteringTextInputFormatter.allow(RegExp('^\\d{0,12}(\\.\\d{0,${currencyDecimals(currency)}})?'));
 
-/// "PKR 12,500.00", "KWD 1,250.500"
+/// Owner, 30 Oct (one format for the whole software): "Rs. 1,000,000" for PKR, "Rs. 1,234.50",
+/// "-Rs. 5,000", "AED 1,250.50", "KWD 1,250.500". Western commas (never lakh); decimals only when
+/// there is a fraction, then all of the currency's decimals.
 String money(dynamic amount, [dynamic currency]) {
   final n = double.tryParse('${amount ?? ''}');
   if (n == null) return '–';
-  final txt = NumberFormat('#,##0.${'0' * currencyDecimals(currency)}').format(n);
-  final c = '${currency ?? ''}'.trim();
-  return c.isEmpty ? txt : '$c $txt';
+  final dp = currencyDecimals(currency);
+  final abs = double.parse(n.abs().toStringAsFixed(dp));
+  final whole = abs == abs.truncateToDouble();
+  final txt = NumberFormat(whole ? '#,##0' : '#,##0.${'0' * dp}', 'en_US').format(abs);
+  final c = '${currency ?? ''}'.trim().toUpperCase();
+  final sign = n < 0 && abs != 0 ? '-' : '';
+  return c.isEmpty ? '$sign$txt' : '$sign${c == 'PKR' ? 'Rs.' : c} $txt';
 }
 
 String niceDate(dynamic iso, {bool withTime = false}) {

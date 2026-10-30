@@ -277,7 +277,7 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> with WfRefreshO
           },
           child: InputDecorator(
             decoration: fieldDecoration('Date', suffix: const Icon(Icons.calendar_month_rounded)),
-            child: Text(DateFormat('EEE, d MMM yyyy').format(l.date)),
+            child: Text(DateFormat('EEE, dd MMM yyyy').format(l.date)),
           ),
         ),
         TextField(controller: l.description, maxLength: 300, decoration: fieldDecoration('Description', hint: 'e.g. Fuel to client site')),

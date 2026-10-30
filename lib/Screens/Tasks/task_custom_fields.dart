@@ -22,7 +22,7 @@ String? fieldText(Map<String, dynamic> f, dynamic v, List<Map<String, dynamic>> 
     'person' => _personName(v, people),
     'date' => () {
         final d = DateTime.tryParse('$v');
-        return d == null ? '$v' : DateFormat('d MMM yyyy').format(d);
+        return d == null ? '$v' : DateFormat('dd MMM yyyy').format(d);
       }(),
     _ => '$v',
   };

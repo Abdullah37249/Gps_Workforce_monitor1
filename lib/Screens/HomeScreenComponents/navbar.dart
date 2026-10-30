@@ -145,7 +145,7 @@ class _NavbarState extends State<Navbar> {
       value: SystemUiOverlayStyle.light,
       child: AppBanner(
         // UI (15 Oct): company day, not the phone date.
-        eyebrow: widget.eyebrow ?? DateFormat('EEEE, d MMMM').format(WfToday.lastCompanyToday ?? DateTime.now()),
+        eyebrow: widget.eyebrow ?? DateFormat('EEEE, dd MMMM').format(WfToday.lastCompanyToday ?? DateTime.now()),
         title: widget.title ?? '$_greeting, $first',
         subtitle: widget.subtitle ?? sub,
         leading: BannerIconButton(
@@ -327,7 +327,7 @@ class _NavbarState extends State<Navbar> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        '$_greeting · ${DateFormat('EEE d MMM').format(DateTime.now())}'.toUpperCase(),
+                                        '$_greeting · ${DateFormat('EEE dd MMM').format(DateTime.now())}'.toUpperCase(),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: AppColors.bannerEyebrow),

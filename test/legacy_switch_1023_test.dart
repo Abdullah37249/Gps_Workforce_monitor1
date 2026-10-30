@@ -25,7 +25,7 @@ void main() {
   test('window reminder: only while open and with an email', () {
     final now = DateTime(2026, 10, 25, 9);
     expect(WfLoginEmailNotice.windowText(endsAt: DateTime(2026, 10, 27, 17), email: 'a@b.com', now: now),
-        'Your old ID works until 27 Oct, 5:00 PM. After that, sign in with a@b.com and your new password.');
+        'Your old ID works until 27 Oct 2026, 05:00 PM. After that, sign in with a@b.com and your new password.');
     expect(WfLoginEmailNotice.windowText(endsAt: DateTime(2026, 10, 24), email: 'a@b.com', now: now), '');
     expect(WfLoginEmailNotice.windowText(endsAt: DateTime(2026, 10, 27), email: null, now: now), '');
   });

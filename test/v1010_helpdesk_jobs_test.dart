@@ -104,7 +104,7 @@ void main() {
     test('job window', () {
       final today = DateTime(2026, 10, 8);
       expect(WfHelpDesk.jobWindow({'planned_date': '2026-10-08', 'window_start': '10:00', 'window_end': '12:00'}, today), 'Today 10:00 AM–12:00 PM');
-      expect(WfHelpDesk.jobWindow({'planned_date': '2026-10-09', 'window_start': '14:00'}, today), 'Fri 9 Oct 02:00 PM');
+      expect(WfHelpDesk.jobWindow({'planned_date': '2026-10-09', 'window_start': '14:00'}, today), 'Fri 09 Oct 02:00 PM');
       expect(WfHelpDesk.jobWindow({}, today), '');
     });
 

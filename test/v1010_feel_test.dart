@@ -63,10 +63,10 @@ void main() {
   group('AppDateFmt', () {
     final d = DateTime(2026, 10, 9, 14, 43);
     test('formats', () {
-      expect(AppDateFmt.date(d), '9 Oct 2026');
+      expect(AppDateFmt.date(d), '09 Oct 2026');
       expect(AppDateFmt.time(d), '02:43 PM');
       expect(AppDateFmt.time(DateTime(2026, 10, 9, 0, 15)), '12:15 AM');
-      expect(AppDateFmt.shortDay(d), 'Fri 9 Oct');
+      expect(AppDateFmt.shortDay(d), 'Fri 09 Oct');
       expect(AppDateFmt.dateTime(d), '09 Oct 2026, 02:43 PM');
     });
     // Owner, 30 Oct (server 1.24): the server's 24-hour "HH:MM" texts shown as 12-hour
@@ -85,7 +85,7 @@ void main() {
     test('iso', () {
       expect(AppDateFmt.fromIso(null), '');
       expect(AppDateFmt.fromIso('x'), '');
-      expect(AppDateFmt.fromIso(d.toIso8601String(), as: AppDateFmt.date), '9 Oct 2026');
+      expect(AppDateFmt.fromIso(d.toIso8601String(), as: AppDateFmt.date), '09 Oct 2026');
     });
   });
 

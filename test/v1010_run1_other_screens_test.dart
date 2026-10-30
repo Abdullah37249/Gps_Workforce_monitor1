@@ -18,7 +18,7 @@ void main() {
       expect(AppDateFmt.calendarDate('not a date'), '');
     });
     test('a date-only value is not moved a day by the time zone', () {
-      expect(AppDateFmt.calendarDate('2026-10-05'), '5 Oct 2026');
+      expect(AppDateFmt.calendarDate('2026-10-05'), '05 Oct 2026');
     });
     test('month "2026-10" reads "Oct 2026" (CR12)', () {
       expect(AppDateFmt.monthYear('2026-10'), 'Oct 2026');

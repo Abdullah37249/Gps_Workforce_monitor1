@@ -63,7 +63,7 @@ void main() {
       expect(FoQty.qtyUnit(5, 'Bags'), '5 Bags');
     });
     test('price text names the currency when known', () {
-      expect(foPriceText(15, 'Piece', 'PKR'), 'PKR 15 per Piece');
+      expect(foPriceText(15, 'Piece', 'PKR'), 'Rs. 15 per Piece');
       expect(foPriceText(15, 'Piece', null), '15 per Piece');
     });
     test('the catalogue currency, else the last one seen', () async {

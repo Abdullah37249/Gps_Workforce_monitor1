@@ -449,8 +449,8 @@ String chatDayLabel(DateTime d, DateTime now) {
   final diff = _dayOf(now).difference(_dayOf(d)).inDays;
   if (diff == 0) return 'Today';
   if (diff == 1) return 'Yesterday';
-  if (d.year == now.year) return DateFormat('EEE d MMM').format(d);
-  return DateFormat('d MMM yyyy').format(d);
+  if (d.year == now.year) return DateFormat('EEE dd MMM').format(d);
+  return DateFormat('dd MMM yyyy').format(d);
 }
 
 /// True when [cur] starts a new day after [prev] (local time). [prev] null = first message.
@@ -466,7 +466,7 @@ String humanizeDatesIn(String text, {DateTime? now}) {
   });
   s = s.replaceAllMapped(RegExp(r'\b(\d{4})-(\d{2})-(\d{2})\b'), (m) {
     final d = DateTime.tryParse(m.group(0)!);
-    return d == null ? m.group(0)! : DateFormat('d MMM yyyy').format(d);
+    return d == null ? m.group(0)! : DateFormat('dd MMM yyyy').format(d);
   });
   return s;
 }
@@ -492,9 +492,9 @@ bool showFinding(Map<String, dynamic> f, {required bool isLead}) {
 String periodRangeText(dynamic from, dynamic to) {
   final a = DateTime.tryParse('${from ?? ''}'), b = DateTime.tryParse('${to ?? ''}');
   if (a == null || b == null) return [if (from != null) '$from', if (to != null) '$to'].join(' – ');
-  if (a.year == b.year && a.month == b.month) return '${a.day} – ${DateFormat('d MMM yyyy').format(b)}';
-  if (a.year == b.year) return '${DateFormat('d MMM').format(a)} – ${DateFormat('d MMM yyyy').format(b)}';
-  return '${DateFormat('d MMM yyyy').format(a)} – ${DateFormat('d MMM yyyy').format(b)}';
+  if (a.year == b.year && a.month == b.month) return '${a.day.toString().padLeft(2, '0')} – ${DateFormat('dd MMM yyyy').format(b)}';
+  if (a.year == b.year) return '${DateFormat('dd MMM').format(a)} – ${DateFormat('dd MMM yyyy').format(b)}';
+  return '${DateFormat('dd MMM yyyy').format(a)} – ${DateFormat('dd MMM yyyy').format(b)}';
 }
 
 /// Activity field key → label ("due_at" → "Due", "assignees" → "People") (TK11).

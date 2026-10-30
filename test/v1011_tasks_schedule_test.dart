@@ -62,7 +62,7 @@ void main() {
     test('labels', () {
       expect(chatDayLabel(DateTime(2026, 10, 10, 1), now), 'Today');
       expect(chatDayLabel(DateTime(2026, 10, 9, 23), now), 'Yesterday');
-      expect(chatDayLabel(DateTime(2026, 10, 1, 11, 58), now), 'Thu 1 Oct');
+      expect(chatDayLabel(DateTime(2026, 10, 1, 11, 58), now), 'Thu 01 Oct');
       expect(chatDayLabel(DateTime(2025, 12, 31), now), '31 Dec 2025');
     });
     test('startsNewDay', () {
@@ -76,7 +76,7 @@ void main() {
     final now = DateTime(2026, 10, 10);
     test('date-time', () => expect(humanizeDatesIn('due 2026-10-10 16:21', now: now), 'due 10 Oct 2026, 04:21 PM'));
     test('T separator', () => expect(humanizeDatesIn('due 2026-10-10T09:05', now: now), 'due 10 Oct 2026, 09:05 AM'));
-    test('date only', () => expect(humanizeDatesIn('from 2026-10-01', now: now), 'from 1 Oct 2026'));
+    test('date only', () => expect(humanizeDatesIn('from 2026-10-01', now: now), 'from 01 Oct 2026'));
     test('other year keeps the year', () => expect(humanizeDatesIn('2025-01-02 08:00', now: now), '02 Jan 2025, 08:00 AM'));
     test('text without dates unchanged', () => expect(humanizeDatesIn('TSK-00013 started', now: now), 'TSK-00013 started'));
   });
@@ -98,9 +98,9 @@ void main() {
       expect(showFinding(mine, isLead: false), isTrue);
     });
     test('periodRangeText', () {
-      expect(periodRangeText('2026-10-01', '2026-10-10'), '1 – 10 Oct 2026');
-      expect(periodRangeText('2026-09-28', '2026-10-04'), '28 Sep – 4 Oct 2026');
-      expect(periodRangeText('2025-12-29', '2026-01-04'), '29 Dec 2025 – 4 Jan 2026');
+      expect(periodRangeText('2026-10-01', '2026-10-10'), '01 – 10 Oct 2026');
+      expect(periodRangeText('2026-09-28', '2026-10-04'), '28 Sep – 04 Oct 2026');
+      expect(periodRangeText('2025-12-29', '2026-01-04'), '29 Dec 2025 – 04 Jan 2026');
     });
     test('activity labels', () {
       expect(activityFieldLabel('due_at'), 'Due');
@@ -146,9 +146,9 @@ void main() {
 
   group('SC7/SC8/SC11', () {
     test('scheduleDayText', () {
-      expect(scheduleDayText('2026-10-09', now: DateTime(2026, 10, 10)), 'Fri 9 Oct');
-      expect(scheduleDayText('2026-10-09T00:00:00Z', now: DateTime(2026, 10, 10)), 'Fri 9 Oct');
-      expect(scheduleDayText('2025-10-09', now: DateTime(2026, 10, 10)), 'Thu 9 Oct 2025');
+      expect(scheduleDayText('2026-10-09', now: DateTime(2026, 10, 10)), 'Fri 09 Oct');
+      expect(scheduleDayText('2026-10-09T00:00:00Z', now: DateTime(2026, 10, 10)), 'Fri 09 Oct');
+      expect(scheduleDayText('2025-10-09', now: DateTime(2026, 10, 10)), 'Thu 09 Oct 2025');
       expect(scheduleDayText(null), '—');
       expect(scheduleDayText(''), '—');
     });
