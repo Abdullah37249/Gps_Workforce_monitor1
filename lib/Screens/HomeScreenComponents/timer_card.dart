@@ -104,9 +104,12 @@ String? todaySessionSummary(DateTime? inAt, DateTime? outAt, DateTime now) {
   if (outAt == null) return null;
   final sameDay = outAt.year == now.year && outAt.month == now.month && outAt.day == now.day;
   if (!sameDay || outAt.isAfter(now.add(const Duration(minutes: 5)))) return null;
+  // Infinix offline test (30 Oct): no-break spaces keep "04:32 PM" and "1 h 43 m" on one line
+  // (a narrow card wrapped it as "· 1" / "h 43 m worked").
+  String nb(String s) => s.replaceAll(' ', '\u00A0');
   final fmt = DateFormat('hh:mm a');
-  if (inAt == null || inAt.isAfter(outAt)) return 'Clocked out at ${fmt.format(outAt)}';
-  return 'Today ${fmt.format(inAt)} – ${fmt.format(outAt)} · ${cardDurationLabel(outAt.difference(inAt))} worked';
+  if (inAt == null || inAt.isAfter(outAt)) return 'Clocked out at ${nb(fmt.format(outAt))}';
+  return 'Today ${nb(fmt.format(inAt))} – ${nb(fmt.format(outAt))} · ${nb(cardDurationLabel(outAt.difference(inAt)))} worked';
 }
 
 /// Device audit (20 Oct): the card's last session = the newest of the one the card kept and the

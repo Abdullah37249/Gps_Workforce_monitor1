@@ -71,10 +71,18 @@ class ClockSession {
     return (a ?? b)!;
   }
 
-  /// "9:31 AM – 9:46 AM" / "2:24 PM – now".
+  /// Open and started today. A saved copy can keep yesterday's session "open" after the server
+  /// closed it (Infinix offline test, 30 Oct: "04:47 PM – now" on the next day).
+  bool runningAt(DateTime now) {
+    if (!open) return false;
+    final a = inP?.at?.toLocal();
+    return a == null || (a.year == now.year && a.month == now.month && a.day == now.day);
+  }
+
+  /// "9:31 AM – 9:46 AM" / "2:24 PM – now" / "2:24 PM – no clock-out" (open, an earlier day).
   String times(DateTime now) {
     String hm(DateTime? d) => d == null ? '—' : AppDateFmt.time(d);
-    return '${hm(inP?.at)} – ${open ? 'now' : hm(outP?.at)}';
+    return '${hm(inP?.at)} – ${runningAt(now) ? 'now' : open ? 'no clock-out' : hm(outP?.at)}';
   }
 
   /// How it ended, in plain words.

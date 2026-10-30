@@ -91,6 +91,7 @@ void main() {
       expect(SyncSheetText.coords('32.50150', '74.49777'), '32.501500, 74.497770');
       expect(SyncSheetText.coords('', '74.4'), isNull);
       expect(SyncSheetText.coords(null, null), isNull);
+      expect(SyncSheetText.coords('0.000000', '0.000000'), 'No location');   // offline clock-out, no fix
     });
   });
 

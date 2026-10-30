@@ -112,7 +112,7 @@ class _FoStockScreenState extends State<FoStockScreen> with WfRefreshOnChange<Fo
     final s = _stock;
     return BannerScaffold(
       banner: selfBanner(context, eyebrow: 'FIELD OPERATIONS', title: 'My stock',
-          subtitle: s == null ? null : 'Today · ${foDay(DateTime.tryParse('${s['today'] ?? ''}') ?? foToday())}'),
+          subtitle: s == null ? null : 'Today · ${foDay(foToday())}'),
       onRefresh: _load,
       // F6: only when something is held to return
       bottomBar: _tab == 0 && s != null && s['_cached'] != true && WfFoStock.balances(s).any((b) => WfFoStock.balanceOf(b) > 1e-9)

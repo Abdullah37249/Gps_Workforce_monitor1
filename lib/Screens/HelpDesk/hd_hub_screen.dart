@@ -16,7 +16,7 @@ import '../../AppColors.dart';
 import '../../Services/wf_field_ops.dart';
 import '../../Services/wf_helpdesk.dart';
 import '../../ui/app_ui.dart';
-import '../FieldOps/fo_widgets.dart' show FoNoData, foDay;
+import '../FieldOps/fo_widgets.dart' show FoNoData, foDay, foToday;
 import 'hd_customers_screen.dart';
 import 'hd_jobs_screen.dart';
 import 'hd_new_ticket_screen.dart';
@@ -84,7 +84,7 @@ class _HdHubScreenState extends State<HdHubScreen> with WfRefreshOnChange<HdHubS
     final off = WfHelpDesk.disabled(_error ?? '');
     return BannerScaffold(
       banner: AppBanner(eyebrow: 'HELP DESK', title: 'Tickets & customers',
-          subtitle: h == null ? null : 'Today · ${foDay(DateTime.tryParse('${h['today']}') ?? DateTime.now())}',
+          subtitle: h == null ? null : 'Today · ${foDay(foToday())}',
           leading: const BannerBackButton()),
       onRefresh: _load,
       children: [

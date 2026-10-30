@@ -23,7 +23,7 @@ import '../FieldOps/fo_widgets.dart';
 import '../SelfService/self_service_ui.dart';
 import 'crm_visit_screen.dart';
 
-export '../FieldOps/fo_widgets.dart' show foName, foWhen, foDay, FoFlagChips, FoPhotoStrip, FoFix;
+export '../FieldOps/fo_widgets.dart' show foName, foWhen, foDay, foToday, FoFlagChips, FoPhotoStrip, FoFix;
 
 Widget crmRatingChip(String? rating) => switch (rating) {
       'hot' => const StatusChip(label: 'Hot', tone: ChipTone.danger, icon: Icons.local_fire_department_rounded),
