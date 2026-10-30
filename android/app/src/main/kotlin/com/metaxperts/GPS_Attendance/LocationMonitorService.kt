@@ -1315,6 +1315,10 @@ class LocationMonitorService : Service() {
      * The open episode is kept in prefs so a service restart doesn't start a second one.
      */
     private fun updateDeadZoneEpisode(dead: Boolean, lastUsableMs: Long) {
+        // prod (30 Oct, DS-BD3): after a reboot there is no fix yet — lastLat/lastLng were sent as 0,0
+        val hasFix = !(Math.abs(lastLat) < 0.001 && Math.abs(lastLon) < 0.001)
+        val fLat: Double? = if (hasFix) lastLat else null
+        val fLng: Double? = if (hasFix) lastLon else null
         val p = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val open = try { p.getString(DZ_EPISODE_KEY, null)?.let { JSONObject(it) } } catch (_: Exception) { null }
         if (dead && open == null) {
@@ -1323,8 +1327,8 @@ class LocationMonitorService : Service() {
             android.util.Log.w("LocationMonitor", "⚠️ [DEAD ZONE] start — no usable fix since $lastUsableMs")
             WfNative.enqueueEvent(applicationContext, "DEAD_ZONE", JSONObject().apply {
                 put("phase", "start"); put("episodeId", id)
-                put("lastLat", lastLat); put("lastLng", lastLon)
-            }, lastLat, lastLon)
+                put("lastLat", fLat ?: JSONObject.NULL); put("lastLng", fLng ?: JSONObject.NULL)
+            }, fLat, fLng)
         } else if (!dead && open != null) {
             p.edit().remove(DZ_EPISODE_KEY).apply()
             val startMs = open.optLong("startMs", lastUsableMs)
@@ -1333,7 +1337,7 @@ class LocationMonitorService : Service() {
             android.util.Log.i("LocationMonitor", "✅ [DEAD ZONE] end — ${seconds}s")
             WfNative.enqueueEvent(applicationContext, "DEAD_ZONE", JSONObject().apply {
                 put("phase", "end"); put("episodeId", open.optString("id")); put("seconds", seconds)
-            }, lastLat, lastLon)
+            }, fLat, fLng)
         }
     }
 
