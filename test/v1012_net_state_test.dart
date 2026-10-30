@@ -38,7 +38,9 @@ void main() {
       expect(classify(f({'transport': 'none', 'airplane': true})), const NetState(NetKind.internetOff, reason: NetReason.airplane));
       final off = f({'transport': 'none', 'airplane': false, 'mobileDataEnabled': false, 'wifiEnabled': false});
       expect(classify(off).kind, NetKind.internetOff);
-      expect(labelFor(classify(off), off), 'Internet turned off');
+      expect(labelFor(classify(off), off), 'Mobile data off');
+      final air = f({'transport': 'none', 'airplane': true});
+      expect(labelFor(classify(air), air), 'Airplane mode on');   // owner, 30 Oct
     });
     test('no signal', () {
       expect(classify(f({'transport': 'none', 'cellOutOfService': true})).kind, NetKind.noSignal);
@@ -112,7 +114,7 @@ void main() {
         expect(q!.map((e) => e['snapshot']).toList(), [true, null]);   // first state after start
         expect(q!.map((e) => e['seq']).toList(), [1, 2]);
         expect(WfNetMonitor.currentSnapshot()['state'], 'internet_off');
-        expect(netOfflineLabel(), 'Internet turned off');
+        expect(netOfflineLabel(), 'Airplane mode on');
       });
     });
 

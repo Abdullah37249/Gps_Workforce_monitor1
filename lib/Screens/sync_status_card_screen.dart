@@ -55,7 +55,13 @@ class SyncController extends GetxController {
     }
   }
 
-  static SyncController get to => Get.find<SyncController>();
+  // prod (30 Oct, APP-001 on 8.6.0 (80), 3 phones): a sign-out removes every controller
+  // (WfWipe: Get.deleteAll) while Home's sync card is still on screen; its next build found none —
+  // "SyncController not found". The controller is put back on first use instead.
+  static SyncController get to {
+    init();
+    return Get.find<SyncController>();
+  }
 
   // ── Observable state ────────────────────────────────────────────────────────
   final RxBool   isOnline     = false.obs;

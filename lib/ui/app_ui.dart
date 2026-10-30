@@ -1309,7 +1309,9 @@ void blockTapsBriefly(BuildContext context, [Duration d = const Duration(millise
 
 /// Owner (17 Oct): "Last updated 03:02 PM" while the screen shows the copy saved on the phone
 /// (WfReadCache) because the latest could not be loaded. Quiet, never an error.
-class LastUpdatedNote extends StatelessWidget {
+/// Infinix offline test (30 Oct): the note shows THIS screen's oldest saved copy (its route, kept by
+/// WfReadCache per read), not the last copy any read used.
+class LastUpdatedNote extends StatefulWidget {
   const LastUpdatedNote({super.key});
 
   static String text(DateTime at, DateTime now) {
@@ -1318,16 +1320,30 @@ class LastUpdatedNote extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<DateTime?>(
-        valueListenable: WfReadCache.staleSince,
-        builder: (_, at, __) => at == null
+  State<LastUpdatedNote> createState() => _LastUpdatedNoteState();
+}
+
+class _LastUpdatedNoteState extends State<LastUpdatedNote> {
+  // the route on top when this screen first builds — the same name its reads are filed under
+  late final String _route = WfReadCache.routeNow();
+
+  @override
+  void initState() {
+    super.initState();
+    WfReadCache.resetRoute(_route);   // a screen opened again starts without its old ages
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+        valueListenable: WfReadCache.staleChanged,
+        builder: (_, __, ___) => WfReadCache.staleFor(_route) == null
             ? const SizedBox.shrink()
             : Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
                 child: Row(children: [
                   Icon(Icons.history_rounded, size: 14, color: AppColors.textMuted),
                   const SizedBox(width: 6),
-                  Expanded(child: Text(text(at, DateTime.now()), style: TextStyle(fontSize: 12, color: AppColors.textMuted))),
+                  Expanded(child: Text(LastUpdatedNote.text(WfReadCache.staleFor(_route)!, DateTime.now()), style: TextStyle(fontSize: 12, color: AppColors.textMuted))),
                 ]),
               ),
       );

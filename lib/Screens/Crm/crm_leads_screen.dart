@@ -77,7 +77,10 @@ class _CrmLeadsScreenState extends State<CrmLeadsScreen> with WfRefreshOnChange<
       bottomBar: AppBottomBar(child: AppButton(label: 'Add lead', icon: Icons.person_add_alt_1_rounded, onPressed: () => _open(const CrmLeadFormScreen()))),
       children: [
         AppTabs(
-          labels: ['Open (${_count('open')})', 'Converted (${_count('converted')})', 'Dropped (${_count('disqualified')})'],
+          // no copy yet (offline): no "(0)" beside a lead waiting to be sent
+          labels: _data == null
+              ? const ['Open', 'Converted', 'Dropped']
+              : ['Open (${_count('open')})', 'Converted (${_count('converted')})', 'Dropped (${_count('disqualified')})'],
           index: _tab,
           onChanged: (i) { setState(() { _tab = i; _data = null; }); _load(); },
         ),
@@ -93,7 +96,7 @@ class _CrmLeadsScreenState extends State<CrmLeadsScreen> with WfRefreshOnChange<
         if (_tab == 0) const FoQueuedCards(kind: 'crm_lead', nameKey: 'fullName', fallback: 'Lead'),
         // Owner (17 Oct): never an error — a failed refresh keeps the data on screen; nothing saved yet: AppNoDataYet
         if (_error != null && _data == null)
-          AppNoDataYet(what: 'your leads', onRefresh: _load)
+          AppNoDataYet(what: 'the leads saved on Work-Force', onRefresh: _load)
         else if (_data == null)
           const AppLoadingList(count: 4)
         else if (rows.isEmpty)

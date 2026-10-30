@@ -25,12 +25,18 @@ import '../ui/unsaved_guard.dart';
 import 'SelfService/self_service_ui.dart';
 import 'requests_common.dart';
 import '../Services/wf_errors.dart';
+import '../Services/wf_net_monitor.dart' show netOnline;
 
 /// Owner (17 Oct): a load that fails with nothing on screen is never an error — a passing problem
 /// (offline, timeout, server down) shows [AppNoDataYet]; a refusal (not in the plan, not found) is said neutrally.
 Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiError && !isPassingProblem(e)
     ? AppEmptyState(icon: Icons.info_outline_rounded, title: 'Not available', message: errorText(e), actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
-    : AppNoDataYet(what: what, onRefresh: retry);
+    // Infinix offline test (30 Oct): a leave request is sent online only — offline say so plainly
+    : !netOnline(true)
+        ? AppEmptyState(icon: Icons.wifi_off_rounded, title: 'Leave needs internet',
+            message: 'Applying for leave is done online. Connect to the internet, then tap Refresh.',
+            actionLabel: 'Refresh', actionIcon: Icons.refresh_rounded, onAction: retry)
+        : AppNoDataYet(what: what, onRefresh: retry);
 
 /// Contract (16 Oct): plain text for the leave refusals the server sends, or null for any other
 /// error. LEAVE_BALANCE (old name OVER_BALANCE) adds the balance left when the message lacks it.

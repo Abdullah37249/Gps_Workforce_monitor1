@@ -82,6 +82,8 @@ import '../../ui/owned_dialog.dart';
 import '../../Services/session_recovery_dialog.dart';
 import '../../ui/app_strings.dart';
 import '../../Services/wf_fresh_fix.dart';
+import '../../ui/no_gps_dialog.dart';
+import '../../ui/online_gate.dart' show WfWait, WfWaitText;
 import '../../Services/live_distance.dart' show distanceReliabilityLine, ServerDistance;   // v10.12 (P2 distance); D-127
 import 'clock_out_progress.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart' show FlutterForegroundTask;
@@ -106,10 +108,11 @@ String? todaySessionSummary(DateTime? inAt, DateTime? outAt, DateTime now) {
   if (!sameDay || outAt.isAfter(now.add(const Duration(minutes: 5)))) return null;
   // Infinix offline test (30 Oct): no-break spaces keep "04:32 PM" and "1 h 43 m" on one line
   // (a narrow card wrapped it as "· 1" / "h 43 m worked").
+  // Rounded to the nearest minute like the server's "Today 1 h 44 m" (1:43:37 read 1 h 43 m beside it).
   String nb(String s) => s.replaceAll(' ', '\u00A0');
   final fmt = DateFormat('hh:mm a');
   if (inAt == null || inAt.isAfter(outAt)) return 'Clocked out at ${nb(fmt.format(outAt))}';
-  return 'Today ${nb(fmt.format(inAt))} – ${nb(fmt.format(outAt))} · ${nb(cardDurationLabel(outAt.difference(inAt)))} worked';
+  return 'Today ${nb(fmt.format(inAt))} – ${nb(fmt.format(outAt))} · ${nb(cardDurationLabel(Duration(minutes: (outAt.difference(inAt).inSeconds + 30) ~/ 60)))} worked';
 }
 
 /// Device audit (20 Oct): the card's last session = the newest of the one the card kept and the
@@ -2708,6 +2711,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             left.dispose();
           }
           if (fix == null) {
+            // owner (30 Oct): a popup says what to do (offline indoors there is no signal at all)
+            if (mounted) unawaited(NoGpsDialog.showForClockIn(context));
             return const CheckOutcome.fail('No GPS fix', 'Move to an open area / near a window and re-check.');
           }
           _preflightAccuracy = fix!.accuracy;
@@ -3684,6 +3689,14 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     }
     if (!context.mounted) return;
 
+    // owner (30 Oct, Infinix offline test): no GPS fix → guide to an open area before the
+    // clock-out is saved without a location (it was saved at 0,0 without a word)
+    if (!await _clockOutLocationOk(context)) {
+      debugPrint('🚫 [CLOCK-OUT] Cancelled at the GPS step');
+      return;
+    }
+    if (!context.mounted) return;
+
     // ── CAMERA CAPTURE FOR CLOCK-OUT ─────────────────────────────────────
     // Only when the company's selfie policy asks for it (GET /config → selfie.clockOut).
     final bool clockOutSelfie = await WfConfig.selfieRequired(clockIn: false);
@@ -3906,6 +3919,27 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   }
 
   /// v10.10 (W5): waits (≤12 s, online only) for the clock-out row to be posted.
+  /// A fix for the clock-out, or the employee's choice to go on without one. true = go on.
+  /// Location off keeps the old path (the clock-out is never blocked, §7.2).
+  Future<bool> _clockOutLocationOk(BuildContext context) async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return true;
+    } catch (_) {
+      return true;
+    }
+    while (true) {
+      if (WfFreshFix.checkFix() != null) return true;
+      if (!context.mounted) return false;
+      final fix = await WfWait.run(context, () => WfFreshFix.get(wait: const Duration(seconds: 15)),
+          what: const WfWaitText('Finding your location…', 'Still looking for a GPS signal…'));
+      if (fix != null) return true;
+      if (!context.mounted) return false;
+      final choice = await NoGpsDialog.askForClockOut(context);
+      if (choice == 'retry') continue;
+      return choice == 'without';
+    }
+  }
+
   Future<bool> _waitForClockOutPosted(ClockOutProgress progress, String outId) async {
     progress.start(ClockOutStep.send);
     if (!_isOnline || outId.isEmpty) {

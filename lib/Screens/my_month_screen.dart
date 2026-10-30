@@ -147,7 +147,8 @@ class _MyMonthScreenState extends State<MyMonthScreen> with WfRefreshOnChange<My
 
   Widget _dayCard(Map day) {
     final date = DateTime.tryParse('${day['date']}');
-    final status = '${day['status'] ?? ''}';
+    final status = WfMyViews.dayStatus(day, DateTime.now());
+    final kept = status != '${day['status'] ?? ''}';   // yesterday still "in progress" in a saved copy
     final lines = <String>[
       if (day['firstIn'] != null || day['lastOut'] != null) 'In ${day['firstIn'] == null ? '—' : AppDateFmt.clock(day['firstIn'])} · Out ${day['lastOut'] == null ? '—' : AppDateFmt.clock(day['lastOut'])}',
       if ((day['workedMinutes'] as num? ?? 0) > 0) 'Worked ${WfMyViews.hm(day['workedMinutes'])}',
@@ -168,7 +169,7 @@ class _MyMonthScreenState extends State<MyMonthScreen> with WfRefreshOnChange<My
             child: Text(date == null ? '${day['date']}' : AppDateFmt.shortDay(date),
                 style: const TextStyle(fontWeight: FontWeight.w800)),
           ),
-          StatusChip(label: '${day['label'] ?? status}', tone: _tone(WfMyViews.tone(status))),
+          StatusChip(label: kept ? 'Missing clock-out' : '${day['label'] ?? status}', tone: _tone(WfMyViews.tone(status))),
         ]),
         for (final l in lines) ...[
           const SizedBox(height: 4),

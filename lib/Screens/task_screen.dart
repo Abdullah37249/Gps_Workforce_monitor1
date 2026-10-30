@@ -258,7 +258,9 @@ class _TaskScreenState extends State<TaskScreen> with WfRefreshOnChange<TaskScre
         ]),
       ),
       onRefresh: _load,
-      floatingActionButton: disabled
+      // Infinix offline test (30 Oct): over an empty list the floating button covered the empty
+      // text — the empty state then carries the one "New task" button instead
+      floatingActionButton: disabled || (_error == null && !_loading && _rows.isEmpty)
           ? null
           : FloatingActionButton.extended(
               backgroundColor: AppColors.tealLight,
@@ -330,18 +332,14 @@ class _TaskScreenState extends State<TaskScreen> with WfRefreshOnChange<TaskScre
               else if (_loading && _rows.isEmpty)
                 const AppLoadingList(count: 4)
               else if (_rows.isEmpty)
-                Column(children: [
-                  AppEmptyState(
-                    icon: Icons.task_alt_rounded,
-                    title: _tab == 1 ? 'Nothing overdue' : 'No tasks here',
-                    message: _tab == 3 ? 'Finished tasks appear here.' : 'New tasks from your lead appear here. You can also add your own.',
-                  ),
-                  // Secondary (text) action — the floating "New task" button is the main one.
-                  Transform.translate(
-                    offset: const Offset(0, -24),
-                    child: TextButton.icon(onPressed: _new, icon: const Icon(Icons.add_rounded, size: 18), label: const Text('New task')),
-                  ),
-                ])
+                AppEmptyState(
+                  icon: Icons.task_alt_rounded,
+                  title: _tab == 1 ? 'Nothing overdue' : 'No tasks here',
+                  message: _tab == 3 ? 'Finished tasks appear here.' : 'New tasks from your lead appear here. You can also add your own.',
+                  actionLabel: 'New task',
+                  actionIcon: Icons.add_task_rounded,
+                  onAction: _new,
+                )
               else
                 ..._rows.map((t) => TaskCard(task: t, onTap: () => _open(t))),
               // keeps the last card clear of the floating button (TK19: it grows with the text size)
