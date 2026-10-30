@@ -169,6 +169,12 @@ void main() {
       expect(n.explain, l.explain);
     });
     test('no server reply = local checks', () => expect(identical(withServerText(local, const []), local), isTrue));
+    test('DS-BD3 (30 Oct): an old "ok" text never covers a check that is failing now', () {
+      final server = ServerCheck.listFrom({'checks': [{'key': 'gps_on', 'level': 'ok', 'text': 'OK'}]});
+      final g = withServerText(local, server).firstWhere((c) => c.key == 'gps_on');
+      expect(g.ok, false);
+      expect(g.explain, isNot('OK'));
+    });
     test('off: nothing sent', () async {
       await WfHealth.sendIfDue(force: true);
       expect((await SharedPreferences.getInstance()).getString(WfHealth.kLastSent), isNull);

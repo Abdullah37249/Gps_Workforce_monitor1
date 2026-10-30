@@ -129,7 +129,7 @@ List<HealthCheck> buildHealthChecks(HealthInputs i) {
       validated == false ? (f?.captive == true ? 'sign_in_to_wifi' : 'switch_network') : null,
       title: 'Internet',
       explain: validated == null
-          ? 'Not known yet.'
+          ? (onNet == false ? 'Not checked — the phone has no network.' : 'Not known yet.')
           : validated
               ? 'The phone confirmed it can reach the internet.'
               : f?.captive == true
@@ -138,14 +138,15 @@ List<HealthCheck> buildHealthChecks(HealthInputs i) {
       fix: validated == false ? HealthFix.wifiSettings : HealthFix.none));
 
   // api_reachable: Work-Force answered the recent requests
-  final apiOk = !knownNet ? null : net.kind != NetKind.serverUnreachable;
+  // DS-BD3 test (30 Oct): with no internet the server cannot be checked — not "OK" (was green offline)
+  final apiOk = !knownNet ? null : net.kind == NetKind.serverUnreachable ? false : net.online ? true : null;
   out.add(HealthCheck('api_reachable', apiOk, {
     if (i.lastApiError != null) 'lastError': i.lastApiError,
     if (net?.kind == NetKind.serverUnreachable && net?.reasonWire != null) 'reason': net!.reasonWire,
   }, apiOk == false ? 'retry_later' : null,
       title: 'Work-Force server',
       explain: apiOk == null
-          ? 'Not checked yet.'
+          ? (knownNet && !net.online ? 'Not checked — no internet. Your records are saved and sent later.' : 'Not checked yet.')
           : apiOk
               ? 'The server is answering.'
               : 'The server is not answering (${net!.reasonWire ?? i.lastApiError ?? 'unknown'}). Your records are safe and will be sent later.',
@@ -285,9 +286,17 @@ HealthFix? healthFixFromServer(String? fix) {
 List<HealthCheck> withServerText(List<HealthCheck> local, List<ServerCheck> server) {
   if (server.isEmpty) return local;
   final by = {for (final s in server) s.key: s};
+  // DS-BD3 test (30 Oct): the server's words are up to 3 h old — in Airplane mode a red "Network"
+  // read "OK" from when it was fine. They are used only while they describe the same state.
+  bool same(HealthCheck c, ServerCheck s) => switch (s.level) {
+        'ok' => c.ok == true,
+        'red' || 'amber' => c.ok == false,
+        'unknown' => c.ok == null,
+        _ => true,
+      };
   return [
     for (final c in local)
-      by[c.key] == null
+      by[c.key] == null || !same(c, by[c.key]!)
           ? c
           : HealthCheck(c.key, c.ok, c.observed, c.fixHint,
               title: by[c.key]!.title ?? c.title,
