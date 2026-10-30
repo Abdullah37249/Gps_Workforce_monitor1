@@ -144,6 +144,11 @@ NetState classify(NetFacts f, {int serverFailures = 0, NetReason? serverReason, 
 
 /// Wording for the "Connected, no internet" case that names the transport.
 String labelFor(NetState s, NetFacts f) {
+  // iPhone test (30 Oct): the iPhone tells an app nothing about Airplane mode or the SIM / signal —
+  // offline it read "No signal" in Airplane mode. With no such facts the honest word is "No connection".
+  if (s.kind == NetKind.noSignal && f.airplane == null && f.cellOutOfService == null && f.hasSim == null && f.cellLevel == null) {
+    return 'No connection';
+  }
   if (s.kind == NetKind.connectedNoInternet && s.reason != NetReason.captive) {
     return f.effectiveTransport == 'wifi' ? 'Wi-Fi, no internet' : (f.effectiveTransport == 'cellular' ? 'Mobile data, no internet' : 'Connected, no internet');
   }

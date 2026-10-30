@@ -93,4 +93,10 @@ void main() {
     expect(api.explain, contains('no internet'));
     expect(checks.firstWhere((c) => c.key == 'network').ok, isFalse);
   });
+  test('iPhone (30 Oct): offline with no phone facts reads "No connection", not "No signal"', () {
+    final f = NetFacts.fromMap(const {'transport': 'none'});
+    expect(labelFor(classify(f), f), 'No connection');
+    final cell = NetFacts.fromMap(const {'transport': 'none', 'cellOutOfService': true});
+    expect(labelFor(classify(cell), cell), 'No signal');
+  });
 }
