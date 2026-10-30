@@ -545,10 +545,14 @@ class WfPerf {
     return ms;
   }
 
+  /// Longer than this is never an app start (a sign-in or a permission screen waited for a person).
+  static const int coldStartMaxMs = 60000;
+
   /// The first screen with content after a cold start: [mainMs] after main() started.
   static Future<void> firstContent(int mainMs) async {
     if (_coldDone) return;
     _coldDone = true;
+    if (mainMs > coldStartMaxMs) return;   // a person, not the app, took that long (30 Oct)
     int? processMs;
     if (Platform.isAndroid) {
       try {
@@ -684,6 +688,9 @@ class WfPerfObserver extends NavigatorObserver {
       final key = scan.key;
       if (key == null) {
         done = true;   // not a listed screen
+        // prod ERR-UC3ACM (iPhone, 30 Oct): the sign-in screen is not listed, so the cold start ran
+        // on through 15 minutes of signing in ("app_start 898.7 s") — the first screen ends it
+        if (cold) WfPerf._coldDone = true;
         return;
       }
       if (_keys[route] == null) {
