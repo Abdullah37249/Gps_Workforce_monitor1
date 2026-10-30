@@ -147,6 +147,15 @@ class WfApi {
   /// 520–530 — Cloudflare in front of it (tunnel drops, 28 Oct prod monitor ERR-TW3VMT).
   static bool gatewayGap(int status) => status == 502 || status == 503 || status == 504 || (status >= 520 && status <= 530);
 
+  /// Pure: an answer worth the one retry — a gateway gap, or (30 Oct, Work-Force: the build-78 heartbeat
+  /// 500s came while the server was switching versions in a deploy) a 500 on a heartbeat. A 500 that
+  /// comes back again on the retry is still reported.
+  static bool retryStatus(int status, String path) {
+    if (gatewayGap(status)) return true;
+    final p = path.split('?').first;
+    return status == 500 && (p == '/heartbeat' || p == '/device/heartbeat');
+  }
+
   /// 28 Oct (prod monitor ERR-TW3VMT / NET-003): the prod tunnel drops every 5–15 min. These calls are
   /// safe to send twice (the server de-duplicates points by seq), so a gateway answer or a dropped
   /// connection is tried once more after [retryDelay] — at most one such retry a minute.
@@ -243,7 +252,7 @@ class WfApi {
             .post(uri, headers: h, body: body == null ? null : (zip ? gzip.encode(utf8.encode(jsonEncode(body))) : jsonEncode(body)))
             .timeout(const Duration(seconds: 30));
       }
-      if (gatewayGap(r.statusCode) && await retry()) continue;
+      if (retryStatus(r.statusCode, path) && await retry()) continue;
       break;
     } on TimeoutException {
       WfPerf.call(path, sw.elapsedMilliseconds);   // build 83 (§36): no answer at all is the slowest call
