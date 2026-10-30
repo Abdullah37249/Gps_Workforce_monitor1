@@ -172,7 +172,9 @@ List<HealthCheck> buildHealthChecks(HealthInputs i) {
               ? 'Could not be read.'
               : bgOk
                   ? 'Allowed all the time, so the route is recorded with the screen off.'
-                  : 'Choose "Allow all the time" so the route is recorded with the screen off.',
+                  : defaultTargetPlatform == TargetPlatform.iOS   // iPhone test (30 Oct): the iPhone's word
+                      ? 'Choose "Always" (Settings › Location) so the route is recorded with the screen off.'
+                      : 'Choose "Allow all the time" so the route is recorded with the screen off.',
       fix: bgOk == false ? HealthFix.appSettings : HealthFix.none));
 
   out.add(HealthCheck('battery_optimisation', i.batteryOptOff, const {}, i.batteryOptOff == false ? 'disable_battery_optimisation' : null,

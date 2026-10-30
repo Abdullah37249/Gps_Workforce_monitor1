@@ -3,6 +3,7 @@ import '../../Services/wf_permission_request.dart';
 
 
 ///responsive
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -143,7 +144,9 @@ class LocationScreen extends StatelessWidget {
                                       // Audit (15 Oct): plain denial was silent — say what to do
                                       AppToast.getSnackbar(
                                         'Permission required',
-                                        'Choose "Allow all the time". Tap the button to try again.',
+                                        defaultTargetPlatform == TargetPlatform.iOS   // iPhone test (30 Oct)
+                                            ? 'Choose "Always" for location. Tap the button to try again.'
+                                            : 'Choose "Allow all the time". Tap the button to try again.',
                                         snackPosition: SnackPosition.BOTTOM,
                                         backgroundColor: AppColors.warning,
                                         colorText: Colors.white,

@@ -7,6 +7,7 @@
 // or stays refused when the admin rejected it (DEVICE_REJECTED). The same
 // phone always signs in again (after a sign-out or a reinstall).
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:io' show Platform;
 import 'dart:async';
 
 import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
@@ -124,7 +125,10 @@ class _DeviceNotAuthorizedScreenState extends State<DeviceNotAuthorizedScreen> {
             Text('This phone', style: AppUi.title),
             const SizedBox(height: 8),
             _row('Phone', phone.isEmpty ? 'Unknown' : phone),
-            _row('Android', id == null ? '…' : 'Android ${id['osVersion'] ?? ''} (SDK ${id['sdkInt'] ?? '–'})'),
+            // iPhone test (30 Oct): an iPhone showed "Android … (SDK –)"
+            Platform.isIOS
+                ? _row('iOS', id == null ? '…' : 'iOS ${id['osVersion'] ?? ''}')
+                : _row('Android', id == null ? '…' : 'Android ${id['osVersion'] ?? ''} (SDK ${id['sdkInt'] ?? '–'})'),
             _row('Device ID', '${id?['deviceId'] ?? 'not available'}', copy: true),
           ]),
         ),
