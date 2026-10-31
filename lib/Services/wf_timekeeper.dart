@@ -546,6 +546,7 @@ class WfTimekeeper {
         // audit 2 (overtime): after the shift / no shift today, and overtime is not allowed
         'OVERTIME_NOT_ALLOWED' => kTkOvertimeNotAllowed,
         'NO_SHIFT' => 'No shift today — overtime not allowed',
+        'NOT_EMPLOYED' => 'Before this person’s joining date',   // prod 31 Oct
         'SITE_NOT_ASSIGNED' => 'Not one of your sites',   // server v1.13.2 (§27)
         // Work-Force (28 Oct, server 1.15.0): marks follow the clock-in window
         'CLOCKIN_NOT_OPEN' => 'Too early — the shift is not open for marking yet',
@@ -557,7 +558,7 @@ class WfTimekeeper {
 
   /// Round 4: a mark kept but not counted (`status: 'not_counted'`, `refused_code`).
   static String notCountedWords(String? refusedCode) => refusedCode == 'ON_LEAVE' || refusedCode == 'TIMEKEEPER_NOT_CLOCKED_IN' ||
-          refusedCode == 'OVERTIME_NOT_ALLOWED' || refusedCode == 'NO_SHIFT' ||
+          refusedCode == 'OVERTIME_NOT_ALLOWED' || refusedCode == 'NO_SHIFT' || refusedCode == 'NOT_EMPLOYED' ||
           refusedCode == 'CLOCKIN_NOT_OPEN' || refusedCode == 'CLOCKIN_CLOSED'
       ? errorWords(refusedCode, null)   // round 5: "On leave today — not clocked in"
       : 'Saved but not counted: ${errorWords(refusedCode, refusedCode?.toLowerCase().replaceAll('_', ' '))}';
@@ -592,7 +593,7 @@ class WfTimekeeper {
         r = await WfFieldOps.submitQueued('tk_marks', '/timekeeper/marks', body, photos,
             label: label, afterQueued: b.any((m) => m.person.requestRef != null));
       } on WfApiError catch (e) {
-        if (const {'GEOFENCE_REFUSED', 'TIMEKEEPER_NOT_CLOCKED_IN', 'OVERTIME_NOT_ALLOWED', 'NO_SHIFT'}.contains(e.code)) {   // whole request refused (409)
+        if (const {'GEOFENCE_REFUSED', 'TIMEKEEPER_NOT_CLOCKED_IN', 'OVERTIME_NOT_ALLOWED', 'NO_SHIFT', 'NOT_EMPLOYED'}.contains(e.code)) {   // whole request refused (409)
           final geo = e.data?['geo'] is Map ? e.data!['geo'] as Map : null;
           out.addAll([for (final m in b) TkResult(m.clientRef, code: e.code, message: errorWords(e.code, null), geo: geo)]);
           continue;

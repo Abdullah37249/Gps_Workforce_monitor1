@@ -561,6 +561,7 @@ class AttendanceViewModel extends GetxController {
     'MOCK_LOCATION': 'A fake-location app is on. Turn it off, then clock in again.',
     'WEAK_GPS': 'The GPS signal is too weak to clock in. Move to an open place, wait a moment and try again.',
     'NO_SHIFT': 'You have no shift right now, so clock-in is not open. Check My shift, or ask your supervisor.',
+    'NOT_EMPLOYED': 'Before your joining date: clock-in opens on the day you join. If that date is wrong, ask HR.',   // prod 31 Oct
     'CLOCKIN_NOT_OPEN': 'Too early to clock in — your shift is not open for clock-in yet. Try again closer to your shift start.',
     'CLOCKIN_CLOSED': 'Clock-in for this shift has closed. Please contact your supervisor.',
     // TIMEZONE_NOT_ALLOWED: the server's message names the phone's zone and the allowed ones (§7, 28 Oct) —

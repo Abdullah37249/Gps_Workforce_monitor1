@@ -105,6 +105,7 @@ class WfErrors {
     'NOT_OUT': 'Clock out first.',
     'CLOCK_IN_BLOCKED': 'Clock-in is not allowed right now.',
     'NO_SHIFT': 'You have no shift right now.',
+    'NOT_EMPLOYED': 'Before your joining date.',   // prod 31 Oct
     'OVERTIME_NOT_ALLOWED': 'Overtime is not allowed.',
     'GEOFENCE_REFUSED': 'You are outside your work area.',
     'OUTSIDE': 'You are outside your work area.',
