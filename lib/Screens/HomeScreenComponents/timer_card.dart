@@ -521,15 +521,21 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     const NotificationDetails notificationDetails =
     NotificationDetails(android: androidDetails, iOS: iosDetails);
 
-    await flutterLocalNotificationsPlugin.show(
-      _notificationId,
-      title,
-      body,
-      notificationDetails,
-      payload: payload,
-    );
-
-    debugPrint('🔔 [NOTIFICATION] Sent: $title');
+    // Prod (31 Oct, ERR-6R4ALM): with notifications turned off, iOS refuses (UNErrorDomain 2003).
+    // The caller runs the automatic clock-out AFTER this, so a refused notification must never stop it;
+    // the in-app banner below still shows.
+    try {
+      await flutterLocalNotificationsPlugin.show(
+        _notificationId,
+        title,
+        body,
+        notificationDetails,
+        payload: payload,
+      );
+      debugPrint('🔔 [NOTIFICATION] Sent: $title');
+    } catch (e) {
+      debugPrint('🔔 [NOTIFICATION] Not shown (notifications off?): $e');
+    }
 
     if (mounted) {
       AppToast.getSnackbar(
@@ -591,13 +597,19 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     );
 
     _shiftEndAlarmId = _notificationId;   // v10.12 (Pixel shift-end): silenced when the app opens
-    await flutterLocalNotificationsPlugin.show(
-      _notificationId,
-      title,
-      body,
-      notificationDetails,
-      payload: payload,
-    );
+    // Prod (31 Oct, ERR-6R4ALM): a refused notification (turned off on the phone) must never stop
+    // the automatic clock-out that runs after it; the in-app banner below still shows.
+    try {
+      await flutterLocalNotificationsPlugin.show(
+        _notificationId,
+        title,
+        body,
+        notificationDetails,
+        payload: payload,
+      );
+    } catch (e) {
+      debugPrint('⏰ [SHIFT END ALARM] Not shown (notifications off?): $e');
+    }
     // Field test (F81): reported like the native alarm (NotificationApiLogger → NOTIFICATION_SHOWN)
     unawaited(WfApi.eventPostQueued('NOTIFICATION_SHOWN', {'title': title}));
 

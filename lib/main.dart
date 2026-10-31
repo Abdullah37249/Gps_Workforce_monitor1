@@ -323,7 +323,8 @@ void _installFirebaseHooks() {
       kind: errorDetails.exception.runtimeType.toString(),
       details: _errorDetailsText(errorDetails),
       // v10.10: where it happened — route + the widget Flutter names (e.g. "while laying out Row")
-      screenName: '${Get.currentRoute}${errorDetails.context != null ? ' · ${errorDetails.context!.toDescription()}' : ''}'
+      // prod (31 Oct, ISS-0003): release-safe — was "/home · Instance of 'ErrorDescription' · gesture"
+      screenName: '${WfErrorReporter.errorScreen(Get.currentRoute, errorDetails.context)}'
           '${errorDetails.library != null ? ' · ${errorDetails.library}' : ''}',
     );
   };
@@ -576,15 +577,18 @@ Future<void> nativeClockOutEntry() async {
 /// v10.10 (Work-Force): the full Flutter error text ("The relevant error-causing widget was: …").
 /// Falls back to the short form + context + collected information when toString() fails.
 String _errorDetailsText(FlutterErrorDetails d) {
+  // prod (31 Oct, ISS-0003): in a release build toString() has no readable context or handler —
+  // the release-safe lines (gesture handler, recognizer, pointer event, widget) are added.
+  final info = WfErrorReporter.errorInfo(d);
   try {
-    return d.toString();
+    final text = d.toString();
+    return info.isEmpty || text.contains(info) ? text : '$text\n$info';
   } catch (_) {
     try {
       final b = StringBuffer(d.toStringShort());
-      if (d.context != null) b.write('\n${d.context}');
-      for (final n in d.informationCollector?.call() ?? const <DiagnosticsNode>[]) {
-        b.write('\n$n');
-      }
+      final ctx = WfErrorReporter.describeNode(d.context);
+      if (ctx.isNotEmpty) b.write('\n$ctx');
+      if (info.isNotEmpty) b.write('\n$info');
       return b.toString();
     } catch (_) {
       return '';

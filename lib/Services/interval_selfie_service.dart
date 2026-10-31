@@ -683,13 +683,19 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
       iOS: iosDetails,
     );
 
-    await _notifPlugin.show(
-      notifId,
-      '📸 Interval Selfie Verification',
-      'Please take your verification selfie now ($index of $_notifCount)',
-      details,
-      payload: 'interval_selfie',
-    );
+    // Prod (31 Oct, ERR-6R4ALM): notifications turned off → iOS refuses; the in-app button still shows.
+    try {
+      await _notifPlugin.show(
+        notifId,
+        '📸 Interval Selfie Verification',
+        'Please take your verification selfie now ($index of $_notifCount)',
+        details,
+        payload: 'interval_selfie',
+      );
+    } catch (e) {
+      debugPrint('🔔 [INTERVAL SELFIE] Notification not shown (notifications off?): $e');
+      return;
+    }
 
     debugPrint('🔔 [INTERVAL SELFIE] Local notification #$index sent (id=$notifId)');
   }

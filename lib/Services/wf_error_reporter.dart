@@ -71,7 +71,8 @@ class WfErrorReporter {
       FlutterError.onError = (d) {
         if (!kReleaseMode) FlutterError.presentError(d);
         unawaited(CrashLogService.postCrashToServer(error: d.exception.toString(), stack: d.stack?.toString() ?? '',
-            errorType: 'flutter_error', kind: d.exception.runtimeType.toString(), screenName: d.context?.toDescription() ?? ''));
+            errorType: 'flutter_error', kind: d.exception.runtimeType.toString(),
+            details: errorInfo(d), screenName: errorScreen('', d.context)));
       };
       PlatformDispatcher.instance.onError = (e, s) {
         unawaited(CrashLogService.postCrashToServer(error: e.toString(), stack: s.toString(), errorType: 'async_error', kind: e.runtimeType.toString()));
@@ -251,13 +252,40 @@ class WfErrorReporter {
   static String Function() routeOf = () => '';
   /// prod (30 Oct, APP-001): `context.toString()` of an ErrorDescription is "Instance of
   /// 'ErrorDescription'" in a release build — the route, then the description's own text.
-  static String errorScreen(String route, DiagnosticsNode? context) {
-    String what = '';
+  static String errorScreen(String route, DiagnosticsNode? context) =>
+      [route, describeNode(context)].where((x) => x.isNotEmpty).join(' · ');
+
+  /// prod (31 Oct, ISS-0003): release builds print a DiagnosticsNode as "Instance of '…'", so a
+  /// gesture crash said nothing about where it was. Reads the node's own name and value instead
+  /// ("while routing a pointer event", "Handler: onTap", "Recognizer: TapGestureRecognizer").
+  /// Never throws; '' when nothing readable is left.
+  static String describeNode(DiagnosticsNode? n) {
+    if (n == null) return '';
+    String typeOnly(String s) => s.replaceAllMapped(RegExp(r"Instance of '([^']+)'"), (m) => m[1]!);
     try {
-      what = context?.toDescription() ?? '';
-    } catch (_) {}
-    if (what.startsWith('Instance of ')) what = '';
-    return [route, what].where((x) => x.isNotEmpty).join(' · ');
+      String s = '';
+      if (n is DiagnosticsProperty) {
+        final v = n.value;
+        final text = typeOnly(v is List ? v.join('') : '${v ?? ''}').trim();
+        final name = (n.name ?? '').trim();
+        s = name.isEmpty ? text : text.isEmpty ? name : '$name: $text';
+      }
+      if (s.isEmpty) s = typeOnly(n.toDescription()).trim();
+      return s.length > 200 ? s.substring(0, 200) : s;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// The FlutterError's extra lines (gesture handler, recognizer, pointer event, the widget being
+  /// built …), release-safe, at most [max] lines. '' when the error has none.
+  static String errorInfo(FlutterErrorDetails d, {int max = 6}) {
+    try {
+      final nodes = d.informationCollector?.call() ?? const <DiagnosticsNode>[];
+      return nodes.map(describeNode).where((x) => x.isNotEmpty).take(max).join('\n');
+    } catch (_) {
+      return '';
+    }
   }
 
   static String _route() {
