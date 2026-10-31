@@ -37,19 +37,24 @@ class WfOvertimeRules {
   /// [today] is the company date (yyyy-MM-dd). Old servers without the fields → never blocked.
   static WfClockInRefusal? clockInRefusal(DateTime now, List<dynamic> shifts, String today) {
     final n = now.toUtc();
+    // 16 Oct (NO_SHIFT): no shift assigned → no clock-in; an old server (no refuse field) never blocks.
+    // Prod 31 Oct (GULHA1 EMP-0005, first day): only TODAY's entry decides — yesterday came first in the
+    // list and had no shift before his start date. A shift running now still wins (as the server judges).
+    Map? noRuleToday;
+    for (final s in shifts) {
+      if (s is Map && s['hasShiftRule'] == false && '${s['date'] ?? ''}' == today) noRuleToday = s;
+    }
+    if (noRuleToday != null && !shifts.any((s) => s is Map && _runsAt(s, n))) {
+      final ci = noRuleToday['clockIn'];
+      return ci is Map && '${ci['refuse'] ?? ''}' == 'NO_SHIFT'
+          ? const WfClockInRefusal('no_shift_rule', noShiftText)
+          : null;
+    }
     Map? todayEntry;
     Map? ended;          // the latest shift that already ended (≤ 24 h ago)
     DateTime? endedAt;
     for (final s in shifts) {
-      if (s is! Map) continue;
-      if (s['hasShiftRule'] == false) {
-        // 16 Oct (NO_SHIFT): no shift assigned → no clock-in; an old server (no refuse field) never blocks
-        final ci = s['clockIn'];
-        if (ci is Map && '${ci['refuse'] ?? ''}' == 'NO_SHIFT') {
-          return const WfClockInRefusal('no_shift_rule', noShiftText);
-        }
-        return null;
-      }
+      if (s is! Map || s['hasShiftRule'] == false) continue;   // another day without a shift rule
       final start = DateTime.tryParse('${s['start'] ?? ''}')?.toUtc();
       final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
       // a shift running now (or starting within 12 h) allows the clock-in
@@ -107,6 +112,13 @@ class WfOvertimeRules {
     final l = fetchedAt.toLocal();
     final d = '${l.year.toString().padLeft(4, '0')}-${l.month.toString().padLeft(2, '0')}-${l.day.toString().padLeft(2, '0')}';
     return d != today;
+  }
+
+  static bool _runsAt(Map s, DateTime n) {
+    if (s['hasShiftRule'] == false) return false;
+    final start = DateTime.tryParse('${s['start'] ?? ''}')?.toUtc();
+    final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
+    return start != null && end != null && !n.isBefore(start) && n.isBefore(end);
   }
 
   static bool _refuses(Map s) {

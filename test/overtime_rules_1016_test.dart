@@ -88,6 +88,34 @@ void main() {
     expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 12, 6), [old], '2026-10-12'), isNull);
   });
 
+  group('NO_SHIFT only from today (prod 31 Oct, GULHA1 EMP-0005 first day)', () {
+    Map<String, dynamic> noShift(String date) => {'date': date, 'start': null, 'end': null, 'hasShiftRule': false,
+      'clockIn': {'afterShiftEnd': 'refuse', 'refuse': 'NO_SHIFT'}};
+    // his /config: yesterday before POL-004 existed, today 09:00–18:00 PKT, Friday off
+    final shifts = [
+      noShift('2026-10-30'),
+      day('2026-10-31', '2026-10-31T04:00:00Z', '2026-10-31T13:00:00Z', 'refuse'),
+      day('2026-11-01', '2026-11-01T04:00:00Z', '2026-11-01T13:00:00Z', 'refuse'),
+    ];
+    test('yesterday without a shift does not block today\'s shift', () {
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 31, 6, 16), shifts, '2026-10-31'), isNull);
+    });
+    test('before and after today\'s shift: today\'s own rules decide', () {
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 31, 3), shifts, '2026-10-31'), isNull);
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 31, 14), shifts, '2026-10-31')?.why, 'after_shift_end');
+    });
+    test('today without a shift still blocks, even with a shift tomorrow', () {
+      final s = [noShift('2026-10-31'), day('2026-11-01', '2026-11-01T04:00:00Z', '2026-11-01T13:00:00Z', 'refuse')];
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 31, 6), s, '2026-10-31')?.message,
+          WfOvertimeRules.noShiftText);
+    });
+    test('a night shift from yesterday still running wins over today without a shift', () {
+      final s = [day('2026-10-30', '2026-10-30T17:00:00Z', '2026-10-31T01:00:00Z', 'refuse'), noShift('2026-10-31')];
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 31, 0, 30), s, '2026-10-31'), isNull);
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 31, 2), s, '2026-10-31')?.why, 'no_shift_rule');
+    });
+  });
+
   test('SESSION_CLOSED is kept until home closes the session', () async {
     SharedPreferences.setMockInitialValues({});
     await WfOvertimeRules.noteServerClosed({'sessionId': 's1', 'at': '2026-10-12T12:15:00Z', 'reason': 'shift_end_server'});
