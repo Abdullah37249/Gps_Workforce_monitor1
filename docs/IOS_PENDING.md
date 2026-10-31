@@ -39,7 +39,7 @@ Waiting on the server: /setup texts ("All the time", battery "Unrestricted" chec
 - Test on an iPhone against dev (Work-Force's test list), after Android passes.
 - Perf measurement (build 83, MOBILE_API §36): iOS main-thread hang = "frozen", same as Android.
 
-## After 8.7.4 (87), from production crashes on 31 Oct (Android commit on `fix/audit-10.10`, port with `-x`)
+## Ported 31 Oct into the iPhone 8.7.4 (87) archive (`dfa5e1e`, from Android `5dc9a04`)
 - **Notifications turned off on the iPhone (ERR-6R4ALM, build 80, INDUG1):** iOS refuses a local
   notification (UNErrorDomain 2003). The home screen's "Location was turned off" and shift-end
   notifications ran BEFORE the automatic clock-out, so a refusal stopped the clock-out. Fixed in
