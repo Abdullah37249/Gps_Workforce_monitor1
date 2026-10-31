@@ -38,3 +38,10 @@ Waiting on the server: /setup texts ("All the time", battery "Unrestricted" chec
   version name only.
 - Test on an iPhone against dev (Work-Force's test list), after Android passes.
 - Perf measurement (build 83, MOBILE_API §36): iOS main-thread hang = "frozen", same as Android.
+
+## After 8.7.4 (87), from production crashes on 31 Oct (Android commit on `fix/audit-10.10`, port with `-x`)
+- **Notifications turned off on the iPhone (ERR-6R4ALM, build 80, INDUG1):** iOS refuses a local
+  notification (UNErrorDomain 2003). The home screen's "Location was turned off" and shift-end
+  notifications ran BEFORE the automatic clock-out, so a refusal stopped the clock-out. Fixed in
+  `timer_card.dart` and `interval_selfie_service.dart` (try/catch, the in-app banner still shows).
+- Crash reports name the gesture handler / recognizer / context in release builds (ISS-0003).
