@@ -32,6 +32,16 @@ class WfOvertimeRules {
   static const String serverClosedReason = 'Closed by server - shift end';
   static const String kServerClosed = 'wf_server_closed';   // {sessionId, at}
   static const String noShiftText = 'No shift is assigned to you, so you cannot clock in. Ask HR to assign your shift.';
+  static const String notEmployedText =
+      'Before your joining date: clock-in opens on the day you join. If that date is wrong, ask HR.';
+
+  /// Pure (prod 31 Oct, server day kind 'not_employed' / refusal NOT_EMPLOYED): a day before the
+  /// employee's joining date. Older servers never send either.
+  static bool isNotEmployedDay(Map s) {
+    final ci = s['clockIn'];
+    return '${s['kind'] ?? ''}'.toLowerCase() == 'not_employed' ||
+        (ci is Map && '${ci['refuse'] ?? ''}' == 'NOT_EMPLOYED');
+  }
 
   /// Pure: why a clock-in at [now] is refused by the shift rules, or null when it is allowed.
   /// [today] is the company date (yyyy-MM-dd). Old servers without the fields → never blocked.
@@ -40,11 +50,14 @@ class WfOvertimeRules {
     // 16 Oct (NO_SHIFT): no shift assigned → no clock-in; an old server (no refuse field) never blocks.
     // Prod 31 Oct (GULHA1 EMP-0005, first day): only TODAY's entry decides — yesterday came first in the
     // list and had no shift before his start date. A shift running now still wins (as the server judges).
+    // clockIn.refuse on other days is optional (the server sends it on today's entry only).
     Map? noRuleToday;
     for (final s in shifts) {
-      if (s is Map && s['hasShiftRule'] == false && '${s['date'] ?? ''}' == today) noRuleToday = s;
+      if (s is! Map || '${s['date'] ?? ''}' != today) continue;
+      if (s['hasShiftRule'] == false || isNotEmployedDay(s)) noRuleToday = s;
     }
     if (noRuleToday != null && !shifts.any((s) => s is Map && _runsAt(s, n))) {
+      if (isNotEmployedDay(noRuleToday)) return const WfClockInRefusal('not_employed', notEmployedText);
       final ci = noRuleToday['clockIn'];
       return ci is Map && '${ci['refuse'] ?? ''}' == 'NO_SHIFT'
           ? const WfClockInRefusal('no_shift_rule', noShiftText)
@@ -54,7 +67,7 @@ class WfOvertimeRules {
     Map? ended;          // the latest shift that already ended (≤ 24 h ago)
     DateTime? endedAt;
     for (final s in shifts) {
-      if (s is! Map || s['hasShiftRule'] == false) continue;   // another day without a shift rule
+      if (s is! Map || s['hasShiftRule'] == false || isNotEmployedDay(s)) continue;   // another day without a shift rule
       final start = DateTime.tryParse('${s['start'] ?? ''}')?.toUtc();
       final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
       // a shift running now (or starting within 12 h) allows the clock-in
@@ -115,7 +128,7 @@ class WfOvertimeRules {
   }
 
   static bool _runsAt(Map s, DateTime n) {
-    if (s['hasShiftRule'] == false) return false;
+    if (s['hasShiftRule'] == false || isNotEmployedDay(s)) return false;
     final start = DateTime.tryParse('${s['start'] ?? ''}')?.toUtc();
     final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
     return start != null && end != null && !n.isBefore(start) && n.isBefore(end);
@@ -231,6 +244,7 @@ class WfOvertimeRules {
   static String refusedText(String code) => switch (code) {
         'OVERTIME_NOT_ALLOWED' => 'The server did not accept this clock-in: overtime is not allowed.',
         'NO_SHIFT' => noShiftText,
+        'NOT_EMPLOYED' => notEmployedText,
         'LOCATION_REQUIRED' => 'Not accepted: your location could not be found when you clocked in. Turn on location and try again.',
         'WEAK_GPS' => 'Not accepted: the GPS signal was too weak. Move to open sky and try again.',
         'LOCATION_INACTIVE' => 'Not accepted: this work site is no longer active. Ask HR which site to use.',

@@ -1,6 +1,7 @@
 // Owner rules (server 16 Oct 21:00): clock-in after shift end, overtime auto clock-out, refused replies.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_api.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_overtime_rules.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_shift_clock.dart';
 
@@ -113,6 +114,43 @@ void main() {
       final s = [day('2026-10-30', '2026-10-30T17:00:00Z', '2026-10-31T01:00:00Z', 'refuse'), noShift('2026-10-31')];
       expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 31, 0, 30), s, '2026-10-31'), isNull);
       expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 31, 2), s, '2026-10-31')?.why, 'no_shift_rule');
+    });
+    test('an assignment ending today: after today\'s shift its own rule decides, not tomorrow\'s entry', () {
+      final s = [day('2026-10-31', '2026-10-31T04:00:00Z', '2026-10-31T13:00:00Z', 'overtime'), noShift('2026-11-01')];
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 31, 14), s, '2026-10-31'), isNull);
+    });
+    test('the server sends refuse on today\'s entry only (S1): yesterday without refuse changes nothing', () {
+      final s = [{'date': '2026-10-30', 'start': null, 'end': null, 'hasShiftRule': false}, ...shifts.skip(1)];
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 31, 6, 16), s, '2026-10-31'), isNull);
+    });
+    test('Haris at 11:16 PKT: allowed, and the selfie is asked for (POL-006 from 31 Oct)', () {
+      final today = {...shifts[1], 'dayRules': {'selfie': {'clockIn': true, 'clockOut': true}}};
+      final cfg = {'shifts': [shifts[0], today, shifts[2]], 'selfie': {'clockIn': true, 'clockOut': true}};
+      final at = DateTime.utc(2026, 10, 31, 6, 16);
+      expect(WfOvertimeRules.clockInRefusal(at, cfg['shifts'] as List, '2026-10-31'), isNull);
+      expect(WfConfig.selfieRuleAt(cfg, at, clockIn: true), isTrue);
+    });
+  });
+
+  group('NOT_EMPLOYED: before the joining date (server day kind not_employed)', () {
+    final join = day('2026-11-02', '2026-11-02T04:00:00Z', '2026-11-02T13:00:00Z', 'refuse');
+    test('kind not_employed today → refused with its own words', () {
+      final s = [{'date': '2026-10-31', 'kind': 'not_employed', 'start': null, 'end': null, 'hasShiftRule': false}, join];
+      final r = WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 31, 6), s, '2026-10-31');
+      expect(r?.why, 'not_employed');
+      expect(r?.message, WfOvertimeRules.notEmployedText);
+    });
+    test('refuse NOT_EMPLOYED today (no kind) → refused the same', () {
+      final s = [{'date': '2026-10-31', 'start': null, 'end': null, 'clockIn': {'refuse': 'NOT_EMPLOYED'}}, join];
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 10, 31, 6), s, '2026-10-31')?.why, 'not_employed');
+    });
+    test('not_employed yesterday never blocks the first working day', () {
+      final s = [{'date': '2026-11-01', 'kind': 'not_employed', 'hasShiftRule': false, 'clockIn': {'refuse': 'NOT_EMPLOYED'}}, join];
+      expect(WfOvertimeRules.clockInRefusal(DateTime.utc(2026, 11, 2, 5), s, '2026-11-02'), isNull);
+    });
+    test('the server refusal code has words in every place it is shown', () {
+      expect(WfOvertimeRules.refusedText('NOT_EMPLOYED'), WfOvertimeRules.notEmployedText);
+      expect(WfOvertimeRules.isNotEmployedDay({'kind': 'workday'}), isFalse);
     });
   });
 
