@@ -52,6 +52,7 @@ import '../../Services/wf_worked_today.dart';
 import '../../Services/wf_today.dart';
 import '../../Services/wf_day_sessions.dart' show DaySpan, mergeDaySpans, todayFromSpans;
 import '../../Services/wf_recovery.dart';
+import '../../Services/wf_clock_state.dart';
 import '../../Services/wf_clockin_blocked.dart';
 import '../../ui/notification_tap.dart';
 import '../../ViewModels/short_break_viewmodel.dart';
@@ -235,6 +236,74 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       }
     });
     _refreshCardShiftInfo(force: true);   // 21 Oct: the clocked-out summary from the server's sessions
+    // F3: a fresh server day (never a kept copy) may hold the server's own clock-out for this session
+    if (d != null && WfToday.cachedAtOf(d.day) == null) unawaited(_reconcileClockState(d.day));
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // F3 (prod 4 Nov, MSFAB1 EMP-0007; owner: "both app and server should be on same page")
+  // The card says "Clocked in", but a clock-out for its current clock-in already exists — this
+  // phone's own clock-out row, or the server's closed session. Then the card shows clocked out.
+  // Nothing is made or sent here: no clock-out, no time; the record that exists decides.
+  // ══════════════════════════════════════════════════════════════════════════
+  bool _reconciling = false;
+  DateTime? _mismatchCheckAt;
+
+  Future<void> _reconcileClockState([Map<String, dynamic>? freshServerDay]) async {
+    if (_reconciling || !mounted || !attendanceViewModel.isClockedIn.value) return;
+    if (_criticalEventProcessing || _autoClockOutInProgress || _clockBusy.value) return;
+    _reconciling = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      // an automatic clock-out the card has not applied yet → the usual path (notice + its row)
+      if ((prefs.getBool(KEY_HAS_CRITICAL_EVENT) ?? false) || (prefs.getBool(KEY_IS_TIMER_FROZEN) ?? false)) {
+        _checkAndProcessCriticalEvent();
+        return;
+      }
+      final id = prefs.getString('currentAttendanceId') ?? prefs.getString('attendanceId') ?? '';
+      if (id.isEmpty) return;
+      String? why;
+      try {
+        if (await AttendanceOutRepository().getById(id) != null) why = 'this phone already holds its clock-out';
+      } catch (_) {}
+      if (why == null && freshServerDay != null) {
+        final s = serverClosedSession(
+          freshServerDay,
+          sessionId: prefs.getString(WfApi.kSessionId) ?? prefs.getString('wf_session_in_$id'),
+          clockIn: DateTime.tryParse(prefs.getString(prefClockInTime) ?? ''),
+        );
+        if (s != null) why = 'the server closed session ${s['id']} (${(s['out'] as Map)['reason'] ?? 'clock-out'})';
+      }
+      if (why == null) return;
+      // the state may have moved while the checks ran (a tap, a new clock-in)
+      await prefs.reload();
+      final still = prefs.getString('currentAttendanceId') ?? prefs.getString('attendanceId') ?? '';
+      if (!mounted || still != id || !attendanceViewModel.isClockedIn.value || _clockBusy.value) return;
+      debugPrint('🧭 [F3] Clock-in $id shown as clocked out: $why');
+      await attendanceViewModel.clearClockInState();   // stops the timer and tracking; sends nothing
+      _localBackupTimer?.cancel();
+      _localBackupTimer = null;
+      _localClockInTime = null;
+      _localElapsedTime = '00:00:00';
+      _elapsedRx.value = '00:00:00';
+      locationViewModel.isClockedIn.value = false;
+      WfRecovery.stateMismatch.value = null;   // phone and server agree now
+      if (mounted) setState(() {});
+      _refreshCardShiftInfo(force: true);
+    } finally {
+      _reconciling = false;
+    }
+  }
+
+  /// F3: the heartbeat said phone and server disagree → read the server's day (its record decides,
+  /// never the notice itself). At most once a minute.
+  void _onStateMismatch() {
+    if (WfRecovery.stateMismatch.value == null || !mounted) return;
+    final now = DateTime.now(), last = _mismatchCheckAt;
+    if (last != null && now.difference(last).inSeconds < 60) return;
+    _mismatchCheckAt = now;
+    unawaited(_refreshServerToday());
   }
   Timer? _wallClockTimer;
 
@@ -350,6 +419,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     WfOvertimeRules.pendingRefused().then((v) { if (v != null) WfOvertimeRules.refused.value = v; });
     WfOvertimeRules.serverClosed.addListener(_onServerClosed);
     WfOvertimeRules.pendingServerClosed().then((v) { if (v != null) WfOvertimeRules.serverClosed.value = v; });
+    WfRecovery.stateMismatch.addListener(_onStateMismatch);   // F3
 
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -372,6 +442,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _clockBusy.dispose();
     WfOvertimeRules.refused.removeListener(_onClockInRefused);
     WfOvertimeRules.serverClosed.removeListener(_onServerClosed);
+    WfRecovery.stateMismatch.removeListener(_onStateMismatch);
     _wallClockTimer?.cancel();
     _serverDayTimer?.cancel();
     _localBackupTimer?.cancel();
@@ -1878,6 +1949,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
         if (mounted) setState(() {});
         debugPrint('✅ [RESTORE] Everything restored');
+        unawaited(_reconcileClockState());   // F3: this phone's own clock-out row, if it has one
       } else {
         // ✅ FIX: Explicitly wipe any lingering timer/UI state when the app
         // resumes and the user is NOT clocked in (e.g. after clock-out + reopen).
