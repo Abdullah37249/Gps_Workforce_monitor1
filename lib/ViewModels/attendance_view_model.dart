@@ -33,6 +33,7 @@ import '../Services/wf_policy.dart';
 import '../Services/wf_background_sync.dart';
 import '../Services/wf_today.dart';
 import '../Services/wf_clock_in_window.dart';
+import '../Services/wf_clock_state.dart';
 class AttendanceViewModel extends GetxController {
   final AttendanceRepository _repo = AttendanceRepository();
   final LocationViewModel _locationVM = Get.put(LocationViewModel());
@@ -1025,7 +1026,22 @@ class AttendanceViewModel extends GetxController {
   // ─────────────────────────────────────────────────────────────────────────
   Future<void> _restoreClockState() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();   // F1: the native service writes these while the app is closed
     final clockInString = prefs.getString(_keyClockInTime);
+
+    // F1 (prod 4 Nov, MSFAB1 EMP-0007): the saved clock-in time alone is not a session — the native
+    // service's automatic clock-out leaves it and sets isClockedIn=false + the pending event, which
+    // the home card applies. Restoring here put "Clocked in" back on screen after that.
+    bool mayRestore() => mayRestoreClockIn(
+          clockInTime: prefs.getString(_keyClockInTime),
+          isClockedIn: _safeReadBool(prefs, _keyIsClockedIn),
+          timerFrozen: _safeReadBool(prefs, 'is_timer_frozen'),
+          criticalEventPending: _safeReadBool(prefs, 'has_critical_event_pending'),
+        );
+    if (clockInString != null && !mayRestore()) {
+      debugPrint('🛡️ [VM] Saved clock-in $clockInString not restored — clocked out / automatic clock-out pending');
+      return;
+    }
 
     if (clockInString != null) {
       _clockInTime = DateTime.parse(clockInString);
@@ -1058,6 +1074,14 @@ class AttendanceViewModel extends GetxController {
         return;
       }
 
+      // F1: the deadline lookup waits on /config — the card may have applied an automatic
+      // clock-out meanwhile; check again before switching the session on
+      await prefs.reload();
+      if (!mayRestore() || prefs.getString(_keyClockInTime) != clockInString) {
+        debugPrint('🛡️ [VM] Clock-in $clockInString ended while restoring — not shown as running');
+        if (prefs.getString(_keyClockInTime) == null) _clockInTime = null;
+        return;
+      }
       isClockedIn.value = true;
       _startTimer();
       debugPrint('🔄 [VM] Restored clock-in state from: $_clockInTime');
@@ -1087,6 +1111,16 @@ class AttendanceViewModel extends GetxController {
     _timer?.cancel();
     _timer = null;
     debugPrint('🛑 [VM] Timer stopped');
+  }
+
+  /// F1: a flag the native service may have written; anything but a bool = not known (null).
+  bool? _safeReadBool(SharedPreferences prefs, String key) {
+    try {
+      final dynamic raw = prefs.get(key);
+      return raw is bool ? raw : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   String _safeReadString(SharedPreferences prefs, String key) {

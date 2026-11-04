@@ -52,7 +52,10 @@ class WfNativeClockOut {
 
       final repo = AttendanceOutRepository();
       final existing = await repo.getById(id);
-      if (existing != null && existing.posted == 1) return true;   // already on the server — nothing to do
+      if (existing != null && existing.posted == 1) {
+        await endedClockInCleared(prefs, id);
+        return true;   // already on the server — nothing to do
+      }
       // device audit (20 Oct, 17:00): the screen and the shift service both ran this — the break
       // end and the clock-out row are made once, by whichever isolate takes the lease first; the
       // other one finds the row under the lease and only helps send it
@@ -61,6 +64,7 @@ class WfNativeClockOut {
           if (await repo.getById(id) == null) await _make(repo, prefs, fd, id, at, reason);
         }, wait: const Duration(seconds: 20));
       }
+      if (await repo.getById(id) != null) await endedClockInCleared(prefs, id);
       final r = await repo.syncUnposted();
       debugPrint('🤖 [NativeClockOut] sync: posted=${r.posted} pending=${r.pending}');
       return r.pending == 0;
@@ -69,6 +73,26 @@ class WfNativeClockOut {
       return false;
     } finally {
       _busy = false;
+    }
+  }
+
+  /// F2 (prod 4 Nov, MSFAB1 EMP-0007): once this phone holds the clock-out row for clock-in [id],
+  /// the saved clock-in time goes too — left behind, the next app start restored "Clocked in" with
+  /// a timer running from the morning. Only when the native service already marked the phone
+  /// clocked out and [id] is still the current clock-in (a newer clock-in is never touched). The
+  /// ids and the pending-event flags stay: the home card still applies the clock-out and its
+  /// notice when opened, and finds this row (no second clock-out).
+  @visibleForTesting
+  static Future<bool> endedClockInCleared(SharedPreferences prefs, String id) async {
+    try {
+      final clocked = prefs.get('isClockedIn');
+      final current = prefs.getString('currentAttendanceId') ?? prefs.getString('attendanceId') ?? '';
+      if (clocked != false || current != id || prefs.getString('clockInTime') == null) return false;
+      await prefs.remove('clockInTime');
+      debugPrint('🤖 [NativeClockOut] $id: saved clock-in time cleared (clocked out in the background)');
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
