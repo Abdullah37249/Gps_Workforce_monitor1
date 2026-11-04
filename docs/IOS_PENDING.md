@@ -46,7 +46,7 @@ Waiting on the server: /setup texts ("All the time", battery "Unrestricted" chec
   `timer_card.dart` and `interval_selfie_service.dart` (try/catch, the in-app banner still shows).
 - Crash reports name the gesture handler / recognizer / context in release builds (ISS-0003).
 
-## Android 8.7.5 (88), 4 Nov — to port when iOS work resumes
+## Android 8.7.5 (88), 4 Nov — ported into the 8.7.5 (88) archive (3ca1579; owner asked 4 Nov)
 - **"Clocked in" shown after a real clock-out (MSFAB1 EMP-0007, prod 4 Nov; owner approved F1–F3):**
   - Port commit `927a572` from `fix/audit-10.10`: `lib/Services/wf_clock_state.dart`, the restore check in `AttendanceViewModel._restoreClockState`, `WfNativeClockOut.endedClockInCleared`, the home card's `_reconcileClockState`, and `test/clock_state_1104_test.dart`.
   - On iOS, check which code writes `isClockedIn=false` / `has_critical_event_pending`: WfShiftTracker, not the Android LocationMonitorService.
