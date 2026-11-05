@@ -1,21 +1,16 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// wf_loc_off_grace.dart — run 2 (F38, owner's ruling): location turned off during a shift gives a
-// 2-minute grace period. Back on in time → nothing happens; still off → clocked out from the
-// moment it went off. The native service (LocationMonitorService) keeps the same rule and the
-// same start time (wf_loc_off_since, ms), so whichever notices first, the clock-out is the same.
+// wf_loc_off_grace.dart — owner 5 Nov: location services OFF during a shift = immediate automatic
+// clock-out, at the moment it went off. No grace period, countdown or warning first. (The 2-minute
+// grace of run 2 / F38 is removed and must not come back.) A missing GPS fix with location ON is
+// never a clock-out. The native service (LocationMonitorService) stamps the off moment in
+// wf_loc_off_since (ms) when Android reports it; whichever side acts first uses that time.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const String kLocOffSince = 'wf_loc_off_since';
-const Duration kLocOffGrace = Duration(minutes: 2);
 
-/// Pure: has the grace period that started at [sinceMs] run out at [now]?
-bool locOffGraceOver(int sinceMs, DateTime now) =>
-    now.millisecondsSinceEpoch - sinceMs >= kLocOffGrace.inMilliseconds;
-
-/// Prod 5 Nov (PLAYB1 EMP-0011, owner approved): the grace never starts before the clock-in. An
-/// off-time left from an earlier session (clocked out inside its grace, or the app closed) made
-/// the next clock-in end 12 s later, dated before it. Every session gets its full 2 minutes.
-int locOffGraceStart(int? sinceMs, DateTime? clockIn, DateTime now) {
+/// Pure: the clock-out time in ms — when location went off ([sinceMs], else [now]), never before
+/// the clock-in (an off-time left from an earlier session never dates a new one).
+int locOffAt(int? sinceMs, DateTime? clockIn, DateTime now) {
   final s = (sinceMs == null || sinceMs <= 0) ? now.millisecondsSinceEpoch : sinceMs;
   final c = clockIn?.millisecondsSinceEpoch ?? 0;
   return s > c ? s : c;

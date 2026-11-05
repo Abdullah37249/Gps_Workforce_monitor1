@@ -58,7 +58,7 @@ class WfWorkedToday {
   static String autoOutWhy(String reason) {
     final r = reason.toLowerCase();
     if (r.contains('shift end')) return 'shift end';
-    if (r.contains('location off')) return 'location turned off';
+    if (r.contains('location off')) return 'user turned location off';
     if (r.contains('permission')) return 'location permission removed';
     if (r.contains('auto time')) return 'automatic time turned off';
     if (r.contains('overtime')) return 'overtime ended';

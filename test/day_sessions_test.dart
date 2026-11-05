@@ -18,7 +18,7 @@ void main() {
     final l = ClockSession.listFrom(day);
     expect(l.length, 3);
     expect(l[0].place, 'Afzaal Awais Farooq & Co.');
-    expect(l[0].ended, 'Clocked out automatically: location was turned off');
+    expect(l[0].ended, 'Clocked out automatically: user turned location off');
     expect(l[0].automatic, isTrue);
     expect(l[0].outP!.sentLater, 'sent later (2 min)');
     expect(l[1].ended, 'Clocked out automatically at shift end');
