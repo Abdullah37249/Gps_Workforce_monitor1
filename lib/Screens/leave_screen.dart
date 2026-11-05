@@ -48,9 +48,22 @@ String? leaveRefusalText(WfApiError e) {
     final note = leaveBalanceNote(e.data, msg);   // 16 Oct: balance {available, requested}
     return note == null ? base : '$base ($note)';
   }
+  if (e.code == 'NO_HALF_DAY_TYPE') {   // 6 Nov (§17.1)
+    return msg.isEmpty ? 'The approver must choose how this half day is settled before approving it.' : msg;
+  }
   if (e.code == 'DOCUMENT_REQUIRED') {
     return msg.isEmpty ? 'This leave needs a supporting document. Attach it and send again.' : msg;
   }
+  return null;
+}
+
+/// 6 Nov (§17.1): the hours of a half day from the preview's halfTimes {start, mid, end}, or null.
+String? halfDayHours(Map? halfTimes, String dayPart) {
+  if (halfTimes == null) return null;
+  String t(Object? v) => '${v ?? ''}'.trim();
+  final start = t(halfTimes['start']), mid = t(halfTimes['mid']);
+  if (dayPart == 'first_half' && start.isNotEmpty && mid.isNotEmpty) return 'Off $start–$mid; arrives at $mid';
+  if (dayPart == 'second_half' && start.isNotEmpty && mid.isNotEmpty) return 'Works $start–$mid; leaves at $mid and does not return';
   return null;
 }
 
@@ -144,7 +157,10 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
     }
   }
 
-  bool get _allowHalf => _type?['allowHalfDay'] == true;
+  /// 6 Nov (§17.1): on the Half Day screen the type is optional — the approver settles it
+  /// (from a balance, a pay deduction, or no deduction).
+  bool get _typeOptional => widget.isHalfDayMode;
+  bool get _allowHalf => widget.isHalfDayMode || _type?['allowHalfDay'] == true;
   String get _dayPart => _half && _allowHalf ? _halfPart : 'full';
   DateTime? get _end => _half ? _from : _to;
 
@@ -157,19 +173,19 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
       _preview = null;
       _previewError = null;
     });
-    if (_type == null || _from == null || _end == null) return;
+    if ((_type == null && !_typeOptional) || _from == null || _end == null) return;
     _debounce = Timer(const Duration(milliseconds: 350), _runPreview);
   }
 
   Future<void> _runPreview() async {
     final type = _type, from = _from, to = _end;
-    if (type == null || from == null || to == null) return;
+    if ((type == null && !_typeOptional) || from == null || to == null) return;
     // v10.5 (audit MEDIUM): only the answer to the LATEST choice is shown (a slow earlier answer
     // used to overwrite it)
     final seq = ++_previewSeq;
     setState(() => _previewing = true);
     try {
-      final p = await WfSelf.leavePreview(leaveTypeId: '${type['id']}', from: from, to: to, dayPart: _dayPart);
+      final p = await WfSelf.leavePreview(leaveTypeId: type == null ? null : '${type['id']}', from: from, to: to, dayPart: _dayPart);
       if (mounted && seq == _previewSeq) setState(() { _preview = p; _previewError = null; });
     } catch (e) {
       if (mounted && seq == _previewSeq) setState(() => _previewError = e);
@@ -201,8 +217,8 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
   }
 
   Future<void> _submit() async {
-    if (_type == null || _from == null || _end == null) {
-      showError(context, const WfApiError(400, 'MISSING', 'Choose the leave type and the dates.'));
+    if ((_type == null && !_typeOptional) || _from == null || _end == null) {
+      showError(context, WfApiError(400, 'MISSING', _typeOptional ? 'Choose the date.' : 'Choose the leave type and the dates.'));
       return;
     }
     if (_reason.text.trim().length < 3) {
@@ -221,8 +237,8 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
       }
       if (!mounted) return;
       final r = await WfWait.run(context, () => WfSelf.leaveCreate(
-        clientRef: _draft.refFor([_type!['id'], _from, _end, _dayPart, _reason.text.trim(), _docFileId]),
-        leaveTypeId: '${_type!['id']}',
+        clientRef: _draft.refFor([_type?['id'], _from, _end, _dayPart, _reason.text.trim(), _docFileId]),
+        leaveTypeId: _type == null ? null : '${_type!['id']}',
         from: _from!,
         to: _end!,
         dayPart: _dayPart,
@@ -256,7 +272,7 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
 
   @override
   Widget build(BuildContext context) {
-    final ready = !(_loading || _types.isEmpty);   // Owner (17 Oct): loaded leave types stay usable on a failed refresh
+    final ready = !_loading && (_types.isNotEmpty || (_typeOptional && _loadError == null));   // Owner (17 Oct): loaded leave types stay usable on a failed refresh
     return UnsavedGuard(
       isDirty: () => !_sending && _dirty,
       child: BannerScaffold(
@@ -270,7 +286,9 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
               summary: _preview == null
                   ? null
                   : Text(
-                      sentenceStart('${_fmtDays(_preview!['total'])} ${(_preview!['isPaid'] == true) ? 'paid' : 'unpaid'} leave'),
+                      _preview!['isPaid'] == null
+                          ? sentenceStart('${_fmtDays(_preview!['total'])} · settled at approval')
+                          : sentenceStart('${_fmtDays(_preview!['total'])} ${(_preview!['isPaid'] == true) ? 'paid' : 'unpaid'} leave'),
                       style: AppUi.title.copyWith(fontSize: 13.5),
                     ),
               child: AppButton(
@@ -322,7 +340,7 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
     if (_loadError != null && _types.isEmpty) {
       return [_loadProblem(_loadError!, 'your leave types', _load)];
     }
-    if (_types.isEmpty) {
+    if (_types.isEmpty && !_typeOptional) {
       return [
         AppEmptyState(
           icon: Icons.event_busy_rounded,
@@ -337,10 +355,12 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
     return [
       SectionCard(number: 1, title: 'Leave type', children: [
         FittedDropdown(child: DropdownButtonFormField<String>(
-          initialValue: _type?['id']?.toString(),
+          initialValue: _type?['id']?.toString() ?? (_typeOptional ? '' : null),
           isExpanded: true,
-          decoration: fieldDecoration('Leave type'),
+          decoration: fieldDecoration(_typeOptional ? 'Leave type (optional)' : 'Leave type'),
           items: [
+            if (_typeOptional)
+              const DropdownMenuItem(value: '', child: Text('Approver chooses', overflow: TextOverflow.ellipsis)),
             for (final t in _types)
               DropdownMenuItem(
                 value: '${t['id']}',
@@ -349,13 +369,15 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
           ],
           onChanged: (v) {
             setState(() {
-              _type = _types.firstWhere((t) => '${t['id']}' == v);
+              _type = (v == null || v.isEmpty) ? null : _types.firstWhere((t) => '${t['id']}' == v);
               if (!_allowHalf && !widget.isHalfDayMode) _half = false;
             });
             _schedulePreview();
           },
         )),
-        if (_type != null) _typeInfo(_type!),
+        if (_type != null) _typeInfo(_type!)
+        else if (_typeOptional)
+          Text('The approver decides how this half day is settled: from a leave balance, as half a day\'s pay, or with no deduction.', style: AppUi.caption),
       ]),
       SectionCard(number: 2, title: 'Dates', children: [
         if (!widget.isHalfDayMode && _allowHalf)
@@ -507,6 +529,10 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
         message: sentenceStart('${_fmtDays(p['total'])} will be counted'
             '${off > 0 ? ' ($off weekly off / holiday day(s) not counted)' : ''}.'),
       ),
+      if (halfDayHours(p['halfTimes'] is Map ? p['halfTimes'] as Map : null, _dayPart) case final hours?) ...[
+        const SizedBox(height: 8),
+        AppInfoBanner(icon: Icons.schedule_rounded, message: '$hours.'),
+      ],
       if (warnings.contains('backdated')) ...[
         const SizedBox(height: 8),
         const AppInfoBanner(icon: Icons.history_rounded, tone: InfoTone.warning, message: 'This leave is more than a month in the past.'),

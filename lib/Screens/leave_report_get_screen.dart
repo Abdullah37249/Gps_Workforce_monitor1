@@ -39,6 +39,21 @@ String leaveDays(dynamic v) {
   return '$t day${n == 1 ? '' : 's'}';
 }
 
+/// 6 Nov (§17.1): the type is null until the approver chooses it for a half day.
+String leaveTypeName(Map<String, dynamic> r) {
+  final t = '${r['leaveType'] ?? ''}'.trim();
+  if (t.isNotEmpty) return t;
+  return '${r['dayPart'] ?? 'full'}' == 'full' ? 'Leave' : 'Half day';
+}
+
+/// "Chosen at approval" / the server's settlementText ("0.5 day from Annual" …), or null for full days.
+String? leaveSettlement(Map<String, dynamic> r) {
+  final text = '${r['settlementText'] ?? ''}'.trim();
+  if (text.isNotEmpty) return text;
+  if ('${r['leaveType'] ?? ''}'.trim().isEmpty && '${r['dayPart'] ?? 'full'}' != 'full') return 'Chosen at approval';
+  return null;
+}
+
 class LeaveHistoryScreen extends StatefulWidget {
   /// Opens this request's details at once (from a notification).
   final String? openId;
@@ -171,13 +186,17 @@ class _LeaveHistoryScreenState extends State<LeaveHistoryScreen> with WfRefreshO
         onTap: () => _open('${r['id']}'),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text('${r['leaveType'] ?? ''}', style: AppUi.title)),
+            Expanded(child: Text(leaveTypeName(r), style: AppUi.title, overflow: TextOverflow.ellipsis)),
             stateChip('${r['state']}'),
           ]),
           const SizedBox(height: 4),
           Text(leaveSpan(r), style: AppUi.body.copyWith(fontSize: 13)),
           const SizedBox(height: 2),
           Text('${leaveDays(r['days'])} · ${r['code'] ?? ''} · sent ${niceDate(r['submittedAt'])}', style: AppUi.caption),
+          if (leaveSettlement(r) case final st?) ...[
+            const SizedBox(height: 2),
+            Text(st, style: AppUi.caption),
+          ],
           if (r['state'] == 'rejected' && '${r['note'] ?? ''}'.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text('Reason: ${r['note']}', style: AppUi.caption.copyWith(color: AppColors.error)),
@@ -257,7 +276,7 @@ class _LeaveDetailScreenState extends State<LeaveDetailScreen> with WfRefreshOnC
       child: BannerScaffold(
         banner: AppBanner(
           eyebrow: 'Leave request',
-          title: r == null ? 'Leave' : '${r['leaveType']}',
+          title: r == null ? 'Leave' : leaveTypeName(r),
           subtitle: r == null ? null : '${r['code']} · ${leaveSpan(r)}',
           leading: BannerBackButton(onTap: () => Navigator.pop(context, _changed)),
         ),
@@ -277,7 +296,8 @@ class _LeaveDetailScreenState extends State<LeaveDetailScreen> with WfRefreshOnC
                         const SizedBox(height: 8),
                         InfoRow('Dates', leaveSpan(r)),
                         InfoRow('Days counted', leaveDays(r['days'])),
-                        InfoRow('Leave', r['isPaid'] == true ? 'Paid' : 'Unpaid'),
+                        if (r['isPaid'] != null) InfoRow('Leave', r['isPaid'] == true ? 'Paid' : 'Unpaid'),
+                        if (leaveSettlement(r) case final st?) InfoRow('Settlement', st),
                         InfoRow('Reason', '${r['reason'] ?? '–'}'),
                         InfoRow('Sent', niceDate(r['submittedAt'], withTime: true)),
                         if (r['decidedAt'] != null) InfoRow('Decided', '${niceDate(r['decidedAt'], withTime: true)}${r['decidedBy'] != null ? ' by ${r['decidedBy']}' : ''}'),
