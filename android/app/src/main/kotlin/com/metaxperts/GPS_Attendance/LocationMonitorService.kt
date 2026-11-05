@@ -268,7 +268,10 @@ class LocationMonitorService : Service() {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.cancel(1001)
                 nm.cancel(2001)
-                nm.cancel(9999)
+                // A15 test 5 Nov: the automatic clock-out notice (id 9999, "You were clocked out
+                // because location was turned off…") is never removed here — this cleanup runs right
+                // after the clock-out and the employee never saw it. It goes when tapped, or when the
+                // app is opened (TimerCard cancels 9999 on resume).
                 nm.cancel(3001)   // the old overtime monitor's notifications (service removed 16 Oct)
                 nm.cancel(3002)
                 nm.cancel(8100)
