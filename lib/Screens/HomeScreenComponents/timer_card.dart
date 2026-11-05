@@ -935,23 +935,17 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
           bool locationEnabled = await attendanceViewModel
               .isLocationAvailable();
-          // Run 2 (F38, owner's ruling): a 2-minute grace period, shared with the native service
-          // (wf_loc_off_since). Back on in time → nothing; still off → clocked out from the
-          // moment it went off.
+          // Owner 5 Nov: location OFF = immediate automatic clock-out (no grace), dated when it
+          // went off (the native service's stamp, else now). A missing GPS fix is not "off".
           if (locationEnabled) {
             await prefs.remove(kLocOffSince);
           }
           if (!locationEnabled) {
+            await prefs.reload();
             final now = DateTime.now();
-            final saved = prefs.getInt(kLocOffSince);
-            // prod 5 Nov: never before this clock-in (an old off-time gave a 12 s clock-out)
-            final since = locOffGraceStart(saved, DateTime.tryParse(prefs.getString('clockInTime') ?? ''), now);
-            if (saved != since) await prefs.setInt(kLocOffSince, since);
-            if (!locOffGraceOver(since, now)) {
-              return;
-            }
+            final since = locOffAt(prefs.getInt(kLocOffSince), DateTime.tryParse(prefs.getString('clockInTime') ?? ''), now);
             await prefs.remove(kLocOffSince);
-            debugPrint('📍 [MONITOR] Location OFF for 2 min - auto clockout');
+            debugPrint('📍 [MONITOR] Location OFF - immediate auto clockout');
 
             DateTime eventTime = DateTime.fromMillisecondsSinceEpoch(since);
             double currentDist = await _getCurrentDistance();
@@ -967,8 +961,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             );
 
             await _showUrgentNotification(
-              title: 'Location was turned off',
-              body: 'Auto clockout triggered because location was turned off',
+              title: 'Clocked out: location turned off',
+              body: 'You were clocked out because location was turned off. Clock in again.',   // owner 5 Nov
               payload: 'System Clock out - Location Off',
             );
 
@@ -4120,7 +4114,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       case 'overtime_end':
         return 'Clocked out automatically: overtime limit reached';
       case 'location_off':
-        return 'Auto clockout because location services were turned off';
+        return 'You were clocked out because location was turned off. Clock in again.';   // owner 5 Nov
       case 'permission_revoked':
         return 'Auto clockout because location permission was revoked';
       case 'auto_time_off':

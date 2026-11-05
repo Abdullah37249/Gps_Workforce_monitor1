@@ -272,7 +272,7 @@ class LocationMonitorService : Service() {
                 nm.cancel(3001)   // the old overtime monitor's notifications (service removed 16 Oct)
                 nm.cancel(3002)
                 nm.cancel(8100)
-                nm.cancel(9997)   // the location-off warning
+                nm.cancel(9997)   // an old build's location-off warning
                 // prod 5 Nov: a location-off time never carries into the next clock-in
                 context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).edit().remove("flutter.wf_loc_off_since").apply()
                 android.util.Log.d("LocationMonitor", "🛑 [CLOCKOUT CLEANUP] Background alarms/services/notifications cancelled")
@@ -527,7 +527,7 @@ class LocationMonitorService : Service() {
             }
             if (!wasLocationEnabled) {
                 // Run 2 (F38): the grace period starts (or continues) — checked every 10 s below
-                handler.postDelayed({ locationOffGrace(prefs, false) }, 500)
+                handler.postDelayed({ locationOffClockOut(prefs, false) }, 500)
             }
             // ✅ NEW: Auto Time Off — service restart pe bhi check karo
             if (!wasAutoTimeEnabled) {
@@ -669,9 +669,10 @@ class LocationMonitorService : Service() {
             }
         }
 
-        // Run 2 (F38, owner's ruling): location off → warn and wait LOC_OFF_GRACE_MS. Back on in
-        // time → nothing happens; still off → clocked out AT THE MOMENT it went off (no padding).
-        if (isClockedIn && locationOffGrace(prefs, currentLocationEnabled)) return
+        // Owner 5 Nov: location services OFF = immediate automatic clock-out (no grace, no warning
+        // period), at the moment Android reported it. No GPS fix with location ON is never a
+        // clock-out (dead zone below); airplane mode alone is never one either.
+        if (isClockedIn && locationOffClockOut(prefs, currentLocationEnabled)) return
         // Phase 0 (17 Oct, owner's ruling): fake GPS left on for 2 minutes → clocked out from the
         // moment it was first seen
         if (isClockedIn && fakeGpsGrace(prefs)) return
@@ -800,15 +801,11 @@ class LocationMonitorService : Service() {
         }
     }
 
-    private val LOC_OFF_GRACE_MS = 120_000L
-    private val KEY_LOC_OFF_SINCE = "flutter.wf_loc_off_since"   // ms; the app's backup check reads it too
-    private val LOC_OFF_WARN_ID = 9997
+    private val KEY_LOC_OFF_SINCE = "flutter.wf_loc_off_since"   // ms: when Android reported location off
+    private val LOC_OFF_REASON = "System Clockout - Location Off"
 
-    /** Pure: still inside the grace period? */
-    internal fun graceLeft(sinceMs: Long, nowMs: Long): Long = maxOf(0L, sinceMs + LOC_OFF_GRACE_MS - nowMs)
-
-    /** Pure: the grace starts when location went off, but never before the clock-in. */
-    internal fun graceStart(sinceMs: Long, clockInMs: Long, nowMs: Long): Long =
+    /** Pure: the clock-out time — when location went off, never before the clock-in. */
+    internal fun locOffAt(sinceMs: Long, clockInMs: Long, nowMs: Long): Long =
         maxOf(if (sinceMs > 0L) sinceMs else nowMs, clockInMs)
 
     /** Dart's clockInTime (toIso8601String: local time without a zone, or UTC with Z) → ms; 0 if unknown. */
@@ -821,52 +818,17 @@ class LocationMonitorService : Service() {
         }
     } catch (_: Exception) { 0L }
 
-    /** Returns true when the clock-out ran (caller stops this check). */
-    private fun locationOffGrace(prefs: android.content.SharedPreferences, locationOn: Boolean): Boolean {
+    /** Owner 5 Nov: location off while clocked in → clocked out at once. true = the clock-out ran. */
+    private fun locationOffClockOut(prefs: android.content.SharedPreferences, locationOn: Boolean): Boolean {
         val since = try { (prefs.all[KEY_LOC_OFF_SINCE] as? Number)?.toLong() ?: 0L } catch (_: Exception) { 0L }
-        val nm = getSystemService(NotificationManager::class.java)
         if (locationOn) {
-            if (since > 0L) {
-                prefs.edit().remove(KEY_LOC_OFF_SINCE).apply()
-                try { nm.cancel(LOC_OFF_WARN_ID) } catch (_: Exception) {}
-            }
+            if (since > 0L) prefs.edit().remove(KEY_LOC_OFF_SINCE).apply()
             return false
         }
-        val now = System.currentTimeMillis()
-        // prod 5 Nov (PLAYB1 EMP-0011, owner approved): never before this clock-in — an off-time
-        // left from an earlier session ended the next clock-in 12 s later, dated before it
-        val start = graceStart(since, clockInMs(prefs.getString("flutter.clockInTime", null)), now)
-        if (start != since) prefs.edit().putLong(KEY_LOC_OFF_SINCE, start).apply()
-        val left = graceLeft(start, now)
-        if (left > 0L) {
-            if (since == 0L) showLocationOffWarning(start)
-            return false
-        }
+        val at = locOffAt(since, clockInMs(prefs.getString("flutter.clockInTime", null)), System.currentTimeMillis())
         prefs.edit().remove(KEY_LOC_OFF_SINCE).apply()
-        try { nm.cancel(LOC_OFF_WARN_ID) } catch (_: Exception) {}
-        handleCriticalEvent("System Clockout - Location Off", start)
+        handleCriticalEvent(LOC_OFF_REASON, at)
         return true
-    }
-
-    private fun showLocationOffWarning(sinceMs: Long) {
-        try {
-            val launch = packageManager.getLaunchIntentForPackage(packageName)
-            val pi = PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            val n = NotificationCompat.Builder(this, URGENT_CHANNEL_ID)
-                .setContentTitle("⚠️ Location is off")
-                .setContentText("Turn location back on within 2 minutes, or you will be clocked out.")
-                .setStyle(NotificationCompat.BigTextStyle().bigText(
-                    "Turn location back on within 2 minutes, or you will be clocked out from the time it was turned off."))
-                .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                .setPriority(NotificationCompat.PRIORITY_MAX).setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setWhen(sinceMs + LOC_OFF_GRACE_MS).setUsesChronometer(true)
-                .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) setChronometerCountDown(true) }
-                .setTimeoutAfter(LOC_OFF_GRACE_MS)
-                .setVibrate(longArrayOf(0, 800, 400, 800)).setContentIntent(pi).build()
-            getSystemService(NotificationManager::class.java).notify(LOC_OFF_WARN_ID, n)
-        } catch (e: Exception) {
-            android.util.Log.w("LocationMonitor", "loc-off warning: ${e.message}")
-        }
     }
 
     private fun handleCriticalEvent(reason: String, atMs: Long = System.currentTimeMillis()) {
@@ -1440,6 +1402,8 @@ class LocationMonitorService : Service() {
             val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
             val on = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) lm.isLocationEnabled
                      else lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+            // owner 5 Nov: the exact moment location went off (the clock-out check runs right after)
+            if (!on && !prefs.contains(KEY_LOC_OFF_SINCE)) prefs.edit().putLong(KEY_LOC_OFF_SINCE, System.currentTimeMillis()).commit()
             if (on == lastReportedLocationOn) return
             lastReportedLocationOn = on
             WfNative.enqueueEvent(applicationContext, if (on) "LOCATION_ON" else "LOCATION_OFF", org.json.JSONObject())
@@ -1644,20 +1608,24 @@ class LocationMonitorService : Service() {
         val channelId  = if (isShiftEnd) SHIFT_END_CHANNEL_ID else URGENT_CHANNEL_ID
 
         val title = when {
-            reason == "System Clockout - Location Off"       -> "⚠️ LOCATION TURNED OFF"
+            reason == "System Clockout - Location Off"       -> "⚠️ Clocked out: location turned off"
             reason == "System Clockout - Permission Revoked" -> "⚠️ PERMISSION REVOKED"
             reason == "System Clockout - Midnight Time"      -> "⚠️ MIDNIGHT AUTO CLOCKOUT"
             isShiftEnd                                       -> "⏰ SHIFT END AUTO CLOCKOUT"
             reason == "System Clockout - Auto Time Off"      -> "⚠️ AUTOMATIC TIME DISABLED"  // ✅ NEW
             else                                             -> "⚠️ AUTO CLOCKOUT"
         }
-        val message = "Time: $time\nApp was closed - Event captured. Open app to sync."
+        // owner 5 Nov: say what happened and what to do
+        val message = if (reason == LOC_OFF_REASON)
+            "You were clocked out because location was turned off. Clock in again. (Time: $time)"
+        else "Time: $time\nApp was closed - Event captured. Open app to sync."
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pendingIntent = PendingIntent.getActivity(this, 0, launchIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle(title).setContentText(message).setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle(title).setContentText(message).setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setPriority(NotificationCompat.PRIORITY_MAX).setCategory(NotificationCompat.CATEGORY_ALARM)
             .setAutoCancel(true).setContentIntent(pendingIntent)
             .setVibrate(longArrayOf(0, 1000, 500, 1000)).setLights(android.graphics.Color.RED, 1000, 500)

@@ -15,13 +15,10 @@ import 'package:GPS_Workforce_Monitor/Services/wf_worked_today.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('F38 location off: 2-minute grace', () {
-    final off = DateTime(2026, 10, 14, 10, 0).millisecondsSinceEpoch;
-    test('inside 2 minutes → no clock-out', () {
-      expect(locOffGraceOver(off, DateTime(2026, 10, 14, 10, 1, 59)), isFalse);
-    });
-    test('at 2 minutes → clock-out', () {
-      expect(locOffGraceOver(off, DateTime(2026, 10, 14, 10, 2)), isTrue);
+  group('Owner 5 Nov: location off = immediate clock-out (the F38 grace is removed)', () {
+    test('dated at the moment it went off, with no wait', () {
+      final off = DateTime(2026, 10, 14, 10, 0).millisecondsSinceEpoch;
+      expect(locOffAt(off, DateTime(2026, 10, 14, 9), DateTime(2026, 10, 14, 10, 0, 1)), off);
     });
   });
 
@@ -118,7 +115,7 @@ void main() {
       final raw = '{"atMs":${DateTime(2026, 10, 15, 14, 15).millisecondsSinceEpoch},"reason":"System Clock out - On Shift end"}';
       expect(WfWorkedToday.autoOutLine(raw, now, (d) => '2:15 PM'), 'Clocked out automatically at 2:15 PM (shift end)');
       expect(WfWorkedToday.autoOutLine(raw, DateTime(2026, 10, 16, 9), (d) => 'x'), isNull);
-      expect(WfWorkedToday.autoOutWhy('System Clockout - Location Off'), 'location turned off');
+      expect(WfWorkedToday.autoOutWhy('System Clockout - Location Off'), 'user turned location off');
     });
   });
 

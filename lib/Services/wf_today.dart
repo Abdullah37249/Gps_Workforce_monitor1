@@ -174,7 +174,7 @@ class WfToday {
         'shift_end' => 'shift end',
         'overtime_end' => 'overtime ended',
         'shift_end_server' => 'closed by server',
-        'location_off' => 'location turned off',
+        'location_off' => 'user turned location off',   // owner 5 Nov
         'permission_revoked' => 'location permission removed',
         'auto_time_off' => 'automatic time turned off',
         'midnight' => 'end of day',

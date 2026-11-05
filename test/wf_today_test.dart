@@ -65,7 +65,7 @@ void main() {
     test('last automatic clock-out', () {
       expect(WfToday.autoOutFromDay({'clockSessions': [
         {'out': {'reason': 'location_off', 'local': '2:15 PM', 'reasonLabel': 'Location turned off'}}
-      ]}, (d) => 'x'), 'Clocked out automatically at 2:15 PM (location turned off)');
+      ]}, (d) => 'x'), 'Clocked out automatically at 2:15 PM (user turned location off)');
       expect(WfToday.autoOutFromDay(day, (d) => 'T'), 'Clocked out automatically at T (shift end)');
       expect(WfToday.autoOutFromDay({'clockSessions': []}, (d) => 'T'), isNull);
     });
