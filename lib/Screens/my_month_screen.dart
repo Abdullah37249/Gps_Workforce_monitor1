@@ -3,6 +3,7 @@
 // month's warnings (late, missing punch, tracking gaps …). Read-only.
 import '../Services/wf_refresh.dart';
 import 'package:flutter/material.dart';
+import '../Services/wf_day_status.dart';
 
 import '../AppColors.dart';
 import '../Services/wf_my_views.dart';
@@ -133,6 +134,8 @@ class _MyMonthScreenState extends State<MyMonthScreen> with WfRefreshOnChange<My
         child: Wrap(spacing: 8, runSpacing: 8, children: [
           StatusChip(label: 'Present ${t['present'] ?? 0}', tone: ChipTone.success),
           StatusChip(label: 'Late ${WfMyViews.lateDays(t, days)}', tone: ChipTone.warning),
+          // owner 5 Nov (server release after 1.30.0): came but clocked out early, shift still running
+          if ((t['cameLeft'] as num? ?? 0) > 0) StatusChip(label: 'Came · clocked out ${t['cameLeft']}', tone: ChipTone.info),
           StatusChip(label: 'Absent ${t['absent'] ?? 0}', tone: ChipTone.danger),
           StatusChip(label: 'Leave ${t['leave'] ?? 0}', tone: ChipTone.info),
           StatusChip(label: 'Half days ${t['halfDays'] ?? 0}', tone: ChipTone.warning),
@@ -149,9 +152,12 @@ class _MyMonthScreenState extends State<MyMonthScreen> with WfRefreshOnChange<My
     final date = DateTime.tryParse('${day['date']}');
     final status = WfMyViews.dayStatus(day, DateTime.now());
     final kept = status != '${day['status'] ?? ''}';   // yesterday still "in progress" in a saved copy
+    // owner 5 Nov: never "Absent" while the shift runs (short chip words; the worked time is a line)
+    final running = isCameLeft(day) ? 'Came · clocked out' : isNotInYet(day) ? 'Not in yet' : null;
+    final help = runningDayHelp(day);
     final lines = <String>[
       if (day['firstIn'] != null || day['lastOut'] != null) 'In ${day['firstIn'] == null ? '—' : AppDateFmt.clock(day['firstIn'])} · Out ${day['lastOut'] == null ? '—' : AppDateFmt.clock(day['lastOut'])}',
-      if ((day['workedMinutes'] as num? ?? 0) > 0) 'Worked ${WfMyViews.hm(day['workedMinutes'])}',
+      if ((day['workedMinutes'] as num? ?? 0) > 0 || isCameLeft(day)) 'Worked ${WfMyViews.hm(day['workedMinutes'])}',
       if ((day['lateMinutes'] as num? ?? 0) > 0) 'Late ${WfMyViews.hm(day['lateMinutes'])}',
       if ((day['earlyMinutes'] as num? ?? 0) > 0) 'Left early ${WfMyViews.hm(day['earlyMinutes'])}',
       if ((day['overtimeMinutes'] as num? ?? 0) > 0)
@@ -161,6 +167,7 @@ class _MyMonthScreenState extends State<MyMonthScreen> with WfRefreshOnChange<My
       if ((day['sessionCount'] as num? ?? 0) > 1) '${day['sessionCount']} clock-ins',
       if ((day['autoClockOuts'] as num? ?? 0) > 0) '${day['autoClockOuts']} automatic clock-out(s)',
       if (day['corrected'] == true) 'Corrected by HR',
+      if (help != null) help,
     ];
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -169,7 +176,10 @@ class _MyMonthScreenState extends State<MyMonthScreen> with WfRefreshOnChange<My
             child: Text(date == null ? '${day['date']}' : AppDateFmt.shortDay(date),
                 style: const TextStyle(fontWeight: FontWeight.w800)),
           ),
-          StatusChip(label: kept ? 'Missing clock-out' : '${day['label'] ?? status}', tone: _tone(WfMyViews.tone(status))),
+          // 5 Nov: a longer status ("Came · clocked out") shrinks to fit a narrow phone
+          Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child:
+          StatusChip(label: kept ? 'Missing clock-out' : running ?? '${day['label'] ?? status}',
+              tone: running != null ? (isCameLeft(day) ? ChipTone.info : ChipTone.neutral) : _tone(WfMyViews.tone(status))))),
         ]),
         for (final l in lines) ...[
           const SizedBox(height: 4),

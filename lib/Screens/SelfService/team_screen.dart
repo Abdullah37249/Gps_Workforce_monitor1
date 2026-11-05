@@ -15,6 +15,7 @@ import 'package:intl/intl.dart';
 import '../../AppColors.dart';
 import '../../Services/wf_api.dart';
 import '../../Services/wf_today.dart';
+import '../../Services/wf_day_status.dart';
 import '../../ui/app_ui.dart';
 import 'self_service_ui.dart';
 
@@ -25,17 +26,18 @@ Widget _loadProblem(Object e, String what, VoidCallback retry) => e is WfApiErro
     : AppNoDataYet(what: what, onRefresh: retry);
 
 const Map<String, String> _stateLabel = {
-  'present': 'Present', 'late': 'Late', 'absent': 'Absent', 'leave': 'On leave', 'not_in': 'Not in yet', 'off': 'Off',
+  'present': 'Present', 'late': 'Late', 'came_left': 'Came · clocked out', 'absent': 'Absent', 'leave': 'On leave', 'not_in': 'Not in yet', 'off': 'Off',
 };
 ChipTone _tone(String s) => switch (s) {
       'present' => ChipTone.success,
       'late' => ChipTone.warning,
+      'came_left' => ChipTone.info,   // owner 5 Nov: not Absent while the shift runs
       'absent' => ChipTone.danger,
       'leave' => ChipTone.info,
       _ => ChipTone.neutral,
     };
 // Audit (15 Oct): 'off' too — the server sends it (summary.off and state 'off')
-const List<String?> _filters = [null, 'present', 'late', 'absent', 'leave', 'not_in', 'off'];
+const List<String?> _filters = [null, 'present', 'late', 'came_left', 'absent', 'leave', 'not_in', 'off'];
 
 /// Full screen (from the menu).
 class TeamScreen extends StatelessWidget {
@@ -185,6 +187,8 @@ class _TeamTodayViewState extends State<TeamTodayView> with WfRefreshOnChange<Te
         StatStrip(items: [
           StatItem(n('onLeave'), 'On leave'),
           StatItem(n('notIn'), 'Not in yet'),
+          // owner 5 Nov (server release after 1.30.0; missing = 0)
+          StatItem(n('cameLeft'), 'Came · clocked out'),
           StatItem(n('off'), 'Off'),
         ]),
         AppFilterChips(labels: [for (final x in _filters) x == null ? 'All' : _stateLabel[x]!], index: _filter, onChanged: (i) => setState(() => _filter = i)),
@@ -221,12 +225,15 @@ class _TeamTodayViewState extends State<TeamTodayView> with WfRefreshOnChange<Te
               if (m['clockIn'] != null) 'In ${m['clockIn']}',
               if (m['clockOut'] != null) 'Out ${m['clockOut']}',
               if (lateMin > 0) '$lateMin min late',
+              if (isCameLeft(m)) workedWords(m['workedMinutes']),
               if (m['battery'] != null && m['onDuty'] == true) 'Battery ${m['battery']}%',
             ].join(' · '), style: AppUi.caption),
           ]),
         ),
         const SizedBox(width: 8),
-        StatusChip(label: _stateLabel[state] ?? state, tone: _tone(state)),
+        // 5 Nov: a longer status ("Came · clocked out") shrinks to fit a narrow phone
+        Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight,
+            child: StatusChip(label: _stateLabel[state] ?? state, tone: _tone(state)))),
       ]),
     );
   }

@@ -943,11 +943,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           }
           if (!locationEnabled) {
             final now = DateTime.now();
-            var since = prefs.getInt(kLocOffSince);
-            if (since == null) {
-              since = now.millisecondsSinceEpoch;
-              await prefs.setInt(kLocOffSince, since);
-            }
+            final saved = prefs.getInt(kLocOffSince);
+            // prod 5 Nov: never before this clock-in (an old off-time gave a 12 s clock-out)
+            final since = locOffGraceStart(saved, DateTime.tryParse(prefs.getString('clockInTime') ?? ''), now);
+            if (saved != since) await prefs.setInt(kLocOffSince, since);
             if (!locOffGraceOver(since, now)) {
               return;
             }

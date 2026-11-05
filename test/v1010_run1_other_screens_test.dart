@@ -154,7 +154,7 @@ void main() {
       expect(AttendanceReportRules.clampDay(DateTime(2026, 10, 3, 18), first, last), DateTime(2026, 10, 3));
     });
     test('P4: today is not "Absent" while the day runs; no "?" out-time', () {
-      expect(AttendanceReportRules.dayStatus('Absent', isToday: true, hasIn: false, hasOut: false), 'Today · not clocked in yet');
+      expect(AttendanceReportRules.dayStatus('Absent', isToday: true, hasIn: false, hasOut: false), 'Not in yet');
       expect(AttendanceReportRules.dayStatus('Missing clock-out', isToday: true, hasIn: true, hasOut: false), 'In progress');
       expect(AttendanceReportRules.dayStatus('Absent', isToday: false, hasIn: false, hasOut: false), 'Absent');
       expect(AttendanceReportRules.missingOut(isToday: true), 'now');

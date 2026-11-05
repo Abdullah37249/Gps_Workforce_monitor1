@@ -272,6 +272,9 @@ class LocationMonitorService : Service() {
                 nm.cancel(3001)   // the old overtime monitor's notifications (service removed 16 Oct)
                 nm.cancel(3002)
                 nm.cancel(8100)
+                nm.cancel(9997)   // the location-off warning
+                // prod 5 Nov: a location-off time never carries into the next clock-in
+                context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).edit().remove("flutter.wf_loc_off_since").apply()
                 android.util.Log.d("LocationMonitor", "🛑 [CLOCKOUT CLEANUP] Background alarms/services/notifications cancelled")
             } catch (e: Exception) {
                 android.util.Log.e("LocationMonitor", "cleanupAfterClockOut: ${e.message}")
@@ -804,6 +807,20 @@ class LocationMonitorService : Service() {
     /** Pure: still inside the grace period? */
     internal fun graceLeft(sinceMs: Long, nowMs: Long): Long = maxOf(0L, sinceMs + LOC_OFF_GRACE_MS - nowMs)
 
+    /** Pure: the grace starts when location went off, but never before the clock-in. */
+    internal fun graceStart(sinceMs: Long, clockInMs: Long, nowMs: Long): Long =
+        maxOf(if (sinceMs > 0L) sinceMs else nowMs, clockInMs)
+
+    /** Dart's clockInTime (toIso8601String: local time without a zone, or UTC with Z) → ms; 0 if unknown. */
+    internal fun clockInMs(s: String?): Long = try {
+        val t = s?.trim().orEmpty()
+        when {
+            t.isEmpty() -> 0L
+            t.endsWith("Z") || t.contains('+') -> java.time.OffsetDateTime.parse(t).toInstant().toEpochMilli()
+            else -> java.time.LocalDateTime.parse(t).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }
+    } catch (_: Exception) { 0L }
+
     /** Returns true when the clock-out ran (caller stops this check). */
     private fun locationOffGrace(prefs: android.content.SharedPreferences, locationOn: Boolean): Boolean {
         val since = try { (prefs.all[KEY_LOC_OFF_SINCE] as? Number)?.toLong() ?: 0L } catch (_: Exception) { 0L }
@@ -816,7 +833,10 @@ class LocationMonitorService : Service() {
             return false
         }
         val now = System.currentTimeMillis()
-        val start = if (since > 0L) since else now.also { prefs.edit().putLong(KEY_LOC_OFF_SINCE, it).apply() }
+        // prod 5 Nov (PLAYB1 EMP-0011, owner approved): never before this clock-in — an off-time
+        // left from an earlier session ended the next clock-in 12 s later, dated before it
+        val start = graceStart(since, clockInMs(prefs.getString("flutter.clockInTime", null)), now)
+        if (start != since) prefs.edit().putLong(KEY_LOC_OFF_SINCE, start).apply()
         val left = graceLeft(start, now)
         if (left > 0L) {
             if (since == 0L) showLocationOffWarning(start)

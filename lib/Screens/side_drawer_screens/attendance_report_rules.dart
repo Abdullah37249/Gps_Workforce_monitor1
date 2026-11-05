@@ -92,7 +92,7 @@ class AttendanceReportRules {
   /// is "In progress"; other days keep the server's word.
   static String dayStatus(String serverLabel, {required bool isToday, required bool hasIn, required bool hasOut}) {
     if (!isToday) return serverLabel;
-    if (!hasIn && !hasOut) return 'Today · not clocked in yet';
+    if (!hasIn && !hasOut) return 'Not in yet';   // owner 5 Nov: the portal's words
     if (hasIn && !hasOut) return 'In progress';
     return serverLabel;
   }
