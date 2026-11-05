@@ -74,7 +74,7 @@ class WfPolicy {
 
   /// Owner's ruling (17 Oct audit): a fake / mock location is refused at clock-in for EVERY
   /// company, whatever /config gpsRules.mockLocation says (Work-Force aligns the server), and a
-  /// fake location left on during a shift ends it (LocationMonitorService, 2 minutes).
+  /// fake location seen during a shift ends it at once (LocationMonitorService; owner 5 Nov).
   static const bool kMockAlwaysRefused = true;
 
   /// Pure: the message when a mocked fix must be refused, else null.

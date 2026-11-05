@@ -187,7 +187,7 @@ void main() {
     });
   });
 
-  group('Fake GPS (owner 17 Oct): refused at clock-in, ends the shift after 2 minutes', () {
+  group('Fake GPS (owner 17 Oct): refused at clock-in, ends the shift at once (owner 5 Nov)', () {
     test('refused for every company, whatever the setting', () {
       expect(WfPolicy.mockRefusal({'gpsRules': {'mockLocation': 'flag'}}, mocked: true, clockIn: true), isNotNull);
       expect(WfPolicy.mockRefusal(null, mocked: true, clockIn: true), contains('Fake location detected'));
