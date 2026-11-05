@@ -12,6 +12,14 @@ void main() {
     expect(WfPlayUpdate.decide(availability: UpdateAvailability.unknown), 'none');
   });
 
+  test('owner 5 Nov: a stale "update available" for the installed (or an older) version never blocks', () {
+    expect(WfPlayUpdate.decide(availability: UpdateAvailability.updateAvailable, availableCode: 88, installedCode: 88), 'none');
+    expect(WfPlayUpdate.decide(availability: UpdateAvailability.updateAvailable, availableCode: 87, installedCode: 88), 'none');
+    expect(WfPlayUpdate.decide(availability: UpdateAvailability.updateAvailable, availableCode: 89, installedCode: 88), 'update');
+    expect(WfPlayUpdate.decide(availability: UpdateAvailability.updateAvailable, availableCode: null, installedCode: 88), 'update');
+    expect(WfPlayUpdate.decide(availability: UpdateAvailability.developerTriggeredUpdateInProgress, availableCode: 88, installedCode: 88), 'update');
+  });
+
   testWidgets('blocked: only the update screen, over any screen, fits 320 dp at 1.3 text', (t) async {
     t.view.physicalSize = const Size(320, 568);
     t.view.devicePixelRatio = 1;

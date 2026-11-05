@@ -17,6 +17,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:in_app_update/in_app_update.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../AppColors.dart';
@@ -33,11 +34,15 @@ class WfPlayUpdate {
   static Future<void>? _checking;
 
   /// Pure: what to do with Play's answer — 'none', 'update' (start the full-screen update).
-  static String decide({required UpdateAvailability availability}) =>
-      availability == UpdateAvailability.updateAvailable ||
-              availability == UpdateAvailability.developerTriggeredUpdateInProgress
-          ? 'update'
-          : 'none';
+  /// Owner 5 Nov (tenants stuck on "Update" after updating): Play's answer can be stale right after
+  /// an update or during a rollout — it is trusted only when its version is really higher than
+  /// the installed one. An update already under way is always resumed.
+  static String decide({required UpdateAvailability availability, int? availableCode, int? installedCode}) {
+    if (availability == UpdateAvailability.developerTriggeredUpdateInProgress) return 'update';
+    if (availability != UpdateAvailability.updateAvailable) return 'none';
+    if (availableCode != null && installedCode != null && availableCode <= installedCode) return 'none';
+    return 'update';
+  }
 
   /// Checks now and on every return to the app (called once from main after runApp).
   static void start() {
@@ -51,7 +56,9 @@ class WfPlayUpdate {
   static Future<void> _check() async {
     try {
       final info = await InAppUpdate.checkForUpdate();
-      if (decide(availability: info.updateAvailability) == 'none') {
+      int? installed;
+      try { installed = int.tryParse((await PackageInfo.fromPlatform()).buildNumber); } catch (_) {}
+      if (decide(availability: info.updateAvailability, availableCode: info.availableVersionCode, installedCode: installed) == 'none') {
         blocked.value = false;
         return;
       }

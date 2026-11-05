@@ -3710,7 +3710,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   Future<void> _handleClockOut(BuildContext context) async {
     debugPrint('🎯 [TIMERCARD] ===== CLOCK-OUT STARTED =====');
     // Phase 0 (17 Oct, owner's ruling): no clock-out by hand while a fake location app is on. If it
-    // stays on, the shift service clocks out from the moment it was first seen (after 2 minutes).
+    // is seen during a shift, the shift service clocks out at once (owner 5 Nov: no grace).
     if (await WfPolicy.fakeLocationOn()) {
       if (!context.mounted) return;
       await showDialog<void>(
@@ -3721,7 +3721,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           title: 'Fake location is on',
           message: 'Turn off the fake location app to clock out '
               '(Developer options → Select mock location app → None).\n\n'
-              'If it stays on for 2 minutes, you are clocked out automatically from the moment it was '
+              'While it is on you are clocked out automatically from the moment it was '
               'detected, and your company is told.',
           actions: [AppButton(label: 'OK', height: 48, onPressed: () => closeOwnRoute<void>(ctx))],
         ),
@@ -4077,7 +4077,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   String _getReasonMessage(String reason) {
     // Phase 0 (17 Oct): sent as location_off until the server has a fake-GPS reason
     if (reason.toLowerCase().contains('fake gps')) {
-      return 'Clocked out automatically: a fake location app stayed on for 2 minutes';
+      return 'Clocked out automatically: a fake location app was on';
     }
     // v10.5: by the reason sent to the server (WfApi.mapReason); breaks never clock out (§7.3)
     switch (WfApi.mapReason(reason)) {
