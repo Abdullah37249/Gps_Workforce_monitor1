@@ -3259,12 +3259,14 @@ class WfSelf {
 
   /// dayPart: full | first_half | second_half →
   /// {days:[{date, fraction, kind, holiday}], total, isPaid, documentRequired, balance, warnings}
-  static Future<Map<String, dynamic>> leavePreview({required String leaveTypeId, required DateTime from, required DateTime to, String dayPart = 'full'}) =>
-      _post('/leave/preview', {'leaveTypeId': leaveTypeId, 'from': day(from), 'to': day(to), 'dayPart': dayPart});
+  /// 6 Nov (§17.1, server 1.32): leaveTypeId may be null for a half day (the approver settles it);
+  /// the answer adds halfTimes {start, mid, end} and isPaid is null for a half day without a type.
+  static Future<Map<String, dynamic>> leavePreview({String? leaveTypeId, required DateTime from, required DateTime to, String dayPart = 'full'}) =>
+      _post('/leave/preview', {if (leaveTypeId != null) 'leaveTypeId': leaveTypeId, 'from': day(from), 'to': day(to), 'dayPart': dayPart});
 
-  static Future<Map<String, dynamic>> leaveCreate({required String clientRef, required String leaveTypeId, required DateTime from,
+  static Future<Map<String, dynamic>> leaveCreate({required String clientRef, String? leaveTypeId, required DateTime from,
       required DateTime to, String dayPart = 'full', required String reason, String? documentFileId}) =>
-      _post('/leave', {'clientRef': clientRef, 'leaveTypeId': leaveTypeId, 'from': day(from), 'to': day(to), 'dayPart': dayPart,
+      _post('/leave', {'clientRef': clientRef, if (leaveTypeId != null) 'leaveTypeId': leaveTypeId, 'from': day(from), 'to': day(to), 'dayPart': dayPart,
         'reason': reason, 'documentFileId': documentFileId});
 
   /// {summary:{total, pending, approved, rejected, approvedDays, pendingDays}, items:[…]}
