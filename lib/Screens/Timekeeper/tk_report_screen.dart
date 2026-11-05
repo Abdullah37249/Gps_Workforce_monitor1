@@ -6,6 +6,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import 'package:GPS_Workforce_Monitor/ui/app_date_fmt.dart';
 import 'package:flutter/material.dart';
+import '../../Services/wf_day_status.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_timekeeper.dart';
@@ -129,6 +130,9 @@ class _TkReportScreenState extends State<TkReportScreen> {
           if (d['holiday'] != null && d['holiday'] != false) const StatusChip(label: 'Holiday', tone: ChipTone.info)
           else if (d['leave'] != null && d['leave'] != false)
             StatusChip(label: d['leave'] is Map ? WfTimekeeper.leaveWords(d['leave']) : 'Leave', tone: ChipTone.info)
+          // owner 5 Nov: never "Absent" while the shift runs
+          else if (isCameLeft(d)) const StatusChip(label: 'Came · clocked out', tone: ChipTone.info)
+          else if (isNotInYet(d)) const StatusChip(label: 'Not in yet')
           else if ('${d['status'] ?? ''}'.isNotEmpty) StatusChip(label: dayStatusWords('${d['status']}')),
         ]),
         for (final s in sessions)

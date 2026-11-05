@@ -11,3 +11,12 @@ const Duration kLocOffGrace = Duration(minutes: 2);
 /// Pure: has the grace period that started at [sinceMs] run out at [now]?
 bool locOffGraceOver(int sinceMs, DateTime now) =>
     now.millisecondsSinceEpoch - sinceMs >= kLocOffGrace.inMilliseconds;
+
+/// Prod 5 Nov (PLAYB1 EMP-0011, owner approved): the grace never starts before the clock-in. An
+/// off-time left from an earlier session (clocked out inside its grace, or the app closed) made
+/// the next clock-in end 12 s later, dated before it. Every session gets its full 2 minutes.
+int locOffGraceStart(int? sinceMs, DateTime? clockIn, DateTime now) {
+  final s = (sinceMs == null || sinceMs <= 0) ? now.millisecondsSinceEpoch : sinceMs;
+  final c = clockIn?.millisecondsSinceEpoch ?? 0;
+  return s > c ? s : c;
+}

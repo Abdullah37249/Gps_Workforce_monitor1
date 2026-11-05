@@ -34,6 +34,7 @@ import '../Services/wf_background_sync.dart';
 import '../Services/wf_today.dart';
 import '../Services/wf_clock_in_window.dart';
 import '../Services/wf_clock_state.dart';
+import '../Services/wf_loc_off_grace.dart';
 class AttendanceViewModel extends GetxController {
   final AttendanceRepository _repo = AttendanceRepository();
   final LocationViewModel _locationVM = Get.put(LocationViewModel());
@@ -454,6 +455,7 @@ class AttendanceViewModel extends GetxController {
     try {
       final prefsEarly = await SharedPreferences.getInstance();
       await prefsEarly.setString(_keyClockInTime, _clockInTime!.toIso8601String());
+      await prefsEarly.remove(kLocOffSince);   // prod 5 Nov: a new session gets its full location-off grace
       await WfClockInWindow.noteClockIn(_clockInTime!);   // Work-Force (28 Oct): first clock-in of a shift
       await prefsEarly.setString(_keyCurrentId, attendanceId);
       await prefsEarly.setString(_keyAttendanceId, attendanceId);
@@ -694,6 +696,7 @@ class AttendanceViewModel extends GetxController {
       elapsedTime.value = '00:00:00';
       _startTimer();
       await prefs.setString(_keyClockInTime, when.toIso8601String());
+      await prefs.remove(kLocOffSince);   // prod 5 Nov: a new session gets its full location-off grace
       await WfClockInWindow.noteClockIn(when);   // Work-Force (28 Oct): first clock-in of a shift
       await prefs.setString(_keyCurrentId, attendanceId);
       await prefs.setString(_keyAttendanceId, attendanceId);
@@ -805,6 +808,7 @@ class AttendanceViewModel extends GetxController {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyClockInTime);
     await prefs.remove(_keyTotalTime);
+    await prefs.remove(kLocOffSince);   // prod 5 Nov: never carried into the next clock-in
     await prefs.setInt(_keySecondsPassed, 0);
     await markClockedOut(prefs);   // v9.5: all clock flags + the native service
 

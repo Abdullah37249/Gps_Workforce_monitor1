@@ -6,6 +6,7 @@
 // copy; offline the last copy is shown (with the time it was fetched).
 // ═════════════════════════════════════════════════════════════════════════════
 import 'dart:convert';
+import 'wf_day_status.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -106,6 +107,8 @@ class WfMyViews {
   static String dayStatus(Map day, DateTime now) {
     final status = '${day['status'] ?? ''}';
     if (status != 'in_progress') return status;
+    // owner 5 Nov: "Came · clocked out" is no missing clock-out (its verdict comes after the shift)
+    if (dayFlags(day).contains(kFlagClockedOutEarly)) return status;
     final d = DateTime.tryParse('${day['date'] ?? ''}');
     if (d == null) return status;
     final today = DateTime(now.year, now.month, now.day);

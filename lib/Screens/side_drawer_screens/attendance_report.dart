@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../ui/app_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../Services/wf_day_status.dart';
 
 import '../../Database/util.dart';
 import '../../Database/db_helper.dart';
@@ -195,7 +196,8 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
             'total_time': worked > 0 ? '${worked ~/ 60}:${(worked % 60).toString().padLeft(2, '0')}' : null,
             'address': [
               // v10.10 (run 1, P4): today is not "Absent" while the day is still running
-              AttendanceReportRules.dayStatus(_statusLabel('${d['status']}'), isToday: isToday, hasIn: hasIn, hasOut: hasOut),
+              // owner 5 Nov: "Not in yet" / "Came · clocked out (N worked)" while the shift runs
+              runningDayWords(d) ?? AttendanceReportRules.dayStatus(_statusLabel('${d['status']}'), isToday: isToday, hasIn: hasIn, hasOut: hasOut),
               if (lateMin > 0) '$lateMin min late',
               if (ot > 0) 'overtime ${AttendanceReportRules.duration(ot)}',
               if (uncounted != null) uncounted,

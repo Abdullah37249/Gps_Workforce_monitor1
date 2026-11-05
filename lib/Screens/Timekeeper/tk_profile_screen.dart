@@ -7,6 +7,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../Services/wf_day_status.dart';
 
 import '../../AppColors.dart';
 import '../../Services/wf_timekeeper.dart';
@@ -155,7 +156,7 @@ class _TkProfileScreenState extends State<TkProfileScreen> {
       child: Row(children: [
         SizedBox(width: 100, child: Text(date == null ? '${d['date'] ?? ''}' : foDay(date), style: AppUi.caption)),
         Expanded(child: Text(
-            sessions.isEmpty ? dayStatusWords('${d['status'] ?? ''}')
+            sessions.isEmpty ? (runningDayWords(d) ?? dayStatusWords('${d['status'] ?? ''}'))
                 : [for (final s in sessions) '${s['inLocal'] == null ? '?' : AppDateFmt.clock(s['inLocal'])} → ${s['outLocal'] == null ? '?' : AppDateFmt.clock(s['outLocal'])}'].join(', '),
             style: AppUi.caption.copyWith(color: red ? AppColors.error : null))),
         if ((d['totalMinutes'] ?? 0) != 0) Text(WfTimekeeper.minutesText(d['totalMinutes']), style: AppUi.caption),
