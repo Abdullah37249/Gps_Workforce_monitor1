@@ -199,6 +199,7 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen>
               // owner 5 Nov: "Not in yet" / "Came · clocked out (N worked)" while the shift runs
               runningDayWords(d) ?? AttendanceReportRules.dayStatus(_statusLabel('${d['status']}'), isToday: isToday, hasIn: hasIn, hasOut: hasOut),
               if (lateMin > 0) '$lateMin min late',
+              if (daySyncText(d) case final sync?) sync,   // Work-Force Dev 5 Nov (§18.12.1)
               if (ot > 0) 'overtime ${AttendanceReportRules.duration(ot)}',
               if (uncounted != null) uncounted,
               // Owner (15 Oct): a day of several sessions / automatic clock-outs says so in the list
