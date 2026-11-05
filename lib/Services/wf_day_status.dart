@@ -62,3 +62,70 @@ const Map<String, String> dayStatusHelp = {
   'holiday': 'A public holiday in the company calendar.',
   'no_shift': 'No shift rule applies to this day.',
 };
+
+// ── Late-synced records (Work-Force Dev, 5 Nov, MOBILE_API §18.12.1; release after 1.30.0) ──────
+// /me/day and /me/month days[] carry `sync`: null, or {state, label, originalStatus, receivedAt}
+// when records the phone sent after the shift end changed the day. The server's `label` is shown
+// as sent; for `delayed` the old status is struck through before the real one.
+
+class DaySync {
+  final String state;            // delayed | review | after_limit | accepted | kept
+  final String label;            // the server's words
+  final String? originalStatus;  // the status shown before the late records (delayed only)
+  final String? receivedAt;      // company time "YYYY-MM-DD HH:MM"
+  const DaySync(this.state, this.label, this.originalStatus, this.receivedAt);
+
+  /// Strike the old status through (only when the day really changed).
+  bool get showsOriginal => state == 'delayed' && (originalStatus ?? '').isNotEmpty;
+
+  /// "Received on 05 Nov 2026, 18:40" (the server's company time, as sent when unparsable).
+  String? get receivedLine {
+    final r = (receivedAt ?? '').trim();
+    if (r.isEmpty) return null;
+    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})').firstMatch(r);
+    if (m == null) return 'Received on $r';
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final mo = int.parse(m[2]!);
+    if (mo < 1 || mo > 12) return 'Received on $r';
+    return 'Received on ${m[3]} ${months[mo - 1]} ${m[1]}, ${m[4]}:${m[5]}';
+  }
+}
+
+const Map<String, String> _syncFallback = {
+  'delayed': 'Sync delayed',
+  'review': 'Sync delayed · needs HR review',
+  'after_limit': 'Synced after the permitted threshold',
+  'accepted': 'Sync delayed · accepted by HR',
+  'kept': 'Late records not accepted by HR',
+};
+
+/// The day's late-sync note, or null (no `sync`, an old server, or an unknown shape).
+DaySync? daySync(Map d) {
+  final s = d['sync'];
+  if (s is! Map) return null;
+  final state = '${s['state'] ?? ''}'.trim();
+  final sent = '${s['label'] ?? ''}'.trim();
+  final label = sent.isNotEmpty ? sent : _syncFallback[state];
+  if (label == null) return null;
+  String? str(Object? v) => v == null || '$v'.trim().isEmpty ? null : '$v'.trim();
+  return DaySync(state, label, str(s['originalStatus']), str(s['receivedAt']));
+}
+
+/// Plain words for a day status code (for the struck-through original status).
+String dayStatusName(String s) => switch (s) {
+      'present' => 'Present', 'late' => 'Late', 'absent' => 'Absent', 'half_day' => 'Half day',
+      'in_progress' => 'Still clocked in', 'incomplete' || 'missing_punch' => 'Clock-out missing',
+      'missing_in' => 'Clock-in missing', 'leave' => 'On leave', 'weekly_off' => 'Weekly off',
+      'holiday' => 'Holiday', 'no_shift' => 'No shift',
+      _ => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1).replaceAll('_', ' ')}',
+    };
+
+/// One line for list rows that show plain text: "Sync delayed (was Absent) · Received on …".
+String? daySyncText(Map d) {
+  final s = daySync(d);
+  if (s == null) return null;
+  return [
+    s.showsOriginal ? '${s.label} (was ${dayStatusName(s.originalStatus!)})' : s.label,
+    if (s.receivedLine != null) s.receivedLine!,
+  ].join(' · ');
+}

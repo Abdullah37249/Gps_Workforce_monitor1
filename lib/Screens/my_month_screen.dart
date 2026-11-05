@@ -4,6 +4,7 @@
 import '../Services/wf_refresh.dart';
 import 'package:flutter/material.dart';
 import '../Services/wf_day_status.dart';
+import '../ui/day_sync_note.dart';
 
 import '../AppColors.dart';
 import '../Services/wf_my_views.dart';
@@ -185,6 +186,8 @@ class _MyMonthScreenState extends State<MyMonthScreen> with WfRefreshOnChange<My
           const SizedBox(height: 4),
           Text(l, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
         ],
+        // Work-Force Dev 5 Nov (§18.12.1): records sent after the shift end changed this day
+        DaySyncNote(day: day, currentStatus: kept ? 'Missing clock-out' : running ?? '${day['label'] ?? dayStatusName(status)}'),
       ]),
     );
   }
