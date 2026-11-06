@@ -159,7 +159,9 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
 
   /// 6 Nov (§17.1): on the Half Day screen the type is optional — the approver settles it
   /// (from a balance, a pay deduction, or no deduction).
-  bool get _typeOptional => widget.isHalfDayMode;
+  /// A server before 1.32 still needs the type: after its refusal the type is asked for again.
+  bool _serverNeedsType = false;
+  bool get _typeOptional => widget.isHalfDayMode && !_serverNeedsType;
   bool get _allowHalf => widget.isHalfDayMode || _type?['allowHalfDay'] == true;
   String get _dayPart => _half && _allowHalf ? _halfPart : 'full';
   DateTime? get _end => _half ? _from : _to;
@@ -188,6 +190,12 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
       final p = await WfSelf.leavePreview(leaveTypeId: type == null ? null : '${type['id']}', from: from, to: to, dayPart: _dayPart);
       if (mounted && seq == _previewSeq) setState(() { _preview = p; _previewError = null; });
     } catch (e) {
+      // Server before 1.32 refuses a half-day preview without a type: ask for the type instead
+      if (mounted && seq == _previewSeq && type == null && e is WfApiError && (e.status == 400 || e.status == 422)
+          && leaveRefusalText(e) == null) {
+        setState(() { _serverNeedsType = true; _previewError = null; });
+        return;
+      }
       if (mounted && seq == _previewSeq) setState(() => _previewError = e);
     } finally {
       if (mounted && seq == _previewSeq) setState(() => _previewing = false);
@@ -261,6 +269,12 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
       // Contract (16 Oct): 409 LEAVE_BALANCE (balance left) and DOCUMENT_REQUIRED in plain words
       final refusal = e is WfApiError ? leaveRefusalText(e) : null;
       if (e is WfApiError && e.code == 'DOCUMENT_REQUIRED') setState(() => _serverWantsDoc = true);
+      // Server before 1.32: a half day without a type is refused as a bad request
+      if (e is WfApiError && _type == null && _typeOptional && refusal == null && (e.status == 400 || e.status == 422)) {
+        setState(() => _serverNeedsType = true);
+        showError(context, WfApiError(e.status, 'MISSING', 'Choose the leave type for this half day, then send again.'));
+        return;
+      }
       showError(context, refusal == null ? e : WfApiError((e as WfApiError).status, e.code, refusal));
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -355,6 +369,7 @@ class _LeaveScreenState extends State<LeaveScreen> with WfRefreshOnChange<LeaveS
     return [
       SectionCard(number: 1, title: 'Leave type', children: [
         FittedDropdown(child: DropdownButtonFormField<String>(
+          key: ValueKey('type-$_typeOptional'),   // rebuilt when "Approver chooses" is withdrawn
           initialValue: _type?['id']?.toString() ?? (_typeOptional ? '' : null),
           isExpanded: true,
           decoration: fieldDecoration(_typeOptional ? 'Leave type (optional)' : 'Leave type'),

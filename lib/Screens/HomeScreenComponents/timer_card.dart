@@ -2679,7 +2679,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         },
       ),
       PreCheck(
-        id: 'timesync', title: 'Time Mismatch (server)', icon: Icons.sync_alt_rounded,
+        id: 'timesync', title: 'Phone time', icon: Icons.sync_alt_rounded,
         run: () async {
           final tc = await (timeCheck ?? WfTimeCheck.run(measure: online));
           final m = WfTimeCheck.message(tc);
@@ -2690,7 +2690,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             case TimeVerdict.autoTimeOff:
               return const CheckOutcome.warn('Turn on automatic time first');
             case TimeVerdict.unverified:
-              return CheckOutcome.warn(online ? 'Not verified — server time not available' : 'Skipped — offline');
+              // 6 Nov (owner): a skipped comparison is not a mismatch — grey, plain words
+              return CheckOutcome.skipped(online
+                  ? 'Server time not available now; the server checks the time when the record is sent'
+                  : 'No internet; the server checks the time when the record is sent');
             default:
               return CheckOutcome.pass('±${((tc.offsetMs ?? 0).abs() / 1000).round()} s');
           }
