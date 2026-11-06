@@ -10,7 +10,7 @@ import '../ui/app_feedback.dart';
 import '../ui/owned_dialog.dart';
 
 /// Result of one validation step.
-enum CheckStatus { pass, warn, fail }
+enum CheckStatus { pass, skipped, warn, fail }   // 6 Nov: skipped = not checked (grey, not a fault)
 
 class CheckOutcome {
   final CheckStatus status;
@@ -23,6 +23,9 @@ class CheckOutcome {
   final Future<void> Function()? onAction;
   const CheckOutcome.pass([this.detail = ''])
       : status = CheckStatus.pass, fix = null, actionLabel = null, onAction = null;
+  /// 6 Nov: the check could not run (e.g. offline). Grey, never counted as a warning.
+  const CheckOutcome.skipped(this.detail)
+      : status = CheckStatus.skipped, fix = null, actionLabel = null, onAction = null;
   const CheckOutcome.warn(this.detail, {this.actionLabel, this.onAction})
       : status = CheckStatus.warn, fix = null;
   const CheckOutcome.fail(this.detail, this.fix, {this.actionLabel, this.onAction})
@@ -115,7 +118,7 @@ class PreClockInCheckDialog extends StatefulWidget {
   State<PreClockInCheckDialog> createState() => _State();
 }
 
-enum _Row { pending, checking, pass, warn, fail }
+enum _Row { pending, checking, pass, skipped, warn, fail }
 
 class _State extends State<PreClockInCheckDialog> with SingleTickerProviderStateMixin {
   static Color get _bg => AppColors.cardBg;
@@ -240,6 +243,7 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
       setState(() {
         _outcomes[i] = o;
         _rows[i] = o.status == CheckStatus.pass ? _Row.pass
+            : o.status == CheckStatus.skipped ? _Row.skipped
             : o.status == CheckStatus.warn ? _Row.warn : _Row.fail;
       });
       // Each check posts to its OWN table inside its own service
@@ -270,7 +274,7 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
-    final int passed = _rows.where((r) => r == _Row.pass || r == _Row.warn).length;
+    final int passed = _rows.where((r) => r == _Row.pass || r == _Row.skipped || r == _Row.warn).length;
     final int total = _rows.length;
     return PopScope(
       canPop: false,
@@ -396,6 +400,11 @@ class _State extends State<PreClockInCheckDialog> with SingleTickerProviderState
         fg = _green; bg = _greenSoft;
         trailing = Icon(Icons.check_circle_rounded, size: 20, color: _green);
         label = 'Passed';
+        break;
+      case _Row.skipped:
+        fg = _textSec; bg = AppColors.surface;
+        trailing = Icon(Icons.remove_circle_outline_rounded, size: 20, color: _textSec);
+        label = 'Not checked';
         break;
       case _Row.warn:
         fg = _amber; bg = _amberSoft;
