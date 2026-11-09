@@ -176,3 +176,8 @@ flutter_launcher_icons:
   adaptive_icon_foreground: "assets/icons/launcher_foreground.png"
   adaptive_icon_foreground_inset: 0
   remove_alpha_ios: true  # Add this line
+
+# Work-Force patch of 4.6.2: no blocking GPS listener calls on the main thread (Android 14 freeze)
+dependency_overrides:
+  geolocator_android:
+    path: third_party/geolocator_android

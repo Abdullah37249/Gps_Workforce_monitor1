@@ -4545,7 +4545,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFFDE68A))),
                                       ),
                               ),
-                              if (_autoOutLine != null) ...[
+                              if (!isClockedIn && _autoOutLine != null) ...[
                                 const SizedBox(height: 4),
                                 Text(_autoOutLine!, maxLines: 2, overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFFDE68A))),
