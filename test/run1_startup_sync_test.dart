@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -58,6 +59,20 @@ void main() {
       WfSyncScheduler.register('attendance-in', WfSyncOrder.clockIn, () async => throw StateError('x'));
       await WfSyncScheduler.runNow('online');
       expect(log, ['hold', 'release']);
+    });
+
+    test('a task that never finishes does not stop the tasks after it', () async {
+      final log = <String>[];
+      WfSyncScheduler.clockInWaiting = () async => false;
+      WfSyncScheduler.holdPoints = (hold) async {};
+      WfSyncScheduler.taskLimit = const Duration(milliseconds: 20);
+      addTearDown(() => WfSyncScheduler.taskLimit = const Duration(minutes: 5));
+      WfSyncScheduler.register('attendance-in', WfSyncOrder.clockIn, () => Completer<void>().future);
+      WfSyncScheduler.register('outbox', WfSyncOrder.outbox, () async => log.add('outbox'));
+      await WfSyncScheduler.runNow('online');
+      expect(log, ['outbox']);
+      await WfSyncScheduler.runNow('online');   // not stuck: a later run still works
+      expect(log, ['outbox', 'outbox']);
     });
 
     test('no attendance task registered: no hold at all', () async {

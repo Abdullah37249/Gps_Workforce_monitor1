@@ -58,6 +58,12 @@ class WfSyncScheduler {
   static bool _again = false;
   static bool _wasOnline = true;
 
+  /// One task may not hold up the rest for longer than this. Without a limit one send that never
+  /// finished stopped every later send until the app restarted (MSFAB1 EMP-0011, 6 Nov).
+  /// The work itself is not cancelled; every send carries its own reference, so it is safe to repeat.
+  @visibleForTesting
+  static Duration taskLimit = const Duration(minutes: 5);
+
   /// Adds (or replaces) the task [name]. Starts the scheduler on first use.
   static void register(String name, int order, Future<void> Function() run) {
     _tasks[name] = (order: order, run: run);
@@ -206,7 +212,9 @@ class WfSyncScheduler {
               await _afterAttendance(reason);
             }
             try {
-              await t.run();
+              await t.run().timeout(taskLimit);
+            } on TimeoutException {
+              debugPrint('⏱️ [SYNC] $n ($reason): over the limit, the next task runs');
             } catch (e) {
               debugPrint('⚠️ [SYNC] $n ($reason): $e');
             }

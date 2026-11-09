@@ -156,7 +156,7 @@ class WfDeviceLogs {
           Uri.parse('${WfApi.base}/device/logs').replace(queryParameters: {'requestId': requestId}))
         ..headers.addAll(h)
         ..files.add(http.MultipartFile.fromBytes('file', file, filename: 'logs.txt.gz'));
-      final r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
+      final r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60))).timeout(const Duration(seconds: 60));
       debugPrint('📤 [LOGS] $requestId → ${r.statusCode}');
       return r;
     } catch (e) {

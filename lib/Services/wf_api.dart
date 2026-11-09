@@ -1432,7 +1432,7 @@ class WfApi {
     req.files.add(http.MultipartFile.fromBytes('file', bytes, filename: '$kind.jpg'));
     http.Response r;
     try {
-      r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
+      r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60))).timeout(const Duration(seconds: 60));
     } on TimeoutException {
       throw const SocketException('timeout');
     } on HandshakeException catch (e) {
@@ -3328,7 +3328,7 @@ class WfSelf {
     req.files.add(http.MultipartFile.fromBytes('file', bytes, filename: fileName));
     http.Response r;
     try {
-      r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 90)));
+      r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 90))).timeout(const Duration(seconds: 90));
     } on TimeoutException {
       throw const SocketException('timeout');
     } on http.ClientException catch (e) {

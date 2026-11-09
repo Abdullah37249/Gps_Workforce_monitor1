@@ -191,7 +191,7 @@ class WfTasks {
     req.files.add(http.MultipartFile.fromBytes('file', bytes, filename: fileName));
     http.Response r;
     try {
-      r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 120)));
+      r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 120))).timeout(const Duration(seconds: 120));
     } on TimeoutException {
       throw const SocketException('timeout');
     } on http.ClientException catch (e) {
@@ -265,7 +265,7 @@ class WfTasks {
     }
     http.Response r;
     try {
-      r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 180)));
+      r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 180))).timeout(const Duration(seconds: 180));
     } on TimeoutException {
       throw const SocketException('timeout');
     } on http.ClientException catch (e) {

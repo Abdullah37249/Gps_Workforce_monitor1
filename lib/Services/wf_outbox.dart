@@ -506,7 +506,7 @@ class WfOutbox {
         final req = http.MultipartRequest('POST', uri)..headers.addAll(h);
         req.fields.addAll(Map<String, String>.from(item['fields'] as Map));
         req.files.add(http.MultipartFile.fromBytes('file', base64Decode(item['bytes'] as String), filename: '${item['fileName']}'));
-        r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
+        r = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60))).timeout(const Duration(seconds: 60));
       } else {
         // 21 Oct (iPhone, 400 events.N.source): a store kept by an older build replays its body
         // as it was — the /events items are made wire-safe here too
