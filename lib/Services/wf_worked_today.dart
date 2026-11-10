@@ -82,7 +82,8 @@ class WfWorkedToday {
   static String todayLine(int seconds, int sessions) {
     final m = seconds ~/ 60;
     final t = m >= 60 ? '${m ~/ 60} h ${(m % 60).toString().padLeft(2, '0')} m' : '$m m';
-    return 'Today $t${sessions > 1 ? ' · $sessions sessions' : ''}';
+    // Owner 10 Nov (Pixel): "Total today" so the day's total is never read as the last session
+    return 'Total today $t${sessions > 1 ? ' · $sessions sessions' : ''}';
   }
 
   /// Contract (15 Oct): the phone's own count, shown only offline — marked as an estimate.

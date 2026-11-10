@@ -101,7 +101,7 @@ import '../sync_status_card_screen.dart'; // ✅ GPS Fraud Detection
 /// as 'user' (the server raises SELFIE_MISSING by itself).
 const String kClockOutReasonNoPhoto = 'User - Clockout - no photo (employee chose)';
 
-/// Run 1 (A10): "Today 9:02 AM – 5:10 PM · 8 h 8 m worked" for a session that
+/// Run 1 (A10): "Last session 9:02 AM – 5:10 PM · 8 h 8 m" for a session that
 /// ended today; null when there is none (or it ended on another day).
 String? todaySessionSummary(DateTime? inAt, DateTime? outAt, DateTime now) {
   if (outAt == null) return null;
@@ -113,7 +113,8 @@ String? todaySessionSummary(DateTime? inAt, DateTime? outAt, DateTime now) {
   String nb(String s) => s.replaceAll(' ', '\u00A0');
   final fmt = DateFormat('hh:mm a');
   if (inAt == null || inAt.isAfter(outAt)) return 'Clocked out at ${nb(fmt.format(outAt))}';
-  return 'Today ${nb(fmt.format(inAt))} – ${nb(fmt.format(outAt))} · ${nb(cardDurationLabel(Duration(minutes: (outAt.difference(inAt).inSeconds + 30) ~/ 60)))} worked';
+  // Owner 10 Nov (Pixel): "Last session" — the line under "Total today" is one session, not the day
+  return 'Last session ${nb(fmt.format(inAt))} – ${nb(fmt.format(outAt))} · ${nb(cardDurationLabel(Duration(minutes: (outAt.difference(inAt).inSeconds + 30) ~/ 60)))}';
 }
 
 /// Seconds the clock-in GPS check waits for a fix. Owner (30 Oct): offline 90 s — without internet
