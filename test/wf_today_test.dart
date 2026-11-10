@@ -60,7 +60,7 @@ void main() {
       final w = WfToday.workedFromDay(day, f, f.add(const Duration(seconds: 90)));
       expect(w.seconds, 125 * 60 + 90);
       expect(w.sessions, 3);
-      expect(WfWorkedToday.todayLine(w.seconds, w.sessions), 'Today 2 h 06 m · 3 sessions');
+      expect(WfWorkedToday.todayLine(w.seconds, w.sessions), 'Total today 2 h 06 m · 3 sessions');
     });
     test('last automatic clock-out', () {
       expect(WfToday.autoOutFromDay({'clockSessions': [

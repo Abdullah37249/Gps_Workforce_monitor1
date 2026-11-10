@@ -107,8 +107,8 @@ void main() {
 
   group('home card (owner 15 Oct)', () {
     test('today line', () {
-      expect(WfWorkedToday.todayLine(3 * 3600 + 56 * 60 + 30, 3), 'Today 3 h 56 m · 3 sessions');
-      expect(WfWorkedToday.todayLine(600, 1), 'Today 10 m');
+      expect(WfWorkedToday.todayLine(3 * 3600 + 56 * 60 + 30, 3), 'Total today 3 h 56 m · 3 sessions');
+      expect(WfWorkedToday.todayLine(600, 1), 'Total today 10 m');
     });
     test('auto clock-out line only today, in plain words', () {
       final now = DateTime(2026, 10, 15, 14, 30);
