@@ -230,7 +230,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         _serverDay = d.day;
         _serverDayAt = d.fetchedAt;
         // the server's last automatic clock-out today; the pref stays the offline fallback
-        _autoOutLine = WfToday.autoOutFromDay(d.day, _hm) ?? _autoOutLine;
+        // Owner (10 Nov): the server's latest clock-out decides; a later user clock-out clears the line
+        _autoOutLine = WfToday.autoOutFromDay(d.day, _hm);
       } else {
         _serverDay = null;
       }
@@ -3919,6 +3920,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         clockInTimeStr: clockInTimeStr,
         earlyOut: earlyOut,   // §7 (D-107 C)
       );
+      // Owner (10 Nov, Pixel): the employee's own clock-out is now the latest; the earlier
+      // "Clocked out automatically" note no longer describes the day
+      await prefs.remove(WfWorkedToday.kLastAutoOut);
+      if (mounted) setState(() => _autoOutLine = null);
       // §30.5: a clock-out that carries its own selfie needs no post-shift one (no alert either)
       if (clockOutPhotoBytes == null || clockOutPhotoBytes.isEmpty) {
         unawaited(_openPostShiftSelfie(clockOutTime));

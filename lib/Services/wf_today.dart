@@ -143,15 +143,16 @@ class WfToday {
     return (seconds: sec, sessions: sessions.length);
   }
 
-  /// Contract (15 Oct): "Clocked out automatically at 2:15 PM (Shift end)" from the last session of
-  /// the day whose out.reason is not 'user'; null when there is none.
+  /// Contract (15 Oct): "Clocked out automatically at 2:15 PM (Shift end)" from the LATEST clock-out
+  /// of the day, only when that clock-out was automatic. Owner (10 Nov, Pixel): an earlier automatic
+  /// clock-out is never shown after a later clock-out by the employee.
   static String? autoOutFromDay(Map<dynamic, dynamic> day, String Function(DateTime) hm) {
     final sessions = (day['clockSessions'] as List?)?.whereType<Map>().toList() ?? const <Map>[];
     for (final s in sessions.reversed) {
       final out = s['out'];
       if (out is! Map) continue;
       final reason = out['reason']?.toString();
-      if (reason == null || reason == 'user') continue;
+      if (reason == null || reason == 'user') return null;
       String? when;
       final local = out['local']?.toString();
       if (local != null && local.trim().isNotEmpty) {

@@ -66,7 +66,17 @@ void main() {
       expect(WfToday.autoOutFromDay({'clockSessions': [
         {'out': {'reason': 'location_off', 'local': '2:15 PM', 'reasonLabel': 'Location turned off'}}
       ]}, (d) => 'x'), 'Clocked out automatically at 2:15 PM (user turned location off)');
-      expect(WfToday.autoOutFromDay(day, (d) => 'T'), 'Clocked out automatically at T (shift end)');
+      // owner 10 Nov: the latest clock-out was the employee's own — the earlier shift end is not shown
+      expect(WfToday.autoOutFromDay(day, (d) => 'T'), isNull);
+      expect(WfToday.autoOutFromDay({'clockSessions': [
+        {'out': {'reason': 'location_off', 'local': '09:45'}},
+        {'out': {'reason': 'user', 'local': '11:19'}},
+      ]}, (d) => 'x'), isNull);
+      expect(WfToday.autoOutFromDay({'clockSessions': [
+        {'out': {'reason': 'user', 'local': '09:45'}},
+        {'out': {'reason': 'location_off', 'local': '11:19'}},
+        {'open': true, 'out': null},
+      ]}, (d) => 'x'), 'Clocked out automatically at 11:19 (user turned location off)');
       expect(WfToday.autoOutFromDay({'clockSessions': []}, (d) => 'T'), isNull);
     });
     test('estimated mark', () {
