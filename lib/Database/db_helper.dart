@@ -12,6 +12,7 @@ import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart' show getApplicationSupportDirectory;
 
 import '../Services/wf_auth.dart' show WfAuth;
+import '../Services/wf_evidence.dart' show WfEvidence;
 import '../Services/app_usage_service.dart';
 class DBHelper {
 
@@ -299,7 +300,7 @@ class DBHelper {
     return await openDatabase(
       path,
       password: password,
-      version: 32, // v32: last_known on points (Work-Force, 30 Oct, §8.2); v31: one row per fix (unique at_utc + place, prod 30 Oct); v30: offline on points (Work-Force, 30 Oct, §8.2); v29: early_out on clock-outs (§7, D-107 C); v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
+      version: 33, // v33: boot_id / elapsed_ms on points (engine step 1, server plan 10 Nov); v32: last_known on points (Work-Force, 30 Oct, §8.2); v31: one row per fix (unique at_utc + place, prod 30 Oct); v30: offline on points (Work-Force, 30 Oct, §8.2); v29: early_out on clock-outs (§7, D-107 C); v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
       // 28 Oct (prod ERR-843N9Z): wait up to 5 s for the other engine's lock instead of failing
       onConfigure: (db) async {
         try { await db.rawQuery('PRAGMA busy_timeout = 5000'); } catch (_) {}
@@ -679,6 +680,18 @@ class DBHelper {
       }
     }
     // ── v32 (Work-Force, 30 Oct, §8.2): the point is the phone's cached last-known position ──
+    // ── v33 (engine step 1): the phone's boot clock at the point's GPS fix (bootId + elapsedMs) ──
+    if (oldVersion < 33) {
+      for (final c in const ['boot_id TEXT', 'elapsed_ms INTEGER']) {
+        try {
+          if (!await _hasColumn(db, locationTrackingTable, c.split(' ').first)) {
+            await _safeAlter(db, 'ALTER TABLE $locationTrackingTable ADD COLUMN $c', '✅ [DB] v33 — $c added');
+          }
+        } catch (e) {
+          debugPrint('❌ [DB] v33 — $c not added (points are saved without it): $e');
+        }
+      }
+    }
     if (oldVersion < 32) {
       try {
         if (!await _hasColumn(db, locationTrackingTable, 'last_known')) {
@@ -787,6 +800,7 @@ class DBHelper {
   static bool? _pointsHaveScreenOn;   // run 2 (F62)
   static bool? _pointsHaveOffline;    // v30
   static bool? _pointsHaveLastKnown;  // v32
+  static bool? _pointsHaveBootClock;  // v33
 
   Future<void> _safeAlter(Database db, String sql, String successMsg) async {
     try {
@@ -960,7 +974,9 @@ class DBHelper {
       speed_accuracy        REAL,
       screen_on             INTEGER,
       offline               INTEGER,
-      last_known            INTEGER
+      last_known            INTEGER,
+      boot_id               TEXT,
+      elapsed_ms            INTEGER
     )
     ''');
     {
@@ -1409,6 +1425,18 @@ class DBHelper {
   }
 
   /// 0 = the same fix was already saved (nothing new).
+  /// Pure (engine step 1): {bootId, elapsedMs at the fix} from the clock read now; null when the
+  /// clock is unknown, the fix time is unknown or in the future, or the fix is before this boot.
+  @visibleForTesting
+  static ({String bootId, int elapsedMs})? bootClockAtFix(Map<String, dynamic>? clock, DateTime? fixAt, DateTime now) {
+    final id = clock?['bootId'], el = clock?['elapsedMs'];
+    if (id == null || el is! num || fixAt == null) return null;
+    final back = now.difference(fixAt).inMilliseconds;
+    if (back < -5000) return null;            // a fix "from the future": the wall clock moved
+    final at = el.toInt() - (back < 0 ? 0 : back);
+    return at < 0 ? null : (bootId: '$id', elapsedMs: at);
+  }
+
   Future<int> insertPoint(Map<String, dynamic> record) async {
     final db = await database;
     final data = Map<String, dynamic>.from(record)..remove('id');
@@ -1446,6 +1474,19 @@ class DBHelper {
       } catch (_) {}
       if (_pointsHaveLastKnown != true) data.remove('last_known');
     }
+    // engine step 1: the boot clock at the GPS fix — elapsedMs moved back from now to the fix time.
+    // Optional: a headless engine without the native channel saves the point without it.
+    if (data['boot_id'] == null) {
+      try {
+        _pointsHaveBootClock ??= await _hasColumn(db, locationTrackingTable, 'boot_id');
+        if (_pointsHaveBootClock == true) {
+          final c = await WfEvidence.clockNow();
+          final b = bootClockAtFix(c, DateTime.tryParse('${data['at_utc'] ?? ''}'), DateTime.now());
+          if (b != null) { data['boot_id'] = b.bootId; data['elapsed_ms'] = b.elapsedMs; }
+        }
+      } catch (_) {}
+    }
+    if (_pointsHaveBootClock != true) { data.remove('boot_id'); data.remove('elapsed_ms'); }
     // prod (30 Oct, EMP-0005): the app and the shift service both stood in the phone's same last
     // fix when GPS failed — one fix saved twice under two seqs (server seq 312/313, 288/289). The
     // last fixes saved are kept here (shared by both, sent rows are deleted) and a repeat is dropped.

@@ -2041,6 +2041,9 @@ class WfApi {
         'provider': 'fused',
         // engine step 1: the engine that recorded this point (only once the server knows the field)
         ...WfEngine.fieldsFor(WfPolicy.snapshot, engine: r['engine']?.toString(), version: r['engine_version']?.toString()),
+        // engine step 1: the boot clock at the fix (server plan: stored per point)
+        if (WfEngine.supportedBy(WfPolicy.snapshot) && r['boot_id'] != null && _i(r['elapsed_ms']) != null) ...{
+          'bootId': '${r['boot_id']}', 'elapsedMs': _i(r['elapsed_ms'])},
         'screenOn': r['screen_on'] == null ? null : _i(r['screen_on']) == 1,   // run 2 (F62)
         // Work-Force (30 Oct, §8.2): recorded with no connection — sent only when the phone knew it
         if (_i(r['offline']) == 1) 'offline': true,

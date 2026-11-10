@@ -38,6 +38,9 @@ class WfEvidence {
   /// The phone's monotonic clock now: {bootId, elapsedMs, phoneTime}, or null where the native
   /// side is not reachable (a headless background engine, a test). phoneTime (§28.1) is the wall
   /// clock read on the same reply as elapsedMs (the channel call's return).
+  /// Engine step 1: the same clock for a location point (db_helper.insertPoint).
+  static Future<Map<String, dynamic>?> clockNow() => _clock();
+
   static Future<Map<String, dynamic>?> _clock() async {
     try {
       final m = await _ch.invokeMapMethod<String, dynamic>('clockEvidence');
