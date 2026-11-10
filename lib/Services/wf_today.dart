@@ -19,6 +19,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../Database/db_helper.dart';
 import 'wf_api.dart';
+import 'wf_worked_today.dart';
 
 class WfToday {
   WfToday._();
@@ -168,6 +169,34 @@ class WfToday {
       return 'Clocked out automatically at $when ($label)';
     }
     return null;
+  }
+
+  /// Pure (phone test 10 Nov, Samsung offline): the home line when the phone's own automatic
+  /// clock-out ([localRaw] = wf_last_auto_out {atMs, reason}) is newer than the latest clock-out in
+  /// [day] (e.g. a kept server copy from before going offline) — the phone's line wins; otherwise
+  /// the server's [autoOutFromDay].
+  static String? autoOutLatest(Map<dynamic, dynamic>? day, String? localRaw, DateTime now,
+      String Function(DateTime) hm) {
+    final server = day == null ? null : autoOutFromDay(day, hm);
+    DateTime? local;
+    try {
+      final m = jsonDecode(localRaw ?? '') as Map;
+      local = DateTime.fromMillisecondsSinceEpoch((m['atMs'] as num).toInt());
+    } catch (_) {}
+    if (local == null || local.year != now.year || local.month != now.month || local.day != now.day) {
+      return server;
+    }
+    DateTime? serverLast;
+    final sessions = (day?['clockSessions'] as List?)?.whereType<Map>() ?? const <Map>[];
+    for (final s in sessions) {
+      final out = s['out'];
+      if (out is! Map) continue;
+      final at = DateTime.tryParse('${out['at'] ?? ''}');
+      if (at != null && (serverLast == null || at.isAfter(serverLast))) serverLast = at;
+    }
+    // 5 s slack: the server keeps the phone's own instant, so the same clock-out is never "newer"
+    if (serverLast != null && !local.isAfter(serverLast.add(const Duration(seconds: 5)))) return server;
+    return WfWorkedToday.autoOutLine(localRaw, now, hm) ?? server;
   }
 
   /// Pure: the reason code in a few words for the home line.
