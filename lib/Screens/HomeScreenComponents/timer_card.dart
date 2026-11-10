@@ -50,7 +50,7 @@ import '../../Services/wf_clock_in_window.dart';
 import '../../Services/wf_loc_off_grace.dart';
 import '../../Services/wf_worked_today.dart';
 import '../../Services/wf_today.dart';
-import '../../Services/wf_day_sessions.dart' show DaySpan, mergeDaySpans, todayFromSpans;
+import '../../Services/wf_day_sessions.dart' show DaySpan, mergeDaySpans, todayFromSpans, closeOpenWithLocalOut;
 import '../../Services/wf_recovery.dart';
 import '../../Services/wf_clock_state.dart';
 import '../../Services/wf_clockin_blocked.dart';
@@ -4256,9 +4256,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // open with its old minutes (29 + 30 = "Today 59 m") until the phone's own clock-out was read —
       // while clocked out, an open session keeps the line as it was
       final halfDone = !(p.getBool('isClockedIn') ?? false) && spans.any((x) => x.outAt == null);
-      final dayLine = halfDone
+      // Owner 10 Nov: the phone's own clock-out closes that open session at once (count + minutes)
+      final closed = halfDone ? closeOpenWithLocalOut(spans, latest.outAt) : null;
+      final dayNow = closed != null ? todayFromSpans(closed, DateTime.now()) : day;
+      final dayLine = (halfDone && closed == null)
           ? _cardDayLine
-          : (day == null || _summaryDay == null) ? null : WfWorkedToday.todayLine(day.minutes * 60, day.count);
+          : (dayNow == null || _summaryDay == null) ? null : WfWorkedToday.todayLine(dayNow.minutes * 60, dayNow.count);
       if (!mounted ||
           (s == _cardShiftStart && e == _cardShiftEnd && ot == _cardOvertime && otEnd == _cardOtEnd &&
               geo == _cardGeoFencing && site == _cardSiteName &&
