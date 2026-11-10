@@ -170,6 +170,24 @@ List<DaySpan> mergeDaySpans(List<DaySpan> server, List<DaySpan> local) {
 
 /// Pure: today's spans only (clock-in or clock-out on [now]'s date), the latest finished one,
 /// the count and the minutes worked — null when there is none today.
+/// Pure. Owner 10 Nov (Pixel 13:07): right after a clock-out the kept server day may still hold the
+/// session open; the phone's own clock-out [localOut] closes it so "Total today … · N sessions"
+/// counts the session at once (it read "2 h 57 m · 3 sessions" for two minutes after the 4th).
+/// Only the latest open span that started before [localOut] is closed; null when one stays open.
+List<DaySpan>? closeOpenWithLocalOut(List<DaySpan> spans, DateTime? localOut) {
+  if (localOut == null) return null;
+  final out = <DaySpan>[];
+  for (final s in spans) {
+    if (s.outAt == null) {
+      if (!s.inAt.isBefore(localOut)) return null;
+      out.add(DaySpan(id: s.id, ref: s.ref, inAt: s.inAt, outAt: localOut));   // server's so-far minutes dropped
+    } else {
+      out.add(s);
+    }
+  }
+  return out.where((s) => s.outAt == null).length > 0 ? null : out;
+}
+
 ({DateTime inAt, DateTime? lastOut, DateTime? lastIn, int count, int minutes})? todayFromSpans(
     List<DaySpan> spans, DateTime now) {
   bool today(DateTime? d) => d != null && d.year == now.year && d.month == now.month && d.day == now.day;
