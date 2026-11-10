@@ -217,6 +217,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
   /// Contract (15 Oct): reads today's shift and today's day from the server (start, resume, 5 min).
   Future<void> _refreshServerToday() async {
+    String? localAutoOut;
+    try { localAutoOut = (await SharedPreferences.getInstance()).getString(WfWorkedToday.kLastAutoOut); } catch (_) {}
     final shift = await WfToday.todayShift();
     final d = await WfToday.today();
     final kept = d == null ? await WfToday.cachedToday() : null;
@@ -232,7 +234,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         _serverDayAt = d.fetchedAt;
         // the server's last automatic clock-out today; the pref stays the offline fallback
         // Owner (10 Nov): the server's latest clock-out decides; a later user clock-out clears the line
-        _autoOutLine = WfToday.autoOutFromDay(d.day, _hm);
+        // Phone test 10 Nov: offline the kept copy is old — a newer automatic clock-out on the phone wins
+        _autoOutLine = WfToday.autoOutLatest(d.day, localAutoOut, DateTime.now(), _hm);
       } else {
         _serverDay = null;
       }
