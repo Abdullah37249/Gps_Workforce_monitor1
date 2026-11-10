@@ -50,3 +50,7 @@ Waiting on the server: /setup texts ("All the time", battery "Unrestricted" chec
 - **"Clocked in" shown after a real clock-out (MSFAB1 EMP-0007, prod 4 Nov; owner approved F1–F3):**
   - Port commit `927a572` from `fix/audit-10.10`: `lib/Services/wf_clock_state.dart`, the restore check in `AttendanceViewModel._restoreClockState`, `WfNativeClockOut.endedClockInCleared`, the home card's `_reconcileClockState`, and `test/clock_state_1104_test.dart`.
   - On iOS, check which code writes `isClockedIn=false` / `has_critical_event_pending`: WfShiftTracker, not the Android LocationMonitorService.
+
+## iPhone 8.7.7 (90), 10 Nov (owner asked: iPhone to match Android build 90)
+- Ported `5ec3bcb` (half day), `3beee44` (Phone time; pubspec kept 8.6.0+80), `f59171f` (sync time limits, stale line). The geolocator_android patch is Android-only.
+- 1,526 tests pass. App Store IPA `~/Downloads/GPS-Workforce-AppStore/GPS-Workforce-8.7.7-90.ipa`; archive in Xcode Organizer (`GPS-Workforce-8.7.7-90`). Dev copy installed on iPhone 12 (was 8.7.3 (86)); not yet phone-tested.
