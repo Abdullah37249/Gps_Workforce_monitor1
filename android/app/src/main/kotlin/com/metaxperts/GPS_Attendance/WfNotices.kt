@@ -85,8 +85,13 @@ object WfNotices {
             else -> Text("No internet", "Your records are saved and will be sent later.")
         }
         Kind.GPS_WEAK -> Text("Weak GPS signal", "Move to an open area if you can.")
-        Kind.BATTERY_SAVER -> Text("Battery saver is on",
-            "Tracking may pause. Turn it off during your shift.")
+        // Owner 10 Nov (Pixel 11:18): Battery Saver on a Pixel stops location for apps in the
+        // background ("blocks"). Never a clock-out — an alert once, the company sees BATTERY_MODE.
+        Kind.BATTERY_SAVER -> if (variant == "blocks") Text("Battery Saver is stopping your tracking",
+            "Your route is not being recorded while Battery Saver is on. This is reported to your company. " +
+                "Turn Battery Saver off to continue.", Settings.ACTION_BATTERY_SAVER_SETTINGS)
+            else Text("Battery saver is on",
+                "Tracking may pause. Turn it off during your shift.", Settings.ACTION_BATTERY_SAVER_SETTINGS)
         Kind.MOCK -> Text("Location source looks simulated",
             "The phone reports that location is coming from a mock-location app. " +
                 "If one is running, turn it off so your route is recorded normally.")
@@ -102,7 +107,15 @@ object WfNotices {
     }
 
     /** Pure: the kinds that alert (sound / vibration once) instead of a silent status line. */
-    fun alerts(kind: Kind): Boolean = kind == Kind.PERMISSION
+    fun alerts(kind: Kind, variant: String? = null): Boolean =
+        kind == Kind.PERMISSION || (kind == Kind.BATTERY_SAVER && variant == "blocks")
+
+    /** Pure: the Battery Saver variant from PowerManager facts (locationMode null = before Android 9 / unknown). */
+    fun saverVariant(saverOn: Boolean, locationMode: Int?): String? = when {
+        !saverOn -> null
+        locationMode != null && locationMode != 0 -> "blocks"   // 0 = PowerManager.LOCATION_MODE_NO_CHANGE
+        else -> ""
+    }
 
     // ── pure: throttle ──────────────────────────────────────────────────────
     /** A kind that is not showing may be raised when it was last raised ≥ 10 min ago (or never). */
@@ -150,8 +163,10 @@ object WfNotices {
             }
         }
 
-        val saver = try { (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode } catch (_: Exception) { false }
-        if (saver) out[Kind.BATTERY_SAVER] = ""
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val saver = try { pm.isPowerSaveMode } catch (_: Exception) { false }
+        val locMode = try { if (Build.VERSION.SDK_INT >= 28) pm.locationPowerSaveMode else null } catch (_: Exception) { null }
+        saverVariant(saver, locMode)?.let { out[Kind.BATTERY_SAVER] = it }
 
         val fix = try { JSONObject(fp(ctx).getString("flutter.wf_last_fix", null) ?: "{}") } catch (_: Exception) { JSONObject() }
         val fixAt = fix.optLong("atMs", 0L)
@@ -185,7 +200,7 @@ object WfNotices {
                     if (!mayRaise(last, now)) continue
                     e.putLong("at_${k.name}", now)
                 }
-                if (post(app, id, wording(k, want), alert = alerts(k))) e.putString("show_${k.name}", want)
+                if (post(app, id, wording(k, want), alert = alerts(k, want))) e.putString("show_${k.name}", want)
             }
             e.apply()
         } catch (_: Exception) {}
@@ -196,7 +211,7 @@ object WfNotices {
         val m = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (m.getNotificationChannel(ALERT_CHANNEL_ID) == null) {
             m.createNotificationChannel(NotificationChannel(ALERT_CHANNEL_ID, ALERT_CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Location access lowered during your shift"
+                description = "Location access lowered or blocked during your shift"
                 enableVibration(true)
             })
         }
