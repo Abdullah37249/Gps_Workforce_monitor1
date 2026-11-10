@@ -9,7 +9,7 @@ void main() {
 
   test('server with /config.engine: the old engine is reported', () {
     final cfg = {'engine': {'android': 'legacy', 'ios': 'legacy', 'changedAt': '2026-11-10T00:00:00Z'}};
-    expect(WfEngine.fieldsFor(cfg), {'engine': 'legacy', 'engineVersion': '1'});
+    expect(WfEngine.fieldsFor(cfg), {'engine': 'old', 'engineVersion': '1'});
   });
 
   test('a point keeps the engine saved with it', () {

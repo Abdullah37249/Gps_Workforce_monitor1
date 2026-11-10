@@ -8,7 +8,7 @@ import 'wf_policy.dart';
 class WfEngine {
   WfEngine._();
 
-  static const String legacy = 'legacy';
+  static const String legacy = 'old';   // server's name for the old engine (/config.engine)
   static const String legacyVersion = '1';
 
   /// The engine recording now. Step 1: always the old engine.
