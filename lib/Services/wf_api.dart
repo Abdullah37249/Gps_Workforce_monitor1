@@ -1896,9 +1896,11 @@ class WfApi {
     var fix = await _withKeptFix(
         await _fixFor(lat, lng, when, lookUp: !offline && DateTime.now().difference(when).inMinutes.abs() <= 2), 'out|$id');   // WF #6
     // Owner 10 Nov: an automatic clock-out without a fresh fix (location off, permission removed…)
-    // sends the phone's last good fix of the same session, with its age — never one from before the clock-in
+    // sends the phone's last good fix of the same session, with its age — never one from before the clock-in.
+    // Phone test 10 Nov: the native location-off path saves a point with no accuracy (location is off, so it
+    // can't be checked) and the server answered WEAK_GPS — such a point is replaced by the last good fix too.
     int? lastKnownAgeS;
-    if (fix == null && mapReason(p['reason']?.toString()) != 'user') {
+    if ((fix == null || fix.accuracy == null) && mapReason(p['reason']?.toString()) != 'user') {
       final lk = lastKnownForOut(prefs.getString('wf_last_fix'), when,
           DateTime.tryParse(prefs.getString('wf_last_clock_in_at') ?? ''));
       if (lk != null) {
