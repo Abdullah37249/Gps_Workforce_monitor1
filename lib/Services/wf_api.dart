@@ -73,6 +73,7 @@ import 'wf_modules.dart';
 import 'wf_outbox.dart';
 import 'wf_saved_login.dart';
 import 'wf_policy.dart';
+import 'wf_engine.dart';
 import 'wf_timekeeper.dart';
 import 'wf_net_monitor.dart';
 import 'wf_health.dart';
@@ -1617,6 +1618,7 @@ class WfApi {
     final body = <String, dynamic>{
       'clientRef': ref(seed),
       ...await stamp(when),
+      ...WfEngine.fields,   // engine step 1
       'location': fix == null
           ? null
           : {
@@ -2037,6 +2039,8 @@ class WfApi {
         'charging': null,
         'mock': _i(r['is_mock']) == 1,
         'provider': 'fused',
+        // engine step 1: the engine that recorded this point (only once the server knows the field)
+        ...WfEngine.fieldsFor(WfPolicy.snapshot, engine: r['engine']?.toString(), version: r['engine_version']?.toString()),
         'screenOn': r['screen_on'] == null ? null : _i(r['screen_on']) == 1,   // run 2 (F62)
         // Work-Force (30 Oct, §8.2): recorded with no connection — sent only when the phone knew it
         if (_i(r['offline']) == 1) 'offline': true,
@@ -2133,6 +2137,8 @@ class WfApi {
       // F79: never null — right after an app start the stored /config may not be read yet; the
       // saved ETag is the same version (Work-Force: plain string equality, without the quotes)
       'configVersion': cfgVersion,
+      // engine step 1: the engine running now ("applied on N of M" in Mobile App Control)
+      ...WfEngine.fields,
       // v9.4 (D-94): real counts of records on this phone not yet accepted by the server
       // §30.2: the five agreed kinds (0 when empty) + refused records the employee has seen
       'pending': WfSync.pendingBody(await WfOutbox.pendingCounts()),
