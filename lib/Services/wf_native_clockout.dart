@@ -23,6 +23,8 @@ import '../Models/attendanceOut_model.dart';
 import '../Repositories/attendance_out_repository.dart';
 import 'wf_api.dart';
 import 'wf_breaks.dart';
+import 'wf_outbox.dart' show WfNet;
+import 'package:connectivity_plus/connectivity_plus.dart' show ConnectivityResult;
 import 'wf_queue_lock.dart';
 import '../ViewModels/location_tracker_bulk_viewmodel.dart' show LocationBulkTracker;
 
@@ -97,6 +99,20 @@ class WfNativeClockOut {
   }
 
   /// Ends a running break and keeps the clock-out row (the caller holds the lease).
+  /// Pure: 'online' | 'offline' for an automatic clock-out made at [at] and saved at [now].
+  @visibleForTesting
+  static String modeFor({required bool online, required DateTime at, required DateTime now}) =>
+      online && now.difference(at).inSeconds.abs() <= 120 ? 'online' : 'offline';
+
+  static Future<bool> _onlineNow() async {
+    try {
+      final r = await WfNet.check().timeout(const Duration(seconds: 3));
+      return r.isNotEmpty && r.any((x) => x != ConnectivityResult.none);
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> _make(AttendanceOutRepository repo, SharedPreferences prefs,
       Map<String, dynamic> fd, String id, DateTime at, String reason) async {
     try {
@@ -130,7 +146,10 @@ class WfNativeClockOut {
       attendance_out_date: at.toLocal(),
       posted: 0,
       company_code: prefs.getString('companyCode') ?? prefs.getString('company_code'),
-      attendance_mode: 'offline',   // made by the phone on its own, not a live tap
+      // Prod check 11 Nov (INDUG1/MSFAB1): every automatic clock-out arrived offline=true even when
+      // it reached the server at once — online only when the phone is online now and the clock-out
+      // is at most 2 min old (the sender makes anything later offline anyway)
+      attendance_mode: modeFor(online: await _onlineNow(), at: at, now: DateTime.now()),
       at_utc: at.toUtc().toIso8601String(),
     ));
     debugPrint('🤖 [NativeClockOut] $id saved from the background ($reason at $at)');
