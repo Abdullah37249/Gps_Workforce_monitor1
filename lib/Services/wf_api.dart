@@ -1834,6 +1834,34 @@ class WfApi {
     return 'user';
   }
 
+  /// Pure. Owner 10 Nov: the last good fix ({lat, lng, acc, mock, atMs}) for an automatic clock-out at
+  /// [when]: taken at or before it, not before [clockIn] (only when that clock-in is before [when] —
+  /// a later one belongs to another session), and at most 30 min old. ageS ≥ 1 (the server reads
+  /// 0 as "fresh"). null when there is none.
+  @visibleForTesting
+  static ({double lat, double lng, double? acc, bool? mock, int ageS})? lastKnownForOut(
+      String? raw, DateTime when, DateTime? clockIn) {
+    try {
+      final m = jsonDecode(raw ?? '') as Map;
+      final lat = (m['lat'] as num?)?.toDouble(), lng = (m['lng'] as num?)?.toDouble();
+      final atMs = (m['atMs'] as num?)?.toInt();
+      if (lat == null || lng == null || atMs == null || (lat.abs() < 0.001 && lng.abs() < 0.001)) return null;
+      final at = DateTime.fromMillisecondsSinceEpoch(atMs, isUtc: true);
+      final w = when.toUtc();
+      if (at.isAfter(w.add(const Duration(seconds: 5)))) return null;
+      if (w.difference(at) > const Duration(minutes: 30)) return null;
+      final ci = clockIn?.toUtc();
+      if (ci != null && !ci.isAfter(w) && at.isBefore(ci)) return null;
+      final age = w.difference(at).inSeconds;
+      final acc = (m['acc'] as num?)?.toDouble();
+      final mock = m['mock'];
+      return (lat: lat, lng: lng, acc: acc != null && acc > 0 ? acc : null, mock: mock is bool ? mock : null,
+          ageS: age < 1 ? 1 : age);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Old clock-out payload → POST /files (selfie) + POST /attendance/clock-out.
   static Future<http.Response> clockOutFromLegacy(Map<String, dynamic> p) async {
     await WfIds.ensure();
@@ -1865,8 +1893,19 @@ class WfApi {
     final offline = (p['attendance_mode'] ?? 'online').toString() == 'offline' ||
         DateTime.now().difference(when).inMinutes.abs() > 2;
     // v10.5: a fresh fix only for a clock-out made just now, never for an old queued one
-    final fix = await _withKeptFix(
+    var fix = await _withKeptFix(
         await _fixFor(lat, lng, when, lookUp: !offline && DateTime.now().difference(when).inMinutes.abs() <= 2), 'out|$id');   // WF #6
+    // Owner 10 Nov: an automatic clock-out without a fresh fix (location off, permission removed…)
+    // sends the phone's last good fix of the same session, with its age — never one from before the clock-in
+    int? lastKnownAgeS;
+    if (fix == null && mapReason(p['reason']?.toString()) != 'user') {
+      final lk = lastKnownForOut(prefs.getString('wf_last_fix'), when,
+          DateTime.tryParse(prefs.getString('wf_last_clock_in_at') ?? ''));
+      if (lk != null) {
+        fix = _Fix(lk.lat, lk.lng, lk.acc, lk.mock);
+        lastKnownAgeS = lk.ageS;
+      }
+    }
     final body = <String, dynamic>{
       'clientRef': ref('out|$id|${p['attendance_out_date']}|${p['attendance_out_time']}'),
       'sessionId': sessionId,
@@ -1875,7 +1914,8 @@ class WfApi {
       // clock-out is always allowed: without a position no location is sent (never 0,0)
       'location': fix == null ? null : {'lat': fix.lat, 'lng': fix.lng, 'accuracyM': fix.accuracy, 'mock': fix.mock, 'provider': 'fused',
         // Work-Force Dev (30 Oct): a reused check fix says how old it was (ignored before 1.24.5)
-        if (await WfEvidence.recallFixAge('out|$id') case final age? when age > 0) 'ageS': age},
+        if (lastKnownAgeS != null) 'ageS': lastKnownAgeS
+        else if (await WfEvidence.recallFixAge('out|$id') case final age? when age > 0) 'ageS': age},
       'locationId': loc?['id'],
       'selfieFileId': fileId,
       if (b64.isNotEmpty && fileId == null) 'selfieTaken': true,   // v10.10 (§7.6)
