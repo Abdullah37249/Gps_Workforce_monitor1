@@ -430,7 +430,18 @@ class AttendanceOutRepository {
   }
 
   /// Returns (posted, failedPermanently, stillPending).
-  Future<({int posted, int failed, int pending})> syncUnposted() async {
+  /// Pure (build 92): when a clock-out happened (its UTC instant; the local time of older rows).
+  static DateTime? occurredAt(AttendanceOutModel m) {
+    final u = DateTime.tryParse(m.at_utc ?? '');
+    if (u != null) return u;
+    final t = m.attendance_out_time;
+    if (t is DateTime) return t;
+    return DateTime.tryParse('${t ?? ''}');
+  }
+
+  /// [before] (build 92, records in the order they happened): only clock-outs made before that
+  /// instant are sent in this pass — the rest wait for the clock-ins made before them.
+  Future<({int posted, int failed, int pending})> syncUnposted({DateTime? before}) async {
     if (WfOutbox.capturing) await WfOutbox.waitWhile(() => _syncInProgress || _held.isNotEmpty);   // v10.5
     if (_syncInProgress) {
       debugPrint('⏭️ [OutRepo] sync already running — skipped');
@@ -471,6 +482,10 @@ class AttendanceOutRepository {
         final id = model.attendance_out_id.toString();
         // Phase 0 (17 Oct audit C2): a clock-out waits for its clock-in. The shift service sent it
         // first; the server had nothing open (409 NOT_CLOCKED_IN, final) and never closed the session.
+        if (before != null) {
+          final at = occurredAt(model);
+          if (at == null || !at.isBefore(before)) { pending++; continue; }
+        }
         if (await _clockOutMustWait(id)) {
           pending++;
           debugPrint('⏸️ [OutRepo] $id waits for its clock-in to be sent first');

@@ -309,6 +309,25 @@ class AttendanceRepository {
   // ─────────────────────────────────────────────
   // READ – unposted records only
   // ─────────────────────────────────────────────
+  /// Build 92: the earliest instant of a clock-in still waiting (null = none).
+  Future<DateTime?> oldestUnpostedAt() async {
+    DateTime? first;
+    for (final m in await getUnposted()) {
+      final at = occurredAt(m);
+      if (at != null && (first == null || at.isBefore(first))) first = at;
+    }
+    return first;
+  }
+
+  /// Pure (build 92): when a clock-in happened (its UTC instant; the local time of older rows).
+  static DateTime? occurredAt(AttendanceModel m) {
+    final u = DateTime.tryParse(m.at_utc ?? '');
+    if (u != null) return u;
+    final t = m.attendance_in_time;
+    if (t is DateTime) return t;
+    return DateTime.tryParse('${t ?? ''}');
+  }
+
   Future<List<AttendanceModel>> getUnposted() async {
     final rows = await _dbHelper.getUnposted(DBHelper.attendanceTable);
     return rows.map((row) => AttendanceModel.fromMap(row)).toList();

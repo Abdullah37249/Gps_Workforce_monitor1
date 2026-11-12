@@ -91,6 +91,9 @@ import 'wf_error_reporter.dart';
 import 'wf_errors.dart';
 
 class WfApi {
+  /// Build 92: bumped when a clock-out comes back ALREADY_CLOCKED_OUT (this isolate only; the
+  /// card also re-reads the server on every resume).
+  static final ValueNotifier<int> alreadyClosedSeen = ValueNotifier<int>(0);
   /// v10.3 (D-101, §22.1): the server's apiUrl after sign-in (built-in address as fallback).
   static String get base => WfNetwork.base;
 
@@ -1956,6 +1959,9 @@ class WfApi {
       // closed on the server, so this clock-out is done (not a "Not accepted" record)
       if (rc.code == 'ALREADY_CLOCKED_OUT' || alreadyClockedOut(r.body)) {
         debugPrint('ℹ️ [WfApi] clock-out: session already closed on the server');
+        // Build 92 (prod 12 Nov): a late clock-out found its session closed — the Home card reads
+        // the server's state again at once (and offers a session still open there)
+        alreadyClosedSeen.value++;
       } else if (rc.status == 'refused' || rm != null) {
         await WfRefused.add(stream: 'Attendance', what: 'Clock-out', status: 200, code: rc.code,
             message: rm ?? 'The server did not accept this clock-out (${rc.code}).', at: when);
