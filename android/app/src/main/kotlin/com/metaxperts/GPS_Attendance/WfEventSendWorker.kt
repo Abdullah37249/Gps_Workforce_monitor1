@@ -38,7 +38,7 @@ class WfEventSendWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, pa
         // every queue) when neither the app nor the shift service is sending — after clock-out a
         // closed app sent nothing until it was opened. Dart decides (WfBackgroundSync.headlessRun).
         if (!WfNative.signedIn(ctx)) return Result.success()
-        if (!WfNative.hasQueuedEvents(ctx) && !hasDartQueue(ctx) && someoneElseSends(ctx)) return Result.success()
+        if (!WfNative.hasQueuedEvents(ctx) && !hasDartQueue(ctx) && !autoClockOutWaiting(ctx) && someoneElseSends(ctx)) return Result.success()
         WfNative.runHeadless(ctx, "nativeEventsEntry")
         Log.d(TAG, "send job ran")
         return Result.success()
@@ -50,6 +50,12 @@ class WfEventSendWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, pa
         fun ms(k: String): Long = (p.all[k] as? Number)?.toLong() ?: 0L
         val now = System.currentTimeMillis()
         now - ms("flutter.wf_ui_alive_ms") <= 150_000L || now - ms("flutter.wf_bg_beat_ms") <= 600_000L
+    } catch (_: Exception) { false }
+
+    /** Build 92: an automatic clock-out of the native service not yet made into a record / sent. */
+    private fun autoClockOutWaiting(ctx: Context): Boolean = try {
+        ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            .getBoolean("flutter.has_critical_event_pending", false)
     } catch (_: Exception) { false }
 
     /** Events kept by Dart while offline (flutter.wf_event_queue). */

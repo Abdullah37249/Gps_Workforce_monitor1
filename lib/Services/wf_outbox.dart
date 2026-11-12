@@ -227,7 +227,18 @@ class WfOutbox {
   }
 
   static Future<void> syncAll() async {
+    // Build 92 (prod 12 Nov): attendance in the order it happened — a clock-out made before the
+    // oldest waiting clock-in (yesterday's automatic clock-out) goes first; otherwise today's
+    // clock-in reached the server before it and was refused ALREADY_CLOCKED_IN. Then the clock-ins,
+    // the breaks, the remaining clock-outs; points and everything else after.
+    DateTime? firstIn;
+    try { firstIn = await AttendanceRepository().oldestUnpostedAt(); } catch (_) {}
+    if (firstIn != null) {
+      final before = firstIn;
+      await _run('clock-out (before the waiting clock-in)', () async => AttendanceOutRepository().syncUnposted(before: before));
+    }
     await _run('clock-in', () => AttendanceRepository().syncUnposted());
+    await _run('breaks', () => WfBreaks.syncQueue());
     await _run('clock-out', () async => AttendanceOutRepository().syncUnposted());
     await _run('points', () async => LocationBulkTracker.instance.syncPendingRecords());
     await _sendQueues();

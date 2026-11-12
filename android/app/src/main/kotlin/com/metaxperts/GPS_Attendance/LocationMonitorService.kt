@@ -952,6 +952,10 @@ class LocationMonitorService : Service() {
         // v10.10: send it now (headless Flutter if nothing else runs); the service stays in the
         // foreground 30 s more so Android keeps the process alive while it is sent
         WfNative.sendPendingClockOut(applicationContext)
+        // Build 92 (prod 12 Nov, INDUG1 EMP-0004): if that headless send cannot run now (process
+        // killed, offline), a WorkManager job with a network condition makes and sends the
+        // clock-out record by itself once the phone is online — the app need not be opened
+        try { WfEventSendWorker.schedule(applicationContext) } catch (_: Exception) {}
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
             stopSelf()

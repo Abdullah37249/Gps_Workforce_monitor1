@@ -117,6 +117,23 @@ class SessionBeaconService {
   // ── Recovery lookup ──────────────────────────────────────────────────────
   /// Returns the server's OPEN shift for this employee when it belongs to a
   /// different installation and this device is not clocked in. Else null.
+  /// Pure (build 92): the server's open session is offered unless it is this install's and the
+  /// phone still shows it, or this phone holds its clock-out waiting to be sent.
+  @visibleForTesting
+  static bool offerable({required bool sameInstall, required bool phoneClockedIn, required bool outWaitingForIt}) =>
+      !(sameInstall && phoneClockedIn) && !outWaitingForIt;
+
+  static Future<bool> _outWaiting(String attendanceId) async {
+    try {
+      final db = await DBHelper().database;
+      final r = await db.rawQuery(
+          'SELECT COUNT(*) AS c FROM ${DBHelper.attendanceOutTable} WHERE attendance_out_id = ? AND posted = 0', [attendanceId]);
+      return ((r.isNotEmpty ? r.first['c'] as int? : 0) ?? 0) > 0;
+    } catch (_) {
+      return true;   // unsure → as before (nothing offered)
+    }
+  }
+
   Future<ServerSession?> fetchRecoverableSession({bool force = false}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -145,8 +162,13 @@ class SessionBeaconService {
       // same install: local state is authoritative — unless it was lost (22 Oct, iPhone: a wipe
       // after clock-in left "Not clocked in" while the server held the shift). Records still
       // waiting to be sent may be that clock-out, so then nothing is offered.
-      if (s.installId == myInstall && (prefs.getBool('isClockedIn') ?? false)) return null;
-      if (s.installId == myInstall && await WfOutbox.storedCount() > 0) return null;
+      // Build 92 (prod 12 Nov, INDUG1 EMP-0004): other records waiting no longer hide the open
+      // session — only a clock-out of THAT session still waiting on this phone does (the queue
+      // keeps sending in the background either way).
+      if (!offerable(sameInstall: s.installId == myInstall, phoneClockedIn: prefs.getBool('isClockedIn') ?? false,
+          outWaitingForIt: s.attendanceId.isNotEmpty && await _outWaiting(s.attendanceId))) {
+        return null;
+      }
       // v10.5 (audit 5): a session with no install id was not started by the app (biometric device,
       // HR entry, import) — it is never offered for closing here.
       if (s.installId.isEmpty) return null;
