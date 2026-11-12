@@ -137,28 +137,28 @@ class SessionBeaconService {
   Future<ServerSession?> fetchRecoverableSession({bool force = false}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool('isClockedIn') ?? false) return null; // device knows the shift
+      if (prefs.getBool('isClockedIn') ?? false) { debugPrint('🔎 [Beacon] none (step 1)'); return null; } // device knows the shift
       if (!force) {
         final last = DateTime.tryParse(prefs.getString(_kRecovChk) ?? '');
-        if (last != null && DateTime.now().difference(last).inMinutes < 10) return null;
+        if (last != null && DateTime.now().difference(last).inMinutes < 10) { debugPrint('🔎 [Beacon] none (step 2)'); return null; }
       }
       final id = _identity(prefs);
-      if (id['emp_id']!.isEmpty || id['company_code']!.isEmpty) return null;
-      if (!await _online()) return null;
+      if (id['emp_id']!.isEmpty || id['company_code']!.isEmpty) { debugPrint('🔎 [Beacon] none (step 3)'); return null; }
+      if (!await _online()) { debugPrint('🔎 [Beacon] none (step 4)'); return null; }
 
       final r = await WfApi.legacySessionRecovery(Uri.parse(_url()),
           headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
           body: jsonEncode({'action': 'STATE', ...id}))
           .timeout(const Duration(seconds: 12));
       await prefs.setString(_kRecovChk, DateTime.now().toIso8601String());
-      if (r.statusCode != 200) return null;
+      if (r.statusCode != 200) { debugPrint('🔎 [Beacon] none (step 5)'); return null; }
 
       final j = jsonDecode(r.body);
-      if (j is! Map || (j['status'] ?? '').toString().toUpperCase() != 'SUCCESS') return null;
+      if (j is! Map || (j['status'] ?? '').toString().toUpperCase() != 'SUCCESS') { debugPrint('🔎 [Beacon] none (step 6)'); return null; }
       final s = ServerSession.fromJson(Map<String, dynamic>.from(j));
 
       final myInstall = await installId();
-      if (s.status != 'OPEN') return null;
+      if (s.status != 'OPEN') { debugPrint('🔎 [Beacon] none (step 7)'); return null; }
       // same install: local state is authoritative — unless it was lost (22 Oct, iPhone: a wipe
       // after clock-in left "Not clocked in" while the server held the shift). Records still
       // waiting to be sent may be that clock-out, so then nothing is offered.
@@ -167,13 +167,14 @@ class SessionBeaconService {
       // keeps sending in the background either way).
       if (!offerable(sameInstall: s.installId == myInstall, phoneClockedIn: prefs.getBool('isClockedIn') ?? false,
           outWaitingForIt: s.attendanceId.isNotEmpty && await _outWaiting(s.attendanceId))) {
-        return null;
+        { debugPrint('🔎 [Beacon] none (step 8)'); return null; }
       }
       // v10.5 (audit 5): a session with no install id was not started by the app (biometric device,
       // HR entry, import) — it is never offered for closing here.
-      if (s.installId.isEmpty) return null;
-      if (s.attendanceId.isEmpty || s.clockInTime == null) return null;
-      if (s.outRowExists) return null;             // already closed server-side
+      if (s.installId.isEmpty) { debugPrint('🔎 [Beacon] none (step 9)'); return null; }
+      if (s.attendanceId.isEmpty || s.clockInTime == null) { debugPrint('🔎 [Beacon] none (step 10)'); return null; }
+      if (s.outRowExists) { debugPrint('🔎 [Beacon] none (step 11)'); return null; }             // already closed server-side
+      debugPrint('🔎 [Beacon] offer ${s.attendanceId} since ${s.clockInTime}');
       return s;
     } catch (e) {
       debugPrint('⚠️ [Beacon] fetchRecoverableSession $e');
@@ -209,6 +210,18 @@ class ServerSession {
     this.clockInTime, this.lastSeen,
     required this.inRowExists, required this.outRowExists, this.onBreak = false,
   });
+  /// Build 92 (prod 12 Nov, INDUG1 EMP-0004): from the `session` of a 409 ALREADY_CLOCKED_IN
+  /// reply. The legacy STATE lookup did not report these sessions as open, so after a lost
+  /// clock-in nothing was ever offered.
+  static ServerSession? fromRefusal(Map<String, dynamic>? j) {
+    if (j == null) return null;
+    final id = '${j['sessionId'] ?? ''}'.trim();
+    final at = DateTime.tryParse('${j['clockInAt'] ?? ''}');
+    if (id.isEmpty || at == null) return null;
+    return ServerSession(attendanceId: id, installId: '${j['installId'] ?? ''}', status: 'OPEN', lastLat: '', lastLng: '',
+        clockInTime: at, inRowExists: true, outRowExists: false, onBreak: j['onBreak'] == true);
+  }
+
   factory ServerSession.fromJson(Map<String, dynamic> j) => ServerSession(
     attendanceId: (j['attendance_id_out'] ?? '').toString(),
     installId: (j['install_id_out'] ?? '').toString(),

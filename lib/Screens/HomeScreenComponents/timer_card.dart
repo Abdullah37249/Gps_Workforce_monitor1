@@ -81,6 +81,7 @@ import 'early_out_sheet.dart';
 import '../../ui/app_feedback.dart';
 import '../../ui/owned_dialog.dart';
 import '../../Services/session_recovery_dialog.dart';
+import '../../Services/session_beacon_service.dart' show ServerSession;
 import '../../ui/app_strings.dart';
 import '../../Services/wf_fresh_fix.dart';
 import '../../ui/no_gps_dialog.dart';
@@ -3478,7 +3479,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         // Phase 0 (17 Oct audit A1): the server has another open session — offer it (continue on
         // this phone, or close it), as after a reinstall, instead of pretending this one counted
         if (attendanceViewModel.lastClockInRefusalCode == 'ALREADY_CLOCKED_IN' && context.mounted) {
-          unawaited(SessionRecoveryDialog.checkAndShow(context, force: true));
+          unawaited(SessionRecoveryDialog.checkAndShow(context, force: true,
+              known: ServerSession.fromRefusal(attendanceViewModel.lastOpenSession)));
         }
         return;
       }

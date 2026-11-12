@@ -80,4 +80,20 @@ void main() {
       expect(out.isBefore(inn), isTrue);
     });
   });
+
+  group('open session from the 409 reply', () {
+    test('EMP-0004: the session named in ALREADY_CLOCKED_IN is offered as open', () {
+      final s = ServerSession.fromRefusal({'sessionId': '9e41c5ee', 'clockInAt': '2026-11-12T13:58:56.861Z',
+        'installId': '0293e630', 'onBreak': false})!;
+      expect(s.attendanceId, '9e41c5ee');
+      expect(s.status, 'OPEN');
+      expect(s.clockInTime, DateTime.utc(2026, 11, 12, 13, 58, 56, 861));
+      expect(s.outRowExists, isFalse);
+    });
+    test('no session in the reply → nothing to offer', () {
+      expect(ServerSession.fromRefusal(null), isNull);
+      expect(ServerSession.fromRefusal({'sessionId': ''}), isNull);
+      expect(ServerSession.fromRefusal({'sessionId': 'x'}), isNull);
+    });
+  });
 }
