@@ -33,9 +33,10 @@ class SessionRecoveryDialog {
   static String _t(DateTime? d) => d == null ? '—' : AppDateFmt.dateTime(d);
 
   /// Call once from Home (post-frame). Silent when nothing to recover.
-  static Future<void> checkAndShow(BuildContext context, {bool force = false}) async {
+  /// [known] (build 92): the open session the server named in its refusal — offered as it is.
+  static Future<void> checkAndShow(BuildContext context, {bool force = false, ServerSession? known}) async {
     if (_showing) return;
-    final s = await SessionBeaconService.instance.fetchRecoverableSession(force: force);
+    final s = known ?? await SessionBeaconService.instance.fetchRecoverableSession(force: force);
     if (s == null || !context.mounted) return;
     // Owner 16 Oct (Hashim): a session from an earlier day, or whose shift has ended, can neither
     // be continued nor closed from here (closing it "now" invented a clock-out a day later). The
