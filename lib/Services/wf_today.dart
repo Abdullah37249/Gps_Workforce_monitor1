@@ -165,6 +165,10 @@ class WfToday {
       }
       if (when == null) continue;
       // short words — the server's reasonLabel is a whole sentence ("Clocked out automatically at …")
+      // 13 Nov (iPhone 92 test): the session was closed by the employee's own choice after signing
+      // in again (reinstall / another phone) — not automatic, and no data was necessarily cleared.
+      if (reason == 'app_data_cleared') return 'Clocked out at $when (closed when you signed in again)';
+      if (reason == 'signed_in_elsewhere') return 'Clocked out at $when (you signed in on another phone)';
       final label = autoOutReasonWords(reason);
       return 'Clocked out automatically at $when ($label)';
     }
@@ -210,7 +214,8 @@ class WfToday {
         'midnight' => 'end of day',
         'stale_session' => 'session left open',
         'admin' || 'admin_signout' => 'by an administrator',
-        'app_data_cleared' => 'app data cleared',
+        'app_data_cleared' => 'closed when you signed in again',
+        'signed_in_elsewhere' => 'you signed in on another phone',
         _ => reason.replaceAll('_', ' '),
       };
 
