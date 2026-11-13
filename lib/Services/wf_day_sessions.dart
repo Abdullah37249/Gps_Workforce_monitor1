@@ -101,6 +101,8 @@ class ClockSession {
       'auto_time_off' => 'Clocked out automatically: automatic time turned off',
       'midnight' => 'Clocked out automatically at the end of the day',
       'admin' || 'admin_signout' => 'Clocked out by an administrator',
+      'app_data_cleared' => 'Closed when you signed in again',
+      'signed_in_elsewhere' => 'Clocked out: you signed in on another phone',
       _ => 'Clocked out automatically',
     };
   }
