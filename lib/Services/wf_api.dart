@@ -2012,6 +2012,9 @@ class WfApi {
   /// [rows]: the old SQLite rows (db_id, locationtracking_date/time, lat_in, lng_in).
   /// The SQLite row id is the never-resetting per-install seq.
   static Future<http.Response> postLocations(List<Map<String, dynamic>> rows) async {
+    // engine step 1 (dev check 13 Nov): points go out from the background engine's isolate, where
+    // the /config copy was never loaded — engine / bootId / elapsedMs were left off every point.
+    await WfPolicy.ensureLoaded();
     final prefs = await SharedPreferences.getInstance();
     int? battery = await _battery();
     final spAcc = WfPolicy.reliabilityV1;
