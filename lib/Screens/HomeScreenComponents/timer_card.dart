@@ -735,9 +735,15 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     final note = WfOvertimeRules.afterShiftNote.value;
     if (!mounted || note == null) return;
     WfOvertimeRules.afterShiftNote.value = null;
-    AppToast.getSnackbar('Overtime', note,
-        snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 7),
-        icon: const Icon(Icons.more_time_rounded, color: Colors.white));
+    // Build 94 (Pixel 14 Nov): the clock-in success toast came right after and replaced this note.
+    // It waits until that toast is over.
+    debugPrint('🕒 [D-182] overtime note: $note');
+    Future.delayed(const Duration(seconds: 4), () {
+      if (!mounted) return;
+      AppToast.getSnackbar('Overtime', note,
+          snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 8),
+          icon: const Icon(Icons.more_time_rounded, color: Colors.white));
+    });
   }
 
   void _onAlreadyClosed() {
