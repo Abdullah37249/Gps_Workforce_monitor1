@@ -7,7 +7,8 @@ package com.metaxperts.GPS_Workforce_Monitor
 // getCurrentPosition() request per tick ("two GPS engines running at once").
 //
 //   • moving  → PRIORITY_HIGH_ACCURACY, a fix every 5 s
-//   • still   → PRIORITY_BALANCED_POWER_ACCURACY, a fix every 30 s (a still phone keeps reporting,
+//   • still   → PRIORITY_HIGH_ACCURACY, a fix every 60 s (14 Nov Pixel: BALANCED gave ±100 m indoor
+//               fixes the server cannot use — accuracy band red); was BALANCED every 30 s (a still phone keeps reporting,
 //               or it would look like a dead zone)
 //   • "still" = Activity Recognition says STILL, or (no permission / no answer) the phone stayed
 //     inside its stationary anchor (max(25 m, 2 × accuracy)) for 2 minutes with speed < 0.5 m/s.
@@ -54,7 +55,7 @@ class WfFusedEngine(private val ctx: Context, private val onFix: (Location) -> U
         const val NAME = "new"
         const val VERSION = "1"
         const val MOVING_MS = 5_000L
-        const val STILL_MS = 30_000L
+        const val STILL_MS = 60_000L
         const val STILL_AFTER_MS = 120_000L
         const val BUCKET_MS = 600_000L          // one hand-over file per 10 minutes
         const val DIR = "wf_engine"
@@ -133,7 +134,7 @@ class WfFusedEngine(private val ctx: Context, private val onFix: (Location) -> U
         if (ms == intervalMs) return
         try { client.removeLocationUpdates(callback) } catch (_: Exception) {}
         intervalMs = ms
-        val prio = if (ms == MOVING_MS) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY
+        val prio = Priority.PRIORITY_HIGH_ACCURACY   // both modes; still saves battery by the 60 s interval
         val req = LocationRequest.Builder(prio, ms)
             .setMinUpdateIntervalMillis(ms / 2)
             .setMinUpdateDistanceMeters(0f)           // a still phone must keep reporting
