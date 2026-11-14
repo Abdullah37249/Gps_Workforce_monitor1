@@ -565,6 +565,8 @@ class AttendanceViewModel extends GetxController {
   /// Phase 0 (17 Oct audit A1): the server's code of the last refused online clock-in ('' = none),
   /// e.g. ALREADY_CLOCKED_IN — Home then offers the session that is open on the server.
   String lastClockInRefusalCode = '';
+  /// Build 92: the open session named by the last 409 ALREADY_CLOCKED_IN (null = none).
+  Map<String, dynamic>? lastOpenSession;
   /// 28 Oct (§7.1): the server's warnings about the phone on the last accepted clock-in (never blocking).
   List<String> lastClockInWarnings = const [];
 
@@ -662,6 +664,7 @@ class AttendanceViewModel extends GetxController {
         await _repo.delete(attendanceId);
         await AttendanceRepository.deleteSelfie(attendanceId);
         lastClockInRefusalCode = res.code;
+        lastOpenSession = res.openSession;
         var outWaiting = false;
         if (res.code == 'ALREADY_CLOCKED_IN') {
           try { outWaiting = (await AttendanceOutRepository().getUnposted()).isNotEmpty; } catch (_) {}

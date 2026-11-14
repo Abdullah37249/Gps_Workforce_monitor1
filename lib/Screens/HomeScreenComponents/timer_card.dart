@@ -81,6 +81,7 @@ import 'early_out_sheet.dart';
 import '../../ui/app_feedback.dart';
 import '../../ui/owned_dialog.dart';
 import '../../Services/session_recovery_dialog.dart';
+import '../../Services/session_beacon_service.dart' show ServerSession;
 import '../../ui/app_strings.dart';
 import '../../Services/wf_fresh_fix.dart';
 import '../../ui/no_gps_dialog.dart';
@@ -89,6 +90,7 @@ import '../../Services/live_distance.dart' show distanceReliabilityLine, ServerD
 import 'clock_out_progress.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart' show FlutterForegroundTask;
 import '../../Repositories/attendance_out_repository.dart';
+import '../../Services/wf_native_clockout.dart';
 import '../../ui/app_ui.dart' show AppDialog, AppButton, AppButtonKind, ChipTone;
 import '../../Services/wf_errors.dart';
 import '../../ui/battery_guide.dart' show BatteryGuide; // owner (20 Oct)
@@ -389,6 +391,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _refreshCardShiftInfo(force: true);
     _refreshLiveDistance();   // v10.12 (P2 distance)
     _refreshServerToday();    // Contract (15 Oct)
+    WfApi.alreadyClosedSeen.addListener(_onAlreadyClosed);   // build 92
+    WfOvertimeRules.afterShiftNote.addListener(_onAfterShiftNote);   // D-182
     // Owner (17 Oct): a site or shift changed by HR shows at once (push / heartbeat / refresh)
     _wfRefreshSub = WfRefresh.changes.listen((t) {
       if (mounted && WfRefresh.matches(t, const {'sites', 'shift', 'config'})) {
@@ -448,6 +452,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     WfOvertimeRules.refused.removeListener(_onClockInRefused);
     WfOvertimeRules.serverClosed.removeListener(_onServerClosed);
     WfRecovery.stateMismatch.removeListener(_onStateMismatch);
+    WfApi.alreadyClosedSeen.removeListener(_onAlreadyClosed);
+    WfOvertimeRules.afterShiftNote.removeListener(_onAfterShiftNote);
     _wallClockTimer?.cancel();
     _serverDayTimer?.cancel();
     _localBackupTimer?.cancel();
@@ -721,6 +727,27 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  /// Build 92 (prod 12 Nov, INDUG1 EMP-0004): a late clock-out came back ALREADY_CLOCKED_OUT —
+  /// the server's day is read again, and a session still open there (e.g. a newer clock-in the
+  /// phone lost) is offered at once ("Continue").
+  /// D-182 (§38): a clock-in after the shift end was accepted as overtime — say it needs approval.
+  void _onAfterShiftNote() {
+    final note = WfOvertimeRules.afterShiftNote.value;
+    if (!mounted || note == null) return;
+    WfOvertimeRules.afterShiftNote.value = null;
+    AppToast.getSnackbar('Overtime', note,
+        snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 7),
+        icon: const Icon(Icons.more_time_rounded, color: Colors.white));
+  }
+
+  void _onAlreadyClosed() {
+    if (!mounted) return;
+    unawaited(_refreshServerToday());
+    if (!attendanceViewModel.isClockedIn.value) {
+      unawaited(SessionRecoveryDialog.checkAndShow(context, force: true));
+    }
+  }
+
   Future<void> _checkAndProcessCriticalEvent() async {
     // Field test (F78): only an employee who OPENED the app silences the alarm
     if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) unawaited(_silenceShiftEndAlarm());
@@ -749,6 +776,32 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       }
 
       debugPrint('🚨 [CRITICAL EVENT] Found pending event on startup');
+
+      // Build 92 (prod 12 Nov, INDUG1 EMP-0004): an automatic clock-out left from an OLDER session
+      // (e.g. yesterday's shift end, written while the app was closed or being updated) closes
+      // that session only — sent with its own id and time. The session the phone shows now and the
+      // card are never touched; one without a clock-in id goes to HR instead of being guessed.
+      if (hasCriticalEvent) {
+        Map<String, dynamic> fd = const {};
+        try { fd = Map<String, dynamic>.from(jsonDecode(prefs.getString('fastClockOutData') ?? '{}') as Map); } catch (_) {}
+        final eventId = '${fd['fast_attendanceId'] ?? ''}'.trim();
+        final action = WfNativeClockOut.leftoverAction(eventId, WfNativeClockOut.currentIdOf(prefs));
+        if (action != 'current') {
+          debugPrint('🚨 [CRITICAL EVENT] $action automatic clock-out ($eventId) — current session kept');
+          if (action == 'unmatched') {
+            await WfNativeClockOut.reportUnmatched(prefs, fd);
+          } else {
+            await WfNativeClockOut.flushInBackground();   // makes and sends the older session's row
+            await prefs.reload();
+            try {
+              if (await AttendanceOutRepository().getById(eventId) != null) await WfNativeClockOut.clearPending(prefs);
+            } catch (_) {}
+          }
+          await prefs.remove(KEY_IS_TIMER_FROZEN);
+          unawaited(_refreshServerToday());
+          return;
+        }
+      }
 
       _localElapsedTime = '00:00:00';
       _elapsedRx.value = '00:00:00';
@@ -3435,7 +3488,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         // Phase 0 (17 Oct audit A1): the server has another open session — offer it (continue on
         // this phone, or close it), as after a reinstall, instead of pretending this one counted
         if (attendanceViewModel.lastClockInRefusalCode == 'ALREADY_CLOCKED_IN' && context.mounted) {
-          unawaited(SessionRecoveryDialog.checkAndShow(context, force: true));
+          unawaited(SessionRecoveryDialog.checkAndShow(context, force: true,
+              known: ServerSession.fromRefusal(attendanceViewModel.lastOpenSession)));
         }
         return;
       }

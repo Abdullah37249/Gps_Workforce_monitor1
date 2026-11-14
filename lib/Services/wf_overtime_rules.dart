@@ -85,6 +85,9 @@ class WfOvertimeRules {
     final todayStart = DateTime.tryParse('${todayEntry?['start'] ?? ''}')?.toUtc();
     // today's shift still ahead (a night shift tonight) → the shift that ended last decides
     final s = (todayEntry != null && (todayStart == null || !n.isBefore(todayStart))) ? todayEntry : ended;
+    // D-182 (14 Nov, MOBILE_API §38): the server's own after-shift answer for that shift wins
+    final after = s == null ? null : afterShiftRefusal(s['afterShift'], n);
+    if (after != null) return after.allowed ? null : after.refusal;
     if (s == null || !_refuses(s)) return null;
     if (DateTime.tryParse('${s['start'] ?? ''}') == null) {
       return const WfClockInRefusal('no_shift_day',
@@ -92,6 +95,22 @@ class WfOvertimeRules {
     }
     return const WfClockInRefusal('after_shift_end',
         'Your shift has ended and overtime is not allowed today, so you cannot clock in.');
+  }
+
+  /// Pure (D-182, §38): /config shifts[].afterShift for a clock-in at [n]. null = no block / the
+  /// window is over (the older rules decide); allowed = clock-in OK (overtime, approval needed);
+  /// otherwise the refusal with the server's message. "Overtime starts at 6:30 PM" stops blocking
+  /// at that time, also offline.
+  static ({bool allowed, WfClockInRefusal? refusal})? afterShiftRefusal(Object? block, DateTime n) {
+    if (block is! Map) return null;
+    final until = DateTime.tryParse('${block['windowEndsAt'] ?? ''}')?.toUtc();
+    if (until != null && !n.toUtc().isBefore(until)) return null;
+    if (block['allowed'] == true) return (allowed: true, refusal: null);
+    final code = '${block['code'] ?? ''}';
+    final starts = DateTime.tryParse('${block['overtimeStartsAt'] ?? ''}')?.toUtc();
+    if (code == 'OVERTIME_NOT_STARTED' && starts != null && !n.toUtc().isBefore(starts)) return (allowed: true, refusal: null);
+    final m = '${block['message'] ?? ''}'.trim();
+    return (allowed: false, refusal: WfClockInRefusal('after_shift_end', m.isNotEmpty ? m : refusedText(code)));
   }
 
   /// Owner (19 Oct): an overtime clock-in needs today's rules — HR may have turned overtime off or
@@ -243,6 +262,10 @@ class WfOvertimeRules {
   /// Pure: a refused clock-in in plain words (Work-Force 17 Oct: location codes added).
   static String refusedText(String code) => switch (code) {
         'OVERTIME_NOT_ALLOWED' => 'The server did not accept this clock-in: overtime is not allowed.',
+        // D-182 (§38): the server sends its own message; these are only for a reply without one
+        'AFTER_SHIFT_NOT_ALLOWED' => 'Clock-in after shift end is not allowed for you. Please contact your admin.',
+        'OVERTIME_NOT_STARTED' => 'Your overtime has not started yet. Please try again later.',
+        'OVERTIME_LIMIT_USED' => 'You have used your overtime limit for this shift. Please contact your admin.',
         'NO_SHIFT' => noShiftText,
         'NOT_EMPLOYED' => notEmployedText,
         'LOCATION_REQUIRED' => 'Not accepted: your location could not be found when you clocked in. Turn on location and try again.',
@@ -262,6 +285,20 @@ class WfOvertimeRules {
       }
     } catch (_) {}
     return null;
+  }
+
+  /// D-182 (§38): the clock-in reply's afterShift note ("Overtime session — paid only after
+  /// approval."), shown once by Home.
+  static final ValueNotifier<String?> afterShiftNote = ValueNotifier(null);
+  static const String afterShiftDefault = 'Overtime session — paid only after approval.';
+
+  /// Pure: the note to show for a clock-in reply (null = not an after-shift overtime clock-in).
+  static String? afterShiftNoteOf(Object? reply) {
+    if (reply is! Map) return null;
+    final a = reply['afterShift'];
+    if (a is! Map || a['overtime'] != true) return null;
+    final n = '${a['note'] ?? ''}'.trim();
+    return n.isNotEmpty ? n : afterShiftDefault;
   }
 
   /// Home listens: a refused clock-in to close locally ({attendanceId, message}).

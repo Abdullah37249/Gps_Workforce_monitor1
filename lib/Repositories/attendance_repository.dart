@@ -33,11 +33,13 @@ class ClockInPostResult {
   final num? distanceM;
   /// D-125 (17 Oct): 409 ALREADY_CLOCKED_IN carries the open session's clock-in time.
   final DateTime? openSince;
+  /// Build 92: the open session the server named in 409 ALREADY_CLOCKED_IN (sessionId, clockInAt, installId, onBreak).
+  final Map<String, dynamic>? openSession;
   /// 28 Oct (§7): GEOFENCE_REFUSED geo.reason (OUTSIDE, NOT_ALLOCATED_HERE, NO_ALLOCATION, WEAK_GPS, MOCK_LOCATION …).
   final String? geoReason;
   /// 28 Oct (§7.1): the reply's phone checks [{check, passed, severity, blocking, message, exemptUntil?}].
   final List<Map<String, dynamic>> checks;
-  const ClockInPostResult({required this.ok, required this.rejected, required this.status, required this.code, required this.message, this.distanceM, this.openSince, this.geoReason, this.checks = const []});
+  const ClockInPostResult({required this.ok, required this.rejected, required this.status, required this.code, required this.message, this.distanceM, this.openSince, this.openSession, this.geoReason, this.checks = const []});
 
   /// Pure (§7.1): the server's words for the failed phone checks, worst first. Never blocking; an
   /// exempt test (severity info + exemptUntil) and passed tests give no warning.
@@ -309,6 +311,25 @@ class AttendanceRepository {
   // ─────────────────────────────────────────────
   // READ – unposted records only
   // ─────────────────────────────────────────────
+  /// Build 92: the earliest instant of a clock-in still waiting (null = none).
+  Future<DateTime?> oldestUnpostedAt() async {
+    DateTime? first;
+    for (final m in await getUnposted()) {
+      final at = occurredAt(m);
+      if (at != null && (first == null || at.isBefore(first))) first = at;
+    }
+    return first;
+  }
+
+  /// Pure (build 92): when a clock-in happened (its UTC instant; the local time of older rows).
+  static DateTime? occurredAt(AttendanceModel m) {
+    final u = DateTime.tryParse(m.at_utc ?? '');
+    if (u != null) return u;
+    final t = m.attendance_in_time;
+    if (t is DateTime) return t;
+    return DateTime.tryParse('${t ?? ''}');
+  }
+
   Future<List<AttendanceModel>> getUnposted() async {
     final rows = await _dbHelper.getUnposted(DBHelper.attendanceTable);
     return rows.map((row) => AttendanceModel.fromMap(row)).toList();
@@ -509,6 +530,7 @@ class AttendanceRepository {
     String code = '', message = '';
     num? distance;
     DateTime? openSince;
+    Map<String, dynamic>? openSession;
     String? geoReason;
     var checks = const <Map<String, dynamic>>[];
     try {
@@ -522,7 +544,10 @@ class AttendanceRepository {
         final cl = j['checks'];
         if (cl is List) checks = [for (final c in cl) if (c is Map) Map<String, dynamic>.from(c)];
         final ses = j['session'];
-        if (ses is Map) openSince = DateTime.tryParse('${ses['clockInAt'] ?? ''}')?.toLocal();
+        if (ses is Map) {
+          openSince = DateTime.tryParse('${ses['clockInAt'] ?? ''}')?.toLocal();
+          openSession = Map<String, dynamic>.from(ses);
+        }
       }
     } catch (_) {}
     if (outcome == _InPostOutcome.success) {
@@ -533,7 +558,7 @@ class AttendanceRepository {
       await deleteSelfie(id);
     }
     return ClockInPostResult(ok: outcome == _InPostOutcome.success, rejected: outcome == _InPostOutcome.rejected,
-        status: r?.statusCode ?? 0, code: code, message: message, distanceM: distance, openSince: openSince, geoReason: geoReason, checks: checks);
+        status: r?.statusCode ?? 0, code: code, message: message, distanceM: distance, openSince: openSince, openSession: openSession, geoReason: geoReason, checks: checks);
   }
 
   /// v10.5: the date / time strings exactly as sent (the clientRef seed, WfApi.clockInSeed).

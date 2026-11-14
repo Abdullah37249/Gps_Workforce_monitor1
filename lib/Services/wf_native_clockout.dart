@@ -45,7 +45,12 @@ class WfNativeClockOut {
       Map<String, dynamic> fd = const {};
       try { fd = Map<String, dynamic>.from(jsonDecode(prefs.getString('fastClockOutData') ?? '{}') as Map); } catch (_) {}
       final id = '${fd['fast_attendanceId'] ?? ''}'.trim();
-      if (id.isEmpty) return true;   // nothing of ours to close (the app handles it when opened)
+      // Build 92 (prod 12 Nov, INDUG1 EMP-0004): a clock-out that names no clock-in is never
+      // guessed onto the current session — HR gets it to review, and it is cleared
+      if (id.isEmpty) {
+        await reportUnmatched(prefs, fd);
+        return true;
+      }
 
       final at = WfApi.atUtcOf({'at_utc': prefs.getString('event_at_utc')}) ??
           DateTime.tryParse(prefs.getString('critical_event_timestamp') ?? '') ??
@@ -63,7 +68,9 @@ class WfNativeClockOut {
       // other one finds the row under the lease and only helps send it
       if (existing == null) {
         await WfQueueLock.withLease<void>('native-out|$id', () async {
-          if (await repo.getById(id) == null) await _make(repo, prefs, fd, id, at, reason);
+          if (await repo.getById(id) == null) {
+            await _make(repo, prefs, fd, id, at, reason, older: isOlder(id, currentIdOf(prefs)));
+          }
         }, wait: const Duration(seconds: 20));
       }
       if (await repo.getById(id) != null) await endedClockInCleared(prefs, id);
@@ -98,7 +105,52 @@ class WfNativeClockOut {
     }
   }
 
-  /// Ends a running break and keeps the clock-out row (the caller holds the lease).
+  /// The phone's current clock-in id (the same order as the native service).
+  static String currentIdOf(SharedPreferences prefs) =>
+      prefs.getString('currentAttendanceId') ?? prefs.getString('clockInAttendanceId') ?? prefs.getString('attendanceId') ?? '';
+
+  /// Pure (build 92): the automatic clock-out of clock-in [eventId] belongs to an older session
+  /// than the phone's current clock-in [currentId] (a new clock-in was made after it).
+  @visibleForTesting
+  static bool isOlder(String eventId, String currentId) =>
+      eventId.isNotEmpty && currentId.isNotEmpty && eventId != currentId;
+
+  /// Pure (build 92): what the Home card does with a pending automatic clock-out —
+  /// 'current' = it ends the session the phone shows (as before);
+  /// 'older'   = it closes an older session: sent with that session's id and time, the current
+  ///             session and the card are never touched;
+  /// 'unmatched' = it names no clock-in: reported for HR review, never applied to a session.
+  static String leftoverAction(String eventId, String currentId) =>
+      eventId.isEmpty ? 'unmatched' : isOlder(eventId, currentId) ? 'older' : 'current';
+
+  static const String kUnmatchedType = 'AUTO_CLOCK_OUT_UNMATCHED';
+
+  /// Build 92: an automatic clock-out without a clock-in id → one event for HR (kept until sent),
+  /// then the pending flags are cleared. The session is never guessed.
+  static Future<void> reportUnmatched(SharedPreferences prefs, Map<String, dynamic> fd) async {
+    try {
+      final at = WfApi.atUtcOf({'at_utc': prefs.getString('event_at_utc')}) ??
+          DateTime.tryParse(prefs.getString('critical_event_timestamp') ?? '');
+      await WfApi.eventPostQueued(kUnmatchedType, {
+        'at_utc': (at ?? DateTime.now()).toUtc().toIso8601String(),
+        'reason': prefs.getString('critical_event_reason') ?? '${fd['fast_reason'] ?? ''}',
+        'clock_in_time': '${fd['fast_clockInTime'] ?? ''}',
+        'note': 'Automatic clock-out without a session id: not applied; HR to review',
+      });
+    } catch (_) {}
+    await clearPending(prefs);
+  }
+
+  /// Build 92: the pending automatic clock-out flags of the native service are cleared — only the
+  /// event, never the current session's state.
+  static Future<void> clearPending(SharedPreferences prefs) async {
+    for (final k in const ['has_critical_event_pending', 'critical_event_timestamp', 'event_at_utc', 'critical_event_reason',
+      'critical_event_distance', 'critical_event_latitude', 'critical_event_longitude', 'bg_clockout_payload',
+      'fastClockOutData', 'hasFastClockOutData', 'clockOutPending', 'fastClockOutTime', 'fastClockOutReason']) {
+      await prefs.remove(k);
+    }
+  }
+
   /// Pure: 'online' | 'offline' for an automatic clock-out made at [at] and saved at [now].
   @visibleForTesting
   static String modeFor({required bool online, required DateTime at, required DateTime now}) =>
@@ -114,14 +166,19 @@ class WfNativeClockOut {
   }
 
   static Future<void> _make(AttendanceOutRepository repo, SharedPreferences prefs,
-      Map<String, dynamic> fd, String id, DateTime at, String reason) async {
-    try {
-      await WfBreaks.endForClockOut(at: at.subtract(const Duration(milliseconds: 1)));
-      await WfBreaks.syncQueue().timeout(const Duration(seconds: 8));
-    } catch (_) {}
+      Map<String, dynamic> fd, String id, DateTime at, String reason, {bool older = false}) async {
+    // Build 92: the break, distance and clock-in time of an OLDER session are not the current
+    // session's — a running break / today's distance are never taken for it
+    if (!older) {
+      try {
+        await WfBreaks.endForClockOut(at: at.subtract(const Duration(milliseconds: 1)));
+        await WfBreaks.syncQueue().timeout(const Duration(seconds: 8));
+      } catch (_) {}
+    }
 
     String totalTime = '00:00:00';
-    final inAt = DateTime.tryParse(prefs.getString('clockInTime') ?? '');
+    final inAt = DateTime.tryParse('${fd['fast_clockInTime'] ?? ''}') ??
+        (older ? null : DateTime.tryParse(prefs.getString('clockInTime') ?? ''));
     if (inAt != null && at.isAfter(inAt)) {
       final d = at.difference(inAt);
       String two(int n) => n.toString().padLeft(2, '0');
@@ -136,11 +193,11 @@ class WfNativeClockOut {
       // Phase 0 (17 Oct audit B1): the session's on-phone distance estimate — an automatic
       // clock-out (shift end, location off, permission removed, auto time off) sent 0.000 km,
       // shown as "0 km travelled (phone)" in the HR day log
-      total_distance: (await LocationBulkTracker.sessionDistanceKm()).toStringAsFixed(3),
+      total_distance: older ? '0.000' : (await LocationBulkTracker.sessionDistanceKm()).toStringAsFixed(3),
       lat_out: (lat ?? 0.0).toString(),   // 0,0 = no position → sent as location null
       lng_out: (lng ?? 0.0).toString(),
       address: '',
-      location_name: prefs.getString('selected_location_name') ?? '',
+      location_name: older ? '' : prefs.getString('selected_location_name') ?? '',
       reason: reason,
       attendance_out_time: at.toLocal(),
       attendance_out_date: at.toLocal(),

@@ -549,6 +549,9 @@ Future<void> nativeEventsEntry() async {
   try {
     await WfIds.load();
     await WfNetwork.load();
+    // Build 92: an automatic clock-out the native service made is turned into its record and
+    // sent first (the job runs once the phone is online, also with the app closed)
+    await WfNativeClockOut.flushInBackground();
     await WfApi.drainNativeOutbox();
     await WfBackgroundSync.headlessRun();   // Phase 1: heartbeat + every queue when nothing else sends
   } catch (e) {
