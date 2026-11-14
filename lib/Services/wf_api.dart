@@ -2157,7 +2157,9 @@ class WfApi {
   static String? heartbeatConfigVersion(dynamic fromConfig, String? etag) {
     final v = fromConfig?.toString().trim();
     if (v != null && v.isNotEmpty) return v;
-    final e = etag?.replaceAll('"', '').replaceFirst(RegExp(r'^W/'), '').trim();
+    // 14 Nov (server c427149, MOBILE_API §6): the ETag is "<configVersion>-<8-char session hash>";
+    // only the configVersion part is a version.
+    final e = etag?.replaceAll('"', '').replaceFirst(RegExp(r'^W/'), '').trim().replaceFirst(RegExp(r'-[0-9a-fA-F]{8}$'), '');
     return e == null || e.isEmpty ? null : e;
   }
 
