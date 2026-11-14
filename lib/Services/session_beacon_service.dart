@@ -123,6 +123,22 @@ class SessionBeaconService {
   static bool offerable({required bool sameInstall, required bool phoneClockedIn, required bool outWaitingForIt}) =>
       !(sameInstall && phoneClockedIn) && !outWaitingForIt;
 
+  /// Pure (build 94): this phone made a clock-out at or after [clockIn] → that session is not lost.
+  @visibleForTesting
+  static bool closedHereSince(DateTime? clockIn, DateTime? latestOutUtc) =>
+      clockIn != null && latestOutUtc != null && !latestOutUtc.isBefore(clockIn.toUtc());
+
+  static Future<DateTime?> _latestOutUtc() async {
+    try {
+      final db = await DBHelper().database;
+      final r = await db.rawQuery('SELECT MAX(at_utc) AS m FROM ${DBHelper.attendanceOutTable} WHERE at_utc IS NOT NULL');
+      final m = r.isNotEmpty ? r.first['m'] : null;
+      return m == null ? null : DateTime.tryParse('$m')?.toUtc();
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<bool> _outWaiting(String attendanceId) async {
     try {
       final db = await DBHelper().database;
@@ -174,6 +190,12 @@ class SessionBeaconService {
       if (s.installId.isEmpty) { debugPrint('🔎 [Beacon] none (step 9)'); return null; }
       if (s.attendanceId.isEmpty || s.clockInTime == null) { debugPrint('🔎 [Beacon] none (step 10)'); return null; }
       if (s.outRowExists) { debugPrint('🔎 [Beacon] none (step 11)'); return null; }             // already closed server-side
+      // Build 94 (Pixel 14 Nov): the lookup still named the 13:11 session closed at 13:16, and its
+      // answer came back after a new clock-in. Re-read the phone: clocked in now → nothing; a
+      // clock-out made on this phone after that session began → it is closed, nothing offered.
+      await prefs.reload();
+      if (prefs.getBool('isClockedIn') ?? false) { debugPrint('🔎 [Beacon] none (step 12: clocked in meanwhile)'); return null; }
+      if (closedHereSince(s.clockInTime, await _latestOutUtc())) { debugPrint('🔎 [Beacon] none (step 13: clocked out here since)'); return null; }
       debugPrint('🔎 [Beacon] offer ${s.attendanceId} since ${s.clockInTime}');
       return s;
     } catch (e) {

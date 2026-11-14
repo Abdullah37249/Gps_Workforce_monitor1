@@ -96,4 +96,16 @@ void main() {
       expect(ServerSession.fromRefusal({'sessionId': 'x'}), isNull);
     });
   });
+
+  group('build 94: stale lost-session offer (Pixel 14 Nov)', () {
+    test('clocked out here at 13:16 after the 13:11 session began → not offered', () {
+      expect(SessionBeaconService.closedHereSince(DateTime.utc(2026, 11, 14, 13, 11), DateTime.utc(2026, 11, 14, 13, 16, 38)), isTrue);
+    });
+    test('last clock-out here before that session began → still offered (real lost session)', () {
+      expect(SessionBeaconService.closedHereSince(DateTime.utc(2026, 11, 14, 13, 24), DateTime.utc(2026, 11, 14, 13, 21)), isFalse);
+    });
+    test('no clock-out on this phone → offered', () {
+      expect(SessionBeaconService.closedHereSince(DateTime.utc(2026, 11, 14, 13, 11), null), isFalse);
+    });
+  });
 }
