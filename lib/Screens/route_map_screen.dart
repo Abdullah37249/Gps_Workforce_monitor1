@@ -212,6 +212,8 @@ class _RouteMapScreenState extends State<RouteMapScreen>
 
   void _applyPoints(List<LatLng> pts) {
     if (!mounted) return;
+    // Build 94 (prod SM-A075F: LatLng NaN in Crs.checkLatLng): a point without a real position is skipped.
+    pts = [for (final p in pts) if (p.latitude.isFinite && p.longitude.isFinite) p];
     setState(() {
       _polylinePoints = pts;
       _isLoading      = false;

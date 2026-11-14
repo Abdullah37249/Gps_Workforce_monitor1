@@ -114,14 +114,15 @@ class _WfTravelCardState extends State<WfTravelCard> {
       if (prefs.getString('wf_travel_exit_seen') == '${exit['id']}') return;
       await prefs.setString('wf_travel_exit_seen', '${exit['id']}');
       if (!mounted) return;
-      final start = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+      // Build 94 (prod SM-S916B): buttons pop with the dialog's own context; the card may be gone.
+      final start = await showDialog<bool>(context: context, builder: (dc) => AlertDialog(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [_popIcon(Icons.wrong_location_rounded, AppColors.warning), Text(WfErrors.safeText('${exit['title'] ?? ''}') ? '${exit['title']}' : trT('You left your work location', 'غادرت موقع عملك'))]),
         // owner (19 Oct, errors): server free text only when plain
         content: Text(WfErrors.safeText('${exit['body'] ?? ''}') ? '${exit['body']}' : trT('You are outside your work location.', 'أنت خارج موقع عملك.')),
         actions: [
-          TextButton(style: _popCancel, onPressed: () => Navigator.pop(context, false), child: Text(trT('OK', 'حسناً'))),
+          TextButton(style: _popCancel, onPressed: () => Navigator.pop(dc, false), child: Text(trT('OK', 'حسناً'))),
           if (WfTravel.current.value == null)
-            FilledButton(style: _popPrimary, onPressed: () => Navigator.pop(context, true), child: Text(trT('Start Travel', 'بدء السفر'))),
+            FilledButton(style: _popPrimary, onPressed: () => Navigator.pop(dc, true), child: Text(trT('Start Travel', 'بدء السفر'))),
         ],
       ));
       unawaited(WfSelf.markRead(['${exit['id']}']).catchError((_) {}));   // 27 Oct (prod ERR-DQ5SQ2): offline stays unread

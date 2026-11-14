@@ -94,8 +94,11 @@ class AppToast {
     }
     final hasTitle = title != null && title.trim().isNotEmpty;
 
-    if (Get.isSnackbarOpen) Get.closeCurrentSnackbar();
-    Get.showSnackbar(GetSnackBar(
+    // Build 94 (prod 31 Oct–14 Nov: 226 crashes, 196 on Android 8–11): closing a snackbar that is
+    // still animating in throws "Null check operator" inside GetX during clock-in. A toast must
+    // never break its caller (clock-in); a failed close just lets the new one queue behind it.
+    guard(() { if (Get.isSnackbarOpen) Get.closeCurrentSnackbar(); });
+    guard(() => Get.showSnackbar(GetSnackBar(
       snackPosition: SnackPosition.BOTTOM,
       snackStyle: SnackStyle.FLOATING,
       margin: const EdgeInsets.fromLTRB(14, 0, 14, 96), // floats above the bottom bar
@@ -152,7 +155,17 @@ class AppToast {
               fontWeight: hasTitle ? FontWeight.w500 : FontWeight.w600,
             )),
       ),
-    ));
+    )));
+  }
+
+  /// Runs [f]; any error is dropped (toasts are decoration, never a reason to fail).
+  static bool guard(void Function() f) {
+    try {
+      f();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Drop-in replacement for `Get.snackbar(title, message, ...)`.
