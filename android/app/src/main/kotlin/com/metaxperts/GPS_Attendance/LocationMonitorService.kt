@@ -156,6 +156,12 @@ class LocationMonitorService : Service() {
     private var lastSpeed    = 0f
     private var lastHeartbeatTime: Long = 0
     private var locationManager: LocationManager? = null
+    private var fusedEngine: WfFusedEngine? = null   // Engine Stage 1
+
+    /// Engine Stage 1: the engine the app fixed for this shift at clock-in ("old" when unset).
+    private fun engineIsNew(): Boolean = try {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("flutter.wf_engine_active", "old") == WfFusedEngine.NAME
+    } catch (_: Exception) { false }
     private var locationListener: LocationListener? = null
 
     // Owner (22 Oct, trip test): GPS stays on (1 s) while moving so it keeps its lock — at 15 s it
@@ -1159,7 +1165,15 @@ class LocationMonitorService : Service() {
             }
 
             gpsFastUntil = System.currentTimeMillis() + GPS_START_FAST_MS
-            requestProviders(GPS_FAST_MS)
+            // Engine Stage 1: the company's engine is "new" (fixed at clock-in by the app) → ONE
+            // Fused loop feeds this listener and the Dart tracker; no LocationManager loop
+            if (engineIsNew()) {
+                val l = locationListener
+                fusedEngine = WfFusedEngine(this) { loc -> try { l?.onLocationChanged(loc) } catch (_: Exception) {} }
+                fusedEngine?.start()
+            } else {
+                requestProviders(GPS_FAST_MS)
+            }
 
             // ── GPS Fraud Detection: register GnssStatus.Callback (API 24+) ──
             // Counts satellites used in the latest fix and stores in lastSatelliteCount.
@@ -1219,6 +1233,7 @@ class LocationMonitorService : Service() {
 
     /// Moving = a GPS speed of 1 m/s or more, or a fix well away from the last still spot.
     private fun adaptGps(loc: Location) {
+        if (fusedEngine != null) return   // Engine Stage 1: the Fused engine paces itself
         val now = System.currentTimeMillis()
         val acc = if (loc.accuracy > 0f) loc.accuracy else 100f
         val moved = if (moveAnchorLat == 0.0 && moveAnchorLng == 0.0) 0f else FloatArray(1).also {
@@ -1235,6 +1250,8 @@ class LocationMonitorService : Service() {
     }
 
     private fun stopLocationUpdates() {
+        try { fusedEngine?.stop() } catch (_: Exception) {}
+        fusedEngine = null
         try { locationListener?.let { locationManager?.removeUpdates(it) } } catch (_: Exception) {}
         locationListener = null
         gpsIntervalMs = 0

@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart' show getApplicationSupportDire
 
 import '../Services/wf_auth.dart' show WfAuth;
 import '../Services/wf_evidence.dart' show WfEvidence;
+import '../Services/wf_engine.dart' show WfEngine;
 import '../Services/app_usage_service.dart';
 class DBHelper {
 
@@ -300,7 +301,7 @@ class DBHelper {
     return await openDatabase(
       path,
       password: password,
-      version: 33, // v33: boot_id / elapsed_ms on points (engine step 1, server plan 10 Nov); v32: last_known on points (Work-Force, 30 Oct, §8.2); v31: one row per fix (unique at_utc + place, prod 30 Oct); v30: offline on points (Work-Force, 30 Oct, §8.2); v29: early_out on clock-outs (§7, D-107 C); v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
+      version: 34, // v34: engine / engine_version on points (Stage 1); v33: boot_id / elapsed_ms on points (engine step 1, server plan 10 Nov); v32: last_known on points (Work-Force, 30 Oct, §8.2); v31: one row per fix (unique at_utc + place, prod 30 Oct); v30: offline on points (Work-Force, 30 Oct, §8.2); v29: early_out on clock-outs (§7, D-107 C); v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
       // 28 Oct (prod ERR-843N9Z): wait up to 5 s for the other engine's lock instead of failing
       onConfigure: (db) async {
         try { await db.rawQuery('PRAGMA busy_timeout = 5000'); } catch (_) {}
@@ -680,6 +681,18 @@ class DBHelper {
       }
     }
     // ── v32 (Work-Force, 30 Oct, §8.2): the point is the phone's cached last-known position ──
+    // ── v34 (engine Stage 1): the engine that recorded the point ──
+    if (oldVersion < 34) {
+      for (final c in const ['engine TEXT', 'engine_version TEXT']) {
+        try {
+          if (!await _hasColumn(db, locationTrackingTable, c.split(' ').first)) {
+            await _safeAlter(db, 'ALTER TABLE $locationTrackingTable ADD COLUMN $c', '✅ [DB] v34 — $c added');
+          }
+        } catch (e) {
+          debugPrint('❌ [DB] v34 — $c not added (points are saved without it): $e');
+        }
+      }
+    }
     // ── v33 (engine step 1): the phone's boot clock at the point's GPS fix (bootId + elapsedMs) ──
     if (oldVersion < 33) {
       for (final c in const ['boot_id TEXT', 'elapsed_ms INTEGER']) {
@@ -801,6 +814,7 @@ class DBHelper {
   static bool? _pointsHaveOffline;    // v30
   static bool? _pointsHaveLastKnown;  // v32
   static bool? _pointsHaveBootClock;  // v33
+  static bool? _pointsHaveEngine;     // v34
 
   Future<void> _safeAlter(Database db, String sql, String successMsg) async {
     try {
@@ -976,7 +990,9 @@ class DBHelper {
       offline               INTEGER,
       last_known            INTEGER,
       boot_id               TEXT,
-      elapsed_ms            INTEGER
+      elapsed_ms            INTEGER,
+      engine                TEXT,
+      engine_version        TEXT
     )
     ''');
     {
@@ -1487,6 +1503,16 @@ class DBHelper {
       } catch (_) {}
     }
     if (_pointsHaveBootClock != true) { data.remove('boot_id'); data.remove('elapsed_ms'); }
+    // v34 (engine Stage 1): the engine that recorded the point (the old engine when not said)
+    try {
+      _pointsHaveEngine ??= await _hasColumn(db, locationTrackingTable, 'engine');
+    } catch (_) {}
+    if (_pointsHaveEngine == true) {
+      data['engine'] ??= WfEngine.legacy;
+      data['engine_version'] ??= WfEngine.legacyVersion;
+    } else {
+      data.remove('engine'); data.remove('engine_version');
+    }
     // prod (30 Oct, EMP-0005): the app and the shift service both stood in the phone's same last
     // fix when GPS failed — one fix saved twice under two seqs (server seq 312/313, 288/289). The
     // last fixes saved are kept here (shared by both, sent rows are deleted) and a repeat is dropped.

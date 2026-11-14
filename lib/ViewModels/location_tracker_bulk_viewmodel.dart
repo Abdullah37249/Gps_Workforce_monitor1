@@ -1,6 +1,8 @@
 
 ///gps interval
 ///23-06-2026
+import '../Services/wf_engine.dart';
+import '../Services/wf_engine_fixes.dart';
 import '../Services/gps_jump.dart';
 import '../Services/live_distance.dart';   // v10.12 (P2 distance)
 import '../Services/wf_background_sync.dart';
@@ -258,8 +260,15 @@ class LocationBulkTracker {
       final double maxAccuracy = prefs.getDouble(_prefMaxAccuracyKey) ?? _defaultMaxAccuracyMeters;
       Position position;
       var lastKnown = false;   // Work-Force (30 Oct, §8.2): the phone's cached position, not a new fix
+      // Engine Stage 1: with the new engine the native Fused loop already has the fix — no second
+      // GPS request. No fresh one (engine just starting, GPS lost) → the old request stands in.
+      EngineFix? engineFix;
+      await WfEngine.load();
+      if (WfEngine.isNew) {
+        engineFix = await WfEngineFixes.latest(Duration(seconds: interval + 15));
+      }
       try {
-        position = await _getCurrentPosition();
+        position = engineFix?.position ?? await _getCurrentPosition();
       } catch (e) {
         // 21 Oct (owner, EMP-0006): after Wi-Fi went off every other request timed out (12 s) and
         // the tick was dropped in silence. A fresh fix the phone already has (the native service
@@ -287,7 +296,9 @@ class LocationBulkTracker {
       await prefs.setString(prefLastFix, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
         'acc': position.accuracy, 'mock': position.isMocked, 'atMs': position.timestamp.millisecondsSinceEpoch}));
       // Run 1 S6: the distance bookkeeping can never cost the point
-      if (!position.isMocked) {
+      // Engine Stage 1: inside the stationary anchor the phone is still — GPS drift adds no km
+      // (the point itself is still stored exactly as recorded)
+      if (!position.isMocked && engineFix?.still != true) {
         try {
           await _addDistance(prefs, position);
         } catch (e) {
@@ -359,6 +370,15 @@ class LocationBulkTracker {
       record['at_utc'] = at.toIso8601String();
       record['kind'] = kind;
       if (lastKnown) record['last_known'] = 1;
+      // Engine Stage 1: the engine that recorded this fix, and the boot clock AT the fix
+      if (engineFix != null) {
+        record['engine'] = engineFix.engine ?? WfEngine.fused;
+        record['engine_version'] = engineFix.engineVersion ?? WfEngine.fusedVersion;
+        if (engineFix.bootId != null && engineFix.elapsedMs != null) {
+          record['boot_id'] = engineFix.bootId;
+          record['elapsed_ms'] = engineFix.elapsedMs;
+        }
+      }
       // v10.12 (P1 send): the fix's speed accuracy (m/s) when the phone reports one; stored only
       // if the column exists (DBHelper.insertPoint), sent only with reliabilityV1 on
       if (position.speedAccuracy > 0) record['speed_accuracy'] = position.speedAccuracy;

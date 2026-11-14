@@ -13,6 +13,7 @@
 // [WfConfigRefresher] and on first use, so timers can read them without waiting.
 // Nothing here touches location tracking (tracking.* stays with the tracker).
 // ═══════════════════════════════════════════════════════════════════════════
+import 'wf_engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
@@ -33,6 +34,7 @@ class WfPolicy {
 
   static Future<void> reload() async {
     try { snapshot = await WfConfig.cached(); } catch (_) {}
+    await WfEngine.load();   // engine Stage 1: the engine in force, set by any of the app's engines
     // v10.12 (P1 notices): the native notices read the switch from prefs (they run without the UI)
     try {
       final p = await SharedPreferences.getInstance();

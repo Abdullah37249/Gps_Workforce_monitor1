@@ -1696,6 +1696,8 @@ class WfApi {
           await WfOvertimeRules.noteServer(j['overtime']);
           unawaited(WfShiftClock.arm());
         }
+        // Engine Stage 1 (§37): the reply's engine is the truth for this session
+        if (j is Map && fresh) await WfEngine.fromClockInReply(j);
         if (j is Map && j['sessionId'] != null) {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString(kSessionId, j['sessionId'].toString());

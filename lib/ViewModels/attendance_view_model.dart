@@ -1,4 +1,8 @@
 
+import '../Services/wf_engine.dart';
+import '../Services/wf_engine_fixes.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'dart:io';
 import 'dart:async';
 import '../Services/wf_usage.dart';
 import 'dart:convert';
@@ -384,6 +388,16 @@ class AttendanceViewModel extends GetxController {
     lastClockInWarnings = const [];
     // Phase 0: a new session — an earlier "recording stopped by the server" no longer applies
     try { await WfBackgroundSync.clearStop(await SharedPreferences.getInstance()); } catch (_) {}
+    // Engine Stage 1: the engine for this shift is fixed now (cached /config; the reply confirms).
+    // With the new engine the optional walking / driving / still permission is asked once —
+    // refused never blocks the clock-in (the engine then uses its anchor rule only).
+    try {
+      await WfEngine.decideAtClockIn();
+      if (WfEngine.isNew && Platform.isAndroid) {
+        final st = await Permission.activityRecognition.status;
+        if (st.isDenied) await Permission.activityRecognition.request().timeout(const Duration(seconds: 60));
+      }
+    } catch (_) {}
     try {
       return await _clockInInner(
         empId: empId, empName: empName, job: job, city: city, photoBytes: photoBytes,
@@ -801,6 +815,9 @@ class AttendanceViewModel extends GetxController {
 
   Future<void> clearClockInState() async {
     _stopTimer();
+    // Engine Stage 1: the next clock-in decides the engine again; no fix stays in a hand-over file
+    unawaited(WfEngine.clearAtClockOut());
+    unawaited(WfEngineFixes.clear());
     isClockedIn.value = false;
     _clockInTime = null;
     elapsedTime.value = '00:00:00';
