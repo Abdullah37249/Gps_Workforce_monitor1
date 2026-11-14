@@ -3,6 +3,7 @@
 // through MainActivity's 'secure' channel. Several secure screens can be stacked (payslip list ->
 // detail), so the flag is reference-counted: it is cleared only when the last one closes.
 // A missing channel (tests, iOS, old build) is ignored.
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -13,11 +14,17 @@ class SecureScreen {
 
   static int _count = 0;
 
+  /// owner (14 Nov): true in debug builds (test phones); release builds always protect.
+  static bool allowScreenshots = kDebugMode;
+
   /// How many secure screens are open now (also read by the UI-stuck report, Audit 23 Oct F10-04).
   static int get count => _count;
 
   @visibleForTesting
-  static void resetForTest() => _count = 0;
+  static void resetForTest() {
+    _count = 0;
+    allowScreenshots = false;
+  }
 
   /// A secure screen opened: the first one turns FLAG_SECURE on.
   static void on() {
@@ -33,6 +40,9 @@ class SecureScreen {
   }
 
   static Future<void> _send(bool secure) async {
+    // owner (14 Nov): screenshots allowed on the test phones — debug builds never block them.
+    // Store (release) builds keep the protection.
+    if (allowScreenshots) return;
     try {
       await channel.invokeMethod<void>('secure', secure);
     } catch (_) {
