@@ -1582,6 +1582,22 @@ class WfApi {
   }
 
   /// 28 Oct (§9, parity audit): charging now — null when the phone cannot tell.
+  static Future<bool?> _powerSave() async {
+    try {
+      return await Battery().isInBatterySaveMode;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Build 94: true only when neither battery optimisation nor background restriction holds the app
+  /// back; false when either does; null when neither could be read (iPhone, old builds).
+  static bool? backgroundAllowedOf(bool? batteryOptimised, bool? backgroundRestricted) {
+    if (batteryOptimised == true || backgroundRestricted == true) return false;
+    if (batteryOptimised == null && backgroundRestricted == null) return null;
+    return true;
+  }
+
   static Future<bool?> _charging() async {
     try {
       final s = await Battery().batteryState;
@@ -2171,6 +2187,10 @@ class WfApi {
       'location': loc,
       'battery': await _battery(),
       'charging': await _charging(),
+      // Build 94 (phone health, Command Center): power saver on, and whether the phone lets the
+      // app run in the background (battery optimisation off and not background-restricted)
+      'powerSave': await _powerSave(),
+      'backgroundAllowed': backgroundAllowedOf(await WfDiagnostics.batteryOptimised(), await WfDiagnostics.backgroundRestricted()),
       // v10.12 (P1 send): the current network state (§9.5) only with reliabilityV1 on
       'network': WfPolicy.reliabilityV1 ? WfNetMonitor.heartbeatNetwork() : null,
       // F79: never null — right after an app start the stored /config may not be read yet; the

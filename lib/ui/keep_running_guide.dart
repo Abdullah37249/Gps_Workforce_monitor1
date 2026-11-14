@@ -371,3 +371,33 @@ Future<void> maybeShowKeepRunningOnce(BuildContext context, {required bool Funct
     );
   } catch (_) {}
 }
+
+
+/// Build 94 (prod vivo: the phone kills the app minutes after clock-in). Asked at most once per
+/// phone at clock-in: an aggressive brand, guide not marked done, and the phone still holds the
+/// app back (battery optimisation on / background restricted). Never blocks the clock-in.
+const String prefKeepRunningClockInAsked = 'wf_keep_running_clockin_asked';
+
+bool keepRunningAtClockIn({required bool aggressive, required bool done, required bool? backgroundAllowed, required bool asked}) =>
+    aggressive && !done && backgroundAllowed == false && !asked;
+
+Future<void> maybeShowKeepRunningAtClockIn(BuildContext? context, bool? backgroundAllowed) async {
+  if (!Platform.isAndroid || context == null) return;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final info = await DeviceInfoPlugin().androidInfo;
+    final show = keepRunningAtClockIn(
+      aggressive: isAggressiveBrand(brandFamily(info.manufacturer, info.brand)),
+      done: keepRunningDoneOn(_deviceKey(info),
+          storedDevice: prefs.getString(prefKeepRunningDevice),
+          legacyDone: prefs.getBool(prefKeepRunningConfirmed) ?? false),
+      backgroundAllowed: backgroundAllowed,
+      asked: prefs.getBool(prefKeepRunningClockInAsked) ?? false,
+    );
+    if (!show) return;
+    await prefs.setBool(prefKeepRunningClockInAsked, true);
+    await prefs.setBool(prefKeepRunningPrompted, false);
+    if (!context.mounted) return;
+    await maybeShowKeepRunningOnce(context, busy: () => false);
+  } catch (_) {}
+}

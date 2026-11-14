@@ -269,6 +269,7 @@ class LocationMonitorService : Service() {
             try {
                 cancelShiftEndAlarm(context)
                 cancelRestartAlarm(context)
+                WfTrackingGuardWorker.cancel(context)
                 IntervalSelfieAlarmReceiver.cancelAll(context)
 
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -546,6 +547,7 @@ class LocationMonitorService : Service() {
             startLocationUpdates()
             // ✅ BACKGROUND ALARM FIX: Schedule exact AlarmManager alarm at shift end time
             scheduleShiftEndAlarm()
+            WfTrackingGuardWorker.schedule(applicationContext)   // Build 94: restart after a maker kill
 //            IntervalSelfieAlarmReceiver.scheduleAll(applicationContext)
         }
 

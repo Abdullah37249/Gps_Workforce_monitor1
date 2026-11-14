@@ -1,3 +1,9 @@
+import '../ui/keep_running_guide.dart' show maybeShowKeepRunningAtClockIn;
+import 'wf_diagnostics.dart';
+import 'wf_api.dart';
+import 'package:get/get.dart';
+import 'dart:async';
+import 'dart:io';
 // v7 (owner 2026-09-30): replaces Screens/mqtt_work.dart.
 //
 // The old MqttTracker published every position to the old MQTT broker
@@ -105,9 +111,34 @@ class BackgroundTracker {
     }
     try {
       await _serviceChannel.invokeMethod('startService', {'deviceId': deviceId, 'companyCode': companyCode, 'empName': empName});
+      // Build 94: the keep-running guide once per phone at clock-in when the phone still holds the
+      // app back — after the clock-in toast, never in its way
+      unawaited(Future.delayed(const Duration(seconds: 4), () async {
+        final allowed = WfApi.backgroundAllowedOf(await WfDiagnostics.batteryOptimised(), await WfDiagnostics.backgroundRestricted());
+        await maybeShowKeepRunningAtClockIn(Get.context, allowed);
+      }));
       return true;
     } catch (e) {
       debugPrint('⚠️ [BackgroundTracker] could not start the background service: $e');
+      return false;
+    }
+  }
+
+  /// Build 94: restart the native tracker for a session that is already clocked in (app reopened
+  /// after the phone killed it). Never asks anything; does nothing off Android or when clocked out.
+  Future<bool> ensureRunning() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('flutter.isClockedIn') != true && prefs.getBool('isClockedIn') != true) return false;
+      await _serviceChannel.invokeMethod('startService', {
+        'deviceId': prefs.getString('user_name') ?? '',
+        'companyCode': prefs.getString('company_code') ?? '',
+        'empName': prefs.getString('emp_name') ?? '',
+      });
+      return true;
+    } catch (e) {
+      debugPrint('⚠️ [BackgroundTracker] restart failed: $e');
       return false;
     }
   }

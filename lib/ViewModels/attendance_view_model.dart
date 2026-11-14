@@ -1109,6 +1109,10 @@ class AttendanceViewModel extends GetxController {
       isClockedIn.value = true;
       _startTimer();
       debugPrint('🔄 [VM] Restored clock-in state from: $_clockInTime');
+      // Build 94 (prod vivo: 73 of 133 shifts under 60 points): the phone killed the app and the
+      // tracker never came back when the app was opened again. A restored session restarts it
+      // (safe when it is already running).
+      unawaited(BackgroundTracker().ensureRunning());
     }
   }
 
