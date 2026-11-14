@@ -244,6 +244,13 @@ class WfOvertimeRules {
       if (s is Map && '${s['date'] ?? ''}' == today) { entry = s; break; }
     }
     if (entry == null) return null;
+    // D-182 (§38, Pixel 14 Nov): the tile said "Allowed · 240 min left" while afterShift refused the
+    // clock-in. A refusal for good (not allowed / limit used) wins over the older fields.
+    final as = entry['afterShift'];
+    if (as is Map && as['allowed'] == false &&
+        (as['code'] == 'AFTER_SHIFT_NOT_ALLOWED' || as['code'] == 'OVERTIME_LIMIT_USED')) {
+      return 'Not allowed';
+    }
     final ci = entry['clockIn'];
     final rule = ci is Map ? '${ci['afterShiftEnd'] ?? ''}' : '';
     final allowed = entry['overtimeAllowed'];
