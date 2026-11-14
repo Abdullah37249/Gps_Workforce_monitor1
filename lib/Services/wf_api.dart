@@ -1660,6 +1660,7 @@ class WfApi {
       'clientRef': ref(seed),
       ...await stamp(when),
       ...WfEngine.fields,   // engine step 1
+      ...await WfEngine.consentFields(),   // §39: only when asked at this clock-in
       'location': fix == null
           ? null
           : {

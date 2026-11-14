@@ -395,7 +395,10 @@ class AttendanceViewModel extends GetxController {
       await WfEngine.decideAtClockIn();
       if (WfEngine.isNew && Platform.isAndroid) {
         final st = await Permission.activityRecognition.status;
-        if (st.isDenied) await Permission.activityRecognition.request().timeout(const Duration(seconds: 60));
+        if (st.isDenied) {
+          final r = await Permission.activityRecognition.request().timeout(const Duration(seconds: 60));
+          await WfEngine.rememberConsent(r.isGranted, DateTime.now());   // §39 engineConsent
+        }
       }
     } catch (_) {}
     try {

@@ -1,3 +1,4 @@
+import 'dart:convert';
 // wf_engine.dart — which tracking engine records this shift (MOBILE_API §37 "Engine").
 //
 // Step 1 (10 Nov): every point, heartbeat and clock-in says which engine recorded it.
@@ -80,5 +81,30 @@ class WfEngine {
   }
 
   /// At clock-out: nothing to keep — the next clock-in decides again.
-  static Future<void> clearAtClockOut() => _set(legacy);
+  static Future<void> clearAtClockOut() async {
+    await _set(legacy);
+    try { (await SharedPreferences.getInstance()).remove(kConsent); } catch (_) {}
+  }
+
+  /// §39: engineConsent {asked, granted, at} on the clock-in — only when the permission was asked
+  /// at this clock-in (the server keeps the first answer and never refuses a clock-in for it).
+  static const String kConsent = 'wf_engine_consent';
+
+  static Map<String, dynamic> consentBody({required bool granted, required DateTime at}) =>
+      {'asked': true, 'granted': granted, 'at': at.toUtc().toIso8601String()};
+
+  static Future<void> rememberConsent(bool granted, DateTime at) async {
+    try { await (await SharedPreferences.getInstance()).setString(kConsent, jsonEncode(consentBody(granted: granted, at: at))); } catch (_) {}
+  }
+
+  /// Clock-in body fields: {engineConsent: …} when something was asked, else empty.
+  static Future<Map<String, dynamic>> consentFields() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(kConsent);
+      if (raw == null) return const {};
+      return {'engineConsent': jsonDecode(raw)};
+    } catch (_) {
+      return const {};
+    }
+  }
 }
