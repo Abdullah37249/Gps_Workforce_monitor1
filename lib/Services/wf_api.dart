@@ -1671,6 +1671,9 @@ class WfApi {
           refusedMsg = WfOvertimeRules.refusedText(rc.code);
         }
         if (refusedMsg != null) await WfOvertimeRules.noteRefused(id, refusedMsg);
+        // D-182 (§38): accepted as after-shift overtime → "paid only after approval", once
+        final note = fresh ? WfOvertimeRules.afterShiftNoteOf(j) : null;
+        if (note != null) WfOvertimeRules.afterShiftNote.value = note;
         if (j is Map && j['overtime'] is Map) {
           await WfOvertimeRules.noteServer(j['overtime']);
           unawaited(WfShiftClock.arm());

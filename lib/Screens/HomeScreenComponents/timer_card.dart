@@ -392,6 +392,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _refreshLiveDistance();   // v10.12 (P2 distance)
     _refreshServerToday();    // Contract (15 Oct)
     WfApi.alreadyClosedSeen.addListener(_onAlreadyClosed);   // build 92
+    WfOvertimeRules.afterShiftNote.addListener(_onAfterShiftNote);   // D-182
     // Owner (17 Oct): a site or shift changed by HR shows at once (push / heartbeat / refresh)
     _wfRefreshSub = WfRefresh.changes.listen((t) {
       if (mounted && WfRefresh.matches(t, const {'sites', 'shift', 'config'})) {
@@ -452,6 +453,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     WfOvertimeRules.serverClosed.removeListener(_onServerClosed);
     WfRecovery.stateMismatch.removeListener(_onStateMismatch);
     WfApi.alreadyClosedSeen.removeListener(_onAlreadyClosed);
+    WfOvertimeRules.afterShiftNote.removeListener(_onAfterShiftNote);
     _wallClockTimer?.cancel();
     _serverDayTimer?.cancel();
     _localBackupTimer?.cancel();
@@ -728,6 +730,16 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   /// Build 92 (prod 12 Nov, INDUG1 EMP-0004): a late clock-out came back ALREADY_CLOCKED_OUT —
   /// the server's day is read again, and a session still open there (e.g. a newer clock-in the
   /// phone lost) is offered at once ("Continue").
+  /// D-182 (§38): a clock-in after the shift end was accepted as overtime — say it needs approval.
+  void _onAfterShiftNote() {
+    final note = WfOvertimeRules.afterShiftNote.value;
+    if (!mounted || note == null) return;
+    WfOvertimeRules.afterShiftNote.value = null;
+    AppToast.getSnackbar('Overtime', note,
+        snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 7),
+        icon: const Icon(Icons.more_time_rounded, color: Colors.white));
+  }
+
   void _onAlreadyClosed() {
     if (!mounted) return;
     unawaited(_refreshServerToday());

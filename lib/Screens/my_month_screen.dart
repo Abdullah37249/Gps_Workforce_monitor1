@@ -162,7 +162,7 @@ class _MyMonthScreenState extends State<MyMonthScreen> with WfRefreshOnChange<My
       if ((day['lateMinutes'] as num? ?? 0) > 0) 'Late ${WfMyViews.hm(day['lateMinutes'])}',
       if ((day['earlyMinutes'] as num? ?? 0) > 0) 'Left early ${WfMyViews.hm(day['earlyMinutes'])}',
       if ((day['overtimeMinutes'] as num? ?? 0) > 0)
-        'Overtime ${WfMyViews.hm(day['overtimeMinutes'])}${day['overtimeStatus'] != null ? ' (${day['overtimeStatus']})' : ''}',
+        'Overtime ${WfMyViews.hm(day['overtimeMinutes'])}${WfMyViews.overtimeWords(day['overtimeStatus'], day['overtimeApprovedMinutes'])}',
       if (day['leaveName'] != null) 'Leave: ${day['leaveName']}',
       if (day['holidayName'] != null) 'Holiday: ${day['holidayName']}',
       if ((day['sessionCount'] as num? ?? 0) > 1) '${day['sessionCount']} clock-ins',
