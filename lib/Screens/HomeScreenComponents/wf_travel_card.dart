@@ -31,6 +31,15 @@ import '../../ui/app_toast.dart';
 import '../../Services/wf_errors.dart';
 class WfTravelCard extends StatefulWidget {
   const WfTravelCard({super.key});
+
+  /// Pure: show a geofence-exit message as a pop-up only while clocked in and only when it is
+  /// recent (≤ 30 min, or its time unknown). Older ones stay in the inbox.
+  static bool exitIsCurrent(DateTime? at, DateTime now, {required bool clockedIn}) {
+    if (!clockedIn) return false;
+    if (at == null) return true;
+    return now.difference(at.toLocal()) <= const Duration(minutes: 30);
+  }
+
   @override
   State<WfTravelCard> createState() => _WfTravelCardState();
 }
@@ -97,6 +106,10 @@ class _WfTravelCardState extends State<WfTravelCard> {
       final items = (j['items'] as List? ?? const []).whereType<Map>().toList();
       final exit = items.firstWhereOrNull((e) => e['event'] == 'geofence_exit');
       if (exit == null) return;
+      // 13 Nov (Pixel, dev): "You left … at 06:41 PM" popped up the next day while clocked out.
+      // Only a fresh exit during the current shift is shown; an old one stays in the inbox.
+      final clockedIn = Get.isRegistered<AttendanceViewModel>() && Get.find<AttendanceViewModel>().isClockedIn.value;
+      if (!WfTravelCard.exitIsCurrent(DateTime.tryParse('${exit['at'] ?? ''}'), DateTime.now(), clockedIn: clockedIn)) return;
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getString('wf_travel_exit_seen') == '${exit['id']}') return;
       await prefs.setString('wf_travel_exit_seen', '${exit['id']}');

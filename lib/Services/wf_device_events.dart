@@ -33,6 +33,7 @@ import 'wf_net_monitor.dart';
 import 'wf_point_rules.dart';
 import 'wf_policy.dart';
 import 'wf_dropped.dart';
+import 'wf_evidence.dart' show WfEvidence;
 
 /// One classified event (before the wire envelope).
 class DevEvent {
@@ -47,6 +48,26 @@ class DevEvent {
         'type': type, 'at': at, 'source': source, 'confidence': confidence, 'endedAt': endedAt,
         'bootId': bootId, 'elapsedMs': elapsedMs, 'data': data,
       };
+
+  /// Engine step 1 (dev check 13 Nov: events had bootId but no elapsedMs): the boot clock at the
+  /// event, read when it is QUEUED — right after it happened. Only for an event of this boot that
+  /// is at most [freshFor] old; an older one (found after the fact, a flushed window) or one from
+  /// another boot keeps no elapsedMs rather than a value worked out from the phone's clock.
+  static const freshFor = Duration(minutes: 2);
+  static DevEvent stamped(DevEvent e, Map<String, dynamic>? clock, DateTime now) {
+    if (e.elapsedMs != null || clock == null) return e;
+    final id = clock['bootId'], el = clock['elapsedMs'];
+    if (id == null || el is! num) return e;
+    if (e.bootId != null && e.bootId != '$id') return e;
+    final at = DateTime.tryParse(e.at);
+    if (at == null) return e;
+    final back = now.difference(at).inMilliseconds;
+    if (back < -5000 || back > freshFor.inMilliseconds) return e;
+    final ms = el.toInt() - (back < 0 ? 0 : back);
+    if (ms < 0) return e;
+    return DevEvent(e.type, e.at, source: e.source, confidence: e.confidence, endedAt: e.endedAt,
+        bootId: e.bootId ?? '$id', elapsedMs: ms, data: e.data);
+  }
 }
 
 /// THE wire mapping (MOBILE_API §9.4/9.5 envelope + at + data). Change only here.
@@ -651,7 +672,11 @@ class WfDeviceEvents {
   static Future<void> _enqueue(SharedPreferences prefs, List<DevEvent> events) async {
     if (events.isEmpty) return;
     final add = <String>[];
-    for (final e in events) {
+    Map<String, dynamic>? clock;
+    try { clock = await WfEvidence.clockNow(); } catch (_) {}
+    final now = DateTime.now();
+    for (final raw in events) {
+      final e = DevEvent.stamped(raw, clock, now);
       final seq = (prefs.getInt(WfNetMonitor.kSeq) ?? 0) + 1;
       await prefs.setInt(WfNetMonitor.kSeq, seq);
       add.add(jsonEncode(deviceEnvelope(
