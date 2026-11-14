@@ -265,7 +265,10 @@ class LocationBulkTracker {
       EngineFix? engineFix;
       await WfEngine.load();
       if (WfEngine.isNew) {
-        engineFix = await WfEngineFixes.latest(Duration(seconds: interval + 15));
+        final usedUpTo = _readLast(prefs)?.fixMs;
+        engineFix = await WfEngineFixes.latest(Duration(seconds: interval + 15), usedUpToMs: usedUpTo);
+        // gap backfill: the tracker was stopped (Android) while the native engine kept recording
+        if (engineFix != null) await _backfillEngineGap(prefs, engineFix, interval, maxAccuracy);
       }
       try {
         position = engineFix?.position ?? await _getCurrentPosition();
@@ -529,6 +532,51 @@ class LocationBulkTracker {
       return ok ? p : null;
     } catch (_) {
       return null;
+    }
+  }
+
+  /// Engine Stage 1 (owner "start 7", 14 Nov): when the last point is older than two ticks, the
+  /// native engine's fixes in between become points (same spacing as live tracking), oldest first,
+  /// each with its own GPS time, boot clock and engine label. Never more than 500 at once.
+  Future<void> _backfillEngineGap(SharedPreferences prefs, EngineFix newest, int interval, double maxAccuracy) async {
+    try {
+      final last = _readLast(prefs);
+      final newestMs = newest.position.timestamp.millisecondsSinceEpoch;
+      final lastMs = last?.fixMs;
+      if (lastMs == null || newestMs - lastMs <= interval * 2000) return;
+      final minDist = prefs.getDouble(_prefMinDistanceKey) ?? _defaultMinDistanceM;
+      final heartbeat = WfNetwork.stationarySeconds ?? prefs.getInt(_prefHeartbeatKey) ?? _defaultHeartbeatSeconds;
+      final picked = EngineFix.backfill(await WfEngineFixes.all(usedUpToMs: lastMs),
+          afterMs: lastMs, upToMs: newestMs, lastLat: last?.lat, lastLng: last?.lng,
+          minDistM: minDist, heartbeatS: heartbeat, maxAccM: maxAccuracy);
+      if (picked.isEmpty) return;
+      var saved = 0;
+      double? pLat = last?.lat, pLng = last?.lng;
+      for (final f in picked) {
+        final p = f.position;
+        final record = await _buildRecord(prefs, p);
+        if (record == null) return;
+        final moved = (pLat == null || pLng == null) ? double.infinity : Geolocator.distanceBetween(pLat, pLng, p.latitude, p.longitude);
+        record['at_utc'] = p.timestamp.toUtc().toIso8601String();
+        record['kind'] = (!f.still && moved >= minDist) ? 'move' : 'heartbeat';
+        record['engine'] = f.engine ?? WfEngine.fused;
+        record['engine_version'] = f.engineVersion ?? WfEngine.fusedVersion;
+        if (f.bootId != null && f.elapsedMs != null) { record['boot_id'] = f.bootId; record['elapsed_ms'] = f.elapsedMs; }
+        if (p.speedAccuracy > 0) record['speed_accuracy'] = p.speedAccuracy;
+        final seq = await _dbHelper.insertPoint(record);
+        if (seq == 0) continue;   // already saved
+        if (!f.still) {
+          try { await _addDistance(prefs, p); } catch (_) {}
+        }
+        await prefs.setString(_prefLastPoint, jsonEncode({'lat': p.latitude, 'lng': p.longitude,
+          'bearing': knownBearing(p.heading, p.headingAccuracy), 'atMs': DateTime.now().millisecondsSinceEpoch,
+          'fixMs': p.timestamp.millisecondsSinceEpoch, 'moving': record['kind'] == 'move', 'acc': p.accuracy}));
+        pLat = p.latitude; pLng = p.longitude;
+        saved++;
+      }
+      if (saved > 0) debugPrint('🧩 [BULK] gap filled: $saved point(s) from the engine (${((newestMs - lastMs) / 60000).toStringAsFixed(1)} min)');
+    } catch (e) {
+      debugPrint('⚠️ [BULK] gap backfill: $e');
     }
   }
 

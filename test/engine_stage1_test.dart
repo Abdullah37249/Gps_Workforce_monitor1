@@ -62,9 +62,43 @@ void main() {
       expect(EngineFix.newest([b, a, '{bad'], now, const Duration(seconds: 75))!.position.latitude, 2);
       expect(EngineFix.newest([a], now, const Duration(seconds: 30)), isNull);
     });
-    test('only the current and previous 10-min files are kept', () {
-      expect(EngineFix.stale([100, 101, 102, 103], 103), [100, 101]);
-      expect(EngineFix.stale([103], 103), isEmpty);
+    test('a file is deleted only once all its fixes are used (a gap keeps its files), or after a day', () {
+      const m = 600000;
+      expect(EngineFix.stale([100, 101, 102, 103], 103, usedUpToMs: 102 * m), [100, 101]);
+      expect(EngineFix.stale([100, 101, 102, 103], 103, usedUpToMs: 100 * m + 5), isEmpty);   // gap not filled yet
+      expect(EngineFix.stale([100, 103], 103), isEmpty);
+      expect(EngineFix.stale([1, 300], 300), [1]);   // over a day old
+    });
+  });
+
+  group('gap backfill (tracker stopped by Android, engine kept recording)', () {
+    EngineFix fx(int sec, double lat, {double acc = 8, bool still = false, bool mock = false}) =>
+        EngineFix.parse('{"lat":$lat,"lng":74.3,"acc":$acc,"fixMs":${1000000000 + sec * 1000},"still":$still,"mock":$mock}')!;
+    const deg100m = 100 / 111320;   // ~100 m north
+    test('driving 10 min, a fix every 5 s → a point every 30 m+ (min distance), oldest first', () {
+      final fixes = [for (var i = 1; i < 120; i++) fx(i * 5, 31.5 + i * deg100m * 0.5)];   // 50 m per fix
+      final out = EngineFix.backfill(fixes, afterMs: 1000000000, upToMs: 1000000000 + 600000,
+          lastLat: 31.5, lastLng: 74.3, minDistM: 30, heartbeatS: 300, maxAccM: 100);
+      expect(out.length, 119);
+      expect(out.first.position.timestamp.isBefore(out.last.position.timestamp), isTrue);
+    });
+    test('standing still 20 min → one heartbeat per heartbeat period, no movement', () {
+      final fixes = [for (var i = 1; i < 40; i++) fx(i * 30, 31.5, still: true)];
+      final out = EngineFix.backfill(fixes, afterMs: 1000000000, upToMs: 1000000000 + 1200000,
+          lastLat: 31.5, lastLng: 74.3, minDistM: 30, heartbeatS: 300, maxAccM: 100);
+      expect(out.length, 3);   // at 5, 10, 15 min (19.5 min is the tick's own fix window)
+    });
+    test('drift inside the anchor (still) is never movement', () {
+      final fixes = [for (var i = 1; i < 10; i++) fx(i * 30, 31.5 + (i.isEven ? deg100m : 0), still: true)];
+      final out = EngineFix.backfill(fixes, afterMs: 1000000000, upToMs: 1000000000 + 300000,
+          lastLat: 31.5, lastLng: 74.3, minDistM: 30, heartbeatS: 300, maxAccM: 100);
+      expect(out, isEmpty);
+    });
+    test('mocked, weak and already-saved fixes are left out; the tick\'s own newest fix too', () {
+      final fixes = [fx(-5, 31.6), fx(10, 31.6, mock: true), fx(20, 31.7, acc: 250), fx(30, 31.8), fx(40, 31.9)];
+      final out = EngineFix.backfill(fixes, afterMs: 1000000000, upToMs: 1000000000 + 40000,
+          lastLat: 31.5, lastLng: 74.3, minDistM: 30, heartbeatS: 300, maxAccM: 100);
+      expect(out.map((f) => f.position.latitude), [31.8]);
     });
   });
 }

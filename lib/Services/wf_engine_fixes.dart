@@ -66,9 +66,42 @@ class EngineFix {
     return age > maxAge ? null : best;
   }
 
-  /// Pure: bucket numbers of the hand-over files that may be deleted (older than the previous one).
-  static List<int> stale(Iterable<int> buckets, int currentBucket) =>
-      [for (final b in buckets) if (b < currentBucket - 1) b];
+  /// Pure: bucket files that may be deleted — every fix in them is older than [usedUpToMs] (already
+  /// a point or passed over), or the file is over a day old. A gap the tracker has not filled yet
+  /// keeps its files (owner pass mark: no gap over 3 min while moving).
+  static List<int> stale(Iterable<int> buckets, int currentBucket, {int? usedUpToMs, int bucketMs = 600000}) => [
+        for (final b in buckets)
+          if (b < currentBucket - 1 &&
+              ((usedUpToMs != null && (b + 1) * bucketMs <= usedUpToMs) || b < currentBucket - 144)) b
+      ];
+
+  /// Pure (engine Stage 1, gap backfill): the fixes recorded while the tracker was not running that
+  /// become points, with the same spacing as live tracking — a fix [minDistM] or more from the last
+  /// point (moving), or [heartbeatS] after it (still). Fixes inside the stationary anchor never
+  /// count as movement. Mocked, weak and out-of-order fixes are left out (the live tick reports
+  /// those). [upToMs] is excluded (the tick's own newest fix).
+  static List<EngineFix> backfill(List<EngineFix> fixes,
+      {required int afterMs, required int upToMs, double? lastLat, double? lastLng,
+      required double minDistM, required int heartbeatS, required double maxAccM, int max = 500}) {
+    final sorted = [...fixes]..sort((a, b) => a.position.timestamp.compareTo(b.position.timestamp));
+    final out = <EngineFix>[];
+    var lat = lastLat, lng = lastLng;
+    var lastMs = afterMs;
+    for (final f in sorted) {
+      final p = f.position;
+      final ms = p.timestamp.millisecondsSinceEpoch;
+      if (ms <= afterMs || ms >= upToMs) continue;
+      if (p.isMocked || p.accuracy <= 0 || p.accuracy > maxAccM) continue;
+      final moved = (lat == null || lng == null) ? double.infinity : Geolocator.distanceBetween(lat, lng, p.latitude, p.longitude);
+      final moving = !f.still && moved >= minDistM;
+      final heartbeatDue = ms - lastMs >= heartbeatS * 1000;
+      if (!moving && !heartbeatDue) continue;
+      out.add(f);
+      lat = p.latitude; lng = p.longitude; lastMs = ms;
+      if (out.length >= max) break;
+    }
+    return out;
+  }
 }
 
 class WfEngineFixes {
@@ -83,8 +116,38 @@ class WfEngineFixes {
     return m == null ? null : int.tryParse(m.group(1)!);
   }
 
-  /// The newest fix the native engine recorded within [maxAge]; old buckets are deleted.
-  static Future<EngineFix?> latest(Duration maxAge) async {
+  /// Every fix still in the hand-over files (oldest first); used ones are deleted first.
+  static Future<List<EngineFix>> all({int? usedUpToMs}) async {
+    final out = <EngineFix>[];
+    try {
+      final dir = await _dir();
+      if (!await dir.exists()) return out;
+      final current = DateTime.now().millisecondsSinceEpoch ~/ bucketMs;
+      final files = <int, File>{};
+      await for (final e in dir.list()) {
+        if (e is File) {
+          final b = _bucketOf(e.path);
+          if (b != null) files[b] = e;
+        }
+      }
+      for (final b in EngineFix.stale(files.keys, current, usedUpToMs: usedUpToMs)) {
+        try { await files[b]!.delete(); } catch (_) {}
+        files.remove(b);
+      }
+      for (final b in (files.keys.toList()..sort())) {
+        try {
+          for (final l in await files[b]!.readAsLines()) {
+            final f = EngineFix.parse(l);
+            if (f != null) out.add(f);
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  /// The newest fix the native engine recorded within [maxAge]; used buckets are deleted.
+  static Future<EngineFix?> latest(Duration maxAge, {int? usedUpToMs}) async {
     try {
       final dir = await _dir();
       if (!await dir.exists()) return null;
@@ -96,7 +159,7 @@ class WfEngineFixes {
         final b = _bucketOf(e.path);
         if (b != null) files[b] = e;
       }
-      for (final b in EngineFix.stale(files.keys, current)) {
+      for (final b in EngineFix.stale(files.keys, current, usedUpToMs: usedUpToMs)) {
         try { await files[b]!.delete(); } catch (_) {}
         files.remove(b);
       }
