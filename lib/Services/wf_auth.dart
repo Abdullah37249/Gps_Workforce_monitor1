@@ -20,6 +20,7 @@ import 'wf_errors.dart';
 import 'wf_api.dart' show WfIds;
 import 'wf_setup.dart';
 import 'wf_server.dart';
+import 'wf_renewal.dart';
 
 /// Result of POST /auth/sign-in (Mobile API v1 §4.2).
 class WfSignInResult {
@@ -232,6 +233,7 @@ class WfAuth {
   static Future<void> clearToken() async {
     try {
       await _storage.delete(key: _kToken);
+      await WfRenewal.forget();   // engine step 2: the renewal token goes with the sign-in
     } catch (e) {
       debugPrint('⚠️ [WF AUTH] token delete failed: $e');
     }
@@ -281,6 +283,7 @@ class WfAuth {
       final body = {
         ...WfSignInReply.body(email: email, companyCode: companyCode, employeeCode: employeeCode, password: password),
         'device': await _deviceBlock(),
+        'renewal': true,   // engine step 2 (MOBILE_API §37): 12 h access token + 60-day renewal token
       };
       // Sign-in carries no token (§3.1).
       final h = await WfCompanyCheck.headers();
@@ -317,6 +320,7 @@ class WfAuth {
     if (r.statusCode == 200 && data is Map && data['token'] is String) {
       try {
         await saveToken(data['token'] as String);
+        await WfRenewal.saveFromSignIn(data);   // engine step 2: renewal token + expiries
       } catch (e) {
         debugPrint('❌ [SIGN-IN] Could not store token: $e');
         return WfSignInResult(-1, 'APP_ERROR',
@@ -392,11 +396,13 @@ class WfAuth {
   /// Returns the HTTP status (0 = network failure).
   /// v9.4 (D-94): `pending` = records this phone still has to send for this employee
   /// (the server keeps a send-only pass for 7 days); `{}` = everything was sent.
-  static Future<int> signOut({String? withToken, Map<String, int>? pending}) async {
+  static Future<int> signOut({String? withToken, Map<String, int>? pending, bool afterRenew = false}) async {
     final t = withToken ?? await token();
     if (t == null) return 401; // nothing to revoke
-    WfUsage.note('sign_out');   // Phase D (28 Oct): counted before the wipe
-    await WfUsage.save();
+    if (!afterRenew) {
+      WfUsage.note('sign_out');   // Phase D (28 Oct): counted before the wipe
+      await WfUsage.save();
+    }
     try {
       final h = await WfCompanyCheck.headers();
       h['Authorization'] = 'Bearer $t';
@@ -405,6 +411,17 @@ class WfAuth {
           .post(Uri.parse('$baseUrl/auth/sign-out'), headers: h, body: jsonEncode({'pending': pending ?? const <String, int>{}}))
           .timeout(const Duration(seconds: 10));
       debugPrint('🚪 [SIGN-OUT] → ${r.statusCode}');
+      // engine step 2 (§37.3): the 12 h access token ran out — renew once and sign out with the new
+      // one, so the server really ends the session (and its 60-day renewal token)
+      // only for the phone's live sign-in — a kept / queued token (send-only pass, after a wipe)
+      // never renews, or the new pair would be written back into a wiped phone
+      if (r.statusCode == 401 && !afterRenew && r.body.contains('ACCESS_EXPIRED') && t == await token()) {
+        final rr = await WfRenewal.renew(usedAccessToken: t, reason: 'sign-out');
+        if (rr.outcome == RenewOutcome.renewed || rr.outcome == RenewOutcome.notNeeded) {
+          final nt = await token();
+          if (nt != null && nt != t) return signOut(withToken: nt, pending: pending, afterRenew: true);
+        }
+      }
       return r.statusCode;
     } on SocketException {
       return 0;

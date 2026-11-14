@@ -48,6 +48,7 @@ import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'fcm_service.dart';
 import 'wf_refresh.dart';
 import 'wf_today.dart';
+import 'wf_renewal.dart';
 import 'wf_auth.dart';
 import 'wf_evidence.dart';
 import 'wf_late_selfie.dart';
@@ -209,7 +210,7 @@ class WfApi {
   }
 
   static Future<http.Response> _send(
-      String method, String path, {Object? body, Map<String, String>? extra}) async {
+      String method, String path, {Object? body, Map<String, String>? extra, bool afterRenew = false}) async {
     // v9.4 (D-94): at a sign-out the queues' requests are kept for the send-only sender
     final captured = WfOutbox.captureJson(method, path, body);
     if (captured != null) return captured;
@@ -224,6 +225,8 @@ class WfApi {
     // prod test (20 Oct, A32): while the admin-set password must still be changed the server answers
     // 409 to everything else — hold on the phone (no request, no refusal) until it is changed
     if (!consentFreePath(path) && await passwordChangePending()) return passwordHoldResponse();
+    // engine step 2 (§37): renew before the 12 h access token runs out (cheap when not due)
+    if (!afterRenew && !path.startsWith('/auth/')) await WfRenewal.renewIfDue();
     final h = await WfAuth.headers();
     if (extra != null) h.addAll(extra);
     final uri = Uri.parse('$base$path');
@@ -284,6 +287,23 @@ class WfApi {
       if (kept != null) return kept;
       rethrow;
     }
+    }
+    // engine step 2 (§37.3): 401 ACCESS_EXPIRED = renew in the background and send this call again —
+    // never a sign-out, never a clock-out. A failed renewal (no network, 5xx, 429) returns the 401
+    // as it is: queues keep the record and try later. A refused renewal is handed to the session-end
+    // handling with the renewal's own answer.
+    if (r.statusCode == 401 && !afterRenew && errorCode(r) == 'ACCESS_EXPIRED') {
+      final used = (h['Authorization'] ?? '').replaceFirst('Bearer ', '');
+      final rr = await WfRenewal.renew(usedAccessToken: used.isEmpty ? null : used, reason: path);
+      if (rr.outcome == RenewOutcome.renewed || rr.outcome == RenewOutcome.notNeeded) {
+        return _send(method, path, body: body, extra: extra, afterRenew: true);
+      }
+      if (rr.outcome == RenewOutcome.refused) {
+        final refusal = http.Response(rr.body, rr.status, headers: {'content-type': 'application/json'});
+        await _afterResponse(refusal, '/auth/renew');
+        return r;
+      }
+      return r;
     }
     WfPerf.call(path, sw.elapsedMilliseconds, status: r.statusCode);   // build 83 (§36): slow_call
     WfNetwork.noteOk(r.statusCode);   // v10.12 (P1 net): a 5xx means Work-Force, not the internet
@@ -382,7 +402,9 @@ class WfApi {
       final prefs = await SharedPreferences.getInstance();
       // Work-Force (21 Oct): a wrong current password on /auth/password is 401 INVALID_CREDENTIALS —
       // a refusal for the form, not a session end.
-      if (r.statusCode == 401 && errorCode(r) != 'INVALID_CREDENTIALS') {
+      // engine step 2 (§37.3): ACCESS_EXPIRED is the 12 h access token — renewed in the background,
+      // never "signed out" (it reaches here only when the renewal could not run, e.g. offline)
+      if (r.statusCode == 401 && !const {'INVALID_CREDENTIALS', 'ACCESS_EXPIRED'}.contains(errorCode(r))) {
         await prefs.setBool(kAuthExpired, true);
         final code = errorCode(r);
         // v9.6 (D-96): a revoked phone or "Reset device" removes the remembered password at once
