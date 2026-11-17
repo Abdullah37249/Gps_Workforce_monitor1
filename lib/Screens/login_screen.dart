@@ -286,7 +286,7 @@ class _LoginScreenState extends State<LoginScreen>
     required String message,
     required bool isError,
   }) {
-    if (Get.isSnackbarOpen) Get.closeCurrentSnackbar();
+    AppToast.closeCurrent();
 
     AppToast.getSnackbar(
       title,

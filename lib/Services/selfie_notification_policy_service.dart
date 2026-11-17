@@ -1252,7 +1252,7 @@ class SelfieNotificationPolicyService extends GetxService {
         debugPrint('📤 [$_TAG] POST result: $posted');
 
         // ── Dismiss uploading snackbar ────────────────────────────────────
-        Get.closeAllSnackbars();
+        AppToast.closeAll();
 
         if (!posted) {
           // Online but API failed — save locally as fallback

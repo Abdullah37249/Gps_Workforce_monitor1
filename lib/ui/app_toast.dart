@@ -97,8 +97,9 @@ class AppToast {
     // Build 94 (prod 31 Oct–14 Nov: 226 crashes, 196 on Android 8–11): closing a snackbar that is
     // still animating in throws "Null check operator" inside GetX during clock-in. A toast must
     // never break its caller (clock-in); a failed close just lets the new one queue behind it.
-    guard(() { if (Get.isSnackbarOpen) Get.closeCurrentSnackbar(); });
-    guard(() => Get.showSnackbar(GetSnackBar(
+    closeCurrent();
+    guard(() => _quiet(Get.showSnackbar(GetSnackBar(
+      snackbarStatus: (st) => status = st,
       snackPosition: SnackPosition.BOTTOM,
       snackStyle: SnackStyle.FLOATING,
       margin: const EdgeInsets.fromLTRB(14, 0, 14, 96), // floats above the bottom bar
@@ -155,7 +156,31 @@ class AppToast {
               fontWeight: hasTitle ? FontWeight.w500 : FontWeight.w600,
             )),
       ),
-    )));
+    ))));
+  }
+
+  /// Build 94b (prod 17 Nov: all 6 build-94 clock-ins still crashed). GetX closes a snackbar
+  /// ASYNCHRONOUSLY: the "Null check operator" (AnimationController.stop on a disposed controller)
+  /// comes back through the returned Future, so a try/catch around the call never saw it. A snackbar
+  /// is closed only while its animation is alive (opening / open), and every GetX snackbar Future
+  /// has its error swallowed.
+  static SnackbarStatus? status;
+
+  static bool closable(SnackbarStatus? s) => s == SnackbarStatus.OPENING || s == SnackbarStatus.OPEN;
+
+  static void closeCurrent({Future<void> Function()? closer, bool? open}) {
+    guard(() {
+      if (!(open ?? Get.isSnackbarOpen) || !closable(status)) return;
+      _quiet((closer ?? Get.closeCurrentSnackbar)());
+    });
+  }
+
+  /// Closes every snackbar (replaces Get.closeAllSnackbars) without letting its error escape.
+  static void closeAll() => closeCurrent();
+
+  static void _quiet(Object? f) {
+    if (f is Future) f.catchError((Object _) {});
+    if (f is SnackbarController) f.future.catchError((Object _) {});
   }
 
   /// Runs [f]; any error is dropped (toasts are decoration, never a reason to fail).
