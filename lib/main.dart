@@ -1,3 +1,4 @@
+import 'package:GPS_Workforce_Monitor/ui/secure_screen.dart';
 import 'dart:ui' show DartPluginRegistrant;
 import 'Services/wf_consent.dart';
 import 'Services/wf_usage.dart';
@@ -104,6 +105,7 @@ void main() {
     debugPrint("Initializing SharedPreferences main...");
     final prefs = await SharedPreferences.getInstance();
     await _bootStep('prefs reload', prefs.reload);
+    SecureScreen.load(prefs);   // owner 18 Nov: company "Allow screenshots in app"
 
     // ✅ FRESH INSTALL DETECTION - MOVED BEFORE PowerOffService
     // Fresh install = flag missing AND nothing else in prefs. If the flag is

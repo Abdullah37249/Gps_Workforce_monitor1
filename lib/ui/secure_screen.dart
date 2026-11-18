@@ -6,6 +6,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class SecureScreen {
   SecureScreen._();
@@ -17,6 +18,24 @@ class SecureScreen {
   /// owner (14 Nov): true in debug builds (test phones); release builds always protect.
   static bool allowScreenshots = kDebugMode;
 
+  /// owner (18 Nov): company setting "Allow screenshots in app" (/config company.allowScreenshots).
+  /// Default yes: a missing field, an old server or no /config yet never blocks screenshots.
+  static bool companyAllows = true;
+  static const String prefKey = 'wf_allow_screenshots';
+
+  /// Read the saved company setting at start-up (before any screen opens).
+  static void load(SharedPreferences prefs) => companyAllows = prefs.getBool(prefKey) ?? true;
+
+  /// Apply /config: saved for the next start, and an open secure screen follows it at once.
+  static Future<void> applyConfig(SharedPreferences prefs, Object? company) async {
+    final v = company is Map ? company['allowScreenshots'] : null;
+    final allow = v is bool ? v : true;
+    await prefs.setBool(prefKey, allow);
+    if (allow == companyAllows) return;
+    companyAllows = allow;
+    if (_count > 0 && !allowScreenshots) await _invoke(!allow);
+  }
+
   /// How many secure screens are open now (also read by the UI-stuck report, Audit 23 Oct F10-04).
   static int get count => _count;
 
@@ -24,6 +43,7 @@ class SecureScreen {
   static void resetForTest() {
     _count = 0;
     allowScreenshots = false;
+    companyAllows = false;
   }
 
   /// A secure screen opened: the first one turns FLAG_SECURE on.
@@ -42,7 +62,11 @@ class SecureScreen {
   static Future<void> _send(bool secure) async {
     // owner (14 Nov): screenshots allowed on the test phones — debug builds never block them.
     // Store (release) builds keep the protection.
-    if (allowScreenshots) return;
+    if (allowScreenshots || companyAllows) return;
+    await _invoke(secure);
+  }
+
+  static Future<void> _invoke(bool secure) async {
     try {
       await channel.invokeMethod<void>('secure', secure);
     } catch (_) {
