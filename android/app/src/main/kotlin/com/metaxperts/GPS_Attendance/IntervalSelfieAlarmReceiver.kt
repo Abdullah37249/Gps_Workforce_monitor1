@@ -118,6 +118,14 @@ class IntervalSelfieAlarmReceiver : BroadcastReceiver() {
             return
         }
 
+        // E2E 21 Nov (Pixel): the company switched interval selfies off at 16:17, yet an alarm set at
+        // the 16:08 clock-in still prompted at 16:49 — the policy's count is read at fire time
+        val policyCount = (prefs.all[KEY_NOTIF_COUNT] as? Number)?.toInt() ?: 0
+        if (policyCount <= 0) {
+            android.util.Log.d("IntervalSelfie", "🚫 [INTERVAL SELFIE] Policy is off now (count=0) — skipping notification")
+            return
+        }
+
         // v10.10 (audit P15): no selfie prompt during a break (the Dart service skips it too) —
         // a prompt nobody can answer was then counted as a missed check
         if (prefs.getBoolean("flutter.isOnBreak", false) || prefs.getBoolean("flutter.break_is_on_break", false)) {

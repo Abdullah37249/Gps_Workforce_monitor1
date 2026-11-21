@@ -103,4 +103,12 @@ void main() {
     expect(d.rows.firstWhere((r) => r.id == 'open').canExplainOn(day), isFalse);
     expect(d.rows.firstWhere((r) => r.id == 'today').canExplainOn(day), isTrue);
   });
+
+  test('overtime: each session gets the cap minus what was already worked today', () {
+    expect(WfOvertimeRules.allowedMinutes(10, 10, 0), 10);
+    expect(WfOvertimeRules.allowedMinutes(10, 10, 3), 7);    // the server still said 10 (rounded day)
+    expect(WfOvertimeRules.allowedMinutes(4, 10, 3), 4);     // the server knows less is left
+    expect(WfOvertimeRules.allowedMinutes(null, 10, 12), -2);
+    expect(WfOvertimeRules.allowedMinutes(10, null, 3), 10);
+  });
 }

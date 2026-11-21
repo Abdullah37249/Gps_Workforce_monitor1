@@ -222,10 +222,39 @@ class WfOvertimeRules {
     final ot = cfg?['overtime'];
     if (ot is Map && ot['enabled'] == false) return null;
     final kept = await keptRemaining();   // Audit 23 Oct (F9-01): yesterday's value is ignored
-    if (kept != null) return kept > 0 ? kept : null;
     final now = cfg?['overtimeNow'];
-    final n = (now is Map ? now['remainingTodayMinutes'] : null) ?? (ot is Map ? ot['dailyCapMinutes'] : null);
-    return n is num && n > 0 ? n.toInt() : null;
+    final n = kept ?? (now is Map ? now['remainingTodayMinutes'] : null) ?? (ot is Map ? ot['dailyCapMinutes'] : null);
+    final cap = ot is Map ? ot['dailyCapMinutes'] : null;
+    final m = allowedMinutes(n is num ? n.toInt() : null, cap is num ? cap.toInt() : null, await usedToday());
+    return m != null && m > 0 ? m : null;
+  }
+
+  /// Pure (E2E 21 Nov): minutes an overtime session may last — the server's / kept figure, but never
+  /// more than the day's cap minus the overtime this phone already worked today (raw minutes).
+  @visibleForTesting
+  static int? allowedMinutes(int? serverOrKept, int? cap, int usedToday) {
+    final fromCap = cap == null ? null : cap - usedToday;
+    if (serverOrKept == null) return fromCap;
+    if (fromCap == null) return serverOrKept;
+    return serverOrKept < fromCap ? serverOrKept : fromCap;
+  }
+
+  static const String kUsedToday = 'wf_ot_used_today_min';
+  static const String kUsedDay = 'wf_ot_used_today_day';
+
+  /// E2E 21 Nov: overtime minutes worked today on this phone (0 on another company day).
+  static Future<int> usedToday() async {
+    final prefs = await SharedPreferences.getInstance();
+    return keptForToday(prefs.getInt(kUsedToday), prefs.getString(kUsedDay), dayKey(await WfToday.companyToday())) ?? 0;
+  }
+
+  /// E2E 21 Nov: adds [minutes] of a finished overtime session that started at [start].
+  static Future<void> addUsedToday(int minutes, DateTime start) async {
+    final prefs = await SharedPreferences.getInstance();
+    final today = dayKey(await WfToday.companyToday());
+    final before = keptForToday(prefs.getInt(kUsedToday), prefs.getString(kUsedDay), today) ?? 0;
+    await prefs.setInt(kUsedToday, before + minutes);
+    await prefs.setString(kUsedDay, today);
   }
 
   /// Pure: the Home card's "Overtime" tile for today, from the server's truth: /config shifts[]

@@ -148,6 +148,11 @@ class WfShiftClock {
       final used = end.difference(start).inMinutes;
       final left = prefs.getInt(WfOvertimeRules.kRemaining);
       if (left != null) await prefs.setInt(WfOvertimeRules.kRemaining, (left - used).clamp(0, left));
+      // E2E 21 Nov (Pixel): every overtime session got the full 10 min again (the server's
+      // remainingTodayMinutes only drops when the day is recomputed, and rounds to 15) — the raw
+      // minutes used today are kept on the phone and come off the cap
+      final usedUp = (end.difference(start).inSeconds + 59) ~/ 60;   // part minutes count (cap side)
+      await WfOvertimeRules.addUsedToday(usedUp < 0 ? 0 : usedUp, start);
       await prefs.remove(kOtStart);
     }
     await prefs.remove(kAt);

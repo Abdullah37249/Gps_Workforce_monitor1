@@ -1630,6 +1630,7 @@ class LocationMonitorService : Service() {
             reason == "System Clockout - Permission Revoked" -> "Clocked out: location permission removed"
             reason == "System Clockout - Midnight Time"      -> "Clocked out at the end of the day"
             isShiftEnd                                       -> "Clocked out: your shift ended"
+            reason.startsWith("Overtime End")                -> "Clocked out: overtime limit reached"
             reason == "System Clockout - Auto Time Off"      -> "Clocked out: automatic time turned off"
             else                                             -> "Clocked out automatically"
         }
@@ -1642,6 +1643,8 @@ class LocationMonitorService : Service() {
             reason == "System Clockout - Auto Time Off" ->
                 "You were clocked out at $at because automatic date & time was turned off. Turn it on and clock in again."
             isShiftEnd -> "Your shift ended at $at, so you were clocked out automatically."
+            reason.startsWith("Overtime End") ->
+                "Your overtime allowed for today was used up at $at, so you were clocked out automatically."
             else -> "You were clocked out automatically at $at."
         }
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
