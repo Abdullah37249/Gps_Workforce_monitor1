@@ -61,6 +61,7 @@ class WfWorkedToday {
     if (r.contains('location off')) return 'user turned location off';
     if (r.contains('permission')) return 'location permission removed';
     if (r.contains('auto time')) return 'automatic time turned off';
+    if (r.contains('overtime rules')) return 'overtime rules changed';   // owner 21 Nov
     if (r.contains('overtime')) return 'overtime ended';
     if (r.contains('midnight')) return 'end of day';
     return 'by the app';

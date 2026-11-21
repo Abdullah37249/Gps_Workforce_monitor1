@@ -29,6 +29,9 @@ class WfOvertimeRules {
 
   static const String kRefused = 'wf_clockin_refused';      // {attendanceId, message}
   static const String overtimeReason = 'Overtime End - Auto Clockout';
+  /// Owner (21 Nov): the company changed the overtime rules during an overtime session. Sent as
+  /// overtime_end until the server has overtime_rules_changed (Work-Force Dev, D-186).
+  static const String rulesChangedReason = 'Overtime Rules Changed - Auto Clockout';
   static const String serverClosedReason = 'Closed by server - shift end';
   static const String kServerClosed = 'wf_server_closed';   // {sessionId, at}
   static const String noShiftText = 'No shift is assigned to you, so you cannot clock in. Ask HR to assign your shift.';

@@ -6,6 +6,9 @@ import 'package:GPS_Workforce_Monitor/Services/background_tracker.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_day_breaks.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_overtime_rules.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_timeline.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_early_out.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_shift_clock.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_worked_today.dart';
 import 'package:GPS_Workforce_Monitor/ui/app_toast.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -118,5 +121,37 @@ void main() {
     expect(WfOvertimeRules.tileWithUsed('Allowed · 10 min left', cfg, 3), 'Allowed · 7 min left');
     expect(WfOvertimeRules.tileWithUsed('Not allowed', cfg, 3), 'Not allowed');
     expect(WfOvertimeRules.tileWithUsed('Allowed · 10 min left', cfg, 0), 'Allowed · 10 min left');
+  });
+
+  test('owner 21 Nov: a clock-out before the shift starts is not an early exit', () {
+    final start = DateTime(2026, 11, 21, 17, 5), end = DateTime(2026, 11, 21, 17, 25);
+    expect(WfEarlyOut.minutesEarly(end, DateTime(2026, 11, 21, 16, 57), shiftStart: start), 0);
+    expect(WfEarlyOut.minutesEarly(end, DateTime(2026, 11, 21, 17, 8), shiftStart: start), 17);
+    expect(WfEarlyOut.minutesEarly(end, DateTime(2026, 11, 21, 16, 57)), 28);   // start unknown: as before
+    final shifts = [{'date': '2026-11-21', 'start': '2026-11-21T12:05:00Z', 'end': '2026-11-21T12:25:00Z'}];
+    expect(WfShiftClock.shiftStartFor(DateTime.utc(2026, 11, 21, 11, 58), shifts), DateTime.utc(2026, 11, 21, 12, 5));
+  });
+
+  group('owner 21 Nov: overtime stopped during an overtime session', () {
+    final cfg = {'shifts': [{'date': '2026-11-21', 'afterShift': {'allowed': false, 'code': 'OVERTIME_LIMIT_USED'}}]};
+    test('switched off / not allowed → rules changed; limit used → overtime end; allowed → goes on', () {
+      expect(WfShiftClock.overtimeStopReason('Not allowed', const {}, '2026-11-21'), WfOvertimeRules.rulesChangedReason);
+      expect(WfShiftClock.overtimeStopReason('Not allowed', cfg, '2026-11-21'), WfOvertimeRules.overtimeReason);
+      expect(WfShiftClock.overtimeStopReason('Allowed · 0 min left', const {}, '2026-11-21'), WfOvertimeRules.overtimeReason);
+      expect(WfShiftClock.overtimeStopReason('Allowed · 6 min left', const {}, '2026-11-21'), isNull);
+      expect(WfShiftClock.overtimeStopReason('Allowed', const {}, '2026-11-21'), isNull);
+    });
+    test('overtime past midnight belongs to the shift\'s own day', () {
+      final shifts = [
+        {'date': '2026-11-21', 'start': '2026-11-21T17:00:00Z', 'end': '2026-11-21T22:00:00Z'},
+        {'date': '2026-11-22', 'start': '2026-11-22T17:00:00Z', 'end': '2026-11-22T22:00:00Z'},
+      ];
+      expect(WfShiftClock.endedShiftDate(DateTime.utc(2026, 11, 22, 0, 30), shifts), '2026-11-21');
+      expect(WfShiftClock.endedShiftDate(DateTime.utc(2026, 11, 21, 20), shifts), isNull);
+    });
+    test('the home line names it', () {
+      expect(WfWorkedToday.autoOutWhy(WfOvertimeRules.rulesChangedReason), 'overtime rules changed');
+      expect(WfWorkedToday.autoOutWhy(WfOvertimeRules.overtimeReason), 'overtime ended');
+    });
   });
 }

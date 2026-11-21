@@ -456,6 +456,14 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
   Future<void> _rescheduleForPolicyChange({required bool newlyOn}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      // E2E 21 Nov (Pixel): checks switched off → a reminder already showing goes too
+      if (_notifCount <= 0) {
+        _cancelNotifTimers();
+        _hideButton();
+        await prefs.remove(_kPending);
+        await prefs.remove(_kGraceExpiry);
+        return;
+      }
       if (newlyOn) {
         _clockInTime = DateTime.now();
         _notifsFired = 0;

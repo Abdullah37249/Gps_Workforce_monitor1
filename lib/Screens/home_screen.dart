@@ -862,7 +862,7 @@ class _HomeScreenState extends State<HomeScreen>
                           ),
                           SizedBox(height: context.rs(14)),
                           const SelfieGraceButton(),
-                          const IntervalSelfieButton(),
+                          // E2E 21 Nov (Pixel): the interval-selfie banner showed twice — it lives on the clock card
                           SizedBox(height: context.rs(4)),
                           _buildQuickActions(),
                           SizedBox(height: context.rs(16)),

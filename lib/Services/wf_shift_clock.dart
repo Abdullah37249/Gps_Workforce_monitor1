@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
 import 'wf_overtime_rules.dart';
+import 'wf_today.dart';
 
 class WfAutoClockOut {
   final DateTime at;
@@ -100,6 +101,18 @@ class WfShiftClock {
     return shiftEnd;
   }
 
+  /// Pure (E2E 21 Nov): the start (UTC) of the same shift [shiftEndFor] picks; null when none.
+  static DateTime? shiftStartFor(DateTime clockIn, List<dynamic> shifts) {
+    final end = shiftEndFor(clockIn, shifts);
+    if (end == null) return null;
+    for (final s in shifts) {
+      if (s is! Map) continue;
+      final e = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
+      if (e != null && e.isAtSameMomentAs(end)) return DateTime.tryParse('${s['start'] ?? ''}')?.toUtc();
+    }
+    return null;
+  }
+
   /// The deadline for [clockIn] from the cached /config.
   static Future<WfAutoClockOut?> forClockIn(DateTime clockIn) async {
     final cfg = await WfConfig.cached();
@@ -120,7 +133,22 @@ class WfShiftClock {
       await disarm();
       return null;
     }
-    final d = await forClockIn(ci);
+    var d = await forClockIn(ci);
+    // Owner (21 Nov): overtime stopped for an overtime session already running (switched off, no
+    // longer allowed, limit used) → clocked out now, when the phone learns it — never backdated
+    try {
+      final cfg = await WfConfig.cached();
+      final shifts = (cfg?['shifts'] as List?) ?? const [];
+      if (cfg != null && afterShiftEnd(ci, shifts)) {
+        final day = endedShiftDate(ci, shifts) ?? WfOvertimeRules.dayKey(await WfToday.companyToday());
+        final tile = WfOvertimeRules.tileWithUsed(
+            WfOvertimeRules.overtimeTileText(cfg, day, keptRemaining: await WfOvertimeRules.keptRemaining()) ?? '',
+            cfg, await WfOvertimeRules.usedToday());
+        final stop = overtimeStopReason(tile, cfg, day);
+        if (stop != null) d = WfAutoClockOut(DateTime.now(), stop);
+      }
+    } catch (_) {}
+    if (d != null && d.at.isBefore(DateTime.now())) d = WfAutoClockOut(DateTime.now(), d.reason);
     if (d == null) {
       await disarm();
     } else {
@@ -130,6 +158,36 @@ class WfShiftClock {
       if (d.reason == WfOvertimeRules.overtimeReason) await prefs.setString(kOtStart, ci.toIso8601String());
     }
     return d;
+  }
+
+  /// Pure (owner 21 Nov): why a running overtime session must end now, from the day's tile text
+  /// ([WfOvertimeRules.overtimeTileText] + used minutes); null = it goes on. Limit used → the overtime
+  /// end; anything else "Not allowed" → the rules changed.
+  static String? overtimeStopReason(String tile, Map<dynamic, dynamic>? cfg, String day) {
+    if (tile == 'Allowed · 0 min left') return WfOvertimeRules.overtimeReason;
+    if (tile != 'Not allowed') return null;
+    for (final s in (cfg?['shifts'] as List? ?? const [])) {
+      if (s is Map && '${s['date'] ?? ''}' == day) {
+        final as = s['afterShift'];
+        if (as is Map && as['code'] == 'OVERTIME_LIMIT_USED') return WfOvertimeRules.overtimeReason;
+      }
+    }
+    return WfOvertimeRules.rulesChangedReason;
+  }
+
+  /// Pure: the /config date (yyyy-MM-dd) of the shift that ended in the 12 h before [clockIn] — an
+  /// overtime session belongs to that day (also past midnight); null when none.
+  static String? endedShiftDate(DateTime clockIn, List<dynamic> shifts) {
+    final ci = clockIn.toUtc();
+    DateTime? latest;
+    String? date;
+    for (final s in shifts) {
+      if (s is! Map) continue;
+      final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
+      if (end == null || ci.isBefore(end) || ci.difference(end) > const Duration(hours: 12)) continue;
+      if (latest == null || end.isAfter(latest)) { latest = end; date = s['date']?.toString(); }
+    }
+    return date;
   }
 
   static const String kOtStart = 'wf_ot_session_start';

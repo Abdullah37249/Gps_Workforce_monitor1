@@ -1631,6 +1631,7 @@ class LocationMonitorService : Service() {
             reason == "System Clockout - Midnight Time"      -> "Clocked out at the end of the day"
             isShiftEnd                                       -> "Clocked out: your shift ended"
             reason.startsWith("Overtime End")                -> "Clocked out: overtime limit reached"
+            reason.startsWith("Overtime Rules Changed")      -> "Clocked out: overtime rules changed"
             reason == "System Clockout - Auto Time Off"      -> "Clocked out: automatic time turned off"
             else                                             -> "Clocked out automatically"
         }
@@ -1645,6 +1646,8 @@ class LocationMonitorService : Service() {
             isShiftEnd -> "Your shift ended at $at, so you were clocked out automatically."
             reason.startsWith("Overtime End") ->
                 "Your overtime allowed for today was used up at $at, so you were clocked out automatically."
+            reason.startsWith("Overtime Rules Changed") ->
+                "Your company changed its overtime rules, so you were clocked out at $at."
             else -> "You were clocked out automatically at $at."
         }
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {

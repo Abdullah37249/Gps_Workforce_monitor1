@@ -2101,9 +2101,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           // Contract (15 Oct): the server's day totals + the open session since they were fetched;
           // the phone's ledger only offline, marked "(estimated)"
           final sd = _serverDay, sdAt = _serverDayAt;
-          if (sd != null && sdAt != null) {
+          // E2E 21 Nov (Pixel): "2 sessions" for four sessions while online — the server's copy of the
+          // day was from before this clock-in. Only a copy fetched after it is used; the count is
+          // never below the phone's own (this session included).
+          if (sd != null && sdAt != null && !sdAt.isBefore(_localClockInTime!)) {
             final w = WfToday.workedFromDay(sd, sdAt, DateTime.now());
-            _todayRx.value = WfWorkedToday.todayLine(w.seconds, w.sessions);
+            _todayRx.value = WfWorkedToday.todayLine(w.seconds, w.sessions < _sessionsToday ? _sessionsToday : w.sessions);
           } else {
             _todayRx.value = WfWorkedToday.estimated(WfWorkedToday.todayLine(todaySec < 0 ? 0 : todaySec, _sessionsToday));
           }
@@ -3824,7 +3827,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     final ciAt = DateTime.tryParse((await SharedPreferences.getInstance()).getString('clockInTime') ?? '') ?? _localClockInTime;
     final DateTime? endTime = (ciAt == null ? null : WfShiftClock.shiftEndFor(ciAt, (cfg?['shifts'] as List?) ?? const []))?.toLocal() ??
         await _fetchEmployeeEndTime();
-    final int minutesEarly = WfEarlyOut.minutesEarly(endTime, DateTime.now());
+    // Owner (21 Nov): before the shift starts a clock-out asks no early-leave reason
+    final DateTime? startTime = ciAt == null ? null : WfShiftClock.shiftStartFor(ciAt, (cfg?['shifts'] as List?) ?? const [])?.toLocal();
+    final int minutesEarly = WfEarlyOut.minutesEarly(endTime, DateTime.now(), shiftStart: startTime);
     final earlyReasons = WfEarlyOut.reasons(cfg);
     if (minutesEarly > 0 && earlyReasons.isNotEmpty) {
       if (!context.mounted) return;
@@ -4350,16 +4355,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
               lastIn == _cardLastIn && lastOut == _cardLastOut && dayLine == _cardDayLine)) {
         return;
       }
-      // E2E 21 Nov: overtime switched off by the company while this overtime session runs — the
-      // session went on with no word (the server never clocks out; the phone does not either).
-      // Say it once so the employee clocks out when they finish.
-      final wasAllowed = _cardOvertime.startsWith('Allowed');
-      if (wasAllowed && ot == 'Not allowed' && (p.getBool('isClockedIn') ?? false) &&
-          (_cardShiftTimes().end?.isBefore(DateTime.now()) ?? false)) {
-        AppToast.getSnackbar('Overtime not allowed now',
-            'Your company has turned overtime off. Please clock out when you finish.',
-            snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 6));
-      }
+      // Owner (21 Nov): overtime stopped during an overtime session → WfShiftClock.arm() clocks out
+      // at once (re-armed on every /config reload); the notification says why
+      if (ot != _cardOvertime && (p.getBool('isClockedIn') ?? false)) unawaited(WfShiftClock.arm());
       setState(() {
         _cardShiftStart = s;
         _cardShiftEnd = e;
@@ -4432,9 +4430,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       } else if (shift.start != null && now.isBefore(shift.start!)) {
         // v10.10: before the shift starts, "Shift left 20 h 40" read as if it were running
         thirdLabel = 'Starts in';
-        thirdValue = _cardDuration(shift.start!.difference(now));
+        // E2E 21 Nov: "Starts in 0 min" at 5:05 — a countdown rounds UP (never 0 before it starts)
+        thirdValue = _cardDuration(shift.start!.difference(now) + const Duration(seconds: 59));
       } else if (shift.end != null && now.isBefore(shift.end!)) {
-        thirdValue = _cardDuration(shift.end!.difference(now));
+        thirdValue = _cardDuration(shift.end!.difference(now) + const Duration(seconds: 59));
       } else if (shift.end != null) {
         thirdLabel = 'Overtime';
         // E2E 21 Nov: "3 min" 21 s after an overtime clock-in — it counted from the shift end, not
