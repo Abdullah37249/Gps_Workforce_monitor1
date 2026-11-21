@@ -5,6 +5,7 @@ import 'package:GPS_Workforce_Monitor/Services/wf_breaks.dart';
 import 'package:GPS_Workforce_Monitor/Services/background_tracker.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_day_breaks.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_overtime_rules.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_timeline.dart';
 import 'package:GPS_Workforce_Monitor/ui/app_toast.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -89,5 +90,17 @@ void main() {
     expect(BackgroundTracker.shouldAskBattery(null, now), isTrue);
     expect(BackgroundTracker.shouldAskBattery(now.subtract(const Duration(hours: 1)), now), isFalse);
     expect(BackgroundTracker.shouldAskBattery(now.subtract(const Duration(days: 7)), now), isTrue);
+  });
+
+  test('My timeline: rows that ended before the day are dropped; "Explain this" only on the start day', () {
+    final d = TimelineDay.parse({'day': '2026-11-21', 'rows': [
+      {'id': 'old', 'kind': 'period', 'category': 'network', 'label': 'Wi-Fi off', 'at': '2026-10-28T05:00:00Z', 'endedAt': '2026-10-28T06:00:00Z', 'minutes': 60},
+      {'id': 'open', 'kind': 'period', 'category': 'network', 'label': 'Wi-Fi off', 'at': '2026-11-10T05:00:00Z', 'minutes': 30},
+      {'id': 'today', 'kind': 'period', 'category': 'network', 'label': 'Offline', 'at': '2026-11-21T07:40:00Z', 'endedAt': '2026-11-21T07:50:00Z', 'minutes': 10},
+    ]});
+    expect(d.rows.map((r) => r.id), ['open', 'today']);
+    final day = DateTime(2026, 11, 21);
+    expect(d.rows.firstWhere((r) => r.id == 'open').canExplainOn(day), isFalse);
+    expect(d.rows.firstWhere((r) => r.id == 'today').canExplainOn(day), isTrue);
   });
 }

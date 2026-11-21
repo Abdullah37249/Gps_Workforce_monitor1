@@ -92,35 +92,35 @@ class KeepRunningGuide {
         return ('Tecno / Infinix / itel', const [
           KeepRunningStep('Tap "Open settings" (Phone Master → Auto-start management) → allow this app.', 'فون ماسٹر ← آٹو اسٹارٹ مینجمنٹ ← اس ایپ کی اجازت دیں۔'),
           KeepRunningStep('App info → Battery → choose "Unrestricted" (turn OFF power saving for this app).', 'سیٹنگز کھولیں ← بیٹری ← اس ایپ کے لیے پاور سیونگ بند کریں۔'),
-          KeepRunningStep('Phone Master → turn OFF any "auto clean" / "background app cleaning" for this app.'),
+          KeepRunningStep('Phone Master → turn OFF any "auto clean" / "background app cleaning" for this app.', 'فون ماسٹر میں اس ایپ کے لیے "آٹو کلین" / "بیک گراؤنڈ ایپ کلیننگ" بند کریں۔'),
           KeepRunningStep('In Recent apps, pull this app down (or tap its menu) to lock it.', 'حالیہ ایپس میں ایپ کو لاک کریں۔'),
         ]);
       case BrandFamily.samsung:
         return ('Samsung', const [
           KeepRunningStep('App info → Battery → choose "Unrestricted".', 'سیٹنگز کھولیں ← بیٹری ← "غیر محدود" منتخب کریں۔'),
           KeepRunningStep('Settings → Battery (Device care) → Background usage limits → add this app to "Never sleeping apps".', 'ڈیوائس کیئر ← بیٹری ← بیک گراؤنڈ حدود: یہ ایپ "کبھی نہ سونے والی ایپس" میں شامل کریں۔'),
-          KeepRunningStep('On the same page, make sure it is not in "Sleeping" or "Deep sleeping apps".'),
+          KeepRunningStep('On the same page, make sure it is not in "Sleeping" or "Deep sleeping apps".', 'اسی صفحے پر دیکھیں کہ یہ ایپ "سونے والی" یا "گہری نیند والی ایپس" میں نہ ہو۔'),
         ]);
       case BrandFamily.huawei:
         return ('Huawei / Honor', const [
-          KeepRunningStep('Tap "Open settings" → App launch → find this app and turn OFF "Manage automatically".'),
-          KeepRunningStep('In the window that opens, turn ON Auto-launch, Secondary launch and Run in background.'),
-          KeepRunningStep('In Recent apps, pull this app down to lock it.'),
+          KeepRunningStep('Tap "Open settings" → App launch → find this app and turn OFF "Manage automatically".', 'سیٹنگز کھولیں ← ایپ لانچ ← یہ ایپ تلاش کر کے "خودکار انتظام" بند کریں۔'),
+          KeepRunningStep('In the window that opens, turn ON Auto-launch, Secondary launch and Run in background.', 'کھلنے والی ونڈو میں آٹو لانچ، سیکنڈری لانچ اور بیک گراؤنڈ میں چلنا آن کریں۔'),
+          KeepRunningStep('In Recent apps, pull this app down to lock it.', 'حالیہ ایپس میں ایپ کو نیچے کھینچ کر لاک کریں۔'),
         ]);
       case BrandFamily.pixel:
         return ('Pixel', const [
-          KeepRunningStep('App info → App battery usage → choose "Unrestricted".'),
+          KeepRunningStep('App info → App battery usage → choose "Unrestricted".', 'ایپ کی معلومات ← ایپ بیٹری استعمال ← "غیر محدود" منتخب کریں۔'),
         ]);
       case BrandFamily.motorola:
         return ('Motorola', const [
-          KeepRunningStep('App info → Battery → choose "Unrestricted".'),
-          KeepRunningStep('Turn ON "Allow background usage" if your phone shows it.'),
+          KeepRunningStep('App info → Battery → choose "Unrestricted".', 'ایپ کی معلومات ← بیٹری ← "غیر محدود" منتخب کریں۔'),
+          KeepRunningStep('Turn ON "Allow background usage" if your phone shows it.', 'اگر فون میں دکھائی دے تو "بیک گراؤنڈ استعمال کی اجازت" آن کریں۔'),
         ]);
       case BrandFamily.generic:
         return ('Android', const [
-          KeepRunningStep('App info → Battery → choose "Unrestricted" (or "Don\'t optimise" / "No restrictions").'),
-          KeepRunningStep('If your phone has an "Auto-start" or "Phone manager" app, allow this app there.'),
-          KeepRunningStep('If Recent apps lets you lock an app, lock this one.'),
+          KeepRunningStep('App info → Battery → choose "Unrestricted" (or "Don\'t optimise" / "No restrictions").', 'ایپ کی معلومات ← بیٹری ← "غیر محدود" (یا "آپٹیمائز نہ کریں") منتخب کریں۔'),
+          KeepRunningStep('If your phone has an "Auto-start" or "Phone manager" app, allow this app there.', 'اگر فون میں "آٹو اسٹارٹ" یا "فون مینیجر" ایپ ہو تو وہاں اس ایپ کی اجازت دیں۔'),
+          KeepRunningStep('If Recent apps lets you lock an app, lock this one.', 'اگر حالیہ ایپس میں ایپ لاک ہو سکتی ہو تو اس ایپ کو لاک کریں۔'),
         ]);
     }
   }

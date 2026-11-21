@@ -40,6 +40,11 @@ class TimelineRow {
   /// Only gaps can be explained, and only one note waits at a time.
   bool get canExplain => isGap && note?.status != 'pending' && note?.status != 'accepted';
 
+  /// E2E 21 Nov: "Explain this" on the day the gap began — not on every later day it still shows
+  /// as open (old Wi-Fi states carried the button on today's page).
+  bool canExplainOn(DateTime day) =>
+      canExplain && (at == null || !at!.isBefore(DateTime(day.year, day.month, day.day)));
+
   static TimelineRow from(Map m) {
     int? i(dynamic v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
     DateTime? t(dynamic v) => v == null ? null : DateTime.tryParse('$v')?.toLocal();
@@ -70,7 +75,13 @@ class TimelineDay {
   num? get gpsCoveragePct => summary?['gpsCoveragePct'] as num?;
 
   static TimelineDay parse(Map m) {
-    final rows = [for (final r in (m['rows'] as List? ?? const [])) if (r is Map) TimelineRow.from(r)]
+    // E2E 21 Nov: Wi-Fi periods from October showed on today's page — a row that ended before this
+    // day began is not part of it
+    final dayStart = DateTime.tryParse('${m['day'] ?? ''}');
+    final rows = [
+      for (final r in (m['rows'] as List? ?? const []))
+        if (r is Map) TimelineRow.from(r),
+    ].where((r) => dayStart == null || r.endedAt == null || !r.endedAt!.isBefore(dayStart)).toList()
       ..sort((a, b) => (a.at ?? DateTime(0)).compareTo(b.at ?? DateTime(0)));
     return TimelineDay('${m['day'] ?? ''}', rows, m['summary'] is Map ? Map<String, dynamic>.from(m['summary']) : null);
   }

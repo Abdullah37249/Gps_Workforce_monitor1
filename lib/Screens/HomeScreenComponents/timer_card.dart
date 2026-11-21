@@ -141,6 +141,12 @@ String cardDurationLabel(Duration d) {
   return r == 0 ? '$h h' : '$h h $r m';
 }
 
+
+/// E2E 21 Nov (TECNO): a clock-in / clock-out is running (device check, selfie, saving). The
+/// start-up guides (keep running, battery, phone health) wait while it does — the keep-running
+/// sheet opened on top of a clock-in and its "Later" left the clock-in cancelled.
+bool clockActionRunning = false;
+
 class TimerCard extends StatefulWidget {
   const TimerCard({super.key});
 
@@ -3776,10 +3782,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   Future<void> _guardClockAction(Future<void> Function() action) async {
     if (_clockBusy.value) return;
     _clockBusy.value = true;
+    clockActionRunning = true;   // E2E 21 Nov
     try {
       await action();
     } finally {
       _clockBusy.value = false;
+      clockActionRunning = false;
     }
   }
 

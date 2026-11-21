@@ -455,19 +455,19 @@ class _HomeScreenState extends State<HomeScreen>
       Future.delayed(const Duration(seconds: 12), () {
         if (!mounted) return;
         unawaited(maybeAutoShowHealth(context,
-            busy: () => !mounted || _isDialogShowing || attendanceViewModel.isLoading.value || !(ModalRoute.of(context)?.isCurrent ?? false)));
+            busy: () => !mounted || _isDialogShowing || clockActionRunning || attendanceViewModel.isLoading.value || !(ModalRoute.of(context)?.isCurrent ?? false)));
       });
       // v10.12 (P1 keep running): once, after the first sign-in, on aggressive brands
       Future.delayed(const Duration(seconds: 45), () {
         if (!mounted) return;
         unawaited(maybeShowKeepRunningOnce(context,
-            busy: () => !mounted || _isDialogShowing || attendanceViewModel.isLoading.value || !(ModalRoute.of(context)?.isCurrent ?? false)));
+            busy: () => !mounted || _isDialogShowing || clockActionRunning || attendanceViewModel.isLoading.value || !(ModalRoute.of(context)?.isCurrent ?? false)));
       });
       // owner (20 Oct): the battery guide when a restriction is found later (weekly at most)
       Future.delayed(const Duration(seconds: 75), () {
         if (!mounted) return;
         unawaited(BatteryGuide.maybeShow(context,
-            busy: () => !mounted || _isDialogShowing || attendanceViewModel.isLoading.value || !(ModalRoute.of(context)?.isCurrent ?? false)));
+            busy: () => !mounted || _isDialogShowing || clockActionRunning || attendanceViewModel.isLoading.value || !(ModalRoute.of(context)?.isCurrent ?? false)));
       });
     });
 
