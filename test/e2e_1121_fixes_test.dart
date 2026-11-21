@@ -111,4 +111,12 @@ void main() {
     expect(WfOvertimeRules.allowedMinutes(null, 10, 12), -2);
     expect(WfOvertimeRules.allowedMinutes(10, null, 3), 10);
   });
+
+  test('overtime tile: minutes left never above cap minus today\'s used', () {
+    final cfg = {'overtime': {'dailyCapMinutes': 10}};
+    expect(WfOvertimeRules.tileWithUsed('Allowed · 10 min left', cfg, 13), 'Allowed · 0 min left');
+    expect(WfOvertimeRules.tileWithUsed('Allowed · 10 min left', cfg, 3), 'Allowed · 7 min left');
+    expect(WfOvertimeRules.tileWithUsed('Not allowed', cfg, 3), 'Not allowed');
+    expect(WfOvertimeRules.tileWithUsed('Allowed · 10 min left', cfg, 0), 'Allowed · 10 min left');
+  });
 }

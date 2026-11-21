@@ -239,6 +239,17 @@ class WfOvertimeRules {
     return serverOrKept < fromCap ? serverOrKept : fromCap;
   }
 
+  /// Pure (E2E 21 Nov): the tile "Allowed · N min left" with N capped by the day's cap minus
+  /// [used]; other texts unchanged.
+  static String tileWithUsed(String text, Map<String, dynamic>? cfg, int used) {
+    final m = RegExp(r'^Allowed · (\d+) min left$').firstMatch(text);
+    final ot = cfg?['overtime'];
+    final cap = ot is Map ? ot['dailyCapMinutes'] : null;
+    if (m == null || cap is! num || used <= 0) return text;
+    final left = allowedMinutes(int.parse(m.group(1)!), cap.toInt(), used) ?? 0;
+    return left > 0 ? 'Allowed · $left min left' : 'Allowed · 0 min left';
+  }
+
   static const String kUsedToday = 'wf_ot_used_today_min';
   static const String kUsedDay = 'wf_ot_used_today_day';
 

@@ -4310,10 +4310,13 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // 26 Oct (stale-data audit): the company day; the kept heartbeat minutes win unless /config
       // was fetched today and after them
       final otDay = WfToday.dayKey(await WfToday.companyToday());
-      final ot = WfOvertimeRules.overtimeTileText(cfg, otDay,
+      final otRaw = WfOvertimeRules.overtimeTileText(cfg, otDay,
               keptRemaining: await WfOvertimeRules.keptRemaining(),   // Audit 23 Oct (F9-01): not yesterday's
               cfgNowFresh: WfOvertimeRules.cfgOvertimeNowFresh(
                   await WfConfig.fetchedAt(), await WfOvertimeRules.keptRemainingAt(), otDay)) ?? '';
+      // E2E 21 Nov (Pixel): "9 min left" while the server already refused for the limit — the
+      // minutes left never more than the cap minus the overtime worked today on this phone
+      final ot = WfOvertimeRules.tileWithUsed(otRaw, cfg, await WfOvertimeRules.usedToday());
       // the overtime session's end = the stored deadline when its reason is the overtime end
       final otMs = p.getInt(WfShiftClock.kAt);
       final otEnd = (otMs != null && otMs > 0 && p.getString(WfShiftClock.kReason) == WfOvertimeRules.overtimeReason)
