@@ -413,6 +413,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
 
           final bool policyChanged =
               newCount != _notifCount || newTimeMin != _notifTimeMinutes;
+          final int oldCount = _notifCount;
 
           _notifCount       = newCount;
           _notifTimeMinutes = newTimeMin;
@@ -426,6 +427,12 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
           await prefs.setInt(_kNotifTimeMin, _notifTimeMinutes);
 
           debugPrint('💾 [INTERVAL SELFIE] Policy saved to SharedPrefs');
+          // E2E 21 Nov: checks switched on (or changed) while clocked in were never scheduled —
+          // only a clock-in did that. Not on the first read after app start (that is not a change).
+          if (_policyLoaded && policyChanged && _wasClockedIn) {
+            unawaited(_rescheduleForPolicyChange(newlyOn: oldCount <= 0 && _notifCount > 0));
+          }
+          _policyLoaded = true;
         } else {
           debugPrint('⚠️ [INTERVAL SELFIE] API: item is null — no policy data found');
         }
@@ -438,6 +445,31 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
       debugPrint('❌ [INTERVAL SELFIE] API fetch error: $e');
     } finally {
       isFetching.value = false;
+    }
+  }
+
+  bool _policyLoaded = false;
+
+  /// E2E 21 Nov: the presence-check policy changed during the shift. Newly switched on → the checks
+  /// count from now (from the clock-in they could all be in the past already); changed → from the
+  /// clock-in as before, past ones skipped. The native alarms follow.
+  Future<void> _rescheduleForPolicyChange({required bool newlyOn}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (newlyOn) {
+        _clockInTime = DateTime.now();
+        _notifsFired = 0;
+        await prefs.setString(_kClockInTime, _clockInTime!.toIso8601String().substring(0, 19));
+        await prefs.setInt(_kNotifsFired, 0);
+      } else {
+        _clockInTime ??= DateTime.tryParse(prefs.getString(_kClockInTime) ?? '') ??
+            DateTime.tryParse(prefs.getString(_kClockInAt) ?? '');
+      }
+      debugPrint('📸 [INTERVAL SELFIE] policy changed while clocked in (newlyOn=$newlyOn) — rescheduling');
+      await _scheduleNotifications();
+      try { await _platform.invokeMethod('scheduleIntervalSelfieAlarms'); } catch (_) {}
+    } catch (e) {
+      debugPrint('⚠️ [INTERVAL SELFIE] reschedule after policy change: $e');
     }
   }
 

@@ -1672,7 +1672,7 @@ class WfApi {
               'provider': 'fused',
               'satellites': null,
               // Work-Force Dev (30 Oct): seconds from the fix's own time to the punch (ignored before 1.24.5)
-              if (await WfEvidence.recallFixAge('in|$id') case final age? when age > 0) 'ageS': age,
+              if (punchAgeS(kept: await WfEvidence.recallFixAge('in|$id'), fromFix: fix.ageS) case final age?) 'ageS': age,
             },
       'locationId': loc?['id'],
       'visitId': null,
@@ -1819,7 +1819,8 @@ class WfApi {
       if (last != null &&
           Geolocator.distanceBetween(lat, lng, last.latitude, last.longitude) <= 150 &&
           last.timestamp.difference(when).inMinutes.abs() <= 10) {
-        return _Fix(lat, lng, last.accuracy > 0 ? last.accuracy : null, last.isMocked);
+        // E2E 21 Nov: the shift-end / overtime clock-out sent no age — the matched fix's own age
+        return _Fix(lat, lng, last.accuracy > 0 ? last.accuracy : null, last.isMocked, fixAgeAt(last.timestamp, when));
       }
       return _Fix(lat, lng, null, null);   // D-173: not checked → null, never false
     }
@@ -1828,11 +1829,26 @@ class WfApi {
       final p = await Geolocator.getCurrentPosition(
         locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high, timeLimit: const Duration(seconds: 10)),
       );
-      return _Fix(p.latitude, p.longitude, p.accuracy > 0 ? p.accuracy : null, p.isMocked);
+      return _Fix(p.latitude, p.longitude, p.accuracy > 0 ? p.accuracy : null, p.isMocked, fixAgeAt(p.timestamp, when));
     } catch (_) {
       return null;
     }
   }
+
+  /// Pure (E2E 21 Nov): seconds from a fix taken at [fixAt] to a punch at [when]; 0 when the fix
+  /// is from the same second or (clock skew) a little after it; null when it is after by > 10 s.
+  @visibleForTesting
+  static int? fixAgeAt(DateTime fixAt, DateTime when) {
+    final d = when.toUtc().difference(fixAt.toUtc()).inSeconds;
+    if (d < -10) return null;
+    return d < 0 ? 0 : d;
+  }
+
+  /// Pure (E2E 21 Nov): the `ageS` to send — a reused last-good fix's, else the one kept when the
+  /// record was saved (0 = fresh, sent too: it was dropped and the server stored null), else the fix's own.
+  @visibleForTesting
+  static int? punchAgeS({int? lastKnown, int? kept, int? fromFix}) =>
+      lastKnown ?? ((kept != null && kept >= 0) ? kept : fromFix);
 
   /// Work-Force #6: [fix] without an accuracy gets the one kept when the record was saved.
   static Future<_Fix?> _withKeptFix(_Fix? fix, String key) async {
@@ -1842,7 +1858,7 @@ class WfApi {
     if (acc is! num) return fix;
     final km = kept?['mock'];
     return _Fix(fix.lat, fix.lng, acc.toDouble(),
-        fix.mock == true || km == true ? true : (fix.mock ?? (km is bool ? km : null)));
+        fix.mock == true || km == true ? true : (fix.mock ?? (km is bool ? km : null)), fix.ageS);
   }
 
   /// Work-Force #5: {evidence: signed punch text, evidenceHash} for a clock-in / clock-out body.
@@ -1966,8 +1982,8 @@ class WfApi {
       // clock-out is always allowed: without a position no location is sent (never 0,0)
       'location': fix == null ? null : {'lat': fix.lat, 'lng': fix.lng, 'accuracyM': fix.accuracy, 'mock': fix.mock, 'provider': 'fused',
         // Work-Force Dev (30 Oct): a reused check fix says how old it was (ignored before 1.24.5)
-        if (lastKnownAgeS != null) 'ageS': lastKnownAgeS
-        else if (await WfEvidence.recallFixAge('out|$id') case final age? when age > 0) 'ageS': age},
+        if (punchAgeS(lastKnown: lastKnownAgeS, kept: await WfEvidence.recallFixAge('out|$id'), fromFix: fix.ageS)
+            case final age?) 'ageS': age},
       'locationId': loc?['id'],
       'selfieFileId': fileId,
       if (b64.isNotEmpty && fileId == null) 'selfieTaken': true,   // v10.10 (§7.6)
@@ -3129,6 +3145,9 @@ class WfConfig {
     }).toList();
   }
 
+  /// E2E 21 Nov: whether a clock-out selfie is asked (read by LocationMonitorService).
+  static const String kSelfieOutRequired = 'wf_selfie_out_required';
+
   static Future<void> applyToLegacyPrefs(Map<String, dynamic> cfg, {DateTime? today}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -3136,6 +3155,9 @@ class WfConfig {
       final day = today ?? await companyToday();
       final e = legacyItems('employee', cfg, today: day).first;
 
+      // E2E 21 Nov: the native shift-end clock-out asked for a selfie although the company asks
+      // none at clock-out — it reads this now (the running shift's rule, else the company's)
+      await prefs.setBool(kSelfieOutRequired, selfieRuleAt(cfg, DateTime.now(), clockIn: false));
       if ((e['ENTRY_TIME'] as String).isNotEmpty) await prefs.setString('cached_entry_time', e['ENTRY_TIME'] as String);
       if ((e['END_TIME'] as String).isNotEmpty) await prefs.setString('cached_end_time', e['END_TIME'] as String);
       await prefs.setString('cached_overtime', e['OVER_TIME'] as String);
@@ -3228,7 +3250,9 @@ class _Fix {
   final double lng;
   final double? accuracy;
   final bool? mock;   // null = the phone could not tell (D-173)
-  const _Fix(this.lat, this.lng, this.accuracy, this.mock);
+  /// E2E 21 Nov: seconds from the fix's own time to the punch, when known (0 = fresh).
+  final int? ageS;
+  const _Fix(this.lat, this.lng, this.accuracy, this.mock, [this.ageS]);
 }
 
 

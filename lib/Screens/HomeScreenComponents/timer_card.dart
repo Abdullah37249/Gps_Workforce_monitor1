@@ -4331,6 +4331,16 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
               lastIn == _cardLastIn && lastOut == _cardLastOut && dayLine == _cardDayLine)) {
         return;
       }
+      // E2E 21 Nov: overtime switched off by the company while this overtime session runs — the
+      // session went on with no word (the server never clocks out; the phone does not either).
+      // Say it once so the employee clocks out when they finish.
+      final wasAllowed = _cardOvertime.startsWith('Allowed');
+      if (wasAllowed && ot == 'Not allowed' && (p.getBool('isClockedIn') ?? false) &&
+          (_cardShiftTimes().end?.isBefore(DateTime.now()) ?? false)) {
+        AppToast.getSnackbar('Overtime not allowed now',
+            'Your company has turned overtime off. Please clock out when you finish.',
+            snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 6));
+      }
       setState(() {
         _cardShiftStart = s;
         _cardShiftEnd = e;
@@ -4408,8 +4418,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         thirdValue = _cardDuration(shift.end!.difference(now));
       } else if (shift.end != null) {
         thirdLabel = 'Overtime';
+        // E2E 21 Nov: "3 min" 21 s after an overtime clock-in — it counted from the shift end, not
+        // from when this session started (whichever is later)
+        final otFrom = (_localClockInTime != null && _localClockInTime!.isAfter(shift.end!)) ? _localClockInTime! : shift.end!;
         thirdValue = (isClockedIn && otAllowed)
-            ? _cardDuration(now.difference(shift.end!))
+            ? _cardDuration(now.difference(otFrom))
             : _cardOvertime.isEmpty ? '—' : _cardOvertime;
       }
 
@@ -4649,7 +4662,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                     ),
                                   ),
                                   Text(
-                                    (shiftGone ?? 0) >= 1 ? 'shift over' : 'shift gone',   // v10.10: was "100% shift gone" in overtime
+                                    // E2E 21 Nov: "shift over" read as finished while still working overtime
+                                    (shiftGone ?? 0) >= 1 ? (isClockedIn ? 'in overtime' : 'shift over') : 'shift gone',   // v10.10: was "100% shift gone" in overtime
                                     style: TextStyle(
                                       fontSize: 9.5,
                                       color: Colors.white.withOpacity(0.75),

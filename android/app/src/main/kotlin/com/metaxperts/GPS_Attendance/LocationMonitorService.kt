@@ -943,10 +943,11 @@ class LocationMonitorService : Service() {
         try { editor.commit() } catch (e: Exception) { editor.apply() }
 
         showCriticalNotification(reason, timestamp)
-        updateNotification("⚠️ AUTO CLOCKOUT: $reason", true)
+        updateNotification("You were clocked out automatically. Open the app for details.", true)   // E2E 21 Nov: was "AUTO CLOCKOUT: <reason>"
 
         // ✅ NEW: Shift end pe selfie notification — foreground, background, aur app-killed teeno cases
-        if (isShiftEndReason(reason)) {   // v10.12 (Pixel shift-end): both reason texts
+        // E2E 21 Nov: only when the company asks for a clock-out selfie (it asked even when not)
+        if (isShiftEndReason(reason) && prefs.getBoolean("flutter.wf_selfie_out_required", true)) {   // v10.12 (Pixel shift-end): both reason texts
             android.util.Log.d("LocationMonitor", "📸 [SELFIE NOTIF] Shift ended — sending selfie reminder notification")
             showSelfieReminderNotification()
             // Grace time ke baad bhi remind karo — SharedPrefs se policy padhte hain
@@ -1602,6 +1603,17 @@ class LocationMonitorService : Service() {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
     }
 
+    /** E2E 21 Nov: "2026-11-21T16:10:00" → "04:10 PM" (the app's time style); the text itself when unreadable. */
+    private fun friendlyClockTime(ts: String): String {
+        for (p in arrayOf("yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss")) {
+            try {
+                val d = SimpleDateFormat(p, Locale.US).parse(ts.take(p.replace("'", "").length))
+                if (d != null) return SimpleDateFormat("hh:mm a", Locale.US).format(d)
+            } catch (_: Exception) {}
+        }
+        return ts
+    }
+
     private fun showCriticalNotification(reason: String, time: String) {
         // ✅ NEW: Shift End uses dedicated alarm channel; all others use urgent channel
         // v10.12 (Pixel shift-end): the app writes "System Clock out - On Shift end"
@@ -1610,18 +1622,28 @@ class LocationMonitorService : Service() {
         val isShiftEnd = isShiftEndReason(reason)
         val channelId  = if (isShiftEnd) SHIFT_END_CHANNEL_ID else URGENT_CHANNEL_ID
 
+        // E2E 21 Nov: plain words and a readable time — it showed "⏰ SHIFT END AUTO CLOCKOUT /
+        // Time: 2026-11-21T16:10:00"
+        val at = friendlyClockTime(time)
         val title = when {
-            reason == "System Clockout - Location Off"       -> "⚠️ Clocked out: location turned off"
-            reason == "System Clockout - Permission Revoked" -> "⚠️ PERMISSION REVOKED"
-            reason == "System Clockout - Midnight Time"      -> "⚠️ MIDNIGHT AUTO CLOCKOUT"
-            isShiftEnd                                       -> "⏰ SHIFT END AUTO CLOCKOUT"
-            reason == "System Clockout - Auto Time Off"      -> "⚠️ AUTOMATIC TIME DISABLED"  // ✅ NEW
-            else                                             -> "⚠️ AUTO CLOCKOUT"
+            reason == "System Clockout - Location Off"       -> "Clocked out: location turned off"
+            reason == "System Clockout - Permission Revoked" -> "Clocked out: location permission removed"
+            reason == "System Clockout - Midnight Time"      -> "Clocked out at the end of the day"
+            isShiftEnd                                       -> "Clocked out: your shift ended"
+            reason == "System Clockout - Auto Time Off"      -> "Clocked out: automatic time turned off"
+            else                                             -> "Clocked out automatically"
         }
         // owner 5 Nov: say what happened and what to do
-        val message = if (reason == LOC_OFF_REASON)
-            "You were clocked out because location was turned off. Clock in again. (Time: $time)"
-        else "Time: $time\nApp was closed - Event captured. Open app to sync."
+        val message = when {
+            reason == LOC_OFF_REASON ->
+                "You were clocked out at $at because location was turned off. Turn it on and clock in again."
+            reason == "System Clockout - Permission Revoked" ->
+                "You were clocked out at $at because the app lost location permission. Allow it and clock in again."
+            reason == "System Clockout - Auto Time Off" ->
+                "You were clocked out at $at because automatic date & time was turned off. Turn it on and clock in again."
+            isShiftEnd -> "Your shift ended at $at, so you were clocked out automatically."
+            else -> "You were clocked out automatically at $at."
+        }
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }

@@ -48,6 +48,9 @@ class ShortBreakViewModel extends GetxController {
   final RxBool   isLoading                       = false.obs;
   final RxBool   isOnShortBreak                  = false.obs;
   final RxBool   isEndingBreak                   = false.obs;
+  /// E2E 21 Nov: the break being started (location check + fix take ~4 s; the card said "Start"
+  /// all that time) — its card shows "Starting…". Null when none.
+  final RxnString startingType = RxnString();
 
   /// Countdown remaining (formatted "MM:SS")
   final RxString timerDisplay                    = ''.obs;
@@ -283,10 +286,12 @@ class ShortBreakViewModel extends GetxController {
   Future<void> startBreak(ShortBreakModel breakModel) async {
     if (_actionBusy) return;
     _actionBusy = true;
+    startingType.value = breakModel.breakType;
     try {
       await _startBreak(breakModel);
     } finally {
       _actionBusy = false;
+      startingType.value = null;
     }
   }
 

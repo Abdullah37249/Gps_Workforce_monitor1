@@ -363,7 +363,10 @@ class _LunchBreakTab extends StatelessWidget {
               Expanded(
                 child: _DetailTile(
                   label: 'ALLOWED DURATION',
-                  value: _calculateAllowedDuration(scheduleInfo),
+                  // E2E 21 Nov: an any-time lunch has no window to measure — its own minutes
+                  value: vm.anyTimeMinutes.value != null
+                      ? '${vm.anyTimeMinutes.value} minutes'
+                      : _calculateAllowedDuration(scheduleInfo),
                   valueColor: AppColors.cyan,
                 ),
               ),
@@ -1109,7 +1112,8 @@ class _ShortBreakCard extends StatelessWidget {
                     border: startDim ? Border.all(color: AppColors.divider) : null,
                   ),
                   child: Text(
-                    exhausted ? 'Limit\nReached' : 'Start',
+                    exhausted ? 'Limit\nReached'
+                        : vm.startingType.value == breakModel.breakType ? 'Starting…' : 'Start',   // E2E 21 Nov
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,

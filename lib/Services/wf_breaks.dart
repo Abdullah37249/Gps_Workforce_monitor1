@@ -259,15 +259,15 @@ class WfBreaks {
           await WfQueueLock.edit(kQueue, (now) => replaced(now, first, l[0]));
         }
         // Work-Force (23 Oct, §9.1): a BREAK_START sent again after a first live attempt is marked
-        // offline — stored and flagged, never refused for the limit after the phone went on break
-        if (e['type'] == 'BREAK_START') {
-          if (e['tried'] == true) {
-            data['offline'] = true;
-          } else {
-            final first = l.first;
-            l[0] = jsonEncode({...e, 'data': data, 'tried': true});
-            await WfQueueLock.edit(kQueue, (now) => replaced(now, first, l[0]));
-          }
+        // offline — stored and flagged, never refused for the limit after the phone went on break.
+        // E2E 21 Nov: the same for BREAK_END (a break ended with no network reached the server as
+        // offline=false), and any break event sent well after it happened.
+        if (isOfflineSend(tried: e['tried'] == true, at: at, now: DateTime.now())) {
+          data['offline'] = true;
+        } else {
+          final first = l.first;
+          l[0] = jsonEncode({...e, 'data': data, 'tried': true});
+          await WfQueueLock.edit(kQueue, (now) => replaced(now, first, l[0]));
         }
         final r = await WfApi.sendEvents([{'type': e['type'], 'at': at, 'lat': e['lat'], 'lng': e['lng'], 'seed': e['seed'], 'data': data,
           'accuracy': e['accuracy'], 'mock': e['mock'], 'locationAgeS': e['locationAgeS']}]);
@@ -289,6 +289,12 @@ class WfBreaks {
       _syncing = false;
     }
   }
+
+  /// Pure (E2E 21 Nov): a break event goes as offline when a first live attempt already failed or
+  /// it is sent more than 2 minutes after it happened.
+  @visibleForTesting
+  static bool isOfflineSend({required bool tried, required DateTime at, required DateTime now}) =>
+      tried || now.difference(at) > const Duration(minutes: 2);
 
   /// Pure: the server refused this BREAK_START for the daily limit (server v1.13.2, §9.1).
   static bool breakLimitRefused(String body) {

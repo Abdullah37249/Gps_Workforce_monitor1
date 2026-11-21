@@ -43,6 +43,20 @@ class WfDayBreaks {
     };
   }
 
+  /// A lunch-type break: kind `normal` (server) or `lunch` (older contract). Short breaks are
+  /// `short` or have no kind.
+  static bool isLunchKind(Map<dynamic, dynamic> b) => b['kind'] == 'normal' || b['kind'] == 'lunch';
+
+  /// E2E 21 Nov: a lunch with no fixed window ("any time", e.g. 60 min). The Lunch tab offers it
+  /// at any time in the shift for its minutes; the Short breaks tab leaves it out. Null = none.
+  static Map<String, dynamic>? anyTimeLunch(List<Map<String, dynamic>> breaks) {
+    for (final b in breaks) {
+      final m = (b['minutes'] as num?)?.toInt() ?? 0;
+      if (isLunchKind(b) && b['start'] == null && b['end'] == null && m > 0) return b;
+    }
+    return null;
+  }
+
   /// Server 1.14.2: the overtimeBreak id of the shift that ended in the 12 h before [now] (no shift
   /// running), for a break started in overtime; null when not in overtime or the shift has none.
   static String? overtimeBreakId(DateTime now, List<dynamic> shifts) {

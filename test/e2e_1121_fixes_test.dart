@@ -1,0 +1,70 @@
+// E2E phone test 21 Nov (METAX1, server settings changed live): the app fixes.
+import 'package:GPS_Workforce_Monitor/Repositories/short_break_repository.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_api.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_breaks.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_day_breaks.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('any-time lunch (POL-001 with a 60-min lunch, no window)', () {
+    final day = WfDayBreaks.select({'breaks': [
+      {'id': 'lunch', 'name': 'Lunch Break', 'start': null, 'end': null, 'minutes': 60, 'kind': 'normal'},
+      {'id': 'prayer', 'name': 'Prayer Break', 'start': null, 'end': null, 'minutes': 15, 'kind': 'short'},
+      {'id': 'smoke', 'name': 'Smoking Break', 'minutes': 10, 'kind': 'short'},
+    ]});
+
+    test('the Lunch tab finds it', () {
+      final l = WfDayBreaks.anyTimeLunch(day.breaks);
+      expect(l?['id'], 'lunch');
+      expect(l?['minutes'], 60);
+    });
+
+    test('the Short breaks tab no longer lists it a second time', () {
+      expect(ShortBreakRepository.modelsOf(day.breaks, null).map((m) => m.breakType), ['Prayer Break', 'Smoking Break']);
+    });
+
+    test('a lunch with a window, a short break or a 0-minute lunch is not an any-time lunch', () {
+      expect(WfDayBreaks.anyTimeLunch(WfDayBreaks.select({'breaks': [
+        {'id': 'l', 'name': 'Lunch', 'kind': 'normal', 'window': {'start': '13:00', 'end': '14:00'}, 'durationMinutes': 60},
+      ]}).breaks), isNull);
+      expect(WfDayBreaks.anyTimeLunch(WfDayBreaks.select({'breaks': [
+        {'id': 't', 'name': 'Tea', 'minutes': 15},
+      ]}).breaks), isNull);
+      expect(WfDayBreaks.anyTimeLunch(WfDayBreaks.select({'breaks': [
+        {'id': 'l', 'name': 'Lunch', 'kind': 'lunch', 'minutes': 0},
+      ]}).breaks), isNull);
+      // the older contract's kind 'lunch' counts too
+      expect(WfDayBreaks.anyTimeLunch(WfDayBreaks.select({'breaks': [
+        {'id': 'l', 'name': 'Lunch', 'kind': 'lunch', 'durationMinutes': 45},
+      ]}).breaks)?['minutes'], 45);
+    });
+  });
+
+  test('a break event sent after a failed try or > 2 min late goes as offline', () {
+    final at = DateTime.utc(2026, 11, 21, 10, 37, 4);
+    expect(WfBreaks.isOfflineSend(tried: false, at: at, now: at.add(const Duration(seconds: 3))), isFalse);
+    expect(WfBreaks.isOfflineSend(tried: true, at: at, now: at.add(const Duration(seconds: 3))), isTrue);
+    // the DS test: ended 15:37:04 with the network blocked, sent 15:38:55
+    expect(WfBreaks.isOfflineSend(tried: false, at: at, now: at.add(const Duration(minutes: 3))), isTrue);
+  });
+
+  group('location ageS on clock-in / clock-out', () {
+    final when = DateTime.utc(2026, 11, 21, 11, 10);
+    test('the fix\'s own age', () {
+      expect(WfApi.fixAgeAt(when.subtract(const Duration(seconds: 14)), when), 14);
+      expect(WfApi.fixAgeAt(when, when), 0);
+      expect(WfApi.fixAgeAt(when.add(const Duration(seconds: 3)), when), 0);   // clock skew
+      expect(WfApi.fixAgeAt(when.add(const Duration(minutes: 1)), when), isNull);
+    });
+    test('a fresh fix (0) is sent — it was dropped and the server stored null', () {
+      expect(WfApi.punchAgeS(kept: 0), 0);
+      expect(WfApi.punchAgeS(fromFix: 0), 0);
+    });
+    test('order: reused last good fix, then the age kept with the record, then the fix\'s own', () {
+      expect(WfApi.punchAgeS(lastKnown: 40, kept: 5, fromFix: 1), 40);
+      expect(WfApi.punchAgeS(kept: 277, fromFix: 1), 277);
+      expect(WfApi.punchAgeS(fromFix: 9), 9);
+      expect(WfApi.punchAgeS(), isNull);
+    });
+  });
+}
