@@ -282,10 +282,21 @@ class WfOvertimeRules {
         _ => 'The server did not accept this clock-in ($code).',
       };
 
+  /// Pure (E2E 21 Nov): the refusal was for a weak GPS fix (code, receipt code or geo.reason).
+  static bool weakGpsRefusal(Map<dynamic, dynamic> j) {
+    final geo = j['geo'];
+    final rc = j['receipt'];
+    return j['code'] == 'WEAK_GPS' || (geo is Map && geo['reason'] == 'WEAK_GPS') ||
+        (rc is Map && (rc['code'] == 'WEAK_GPS' || rc['reason'] == 'WEAK_GPS'));
+  }
+
   static String? refusedMessage(String body) {
     try {
       final j = jsonDecode(body);
       if (j is Map && j['refused'] == true) {
+        // E2E 21 Nov: a geofence refusal for a weak fix (geo.reason WEAK_GPS) was shown with the
+        // server's "outside your allowed location" — the employee was inside; the fix was weak
+        if (weakGpsRefusal(j)) return refusedText('WEAK_GPS');
         final m = '${j['message'] ?? ''}'.trim();
         if (m.isNotEmpty) return m;
         return refusedText('${j['code'] ?? ''}'.trim());

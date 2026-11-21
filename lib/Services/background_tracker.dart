@@ -92,6 +92,14 @@ class BackgroundTracker {
 
   Future<void> dispose() async {}
 
+  /// E2E 21 Nov: when the system battery question was last asked at clock-in.
+  static const String kBatteryAskedAt = 'wf_battery_asked_at';
+
+  /// Pure (E2E 21 Nov): ask the battery question at this clock-in? At most once a week.
+  @visibleForTesting
+  static bool shouldAskBattery(DateTime? last, DateTime now) =>
+      last == null || now.difference(last) >= const Duration(days: 7);
+
   /// Clock-in: flags, battery exemption, native service with the employee's identity.
   Future<bool> clockIn({
     required String deviceId,
@@ -105,7 +113,13 @@ class BackgroundTracker {
     await prefs.setBool('flutter.isClockedIn', true);
     await prefs.setInt('flutter.clockInTimeMs', DateTime.now().millisecondsSinceEpoch);
     try {
-      await _serviceChannel.invokeMethod('requestBatteryOptimization');
+      // E2E 21 Nov: the system "Stop optimising battery?" question came at EVERY clock-in after the
+      // employee said Deny — now at most once a week (the battery guide follows the same rule)
+      final last = DateTime.tryParse(prefs.getString(kBatteryAskedAt) ?? '');
+      if (shouldAskBattery(last, DateTime.now())) {
+        await prefs.setString(kBatteryAskedAt, DateTime.now().toIso8601String());
+        await _serviceChannel.invokeMethod('requestBatteryOptimization');
+      }
     } catch (e) {
       debugPrint('⚠️ [BackgroundTracker] battery exemption request failed: $e');
     }

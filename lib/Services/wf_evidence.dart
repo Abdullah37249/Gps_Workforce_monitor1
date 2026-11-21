@@ -389,6 +389,15 @@ class WfEvidence {
       final ln = lng is num ? lng.toDouble() : double.tryParse('${lng ?? ''}');
       if (la == null || ln == null) return;
       await _rememberFixAge(key, la, ln);
+      // E2E 21 Nov (TECNO, offline clock-in refused WEAK_GPS): the record carried ±222 m — the
+      // phone's last-known (network) position — although the device check had judged ±14 m. The
+      // fix the check took is the record's own when it is the same place (≤ 2 m): keep that one.
+      final c = WfFreshFix.checkFix();
+      if (c != null && fixAgeFor(la, ln, (lat: c.latitude, lng: c.longitude, at: c.timestamp), DateTime.now()) != null) {
+        await rememberFix(key, la, ln,
+            {'lat': c.latitude, 'lng': c.longitude, 'accuracy': c.accuracy, 'mock': c.isMocked, 'at': c.timestamp});
+        return;
+      }
       final p = await Geolocator.getLastKnownPosition().timeout(const Duration(seconds: 2));
       if (p == null) return;
       await rememberFix(key, la, ln,

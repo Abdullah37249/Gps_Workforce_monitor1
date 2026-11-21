@@ -1710,7 +1710,8 @@ class WfApi {
         var refusedMsg = WfOvertimeRules.refusedMessage(r.body);
         final rc = WfSync.clockReceipt(r.body);   // §30.1
         if (refusedMsg == null && rc.status == 'refused') {
-          refusedMsg = WfOvertimeRules.refusedText(rc.code);
+          refusedMsg = WfOvertimeRules.refusedText(
+              j is Map && WfOvertimeRules.weakGpsRefusal(j) ? 'WEAK_GPS' : rc.code);   // E2E 21 Nov
         }
         if (refusedMsg != null) await WfOvertimeRules.noteRefused(id, refusedMsg);
         // D-182 (§38): accepted as after-shift overtime → "paid only after approval", once
@@ -1850,9 +1851,11 @@ class WfApi {
   static int? punchAgeS({int? lastKnown, int? kept, int? fromFix}) =>
       lastKnown ?? ((kept != null && kept >= 0) ? kept : fromFix);
 
-  /// Work-Force #6: [fix] without an accuracy gets the one kept when the record was saved.
+  /// Work-Force #6: [fix] gets the accuracy kept when the record was saved. E2E 21 Nov: that one
+  /// wins over the phone's last-known position at send time (a coarse ±222 m network fix was sent
+  /// for a clock-in the device check had judged at ±14 m, and the server refused it WEAK_GPS).
   static Future<_Fix?> _withKeptFix(_Fix? fix, String key) async {
-    if (fix == null || fix.accuracy != null) return fix;
+    if (fix == null) return fix;
     final kept = await WfEvidence.recallFix(key);
     final acc = kept?['accuracy'];
     if (acc is! num) return fix;

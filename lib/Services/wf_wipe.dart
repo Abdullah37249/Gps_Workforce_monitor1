@@ -363,7 +363,9 @@ class WfWipe {
     WfOutbox.startSender();
     if (message != null) {
       final more = (kept > 0 && keptRecords > 0
-              ? '\n\n$keptRecords record${keptRecords == 1 ? '' : 's'} will be sent automatically when you\'re online.'
+              // E2E 21 Nov: it said "when you're online" while online — after a forced sign-out they
+              // go once you sign in again (WfOutbox sends them with that sign-in)
+              ? '\n\n$keptRecords record${keptRecords == 1 ? ' is' : 's are'} kept on this phone and will be sent after you sign in again.'
               : '') +
           // Phase 0 (audit E2): never silent about records the sign-out could not keep
           (lostRecords > 0

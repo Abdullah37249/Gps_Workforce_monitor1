@@ -27,6 +27,7 @@ import 'package:permission_handler/permission_handler.dart' as ph;
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import '../../Services/wf_outbox.dart' show WfNet;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 import '../../AppColors.dart';
@@ -3143,13 +3144,20 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         debugPrint('🚫 [CLOCK-IN] stopped: Home left before the set-up screen opened');
         return;
       }
-      if (!await SetupScreen.open(context)) {
+      // E2E 21 Nov (TECNO, DS): the screen closed by itself because the server said "ready", yet
+      // the clock-in stopped with "Connect to the internet" while online — the answer had already
+      // cleared the gate. Only a gate that is still closed stops the clock-in.
+      if (!await SetupScreen.open(context) && await WfSetup.required()) {
         final why = await WfSetup.firstFailedText();
         debugPrint('🚫 [CLOCK-IN] stopped: set-up not finished ($why)');
+        bool online = false;
+        try { online = (await WfNet.check()).any((c) => c != ConnectivityResult.none); } catch (_) {}
         AppToast.getSnackbar(
           'Finish set-up to clock in',
           why == null || why == 'not checked yet'
-              ? 'The phone is not ready yet. Connect to the internet and tap Clock in again.'
+              ? (online
+                  ? 'The server has not confirmed this phone yet. Tap Clock in again in a moment.'
+                  : 'The phone is not ready yet. Connect to the internet and tap Clock in again.')
               : why,
           snackPosition: SnackPosition.TOP,
           backgroundColor: Colors.orange.shade800,

@@ -33,6 +33,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../constants.dart';
 import '../Database/db_helper.dart';
 import '../Repositories/attendance_out_repository.dart';
 import '../Repositories/attendance_repository.dart';
@@ -417,7 +418,11 @@ class WfOutbox {
 
   static Future<void> _sendStore(Directory dir) async {
     final key = dir.path.split(Platform.pathSeparator).last;
-    final token = await WfAuth.secureRead('wf_outbox_${key}_token');
+    var token = await WfAuth.secureRead('wf_outbox_${key}_token');
+    // E2E 21 Nov (TECNO): the kept token was refused (401 — the session was ended by a lost renewal
+    // reply) and the records sat there although the same employee had signed in again. Then they
+    // go with that employee's live sign-in; the final sign-out call is not made with it.
+    var live = false;
     final secret = await _secret(key);
     if (token == null || secret == null) {
       final n = (await _files(dir)).length;
@@ -449,7 +454,16 @@ class WfOutbox {
         continue;
       }
       if (stuck.isNotEmpty && waitsBehind(item, stuck)) continue;   // its order is kept
-      final res = await _send(item, token, map);
+      var res = await _send(item, token!, map);
+      if (res == _Res.expired && !live) {
+        final lt = await _liveTokenFor(key);
+        if (lt != null && lt != token) {
+          debugPrint('📦 [OUTBOX] $key: kept token refused — the same employee is signed in, sending with that sign-in');
+          token = lt;
+          live = true;
+          res = await _send(item, token, map);
+        }
+      }
       if (res == _Res.serverError) {
         final n = (tries[name] ?? 0) + 1;
         tries[name] = n;
@@ -481,7 +495,12 @@ class WfOutbox {
     }
     if (dropped > 0) debugPrint('📦 [OUTBOX] $key: $dropped record(s) refused (after sign-out / invalid)');
     if ((await _files(dir)).isEmpty) {
-      final status = await WfAuth.signOut(withToken: token, pending: const {});
+      if (live) {   // E2E 21 Nov: never sign out the live session; the old one is already ended (401)
+        await _deleteStore(key, dir);
+        debugPrint('📦 [OUTBOX] $key: everything sent with the live sign-in — store deleted');
+        return;
+      }
+      final status = await WfAuth.signOut(withToken: token!, pending: const {});
       if (status == 0) return;                 // offline: try the final sign-out next time
       await _deleteStore(key, dir);
       debugPrint('📦 [OUTBOX] $key: everything sent — store deleted');
@@ -626,6 +645,25 @@ class WfOutbox {
   }
 
   // ── storage helpers ───────────────────────────────────────────────────────
+
+  /// E2E 21 Nov: the live token when the signed-in employee owns store [key], else null.
+  static Future<String?> _liveTokenFor(String key) async {
+    try {
+      final t = await WfAuth.token();
+      if (t == null || t.isEmpty) return null;
+      String? id;
+      final e = (await WfConfig.cached())?['employee'];
+      if (e is Map && e['id'] != null) id = '${e['id']}';
+      if (id == null) {
+        final prefs = await SharedPreferences.getInstance();
+        final v = prefs.getString('wf_employee_id') ?? prefs.get('emp_id') ?? prefs.get(prefUserId);
+        if (v != null && '$v'.isNotEmpty) id = '$v';
+      }
+      return id != null && _keyOf(id) == key ? t : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   static String _keyOf(String employeeId) => sha256.convert(utf8.encode('wf-outbox:$employeeId')).toString().substring(0, 24);
 

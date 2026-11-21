@@ -2,7 +2,10 @@
 import 'package:GPS_Workforce_Monitor/Repositories/short_break_repository.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_api.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_breaks.dart';
+import 'package:GPS_Workforce_Monitor/Services/background_tracker.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_day_breaks.dart';
+import 'package:GPS_Workforce_Monitor/Services/wf_overtime_rules.dart';
+import 'package:GPS_Workforce_Monitor/ui/app_toast.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -66,5 +69,25 @@ void main() {
       expect(WfApi.punchAgeS(fromFix: 9), 9);
       expect(WfApi.punchAgeS(), isNull);
     });
+  });
+
+  test('a geofence refusal for a weak fix says weak GPS, not "outside your location"', () {
+    expect(WfOvertimeRules.refusedMessage('{"refused":true,"code":"GEOFENCE_REFUSED","message":"You were outside your allowed location","geo":{"reason":"WEAK_GPS"}}'),
+        WfOvertimeRules.refusedText('WEAK_GPS'));
+    expect(WfOvertimeRules.weakGpsRefusal({'receipt': {'status': 'refused', 'code': 'WEAK_GPS'}}), isTrue);
+    expect(WfOvertimeRules.refusedMessage('{"refused":true,"code":"GEOFENCE_REFUSED","message":"Outside","geo":{"reason":"OUTSIDE"}}'), 'Outside');
+  });
+
+  test('errors and warnings stay 5 s, the rest 3 s', () {
+    expect(AppToast.defaultDuration(ToastTone.error), const Duration(seconds: 5));
+    expect(AppToast.defaultDuration(ToastTone.warning), const Duration(seconds: 5));
+    expect(AppToast.defaultDuration(ToastTone.success), const Duration(seconds: 3));
+  });
+
+  test('the battery question at clock-in at most once a week', () {
+    final now = DateTime(2026, 11, 21, 12);
+    expect(BackgroundTracker.shouldAskBattery(null, now), isTrue);
+    expect(BackgroundTracker.shouldAskBattery(now.subtract(const Duration(hours: 1)), now), isFalse);
+    expect(BackgroundTracker.shouldAskBattery(now.subtract(const Duration(days: 7)), now), isTrue);
   });
 }

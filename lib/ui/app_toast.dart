@@ -75,15 +75,21 @@ class AppToast {
     return ToastTone.info;
   }
 
+  /// Pure (E2E 21 Nov): how long a toast of tone [t] stays when the caller gives no time.
+  static Duration defaultDuration(ToastTone t) =>
+      (t == ToastTone.error || t == ToastTone.warning) ? const Duration(seconds: 5) : const Duration(seconds: 3);
+
   /// Show a message in the app style.
   static void show(
     String message, {
     String? title,
     ToastTone? tone,
-    Duration duration = const Duration(seconds: 3),
+    Duration? duration,
     bool showProgress = false,
   }) {
     final t = tone ?? toneFrom(text: '${title ?? ''} $message');
+    // E2E 21 Nov: a 3-s error / warning was gone before it could be read — those stay 5 s by default
+    final shown = duration ?? defaultDuration(t);
     final accent = _accent(t);
     // v10.10 (feel): the matching vibration / soft sound (Settings → Vibration, Sounds)
     switch (t) {
@@ -112,7 +118,7 @@ class AppToast {
       boxShadows: [
         BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 24, spreadRadius: -6, offset: const Offset(0, 12)),
       ],
-      duration: duration,
+      duration: shown,
       isDismissible: true,
       dismissDirection: DismissDirection.horizontal,
       animationDuration: const Duration(milliseconds: 420),
@@ -214,7 +220,7 @@ class AppToast {
       tone: backgroundColor != null && backgroundColor.a > 0
           ? toneFrom(color: backgroundColor, text: '$title $message')
           : null,
-      duration: duration ?? const Duration(seconds: 3),
+      duration: duration,
       showProgress: showProgressIndicator ?? false,
     );
   }
