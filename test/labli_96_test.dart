@@ -182,6 +182,7 @@ void main() {
       expect(WfPerf.callDetail(stage: 'connect', family: 'v6', carrier: ' Zong ', ipv6: true),
           {'failStage': 'connect', 'ipFamily': 'v6', 'carrier': 'Zong', 'ipv6': true});
       expect(WfPerf.callDetail(stage: 'dns'), {'failStage': 'dns'});
+      expect((WfPerf.callDetail(stage: 'tls', carrier: 'x' * 80)['carrier'] as String).length, 60);
       expect(WfPerf.kinds, contains('failed_call'));
     });
     test('carrier / IPv6 are read from the native facts but not put in NET_STATE', () {

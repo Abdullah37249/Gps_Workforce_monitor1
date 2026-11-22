@@ -266,7 +266,8 @@ class WfPerf {
   static Map<String, dynamic> callDetail({required String stage, String? family, String? carrier, bool? ipv6}) => {
         'failStage': stage,
         if (family != null) 'ipFamily': family,
-        if (carrier != null && carrier.trim().isNotEmpty) 'carrier': carrier.trim(),
+        if (carrier != null && carrier.trim().isNotEmpty)
+          'carrier': carrier.trim().length > 60 ? carrier.trim().substring(0, 60) : carrier.trim(),   // server: ≤60
         if (ipv6 != null) 'ipv6': ipv6,
       };
 
