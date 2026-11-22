@@ -79,6 +79,8 @@ const List<String> kDeviceEventTypes = [
   'GPS_FIX_SKIPPED',
   // 23 Oct (v1.14.0): the old store app's kept records after the switch (Employee 360)
   'LEGACY_IMPORT_REPORT',
+  // Build 97 (D-186 full, §38): the iPhone app was swiped away; found at the next open
+  'APP_CLOSED_BY_USER',
 ];
 
 /// Pure (Phase 1): Android's app standby bucket number → its name (null = unknown).
@@ -325,6 +327,9 @@ class DeviceFactClassifier {
           'summary': st == 'available' ? 'Background App Refresh turned on' : 'Background App Refresh turned off'})];
       case 'task_removed':
         return [_point(f, 'APP_SWIPED_AWAY', {'clockedIn': _b(f['clockedIn']), 'summary': 'App swiped away from recent apps'})];
+      case 'ios_closed_by_user':   // build 97 (§38): swiped away; at = the next open
+        return [_point(f, 'APP_CLOSED_BY_USER', {'platform': 'ios', 'stoppedFromMs': _i(f['stoppedFromMs']),
+          'stoppedToMs': _i(f['stoppedToMs']), 'summary': 'App closed by user (found on next open)'})];
       case 'ios_relaunch':   // 23 Oct (prod data): iOS ended the app while clocked in; the gap window
         final from = _i(f['stoppedFromMs']), to = _i(f['stoppedToMs']);
         return [_point(f, 'APP_KILLED', {'platform': 'ios', 'stoppedFromMs': from, 'stoppedToMs': to,

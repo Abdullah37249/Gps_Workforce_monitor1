@@ -1,4 +1,5 @@
 import 'dart:ui' show DartPluginRegistrant;
+import 'ui/secure_screen.dart';
 import 'Services/wf_consent.dart';
 import 'Services/wf_usage.dart';
 import 'Services/wf_store_update.dart';
@@ -104,6 +105,7 @@ void main() {
     debugPrint("Initializing SharedPreferences main...");
     final prefs = await SharedPreferences.getInstance();
     await _bootStep('prefs reload', prefs.reload);
+    SecureScreen.load(prefs);   // build 97 (owner 23 Nov): company "Allow screenshots in app"
 
     // ✅ FRESH INSTALL DETECTION - MOVED BEFORE PowerOffService
     // Fresh install = flag missing AND nothing else in prefs. If the flag is

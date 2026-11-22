@@ -89,13 +89,16 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
   }
 
   /// App launch (also a background relaunch by a significant change): still clocked in → go on.
+  /// Build 97: this launch already reported a swipe-away (APP_CLOSED_BY_USER) — no APP_KILLED too.
+  var closedByUserFound = false
+
   func restore() {
     guard isOn else { return }
     // 23 Oct (prod data): a new process while clocked in means iOS ended the app (swipe, memory,
     // or suspended then killed). The stop window (last kept fix → now) goes to the server.
     let last = UserDefaults.standard.double(forKey: kLastKeptMs)
     let nowMs = Date().timeIntervalSince1970 * 1000
-    if last > 0, nowMs - last > 180_000 {
+    if last > 0, nowMs - last > 180_000, !closedByUserFound {
       WfDevFacts.record("ios_relaunch", ["stoppedFromMs": Int64(last), "stoppedToMs": Int64(nowMs)])
     }
     begin()
