@@ -3,6 +3,8 @@
 // Every shop I added: waiting for approval / approved / not approved (with the reason) /
 // merged into another shop (the same shop already existed). Shops still on the phone first.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -41,6 +43,8 @@ class _FoMyShopsScreenState extends State<FoMyShopsScreen> with WfRefreshOnChang
   List<Map<String, dynamic>> _queued = const [];
   Object? _error;
   int _tab = 0;   // All · Waiting · Not approved
+  bool _slow = false;   // build 96: still loading after foSlowAfter
+  Timer? _slowTimer;
 
   @override
   void initState() {
@@ -48,13 +52,24 @@ class _FoMyShopsScreenState extends State<FoMyShopsScreen> with WfRefreshOnChang
     _load();
   }
 
+  @override
+  void dispose() {
+    _slowTimer?.cancel();
+    super.dispose();
+  }
+
   Future<void> _load() async {
+    _slowTimer?.cancel();
+    _slowTimer = Timer(foSlowAfter, () { if (mounted && _rows == null) setState(() => _slow = true); });
     final q = (await WfFieldOps.queuedItems()).where((e) => e['kind'] == 'shop').toList();
+    if (mounted) setState(() => _queued = q);   // the shops on the phone show at once
     try {
       final r = await WfFieldOps.myShops();
-      if (mounted) setState(() { _rows = r; _queued = q; _error = null; });
+      if (mounted) setState(() { _rows = r; _queued = q; _error = null; _slow = false; });
     } catch (e) {
-      if (mounted) setState(() { _error = e; _queued = q; });
+      if (mounted) setState(() { _error = e; _queued = q; _slow = false; });
+    } finally {
+      _slowTimer?.cancel();
     }
   }
 
@@ -76,9 +91,10 @@ class _FoMyShopsScreenState extends State<FoMyShopsScreen> with WfRefreshOnChang
         onPressed: () async { await Get.to(() => const FoAddShopScreen()); _load(); },
       ),
       children: [
+        // build 96: shops still on the phone count too (added, waiting to be sent / approved)
         StatStrip(items: [
-          StatItem('${all.length}', 'Added'),
-          StatItem('${all.where((r) => r['status'] == 'pending').length}', 'Waiting', color: AppColors.warning),
+          StatItem('${all.length + _queued.length}', 'Added'),
+          StatItem('${all.where((r) => r['status'] == 'pending').length + _queued.length}', 'Waiting', color: AppColors.warning),
           StatItem('${all.where((r) => r['status'] == 'active').length}', 'Approved', color: AppColors.success),
         ]),
         AppFilterChips(labels: const ['All', 'Waiting', 'Not approved'], index: _tab, onChanged: (i) => setState(() => _tab = i)),
@@ -91,9 +107,11 @@ class _FoMyShopsScreenState extends State<FoMyShopsScreen> with WfRefreshOnChang
         // Owner (17 Oct): never an error — saved copy or AppNoDataYet
         if (_error != null && _rows == null)
           FoNoData(error: _error, what: 'the shops you added', onRefresh: _load)
+        else if (_rows == null && _slow)
+          FoCantReach(onRetry: _load)
         else if (_rows == null)
           const AppLoadingList(count: 3)
-        else if (rows.isEmpty)
+        else if (rows.isEmpty && _queued.isEmpty)
           const AppEmptyState(icon: Icons.storefront_rounded, title: 'No shops', message: 'Shops you add appear here with their approval.')
         else
           for (final s in rows)

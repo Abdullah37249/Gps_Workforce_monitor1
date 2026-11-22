@@ -173,6 +173,15 @@ object WfNetMonitor {
             "wifiEnabled" to try { wm?.isWifiEnabled } catch (_: Exception) { null },
             "cellOutOfService" to outOfService,
             "hasSim" to try { tm?.simState == TelephonyManager.SIM_STATE_READY } catch (_: Exception) { null },
+            // build 96 (LABLI1): carrier name (no permission needed) and whether this network gave
+            // the phone a global IPv6 address — for the failed-call detail
+            "carrier" to try { tm?.networkOperatorName?.takeIf { it.isNotBlank() } } catch (_: Exception) { null },
+            "ipv6" to try {
+                cm.getLinkProperties(cm.activeNetwork)?.linkAddresses?.any {
+                    val a = it.address
+                    a is java.net.Inet6Address && !a.isLinkLocalAddress && !a.isLoopbackAddress && !a.isSiteLocalAddress
+                }
+            } catch (_: Exception) { null },
             "elapsedMs" to clock["elapsedMs"],
             "bootId" to clock["bootId"],
             "at" to WfNative.utcNow(),

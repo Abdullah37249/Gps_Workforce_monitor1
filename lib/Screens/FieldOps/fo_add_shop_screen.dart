@@ -7,6 +7,7 @@
 // phone / CNIC); the employee may still save — the shop then waits for approval.
 // Offline: kept on the phone and sent later with the same clientRef.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -142,7 +143,9 @@ class _FoAddShopScreenState extends State<FoAddShopScreen> {
     try {
       // possible duplicates first (only when online; the server checks again when saving)
       try {
-        final dups = await WfFieldOps.duplicates(name: _name.text.trim(), phone: _t(_phone), whatsapp: _t(_whatsapp), ownerCnic: _t(_cnic), lat: _fix!.lat, lng: _fix!.lng);
+        // build 96 (LABLI1): at most 6 s — on a weak network the server checks again when it gets the shop
+        final dups = await WfFieldOps.duplicates(name: _name.text.trim(), phone: _t(_phone), whatsapp: _t(_whatsapp), ownerCnic: _t(_cnic), lat: _fix!.lat, lng: _fix!.lng)
+            .timeout(const Duration(seconds: 6));
         if (dups.isNotEmpty && mounted) {
           final go = await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => AlertDialog(
             title: const Text('This shop may already exist'),
@@ -166,6 +169,8 @@ class _FoAddShopScreenState extends State<FoAddShopScreen> {
         }
       } on SocketException {
         // offline: saved on the phone, checked by the server when it is sent
+      } on TimeoutException {
+        // build 96: too slow — the same (the server checks when it gets the shop)
       }
       final body = {
         'clientRef': _clientRef, 'name': _name.text.trim(), 'typeId': _typeId, 'ownerName': _t(_owner), 'ownerCnic': _t(_cnic),
@@ -181,7 +186,7 @@ class _FoAddShopScreenState extends State<FoAddShopScreen> {
         tone: r.queued ? ChipTone.info : pending ? ChipTone.warning : ChipTone.success,
         title: r.queued ? 'Saved on this phone' : pending ? 'Waiting for approval' : 'Shop added',
         message: r.queued
-            ? 'You are offline. The shop will be sent when you are online.'
+            ? 'The shop is saved and will be sent automatically. You can see it under My shops.'
             : '${r.answer?['code'] ?? ''} · ${r.answer?['message'] ?? ''}',
         actions: [AppButton(label: 'OK', onPressed: () => Navigator.pop(context))],
       ));

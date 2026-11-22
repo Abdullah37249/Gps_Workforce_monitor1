@@ -263,7 +263,7 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(r.queued ? 'Saved on this phone' : 'Visit saved', style: AppUi.title.copyWith(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
-              Text(r.queued ? 'It will be sent when you are online.' : '${a['code'] ?? ''} · ${foName(widget.shop)}', style: AppUi.caption),
+              Text(r.queued ? 'It is saved and will be sent automatically.' : '${a['code'] ?? ''} · ${foName(widget.shop)}', style: AppUi.caption),
             ])),
           ]),
           if (!r.queued) ...[

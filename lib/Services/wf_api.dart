@@ -21,6 +21,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 
 import 'package:GPS_Workforce_Monitor/ui/secure_screen.dart';
+import 'wf_http.dart';
 import 'wf_queue_lock.dart';
 import 'wf_session_end.dart';
 import 'dart:async';
@@ -127,6 +128,23 @@ class WfApi {
   }
 
   /// The server ended the session while no screen was up: the screen signs out when opened.
+  /// Pure (build 96, LABLI1 — prod: 96 × 401 on /perf and /usage from a signed-out install):
+  /// the app's own reports (speed, usage) go only while this phone is signed in. They are not
+  /// send-only routes, so after a sign-out they wait (and are dropped with the phone's data).
+  static bool reportsAllowed({required bool hasToken, required bool authExpired, required bool pendingSignOut}) =>
+      hasToken && !authExpired && !pendingSignOut;
+
+  static Future<bool> mayReport() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final t = await WfAuth.token();
+      return reportsAllowed(hasToken: t != null && t.isNotEmpty, authExpired: prefs.getBool(kAuthExpired) ?? false,
+          pendingSignOut: prefs.getBool(kPendingSignOut) ?? false);
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> markPendingSignOut(SharedPreferences prefs, String why) async {
     debugPrint('🚪 [SIGN-OUT] pending (no screen): $why');
     await prefs.setBool(kPendingSignOut, true);
@@ -240,30 +258,41 @@ class WfApi {
     http.Response r;
     var sw = Stopwatch()..start();   // 17 Oct (owner): NET_WEAK — round trips of the app's own requests
     var retried = false;
-    Future<bool> retry() async {
-      if (retried || !_takeRetry(path)) return false;
+    // build 96 (LABLI1): a call broken on the network is sent once more at once on a NEW
+    // connection when it is safe to repeat (GET, or a body with a clientRef) — no minute cap
+    final repeatable = WfHttp.repeatable(method, body);
+    Future<bool> retry({bool network = false}) async {
+      if (retried) return false;
+      final fresh = network && repeatable;
+      if (!fresh && !_takeRetry(path)) return false;
       retried = true;
-      await Future.delayed(retryDelay);
+      if (network) WfHttp.reset();
+      await Future.delayed(fresh ? const Duration(milliseconds: 300) : retryDelay);
       sw = Stopwatch()..start();
       return true;
     }
+    void diag(Object e) => WfPerf.failedCall(path, sw.elapsedMilliseconds, stage: WfHttp.stageOf(e), family: WfHttp.familyOf(e));
     while (true) {
     try {
+      // build 96: the shared keep-alive client (10 s connect, 25 s for the whole reply)
+      final c = WfHttp.client;
       if (method == 'GET') {
-        r = await http.get(uri, headers: h).timeout(const Duration(seconds: 30));
+        r = await c.get(uri, headers: h).timeout(WfHttp.replyTimeout);
       } else if (method == 'PUT') {
         // v8: Task Manager timesheet entries (PUT /timesheet/entries/:id)
-        r = await http
+        r = await c
             .put(uri, headers: h, body: body == null ? null : jsonEncode(body))
-            .timeout(const Duration(seconds: 30));
+            .timeout(WfHttp.replyTimeout);
       } else {
-        r = await http
+        r = await c
             .post(uri, headers: h, body: body == null ? null : (zip ? gzip.encode(utf8.encode(jsonEncode(body))) : jsonEncode(body)))
-            .timeout(const Duration(seconds: 30));
+            .timeout(WfHttp.replyTimeout);
       }
       if (retryStatus(r.statusCode, path) && await retry()) continue;
       break;
-    } on TimeoutException {
+    } on TimeoutException catch (e) {
+      diag(e);
+      if (repeatable && await retry(network: true)) continue;
       WfPerf.call(path, sw.elapsedMilliseconds);   // build 83 (§36): no answer at all is the slowest call
       WfNetwork.noteNetworkError('timeout');   // v10.12 (P1 net): the reason feeds the honest state
       unawaited(WfDeviceEvents.noteRequestTime(path, timedOut: true));
@@ -271,7 +300,8 @@ class WfApi {
       if (kept != null) return kept;
       throw const SocketException('timeout');
     } on HandshakeException catch (e) {
-      if (await retry()) continue;
+      diag(e);
+      if (await retry(network: true)) continue;
       WfNetwork.noteNetworkError(e);
       // owner (19 Oct, errors): a failed secure connection is not "no internet" — reported (no text)
       WfErrorReporter.apiFailure(path: path, error: e);
@@ -279,13 +309,15 @@ class WfApi {
       if (kept != null) return kept;
       throw SocketException('ssl: $e');
     } on http.ClientException catch (e) {
-      if (await retry()) continue;
+      diag(e);
+      if (await retry(network: true)) continue;
       WfNetwork.noteNetworkError(e);
       final kept = method == 'GET' ? await WfReadCache.serve(path, route: screen) : null;
       if (kept != null) return kept;
       throw SocketException(e.message);
     } on SocketException catch (e) {
-      if (await retry()) continue;
+      diag(e);
+      if (await retry(network: true)) continue;
       WfNetwork.noteNetworkError(e);
       final kept = method == 'GET' ? await WfReadCache.serve(path, route: screen) : null;
       if (kept != null) return kept;

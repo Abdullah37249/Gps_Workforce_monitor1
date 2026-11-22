@@ -434,13 +434,23 @@ class WfFieldOps {
   static Future<FoResult> _submitQueued(String kind, String path, Map<String, dynamic> body, List<(String, String, FoPhoto)> photos,
       {String? label, bool afterQueued = false}) async {
     body = await WfEvidence.attach(body);   // v10.10 (week 2): trusted time, captured when the record is made
-    final clientRef = '${body['clientRef']}';
     if (afterQueued || await _resolve(path) == null || await _resolveBody(body) == null) {
-      await _enqueue(kind, path, body, photos, label: label);
+      // build 96: an order waiting for its visit was made online — offline only if it goes late
+      await _enqueue(kind, path, body, photos, label: label, tried: !localFirstKinds.contains(kind));
       unawaited(syncQueue());   // the check-in may be ready to go now
       return const FoResult.queued();
     }
+    // Build 96 (LABLI1, owner 22 Nov): shops, visits and orders are saved on the phone FIRST and
+    // sent from there; the form waits at most [liveWait] for the server's answer
+    if (localFirstKinds.contains(kind)) return _localFirst(kind, path, body, photos, label: label);
     path = (await _resolve(path))!;
+    return _sendNow(kind, path, body, photos, label: label);
+  }
+
+  /// The live send: photos first, then the request. Network failures queue the item (as before).
+  static Future<FoResult> _sendNow(String kind, String path, Map<String, dynamic> body, List<(String, String, FoPhoto)> photos,
+      {String? label, bool queueOnFail = true}) async {
+    final clientRef = '${body['clientRef']}';
     try {
       final out = Map<String, dynamic>.from((await _resolveBody(body))!);
       for (var i = 0; i < photos.length; i++) {
@@ -455,12 +465,15 @@ class WfFieldOps {
       await _remember(clientRef, answer);
       return FoResult.sent(answer);
     } on SocketException {
+      if (!queueOnFail) rethrow;   // build 96: a saved-first item is already in the queue
       await _enqueue(kind, path, body, photos, label: label);
       return const FoResult.queued();
     } on TimeoutException {
+      if (!queueOnFail) rethrow;
       await _enqueue(kind, path, body, photos, label: label);
       return const FoResult.queued();
     } on http.ClientException {
+      if (!queueOnFail) rethrow;
       // Audit (15 Oct): a dropped connection is offline too (queued, same clientRef)
       await _enqueue(kind, path, body, photos, label: label);
       return const FoResult.queued();
@@ -472,6 +485,111 @@ class WfFieldOps {
   }
 
   static const String shopNotInList = 'SHOP_NOT_IN_YOUR_LIST';
+
+  // ── save first, send in the background (build 96, LABLI1) ─────────────────
+  // Prod 21 Nov: on weak 4.5G each photo upload waited up to 60 s and the request 30 s BEFORE the
+  // item was queued ("Screen stuck: /FoAddShopScreen" ×20); 98% of one person's visits then went
+  // as offline. Now the item is written to the queue first (never lost, even if the app is killed),
+  // one live send starts at once, and the form closes after [liveWait] at the latest with "Saved
+  // on this phone". A server refusal that arrives while the form still waits is shown in the form
+  // (the item is removed, as before); a later one goes to "Not accepted" like any queued item.
+
+  /// Kinds saved first (owner 22 Nov: Add shop, visit, order).
+  static const localFirstKinds = {'shop', 'visit', 'fo_order'};
+
+  /// How long a form waits for the server before it closes with "Saved on this phone".
+  static Duration liveWait = const Duration(seconds: 8);
+
+  /// Queue files a live send owns right now (the queue sender leaves them alone).
+  static final Set<String> _inFlight = <String>{};
+
+  /// Tests: stands in for the live send; [debugNoQueueSync] keeps the queue sender out.
+  @visibleForTesting
+  static Future<FoResult> Function(String kind, String path, Map<String, dynamic> body)? debugSendNow;
+  @visibleForTesting
+  static bool debugNoQueueSync = false;
+  @visibleForTesting
+  static Future<FoResult> localFirstForTest(String kind, String path, Map<String, dynamic> body) =>
+      _localFirst(kind, path, body, const []);
+
+  /// Pure: is a queue item's live answer final (refused) — not "try again later"?
+  static bool isFinalRefusal(WfApiError e) => !(e.code == 'STORAGE_FULL' || e.status >= 500 || WfApi.isHold(e.status, e.code));
+
+  /// Pure (build 96): a record sent from the queue goes as offline when an earlier try failed or it
+  /// is sent more than 2 min after it was made (the breaks rule). Items queued by builds before 96
+  /// carry no `tried` and were all queued after a failure.
+  static bool sendsLate(Map<String, dynamic> item, DateTime now) {
+    if (item['tried'] != false) return true;
+    final made = DateTime.tryParse('${item['createdAt'] ?? ''}');
+    return made == null || now.toUtc().difference(made.toUtc()) > const Duration(minutes: 2);
+  }
+
+  static Future<FoResult> _localFirst(String kind, String path, Map<String, dynamic> body,
+      List<(String, String, FoPhoto)> photos, {String? label}) async {
+    final f = await _enqueue(kind, path, body, photos, label: label, tried: false);
+    final name = p.basename(f.path);
+    _inFlight.add(name);
+    final madeAt = DateTime.now();
+    final done = Completer<FoResult>();
+    var formWaiting = true;
+    unawaited(() async {
+      try {
+        final resolved = (await _resolve(path))!;
+        final send = Map<String, dynamic>.from(body);
+        // a live send that took longer than 2 min is offline too (the server flags, never refuses)
+        if (sendsAsOffline(kind) && DateTime.now().difference(madeAt) > const Duration(minutes: 2)) send['offline'] = true;
+        final r = await (debugSendNow != null
+            ? debugSendNow!(kind, resolved, send)
+            : _sendNow(kind, resolved, send, photos, label: label, queueOnFail: false));
+        await _removeFile(f);
+        if (!done.isCompleted) done.complete(r);
+        if (!debugNoQueueSync) unawaited(syncQueue());   // an order naming this visit by {ref:…} can go now
+      } on WfApiError catch (e) {
+        if (isFinalRefusal(e)) {
+          if (formWaiting) {
+            await _removeFile(f);
+            if (!done.isCompleted) done.completeError(e);   // the form shows it, as before
+          } else {
+            await _refuse(<String, dynamic>{'kind': kind, 'path': path, if (label != null) 'label': label}, body, path,
+                '${body['clientRef']}', e.status, e.code, e.message.trim().isEmpty ? 'Refused' : e.message);
+            await _removeFile(f);
+          }
+        } else {
+          await _markTried(f);   // storage full / server busy: the queue tries again
+          if (!done.isCompleted) done.complete(const FoResult.queued());
+        }
+      } catch (e) {
+        await _markTried(f);     // no network / timeout: the queue sends it later, as offline
+        if (!done.isCompleted) done.complete(const FoResult.queued());
+      } finally {
+        _inFlight.remove(name);
+        await count();
+      }
+    }());
+    return done.future.timeout(liveWait, onTimeout: () {
+      formWaiting = false;
+      return const FoResult.queued();
+    });
+  }
+
+  static Future<void> _removeFile(File f) async {
+    try {
+      final item = Map<String, dynamic>.from(jsonDecode(await f.readAsString()) as Map);
+      final photos = [for (final e in (item['photos'] as List? ?? const [])) Map<String, dynamic>.from(e as Map)];
+      await _remove(f.parent, f, photos);
+    } catch (_) {
+      try { await f.delete(); } catch (_) {}
+    }
+  }
+
+  static Future<void> _markTried(File f) async {
+    try {
+      if (!await f.exists()) return;
+      final item = Map<String, dynamic>.from(jsonDecode(await f.readAsString()) as Map);
+      item['tried'] = true;
+      await _writeAtomic(f, jsonEncode(item));
+    } catch (_) {}
+  }
 
   // ── clientRef → server id (v10.8): a later queued request may name an earlier one ──
 
@@ -680,7 +798,7 @@ class WfFieldOps {
     queued.value = 0;
   }
 
-  static Future<void> _enqueue(String kind, String path, Map<String, dynamic> body, List<(String, String, FoPhoto)> photos, {String? label}) async {
+  static Future<File> _enqueue(String kind, String path, Map<String, dynamic> body, List<(String, String, FoPhoto)> photos, {String? label, bool tried = true}) async {
     final d = await _dir();
     // v10.8: a CRM lead / contact saved offline is kept even when it looks like a duplicate (the office sees both)
     if (kind == 'crm_lead' || kind == 'crm_contact') body = {...body, 'allowDuplicate': true};
@@ -695,9 +813,11 @@ class WfFieldOps {
         'lat': photo.lat, 'lng': photo.lng, 'fileId': null});
     }
     final item = {'kind': kind, 'path': path, 'body': body, 'photos': ph, 'employeeId': WfIds.employeeId, 'createdAt': DateTime.now().toUtc().toIso8601String(),
-      if (label != null) 'label': label};
-    await _writeAtomic(File(p.join(d.path, '${stamp}_$ref.json')), jsonEncode(item));   // Audit 23 Oct (SA-01)
+      if (label != null) 'label': label, 'tried': tried};
+    final out = File(p.join(d.path, '${stamp}_$ref.json'));
+    await _writeAtomic(out, jsonEncode(item));   // Audit 23 Oct (SA-01)
     await count();
+    return out;
   }
 
   /// Items waiting on this phone (for the hub and WfOutbox.pendingCounts).
@@ -764,6 +884,13 @@ class WfFieldOps {
         await Future<void>.delayed(const Duration(milliseconds: 500));
       }
     }
+    // build 96: a sign-out keeps what is still being sent live — wait for those sends to end (each
+    // removes its item on success or leaves it for the store below)
+    if (WfOutbox.capturing) {
+      for (var i = 0; i < 180 && _inFlight.isNotEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    }
     if (_syncing) return;
     _syncing = true;
     try {
@@ -771,6 +898,7 @@ class WfFieldOps {
       final files = await d.list().where((e) => e is File && e.path.endsWith('.json')).cast<File>().toList();
       files.sort((a, b) => a.path.compareTo(b.path));
       for (final f in files) {
+        if (_inFlight.contains(p.basename(f.path))) continue;   // build 96: its live send is still running
         // Audit 23 Oct (SA-01): a damaged file / item is moved aside (kept as .bad, never deleted)
         // so it no longer blocks the oldest-first queue
         late final Map<String, dynamic> item;
@@ -826,7 +954,8 @@ class WfFieldOps {
           for (final ph in photos) {
             putFileId(body, '${ph['field']}', '${ph['fileId']}');
           }
-          if (sendsAsOffline('${item['kind']}')) body['offline'] = true;   // §20.8: an order booked offline
+          // build 96: only when a try failed or it goes > 2 min after it was made (saved-first items)
+          if (sendsAsOffline('${item['kind']}') && sendsLate(item, DateTime.now())) body['offline'] = true;   // §20.8: an order booked offline
           // §27.3: Timekeeper marks kept on the phone are sent as offline (never refused for the
           // person's state; the server flags state_conflict)
           if (item['kind'] == 'tk_marks') {

@@ -97,6 +97,24 @@ class FoNoData extends StatelessWidget {
   }
 }
 
+/// Build 96 (LABLI1, owner 22 Nov): a list still loading after [foSlowAfter] — prod 20 Nov: My shops
+/// sat on its loading boxes ("0 / 0 / 0") on a dead 4.5G link. Loading goes on in the background.
+const foSlowAfter = Duration(seconds: 10);
+
+class FoCantReach extends StatelessWidget {
+  final VoidCallback onRetry;
+  const FoCantReach({super.key, required this.onRetry});
+  @override
+  Widget build(BuildContext context) => AppEmptyState(
+        icon: Icons.cloud_off_rounded,
+        title: 'Can’t reach Work-Force',
+        message: 'Still trying. What you saved on this phone is sent automatically.',
+        actionLabel: 'Try again',
+        actionIcon: Icons.refresh_rounded,
+        onAction: onRetry,
+      );
+}
+
 /// Coloured chips for the server's flagLabels (outside radius, mock GPS, photo used before, …).
 class FoFlagChips extends StatelessWidget {
   final List flags;
@@ -194,6 +212,30 @@ class FoDateRange extends StatelessWidget {
         );
     return Row(children: [box('FROM', from, true), const SizedBox(width: 10), box('TO', to, false)]);
   }
+}
+
+/// Build 96 (LABLI1): quick ranges above the date boxes — prod 21 Nov: "nothing from 19 Nov shows"
+/// while the list sat on today and earlier days were only behind the date boxes.
+const foQuickLabels = ['Today', 'Yesterday', 'Last 7 days'];
+
+/// Pure: the range of quick chip [i] (0 today, 1 yesterday, 2 the last 7 days) for [today].
+(DateTime, DateTime) foQuickRange(int i, DateTime today) {
+  final t = DateTime(today.year, today.month, today.day);
+  return switch (i) {
+    1 => (t.subtract(const Duration(days: 1)), t.subtract(const Duration(days: 1))),
+    2 => (t.subtract(const Duration(days: 6)), t),
+    _ => (t, t),
+  };
+}
+
+/// Pure: which quick chip [from]–[to] is (-1 = a range picked in the boxes).
+int foQuickIndex(DateTime from, DateTime to, DateTime today) {
+  bool same(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+  for (var i = 0; i < foQuickLabels.length; i++) {
+    final (f, t) = foQuickRange(i, today);
+    if (same(f, from) && same(t, to)) return i;
+  }
+  return -1;
 }
 
 // v10.5 (audit MEDIUM): the company's date from the hub (not the phone's);
@@ -336,7 +378,7 @@ Future<void> foResultDialog(BuildContext context, {required bool queued, require
       tone: queued ? ChipTone.info : ChipTone.success,
       title: queued ? 'Saved on this phone' : title,
       message: [
-        if (queued) 'It will be sent when you are online.' else if (code.isNotEmpty) code,
+        if (queued) 'It is saved and will be sent automatically.' else if (code.isNotEmpty) code,
         if (detail != null && detail.isNotEmpty) detail,
       ].join('\n'),
       actions: [AppButton(label: 'Done', onPressed: () => Navigator.pop(c))],

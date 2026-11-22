@@ -18,11 +18,15 @@ class NetFacts {
   final int? wifiRssi, wifiLevel, cellLevel;
   final int? elapsedMs;
   final String? bootId, at;
+  /// Build 96 (LABLI1): the mobile carrier's name and whether the network gave the phone a global
+  /// IPv6 address — only for the failed-call detail (not in the NET_STATE envelope).
+  final String? carrier;
+  final bool? ipv6;
 
   const NetFacts({
     this.transport = 'none', this.underlying, this.validated, this.captive, this.airplane, this.mobileDataEnabled,
     this.wifiEnabled, this.cellOutOfService, this.hasSim, this.wifiRssi, this.wifiLevel, this.cellLevel,
-    this.elapsedMs, this.bootId, this.at,
+    this.elapsedMs, this.bootId, this.at, this.carrier, this.ipv6,
   });
 
   static bool? _b(dynamic v) => v is bool ? v : null;
@@ -35,6 +39,7 @@ class NetFacts {
         cellOutOfService: _b(m['cellOutOfService']), hasSim: _b(m['hasSim']),
         wifiRssi: _i(m['wifiRssi']), wifiLevel: _i(m['wifiLevel']), cellLevel: _i(m['cellLevel']),
         elapsedMs: _i(m['elapsedMs']), bootId: m['bootId']?.toString(), at: m['at']?.toString(),
+        carrier: m['carrier']?.toString(), ipv6: _b(m['ipv6']),
       );
 
   /// The facts as observed (nulls dropped) — goes into the envelope's `observed`.

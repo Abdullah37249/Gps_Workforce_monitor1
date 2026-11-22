@@ -3,6 +3,7 @@
 // From / To (default today, no future dates), cards (visits, shops, shops visited more
 // than once, flagged) and the list with flags; visits still on the phone come first.
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -32,6 +33,8 @@ class _FoMyVisitsScreenState extends State<FoMyVisitsScreen> {
   List<Map<String, dynamic>> _queued = const [];
   Object? _error;
   bool _loading = true;
+  bool _slow = false;   // build 96: still loading after foSlowAfter
+  Timer? _slowTimer;
 
   @override
   void initState() {
@@ -39,17 +42,26 @@ class _FoMyVisitsScreenState extends State<FoMyVisitsScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _slowTimer?.cancel();
+    super.dispose();
+  }
+
   int _gen = 0;   // Audit 23 Oct (F1-02): only the newest date range's reply is shown
 
   Future<void> _load() async {
     final gen = ++_gen;
-    setState(() => _loading = true);
+    setState(() { _loading = true; _slow = false; });
+    _slowTimer?.cancel();
+    _slowTimer = Timer(foSlowAfter, () { if (mounted && gen == _gen && _loading) setState(() => _slow = true); });
     final q = (await WfFieldOps.queuedItems()).where((e) => e['kind'] == 'visit').toList();
+    if (mounted && gen == _gen) setState(() => _queued = q);   // build 96: the phone's visits show at once
     try {
       final r = await WfFieldOps.visits(_from, _to);
-      if (mounted && gen == _gen) setState(() { _r = r; _queued = q; _error = null; _loading = false; });
+      if (mounted && gen == _gen) setState(() { _r = r; _queued = q; _error = null; _loading = false; _slow = false; });
     } catch (e) {
-      if (mounted && gen == _gen) setState(() { _error = e; _queued = q; _loading = false; });
+      if (mounted && gen == _gen) setState(() { _error = e; _queued = q; _loading = false; _slow = false; });
     }
   }
 
@@ -62,6 +74,11 @@ class _FoMyVisitsScreenState extends State<FoMyVisitsScreen> {
           subtitle: _from == _to ? foDay(_from) : '${foDay(_from)} – ${foDay(_to)}'),
       onRefresh: _load,
       children: [
+        AppFilterChips(labels: foQuickLabels, index: foQuickIndex(_from, _to, foToday()), onChanged: (i) {
+          final (f, t) = foQuickRange(i, foToday());
+          setState(() { _from = f; _to = t; });
+          _load();
+        }),
         FoDateRange(from: _from, to: _to, onChanged: (f, t) { setState(() { _from = f; _to = t; }); _load(); }),
         StatStrip(items: [
           StatItem('${c['visits'] ?? '–'}', 'Visits'),
@@ -81,6 +98,8 @@ class _FoMyVisitsScreenState extends State<FoMyVisitsScreen> {
         // Owner (17 Oct): never an error — saved copy or AppNoDataYet
         if (_error != null && _r == null)
           FoNoData(error: _error, what: 'your visits', onRefresh: _load)
+        else if (_loading && _r == null && _slow)
+          FoCantReach(onRetry: _load)
         else if (_loading && _r == null)
           const AppLoadingList(count: 3)
         else if (rows.isEmpty)

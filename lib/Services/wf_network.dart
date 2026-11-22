@@ -15,6 +15,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_auth.dart';
+import 'wf_outbox.dart';
 import 'wf_net_monitor.dart';
 import 'wf_pacing.dart';
 
@@ -38,10 +39,17 @@ class WfNetwork {
   /// Listeners (the live feed) when the network block changes.
   static final ValueNotifier<int> changed = ValueNotifier<int>(0);
 
+  static Future<void>? _backOnlineRun;
+
   static Future<void> load() async {
     if (_loaded) return;
     _loaded = true;
     unawaited(WfNetMonitor.start());   // v10.12 (P1 network): honest connectivity state
+    // build 96 (LABLI1): what waits on the phone goes as soon as Work-Force can be reached again
+    WfNetMonitor.onBackOnline ??= () {
+      if (_backOnlineRun != null || WfOutbox.capturing) return;   // a sign-out is sending everything itself
+      _backOnlineRun = WfOutbox.syncAll().catchError((_) {}).whenComplete(() => _backOnlineRun = null);
+    };
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_kNetwork);

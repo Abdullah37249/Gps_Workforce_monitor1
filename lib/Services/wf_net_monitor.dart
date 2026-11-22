@@ -9,6 +9,7 @@
 //   coalesced. Sent by WfReliability.drain() only while WfPolicy.reliabilityV1 is on (v10.12 P1 send).
 // • currentSnapshot() is for the heartbeat.
 // ═════════════════════════════════════════════════════════════════════════════
+import 'wf_http.dart';
 import 'wf_queue_lock.dart';
 import 'wf_server_switch.dart';
 import 'dart:async';
@@ -104,12 +105,35 @@ class WfNetMonitor {
     return true;
   }
 
+  // ── build 96 (LABLI1): back online = send what waits, at once ─────────────
+  // Prod 20–21 Nov: queued visits and shops went only with the next heartbeat or when a hub was
+  // opened — up to hours late. Now a new usable network, or the first Work-Force answer after
+  // failures, runs [onBackOnline] (WfOutbox.syncAll, set by main / the background engines);
+  // at most once every [backOnlineEvery].
+
+  /// What to run when the phone can reach Work-Force again (null = nothing).
+  static void Function()? onBackOnline;
+  static const backOnlineEvery = Duration(seconds: 30);
+  static DateTime? _lastBackOnline;
+
+  /// Pure: run the "back online" sends now? [last] = when they last ran.
+  static bool backOnlineDue(DateTime? last, DateTime now) => last == null || now.difference(last) >= backOnlineEvery;
+
+  static void _backOnline() {
+    final now = DateTime.now();
+    if (onBackOnline == null || !backOnlineDue(_lastBackOnline, now)) return;
+    _lastBackOnline = now;
+    try { onBackOnline!(); } catch (_) {}
+  }
+
   static void _onFacts(NetFacts f, {required String source}) {
     final changedTransport = f.effectiveTransport != _facts.effectiveTransport || f.validated != _facts.validated;
     _facts = f;
     if (changedTransport) {
       _serverFailures = 0;   // a new network deserves a fresh look at the server
       _noteFlap(f.elapsedMs ?? DateTime.now().millisecondsSinceEpoch);
+      WfHttp.reset();        // build 96: the kept connection belonged to the old network
+      if (f.effectiveTransport != 'none' && f.validated == true) _backOnline();
     }
     _reclassify(source: source);
   }
@@ -127,6 +151,7 @@ class WfNetMonitor {
       // §16 (no status route): "server reachable" comes from the last real reply — a 2xx (the
       // /heartbeat or any call) marks it; a 4xx proves nothing either way and changes nothing.
       if (!answeredOk(status)) return;
+      if (_serverFailures > 0) _backOnline();   // build 96: Work-Force answers again
       _serverFailures = 0; _serverReason = null;
       lastServerOkAt.value = DateTime.now();
     } else {
@@ -243,7 +268,7 @@ class WfNetMonitor {
   static void resetForTest() {
     _facts = const NetFacts(); _serverFailures = 0; _serverReason = null; _lastServerError = null;
     _flaps.clear(); _committed = null; _pending = null; _pendingTimer?.cancel();
-    _firstSinceStart = true; _lastBootId = null; lastServerOkAt.value = null;
+    _firstSinceStart = true; _lastBootId = null; lastServerOkAt.value = null; _lastBackOnline = null;
     view.value = const WfNetView(NetState(NetKind.unknown), NetFacts());
   }
 
