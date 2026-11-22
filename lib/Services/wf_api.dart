@@ -1748,9 +1748,10 @@ class WfApi {
         if (refusedMsg != null) await WfOvertimeRules.noteRefused(id, refusedMsg);
         // D-182 (§38): accepted as after-shift overtime → "paid only after approval", once
         final note = fresh ? WfOvertimeRules.afterShiftNoteOf(j) : null;
-        if (note != null) WfOvertimeRules.afterShiftNote.value = note;
+        if (note != null) WfOvertimeRules.showServerNote(note);   // build 97: not twice (local note)
         if (j is Map && j['overtime'] is Map) {
-          await WfOvertimeRules.noteServer(j['overtime']);
+          // build 97 (1.36): a fresh reply's autoClockOutAt is the open session's end
+          await WfOvertimeRules.noteServer(j['overtime'], openSession: fresh);
           unawaited(WfShiftClock.arm());
         }
         // Engine Stage 1 (§37): the reply's engine is the truth for this session
@@ -2294,7 +2295,7 @@ class WfApi {
     if (!sendOnly) unawaited(WfSync.notePhone(''));
     unawaited(WfRecovery.applyStateMismatch(beat['stateMismatch'], phoneClockedIn: clockedIn));
     if (beat['overtime'] is Map) {
-      await WfOvertimeRules.noteServer(beat['overtime'], remaining: !clockedIn);
+      await WfOvertimeRules.noteServer(beat['overtime'], remaining: !clockedIn, openSession: clockedIn);
       if (clockedIn) unawaited(WfShiftClock.arm());
     }
     for (final c in (beat['commands'] as List? ?? const [])) {

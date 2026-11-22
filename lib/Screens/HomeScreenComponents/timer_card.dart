@@ -43,6 +43,7 @@ import '../../Services/wf_login_email_notice.dart';
 import '../../Services/wf_session_end.dart';
 import '../../Services/wf_wipe.dart';
 import '../../Services/wf_overtime_rules.dart';
+import '../../Services/wf_overtime_end.dart';
 import '../../Services/wf_geo_fence.dart';
 import '../../Services/wf_setup.dart';
 import '../setup_screen.dart';
@@ -2565,8 +2566,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         shifts0 = (cfg0?['shifts'] as List?) ?? const [];
       }
       if (shifts0.any((s) => s is Map && s.containsKey('hasShiftRule'))) {
+        // Build 97 (§38): own clock-ins (scenario 1) and the 1.36 rules (waiting time accepted,
+        // refused at the date's overtime end)
         final refusal = WfOvertimeRules.clockInRefusal(
-            await WfToday.companyNow(), shifts0, WfToday.dayKey(await WfToday.companyToday()));
+            await WfToday.companyNow(), shifts0, WfToday.dayKey(await WfToday.companyToday()),
+            ownClockIns: await WfOvertimeRules.ownClockIns(), v136: WfOvertimeEnd.v136(cfg0));
         if (refusal == null) return false;
         debugPrint('🚫 [SHIFT BLOCK] ${refusal.why}');
         if (mounted && toast) {
@@ -3584,6 +3588,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         colorText: Colors.white,
         duration: const Duration(seconds: 2),
       );
+      // Build 97 (D-186 full, 1.36): an overtime clock-in the server has not answered in 30 s
+      // (offline / slow) gets its note from the day's rules
+      unawaited(WfOvertimeRules.localNoteLater(DateTime.now()));
 
       // v10.5 (audit 12): no on-phone geofence-exit poll — the server judges exits from the points
 
@@ -4318,7 +4325,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final otRaw = WfOvertimeRules.overtimeTileText(cfg, otDay,
               keptRemaining: await WfOvertimeRules.keptRemaining(),   // Audit 23 Oct (F9-01): not yesterday's
               cfgNowFresh: WfOvertimeRules.cfgOvertimeNowFresh(
-                  await WfConfig.fetchedAt(), await WfOvertimeRules.keptRemainingAt(), otDay)) ?? '';
+                  await WfConfig.fetchedAt(), await WfOvertimeRules.keptRemainingAt(), otDay),
+              ownClockIns: await WfOvertimeRules.ownClockIns()) ?? '';   // build 97: scenario 1
       // E2E 21 Nov (Pixel): "9 min left" while the server already refused for the limit — the
       // minutes left never more than the cap minus the overtime worked today on this phone
       final ot = WfOvertimeRules.tileWithUsed(otRaw, cfg, await WfOvertimeRules.usedToday());
