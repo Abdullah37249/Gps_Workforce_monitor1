@@ -3202,7 +3202,7 @@ class WfConfig {
       await prefs.setString('cached_allow_check_in_before_shift', e['ALLOW_CHECK_IN_BEFORE_SHIFT'] as String);
       await prefs.setString('geoFencing', e['geo_fencing'] as String);
       await WfCompanyDemo.note(cfg['company']);   // §33: /config.company.demo
-      await SecureScreen.applyConfig(prefs, cfg['company']);   // owner 18 Nov: allow screenshots (default yes)
+      await SecureScreen.applyConfig(prefs, cfg);   // owner 18 / 23 Nov (build 97): allow screenshots, every screen
 
       final interval = legacyItems('gps_interval', cfg).first['post_interval_seconds'];
       // v10.2 (D-100): never below 10 s

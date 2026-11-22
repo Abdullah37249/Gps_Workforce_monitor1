@@ -10,6 +10,7 @@ void main() {
   setUp(() {
     calls.clear();
     SecureScreen.resetForTest();
+    SecureScreen.companyAllows = true;   // build 97: a phone starts allowed (default yes)
     messenger.setMockMethodCallHandler(SecureScreen.channel, (c) async { calls.add(c.arguments); return null; });
   });
   tearDown(() => messenger.setMockMethodCallHandler(SecureScreen.channel, null));
@@ -32,29 +33,47 @@ void main() {
     expect(SecureScreen.companyAllows, isTrue);
     expect(p.getBool(SecureScreen.prefKey), isTrue);
   });
-  test('company says no → secure screens block; saved for next start', () async {
+  test('build 97: company says no → the whole app is protected at once; saved for next start', () async {
     SharedPreferences.setMockInitialValues({});
     final p = await SharedPreferences.getInstance();
     await SecureScreen.applyConfig(p, {'allowScreenshots': true});
+    expect(calls, isEmpty);
     await SecureScreen.applyConfig(p, {'allowScreenshots': false});
     expect(p.getBool(SecureScreen.prefKey), isFalse);
+    expect(calls, [true], reason: 'every screen, not only sensitive ones');
     SecureScreen.on();
-    await Future<void>.delayed(Duration.zero);
-    expect(calls, [true]);
     SecureScreen.off();
     await Future<void>.delayed(Duration.zero);
-    expect(calls, [true, false]);
+    expect(calls, [true], reason: 'closing a sensitive screen keeps the protection');
   });
-  test('changed while a secure screen is open → follows at once', () async {
+  test('build 97: switched back on → allowed again, without a restart', () async {
     SharedPreferences.setMockInitialValues({});
     final p = await SharedPreferences.getInstance();
     await SecureScreen.applyConfig(p, {'allowScreenshots': false});
-    SecureScreen.on();
-    await Future<void>.delayed(Duration.zero);
     await SecureScreen.applyConfig(p, {'allowScreenshots': true});
     expect(calls, [true, false]);
+    await SecureScreen.applyConfig(p, {'allowScreenshots': true});
+    expect(calls, [true, false], reason: 'unchanged → nothing sent');
+  });
+  test('build 97: saved "no" protects from the start', () async {
+    SharedPreferences.setMockInitialValues({SecureScreen.prefKey: false});
+    SecureScreen.load(await SharedPreferences.getInstance());
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, [true]);
+  });
+  test('build 97: top-level /config.allowScreenshots (1.36) wins; company field for older servers; else yes', () {
+    expect(SecureScreen.allowsFrom({'allowScreenshots': false, 'company': {'allowScreenshots': true}}), isFalse);
+    expect(SecureScreen.allowsFrom({'company': {'allowScreenshots': false}}), isFalse);
+    expect(SecureScreen.allowsFrom({'company': {'name': 'X'}}), isTrue);
+    expect(SecureScreen.allowsFrom({'allowScreenshots': 'no'}), isTrue);
+    expect(SecureScreen.allowsFrom(null), isTrue);
+  });
+  test('debug build (test phones) never blocks', () async {
+    SharedPreferences.setMockInitialValues({});
+    final p = await SharedPreferences.getInstance();
+    SecureScreen.allowScreenshots = true;
     await SecureScreen.applyConfig(p, {'allowScreenshots': false});
-    expect(calls, [true, false, true]);
-    SecureScreen.off();
+    expect(calls, isEmpty);
+    expect(SecureScreen.blocksAll, isFalse);
   });
 }

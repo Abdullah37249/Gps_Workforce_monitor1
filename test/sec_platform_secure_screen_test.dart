@@ -1,5 +1,6 @@
-// owner (19 Oct, MASVS): FLAG_SECURE is reference-counted — on with the first secure screen, off
-// only when the last one closes; a missing channel never throws.
+// owner (19 Oct, MASVS): sensitive screens are counted; a missing channel never throws.
+// Build 97 (owner 23 Nov): the protection is app-wide (company switch, allow_screenshots_setting_test):
+// opening / closing a sensitive screen sends nothing.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:GPS_Workforce_Monitor/ui/secure_screen.dart';
@@ -31,14 +32,14 @@ void main() {
   });
   tearDown(() => messenger.setMockMethodCallHandler(SecureScreen.channel, null));
 
-  test('first on sets the flag, last off clears it', () async {
+  test('counted; build 97: nothing sent per screen', () async {
     SecureScreen.on();
     SecureScreen.on();
     SecureScreen.off();
     expect(SecureScreen.count, 1);
     SecureScreen.off();
     await Future<void>.delayed(Duration.zero);
-    expect(calls, [true, false]);
+    expect(calls, isEmpty);
     expect(SecureScreen.count, 0);
   });
 
@@ -48,7 +49,7 @@ void main() {
     SecureScreen.off();
     SecureScreen.off();
     await Future<void>.delayed(Duration.zero);
-    expect(calls, [true, false]);
+    expect(calls, isEmpty);
     expect(SecureScreen.count, 0);
   });
 
@@ -67,6 +68,6 @@ void main() {
     expect(SecureScreen.count, 1);
     await t.pumpWidget(const MaterialApp(home: SizedBox()));
     expect(SecureScreen.count, 0);
-    expect(calls, [true, false]);
+    expect(calls, isEmpty);
   });
 }

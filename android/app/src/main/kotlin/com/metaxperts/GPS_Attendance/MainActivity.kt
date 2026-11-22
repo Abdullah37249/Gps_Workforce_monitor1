@@ -63,6 +63,15 @@ class MainActivity : FlutterFragmentActivity(), ProviderInstaller.ProviderInstal
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         keepSplashUntilFlutterDraws()
+        // Build 97 (owner 23 Nov): company switch "Allow screenshots in app" off → the window is
+        // protected from the first frame (also after the activity is recreated); Dart keeps it
+        // in step at each /config load. Debug builds (test phones, owner 14 Nov) never block.
+        try {
+            val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            val allow = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+                .getBoolean("flutter.wf_allow_screenshots", true)
+            if (!allow && !debuggable) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } catch (_: Exception) {}
         // owner (19 Oct, MASVS): tapjacking — drop touches that arrive while another app's window
         // covers ours (FLAG_WINDOW_IS_OBSCURED). Normal touches are untouched.
         try { findViewById<View>(android.R.id.content)?.filterTouchesWhenObscured = true } catch (_: Exception) {}
