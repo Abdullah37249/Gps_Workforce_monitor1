@@ -56,7 +56,7 @@ class WfOvertimeRules {
   /// [today] is the company date (yyyy-MM-dd). Old servers without the fields → never blocked.
   /// Build 97: [ownClockIns] = this phone's clock-ins (scenario 1, §38 amendment); [v136] = a 1.36 /config.
   static WfClockInRefusal? clockInRefusal(DateTime now, List<dynamic> shifts, String today,
-      {List<DateTime> ownClockIns = const [], bool v136 = false}) {
+      {List<DateTime> ownClockIns = const [], bool v136 = false, int? phoneLeft}) {
     final n = now.toUtc();
     // 16 Oct (NO_SHIFT): no shift assigned → no clock-in; an old server (no refuse field) never blocks.
     // Prod 31 Oct (GULHA1 EMP-0005, first day): only TODAY's entry decides — yesterday came first in the
@@ -97,7 +97,9 @@ class WfOvertimeRules {
     // today's shift still ahead (a night shift tonight) → the shift that ended last decides
     final s = (todayEntry != null && (todayStart == null || !n.isBefore(todayStart))) ? todayEntry : ended;
     // D-182 (14 Nov, MOBILE_API §38): the server's own after-shift answer for that shift wins
-    final after = s == null ? null : afterShiftRefusal(s['afterShift'], n, entry: s, ownClockIns: ownClockIns, v136: v136);
+    final after = s == null
+        ? null
+        : afterShiftRefusal(s['afterShift'], n, entry: s, ownClockIns: ownClockIns, v136: v136, phoneLeft: phoneLeft);
     if (after != null) return after.allowed ? null : after.refusal;
     // Build 97 (1.36): a weekly off / holiday is also refused at or after its overtime end
     if (v136 && s != null && DateTime.tryParse('${s['start'] ?? ''}') == null && WfOvertimeEnd.pastOvertimeEnd(n, s)) {
@@ -123,8 +125,11 @@ class WfOvertimeRules {
   /// scenario 1 skips the after-shift policy); (3) before overtimeStartsAt → OVERTIME_NOT_STARTED on a
   /// 1.35 /config, accepted on 1.36 ([v136]: the overtime counts from then); (4) remainingMinutes ≤ 0,
   /// or on 1.36 at/after the date's overtimeEndAt → OVERTIME_LIMIT_USED.
+  /// Build 97 (A16 23 Nov): [phoneLeft] = the minutes left by the phone's own count (the tile's
+  /// "Allowed · N min left", today's overtime on this phone taken off); the smaller of it and
+  /// remainingMinutes decides, as for the session's end.
   static ({bool allowed, WfClockInRefusal? refusal})? afterShiftRefusal(Object? block, DateTime n,
-      {Map<dynamic, dynamic>? entry, List<DateTime> ownClockIns = const [], bool v136 = false}) {
+      {Map<dynamic, dynamic>? entry, List<DateTime> ownClockIns = const [], bool v136 = false, int? phoneLeft}) {
     if (block is! Map) return null;
     final until = DateTime.tryParse('${block['windowEndsAt'] ?? ''}')?.toUtc();
     if (until != null && !n.toUtc().isBefore(until)) return null;
@@ -149,10 +154,19 @@ class WfOvertimeRules {
       // next clock-in opens, instead of "You have used your overtime limit" (5 of 15 min were left)
       return (allowed: false, refusal: WfClockInRefusal('after_shift_end', WfOvertimeEnd.endedText(entry, n, WfOvertimeEnd.lang())));
     }
-    if (rem is num && rem <= 0) {
+    // A16 23 Nov (offline): the phone ended an overtime session itself because its own count used the
+    // minutes up ("Allowed · 0 min left"), yet /config's older remainingMinutes (15) let the next
+    // clock-in through — it would have been clocked out again at once
+    if ((rem is num && rem <= 0) || (phoneLeft != null && phoneLeft <= 0)) {
       return (allowed: false, refusal: WfClockInRefusal('after_shift_end', WfOvertimeEnd.limitUsedText(WfOvertimeEnd.lang())));
     }
     return (allowed: true, refusal: null);
+  }
+
+  /// Pure (build 97): N of the tile "Allowed · N min left"; null for any other tile.
+  static int? leftInTile(String tile) {
+    final m = RegExp(r'^Allowed · (\d+) min left$').firstMatch(tile.trim());
+    return m == null ? null : int.tryParse(m.group(1)!);
   }
 
   /// Pure (§38 amendment, scenario 1): one of [ownClockIns] lies in the shift of [entry]

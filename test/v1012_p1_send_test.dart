@@ -84,6 +84,26 @@ void main() {
   });
 
   group('/events', () {
+    // Build 97 (Work-Force Dev contract note, 23 Nov, MOBILE_API §9.2): break events carry the fix's
+    // accuracy as accuracyM and a fresh fix's locationAgeS 0; other events are unchanged
+    test('break: accuracyM and locationAgeS 0 next to lat / lng', () async {
+      WfOutbox.capturing = true;
+      try {
+        await WfApi.sendEvents([{'type': 'BREAK_START', 'at': DateTime.utc(2026, 11, 23, 9, 48, 57), 'seed': 'break|s|start',
+          'lat': 32.501429, 'lng': 74.4978673, 'accuracy': 14.534, 'mock': false, 'locationAgeS': 0, 'data': {'name': 'Prayer Break'}}]);
+        final item = (WfOutbox.capturedForTest.last['body'] as Map)['events'][0] as Map;
+        expect(item['accuracyM'], 14.534);
+        expect(item['locationAgeS'], 0);
+        expect(item['lat'], 32.501429);
+        await WfApi.sendEvents([{'type': 'GPS_FRAUD', 'at': DateTime.utc(2026, 11, 23, 9), 'seed': 'g',
+          'lat': 32.5, 'lng': 74.4, 'accuracy': 9.0, 'data': {'a': 1}}]);
+        expect(((WfOutbox.capturedForTest.last['body'] as Map)['events'][0] as Map).containsKey('accuracyM'), isFalse);
+      } finally {
+        WfOutbox.capturing = false;
+        WfOutbox.capturedForTest.clear();
+      }
+    });
+
     test('off: an ordinary event is byte-for-byte unchanged', () async {
       WfOutbox.capturing = true;
       try {

@@ -2591,9 +2591,21 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (shifts0.any((s) => s is Map && s.containsKey('hasShiftRule'))) {
         // Build 97 (§38): own clock-ins (scenario 1) and the 1.36 rules (waiting time accepted,
         // refused at the date's overtime end)
+        // A16 23 Nov (offline): the minutes left by the phone's own count, as the tile and the
+        // session's end use them (the ended shift's date, like WfShiftClock.arm)
+        final nowCo = await WfToday.companyNow();
+        final todayKey = WfToday.dayKey(await WfToday.companyToday());
+        int? phoneLeft;
+        try {
+          final otDay = WfShiftClock.endedShiftDate(nowCo, shifts0) ?? todayKey;
+          phoneLeft = WfOvertimeRules.leftInTile(WfOvertimeRules.tileWithUsed(
+              WfOvertimeRules.overtimeTileText(cfg0, otDay, keptRemaining: await WfOvertimeRules.keptRemaining(),
+                      ownClockIns: await WfOvertimeRules.ownClockIns()) ?? '',
+              cfg0, await WfOvertimeRules.usedToday()));
+        } catch (_) {}
         final refusal = WfOvertimeRules.clockInRefusal(
-            await WfToday.companyNow(), shifts0, WfToday.dayKey(await WfToday.companyToday()),
-            ownClockIns: await WfOvertimeRules.ownClockIns(), v136: WfOvertimeEnd.v136(cfg0));
+            nowCo, shifts0, todayKey,
+            ownClockIns: await WfOvertimeRules.ownClockIns(), v136: WfOvertimeEnd.v136(cfg0), phoneLeft: phoneLeft);
         if (refusal == null) return false;
         debugPrint('🚫 [SHIFT BLOCK] ${refusal.why}');
         if (mounted && toast) {

@@ -23,6 +23,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_queue_lock.dart';
+import 'wf_outbox.dart' show WfNet;
+import 'package:connectivity_plus/connectivity_plus.dart' show ConnectivityResult;
 import 'wf_api.dart';
 import 'wf_status.dart';
 import 'wf_device_events.dart';
@@ -32,11 +34,13 @@ import 'wf_short_break_reminders.dart';
 import 'wf_vault.dart';
 
 /// Work-Force Dev (30 Oct): seconds from the fix's own time to the break event (item-level
-/// locationAgeS, read from server 1.24.5); nothing for a fresh fix or no fix.
+/// locationAgeS, read from server 1.24.5); nothing when there is no fix.
+/// Build 97 (Work-Force Dev contract note, 23 Nov): a fresh fix (taken at or after the event)
+/// sends 0 — since server 1.37.0 a 0 is stored as 0, while a missing value means "unknown".
 Map<String, dynamic> fixAgeOf(Position? pos, DateTime at) {
   if (pos == null) return const {};
   final s = at.difference(pos.timestamp).inSeconds;
-  return s > 0 ? {'locationAgeS': s} : const {};
+  return {'locationAgeS': s > 0 ? s : 0};
 }
 
 class WfBreaks {
@@ -208,8 +212,28 @@ class WfBreaks {
       : {if (pos.accuracy > 0) 'accuracy': pos.accuracy, 'mock': pos.isMocked};
 
   static Future<void> _enqueue(Map<String, dynamic> e) async {
-    await WfQueueLock.append(kQueue, jsonEncode(e));   // sync audit (20 Oct, risk 1): shared lock
+    // Build 97 (A16 23 Nov, with the Production Server): a break event made with no network is sent
+    // as offline. The queue stops at its first unsent item, so a BREAK_END queued behind an unsent
+    // BREAK_START was never tried offline and went as online 22 s after the phone reconnected.
+    final made = await _offlineNow() ? {...e, 'madeOffline': true} : e;
+    await WfQueueLock.append(kQueue, jsonEncode(made));   // sync audit (20 Oct, risk 1): shared lock
   }
+
+  /// No network at all right now (the phone's own connectivity facts; a failed check = unknown).
+  static Future<bool> _offlineNow() async {
+    try {
+      final r = await WfNet.check().timeout(const Duration(seconds: 2));
+      return r.isEmpty || r.every((x) => x == ConnectivityResult.none);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Pure (build 97): the queued break event [e] goes as offline — made with no network, a first live
+  /// attempt already failed, or sent more than 2 minutes after it happened.
+  @visibleForTesting
+  static bool sendsOffline(Map<String, dynamic> e, DateTime at, DateTime now) =>
+      isOfflineSend(tried: e['tried'] == true || e['madeOffline'] == true, at: at, now: now);
 
   static bool _syncing = false;
 
@@ -262,7 +286,7 @@ class WfBreaks {
         // offline — stored and flagged, never refused for the limit after the phone went on break.
         // E2E 21 Nov: the same for BREAK_END (a break ended with no network reached the server as
         // offline=false), and any break event sent well after it happened.
-        if (isOfflineSend(tried: e['tried'] == true, at: at, now: DateTime.now())) {
+        if (sendsOffline(e, at, DateTime.now())) {
           data['offline'] = true;
         } else {
           final first = l.first;

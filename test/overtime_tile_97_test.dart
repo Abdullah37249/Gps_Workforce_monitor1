@@ -89,4 +89,33 @@ void main() {
       expect(both!.refusal!.message, startsWith('Overtime for this shift ended at'));
     });
   });
+
+  // A16 round B (offline): the phone ended an overtime session itself at 2:40 because its own count
+  // used the minutes up ("Allowed · 0 min left"); /config's older remainingMinutes (15) let a clock-in
+  // at 2:40:45 through to the device check.
+  group('the phone\'s own minutes left decide too', () {
+    final at = z('2026-11-23T08:30:00Z');   // inside the overtime time (counts from 08:27Z, ends 08:37Z)
+
+    test('0 left by the phone\'s count: refused with the limit words', () {
+      final r = WfOvertimeRules.afterShiftRefusal(a3(remaining: 15)['afterShift'], at, entry: a3(remaining: 15), v136: true, phoneLeft: 0);
+      expect(r!.allowed, isFalse);
+      expect(r.refusal!.message, WfOvertimeEnd.limitUsedText('en'));
+      expect(WfOvertimeRules.clockInRefusal(at, [a3(remaining: 15)], '2026-11-23', v136: true, phoneLeft: 0)!.message,
+          WfOvertimeEnd.limitUsedText('en'));
+    });
+
+    test('minutes left by both counts, or the phone\'s unknown: allowed', () {
+      expect(WfOvertimeRules.afterShiftRefusal(a3(remaining: 15)['afterShift'], at, entry: a3(remaining: 15), v136: true, phoneLeft: 5)!.allowed, isTrue);
+      expect(WfOvertimeRules.afterShiftRefusal(a3(remaining: 15)['afterShift'], at, entry: a3(remaining: 15), v136: true)!.allowed, isTrue);
+      expect(WfOvertimeRules.clockInRefusal(at, [a3(remaining: 15)], '2026-11-23', v136: true, phoneLeft: 5), isNull);
+    });
+
+    test('the tile\'s number', () {
+      expect(WfOvertimeRules.leftInTile('Allowed · 0 min left'), 0);
+      expect(WfOvertimeRules.leftInTile('Allowed · 12 min left'), 12);
+      expect(WfOvertimeRules.leftInTile('Allowed'), isNull);
+      expect(WfOvertimeRules.leftInTile('Not allowed'), isNull);
+      expect(WfOvertimeRules.leftInTile(''), isNull);
+    });
+  });
 }

@@ -926,8 +926,14 @@ class WfApi {
         m['lat'] = lat;
         m['lng'] = lng;
         // Work-Force Dev (30 Oct): how old that fix was (breaks; ignored before server 1.24.5)
+        // Build 97 (Work-Force Dev, 23 Nov): a fresh fix goes as 0 (1.37 stores 0; absent = unknown)
         final age = _i(e['locationAgeS']);
-        if (age != null && age > 0) m['locationAgeS'] = age;
+        if (age != null && age >= 0) m['locationAgeS'] = age;
+        // Build 97 (Work-Force Dev contract note, 23 Nov, MOBILE_API §9.2): the fix's accuracy as its
+        // own field on break events, as on clock-in and points (1.37.0 drops unknown keys; the next
+        // release reads it first, else the signed evidence's "accuracy")
+        final acc = _d(e['accuracy']);
+        if (WfEvidence.punchTypes.contains(m['type']) && acc != null && acc > 0) m['accuracyM'] = acc;
       }
       // Work-Force #5: a break start / end is a punch — `evidence` is the signed punch text,
       // `evidenceHash` its SHA-256, the trusted time is in `timeEvidence` (liftToItem)
