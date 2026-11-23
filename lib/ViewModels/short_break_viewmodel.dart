@@ -15,6 +15,7 @@ import '../Models/short_break_model.dart';
 import '../Repositories/short_break_repository.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
+import '../Services/wf_break_limits.dart';
 import '../Services/wf_geo_fence.dart';
 
 import '../ui/app_toast.dart';
@@ -341,7 +342,10 @@ class ShortBreakViewModel extends GetxController {
     final int? dayMax = ShortBreakRepository.maxBreaksPerDay;
     if (dayMax != null) {
       final used = breakPolicies.fold<int>(0, (n, p) => n + p.usedCount);
-      if (used >= dayMax) {
+      // Build 97 (A16 23 Nov, C1): today's lunches count too (all breaks together)
+      final lunches = WfBreakLimits.lunchesTaken(
+          (await SharedPreferences.getInstance()).getStringList(WfBreakLimits.kLunchList), _today());
+      if (WfBreakLimits.dayLimitReached(lunches: lunches, shortTaken: used, dayMax: dayMax)) {
         AppToast.getSnackbar('Limit Reached', 'You have taken all $dayMax break(s) allowed today.', snackPosition: SnackPosition.BOTTOM);
         return false;
       }

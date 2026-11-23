@@ -364,8 +364,9 @@ class _LunchBreakTab extends StatelessWidget {
                 child: _DetailTile(
                   label: 'ALLOWED DURATION',
                   // E2E 21 Nov: an any-time lunch has no window to measure — its own minutes
-                  value: vm.anyTimeMinutes.value != null
-                      ? '${vm.anyTimeMinutes.value} minutes'
+                  // Build 97 (A16 23 Nov): a lunch with a window too — its 30 minutes, not the window's 40
+                  value: (vm.lunchMinutes.value ?? vm.anyTimeMinutes.value) != null
+                      ? '${vm.lunchMinutes.value ?? vm.anyTimeMinutes.value} minutes'
                       : _calculateAllowedDuration(scheduleInfo),
                   valueColor: AppColors.cyan,
                 ),
@@ -378,6 +379,7 @@ class _LunchBreakTab extends StatelessWidget {
               isOnBreak:    isOnBreak,
               breakElapsed: breakElapsed,
               activeBreak:  vm.activeBreak.value,
+              taken:        vm.lunchTakenToday,   // build 97: "Lunch taken", not "Not started"
             ),
             const SizedBox(height: 16),
 
@@ -596,11 +598,13 @@ class _LunchTimerCard extends StatelessWidget {
   final bool        isOnBreak;
   final String      breakElapsed;
   final dynamic     activeBreak;
+  final bool        taken;
 
   const _LunchTimerCard({
     required this.isOnBreak,
     required this.breakElapsed,
     required this.activeBreak,
+    this.taken = false,
   });
 
   @override
@@ -651,7 +655,7 @@ class _LunchTimerCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 7),
                   Text(
-                    isOnBreak ? 'On lunch break' : 'Not started',
+                    isOnBreak ? 'On lunch break' : taken ? 'Lunch taken' : 'Not started',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,

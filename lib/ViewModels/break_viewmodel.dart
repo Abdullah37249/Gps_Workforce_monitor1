@@ -4,6 +4,8 @@ import '../ui/app_feedback.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
 import '../Services/wf_day_breaks.dart';
+import '../Services/wf_break_limits.dart';
+import '../Repositories/short_break_repository.dart';
 import '../Services/wf_refresh.dart';
 import '../Services/wf_shift_clock.dart';
 import '../Services/wf_today.dart';
@@ -104,6 +106,10 @@ class BreakViewModel extends GetxController {
   /// E2E 21 Nov: today's lunch has no fixed window ("any time") — its minutes, else null.
   final RxnInt anyTimeMinutes = RxnInt();
   String? _anyTimeId;
+  /// Build 97 (A16 23 Nov): today's lunch's own minutes from /config (30) — the screen showed the
+  /// window's length (15:00–15:40 = 40 minutes) as the allowed duration.
+  final RxnInt lunchMinutes = RxnInt();
+  int? _lunchMax;   // build 97: the lunch's maxPerDay (null = once a day)
   Timer? _availabilityTimer;
 
   DateTime? _breakStartTime;
@@ -167,7 +173,7 @@ class BreakViewModel extends GetxController {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       final clockedIn = prefs.getBool('isClockedIn') ?? false;
-      canStartNow.value = clockedIn && !isOnBreak.value && _isBreakAllowedNow();
+      canStartNow.value = clockedIn && !isOnBreak.value && _isBreakAllowedNow() && await _lunchLimit() == null;
     } catch (_) {}
   }
 
@@ -399,6 +405,8 @@ class BreakViewModel extends GetxController {
       if (breaks.isEmpty) return false;
       final w = WfShiftClock.breakWindow(shift, breaks.first);
       if (w == null) return false;
+      lunchMinutes.value = (breaks.first['minutes'] as num?)?.toInt();   // build 97
+      _lunchMax = (breaks.first['maxPerDay'] as num?)?.toInt();
       final startTime = DateFormat('HH:mm').format(w.start);
       final endTime = DateFormat('HH:mm').format(w.end);
       _winStart = w.start;
@@ -435,6 +443,8 @@ class BreakViewModel extends GetxController {
       if (brk.isEmpty) return false;
       final w = WfShiftClock.breakWindow({'start': times.start.toIso8601String()}, brk.first);
       if (w == null) return false;
+      lunchMinutes.value = (brk.first['minutes'] as num?)?.toInt();   // build 97
+      _lunchMax = (brk.first['maxPerDay'] as num?)?.toInt();
       final startTime = DateFormat('HH:mm').format(w.start);
       final endTime = DateFormat('HH:mm').format(w.end);
       _winStart = w.start;
@@ -463,6 +473,8 @@ class BreakViewModel extends GetxController {
       _winEnd = null;
       anyTimeMinutes.value = null;
       _anyTimeId = null;
+      lunchMinutes.value = null;   // build 97
+      _lunchMax = null;
       await prefs.remove(_keyBreakWinStart);
       await prefs.remove(_keyBreakWinEnd);
       if (await _applyRunningShiftBreak(prefs)) return true;
@@ -701,6 +713,32 @@ class BreakViewModel extends GetxController {
     return '';
   }
 
+  /// Build 97 (A16 23 Nov, C1): why a lunch may not start now (title, words), or null — today's
+  /// lunches against the lunch's maxPerDay (once by default), and all of today's breaks against
+  /// the day's maxBreaksPerDay (the short ones count too).
+  Future<(String, String)?> _lunchLimit() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final today = _formatDateISO(DateTime.now());
+      final lunches = WfBreakLimits.lunchesTaken(prefs.getStringList(WfBreakLimits.kLunchList), today);
+      final counters = {for (final k in prefs.getKeys().where((k) => k.startsWith('sb_cnt_'))) k: prefs.get(k)};
+      int? dayMax = ShortBreakRepository.maxBreaksPerDay;
+      if (dayMax == null) {
+        final cfg = await WfConfig.cached();
+        final shift = WfShiftClock.runningShift(DateTime.now(), (cfg?['shifts'] as List?) ?? const []);
+        if (shift != null) dayMax = WfDayBreaks.select(shift, fallback: cfg?['breaks'] as List?).maxBreaksPerDay;
+      }
+      return WfBreakLimits.lunchRefusal(lunches: lunches, lunchMax: _lunchMax,
+          shortTaken: WfBreakLimits.shortTaken(counters, today), dayMax: dayMax);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Build 97: a lunch finished today — the card says "Lunch taken" instead of "Not started".
+  bool get lunchTakenToday => todayBreaks.any(
+      (b) => b.breakDate == _formatDateISO(DateTime.now()) && (b.endTime ?? '').trim().isNotEmpty);
+
   bool _isBreakAllowedNow() {
     if (scheduledBreak.value == null && anyTimeMinutes.value != null) return true;   // E2E 21 Nov
     if (scheduledBreak.value == null) {
@@ -798,6 +836,15 @@ class BreakViewModel extends GetxController {
     if (!autoTriggered && !_isBreakAllowedNow()) {
       _showBreakNotAllowedMessage();
       return;
+    }
+    // Build 97 (A16 23 Nov, C1): a second lunch started offline after the first one ended — lunch is
+    // once a day, and all breaks together count against the day's maxBreaksPerDay
+    if (!autoTriggered) {
+      final limit = await _lunchLimit();
+      if (limit != null) {
+        AppToast.getSnackbar(limit.$1, limit.$2, snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 4));
+        return;
+      }
     }
 
     // v10.5 (§7.3, audit 1): a break is an event — the old 'break_clockout' path that clocked the
