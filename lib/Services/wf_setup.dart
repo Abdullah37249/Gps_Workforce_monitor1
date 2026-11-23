@@ -50,17 +50,27 @@ class WfSetup {
   static const String kRequired = 'wf_setup_required';   // true from sign-in until ready
   static const String kLast = 'wf_setup_last';            // the last /setup reply
 
+  /// Build 97 (23 Nov, DCODE): the server's "ready" of this run, kept in memory too — a reload
+  /// that was on its way while it was saved put the old "required" back in memory, and the clock-in
+  /// that had just opened the set-up screen stopped (WfPrefsGuard closes that race for every value).
+  static bool _readyThisRun = false;
+
   /// Called after a successful sign-in (and so after a Reset device, which needs one).
   static Future<void> markRequired() async {
+    _readyThisRun = false;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(kRequired, true);
     await prefs.remove(kLast);
   }
 
   static Future<bool> required() async {
+    if (_readyThisRun) return false;
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(kRequired) ?? false;
   }
+
+  @visibleForTesting
+  static void resetForTest() => _readyThisRun = false;
 
   /// Text of the first failed check while set-up is not finished (for the sync line).
   static Future<String?> firstFailedText() async {
@@ -143,6 +153,7 @@ class WfSetup {
       if (r.statusCode != 200) return null;
       final res = parse(r.body);
       if (res == null) return null;
+      if (res.ready) _readyThisRun = true;
       await prefs.setString(kLast, r.body);
       if (res.ready) await prefs.setBool(kRequired, false);
       return res;

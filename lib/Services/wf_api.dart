@@ -236,6 +236,7 @@ class WfApi {
     // v9.4 (D-94): at a sign-out the queues' requests are kept for the send-only sender
     final captured = WfOutbox.captureJson(method, path, body);
     if (captured != null) return captured;
+    final tDiag0 = DateTime.now();   // build 97 (23 Nov, DCODE): where a slow call waits (debug log only)
     final screen = WfReadCache.routeNow();   // 30 Oct: a saved copy's age goes to the screen that asked
     // Work-Force finding #2 (D-86): while the consent notice is not accepted the server answers
     // every call except consent / password / sign-out with 409 CONSENT_REQUIRED. Those calls are
@@ -249,7 +250,12 @@ class WfApi {
     if (!consentFreePath(path) && await passwordChangePending()) return passwordHoldResponse();
     // engine step 2 (§37): renew before the 12 h access token runs out (cheap when not due)
     if (!afterRenew && !path.startsWith('/auth/')) await WfRenewal.renewIfDue();
+    final tDiagR = DateTime.now();
     final h = await WfAuth.headers();
+    final tDiagH = DateTime.now();
+    if (tDiagH.difference(tDiag0).inMilliseconds > 1500) {
+      debugPrint('⏱️ [WfApi] $method $path waited before sending: checks+renew ${tDiagR.difference(tDiag0).inMilliseconds} ms, headers ${tDiagH.difference(tDiagR).inMilliseconds} ms');
+    }
     if (extra != null) h.addAll(extra);
     final uri = Uri.parse('$base$path');
     // v10.3 (§22.1): history uploads are sent compressed when the server asks for it
@@ -288,6 +294,7 @@ class WfApi {
             .post(uri, headers: h, body: body == null ? null : (zip ? gzip.encode(utf8.encode(jsonEncode(body))) : jsonEncode(body)))
             .timeout(WfHttp.replyTimeout);
       }
+      if (sw.elapsedMilliseconds > 3000) debugPrint('⏱️ [WfApi] $method $path network ${sw.elapsedMilliseconds} ms (status ${r.statusCode})');
       if (retryStatus(r.statusCode, path) && await retry()) continue;
       break;
     } on TimeoutException catch (e) {

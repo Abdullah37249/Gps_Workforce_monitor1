@@ -13,8 +13,49 @@ import 'package:GPS_Workforce_Monitor/Services/wf_network.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_queue_lock.dart';
 import 'package:GPS_Workforce_Monitor/Services/wf_read_cache.dart';
 import 'package:GPS_Workforce_Monitor/ui/app_ui.dart';
+import 'dart:async';
+
+import 'package:GPS_Workforce_Monitor/Services/wf_prefs_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+import 'package:shared_preferences_platform_interface/types.dart';
+
+/// The phone's store, with a read that can be held on its way (the plugin answers in order).
+class _SlowStore extends SharedPreferencesStorePlatform {
+  final Map<String, Object> data = {};
+  Completer<void>? hold;
+  int reads = 0;
+
+  @override
+  Future<Map<String, Object>> getAll() async {
+    reads++;
+    final snap = Map<String, Object>.from(data);   // what the store holds when the read is handled
+    final h = hold;
+    hold = null;
+    if (h != null) await h.future;
+    return snap;
+  }
+
+  @override
+  Future<Map<String, Object>> getAllWithParameters(GetAllParameters parameters) => getAll();
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    data[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> remove(String key) async => data.remove(key) != null;
+
+  @override
+  Future<bool> clear() async {
+    data.clear();
+    return true;
+  }
+}
 
 /// One isolate's try at a lock file (a tear-off of this is sent to the isolate).
 class _TakeJob {
@@ -199,6 +240,45 @@ void main() {
       // a record without a frozen fix keeps the old way
       final now = fix(out.subtract(const Duration(minutes: 1)));
       expect(WfApi.lastKnownForOutOf(null, now, out, clockIn)?.ageS, 60);
+    });
+  });
+
+  group('4. a reload never brings back an older value this isolate has just written', () {
+    Future<bool?> race(SharedPreferencesStorePlatform store, _SlowStore inner) async {
+      inner.data['flutter.wf_setup_required'] = true;
+      SharedPreferencesStorePlatform.instance = store;
+      SharedPreferences.resetStatic();
+      final prefs = await SharedPreferences.getInstance();
+      final h = Completer<void>();
+      inner.hold = h;
+      final reload = prefs.reload();                       // e.g. a queue edit in the same isolate
+      await prefs.setBool('wf_setup_required', false);     // POST /setup said "ready" meanwhile
+      h.complete();
+      await reload;
+      return prefs.getBool('wf_setup_required');
+    }
+
+    test('without the guard (as before): the old value comes back in memory', () async {
+      final inner = _SlowStore();
+      expect(await race(inner, inner), isTrue);
+      expect(inner.data['flutter.wf_setup_required'], isFalse);   // the store itself had the new one
+    });
+
+    test('with the guard: the read is made again and the new value stays', () async {
+      final inner = _SlowStore();
+      expect(await race(WfPrefsGuard.wrapForTest(inner), inner), isFalse);
+      expect(inner.reads, greaterThanOrEqualTo(3));   // getInstance, the held read, the read again
+    });
+
+    test('no write during a read: read once', () async {
+      final inner = _SlowStore()..data['flutter.a'] = 'x';
+      SharedPreferencesStorePlatform.instance = WfPrefsGuard.wrapForTest(inner);
+      SharedPreferences.resetStatic();
+      final prefs = await SharedPreferences.getInstance();
+      final before = inner.reads;
+      await prefs.reload();
+      expect(inner.reads, before + 1);
+      expect(prefs.getString('a'), 'x');
     });
   });
 }

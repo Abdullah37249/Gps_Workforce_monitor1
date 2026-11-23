@@ -67,6 +67,7 @@ dependencies:
   #  shared_preferences: ^2.3.5
   #  shared_preferences: ^2.5.2
   shared_preferences: ^2.2.2
+  shared_preferences_platform_interface: ^2.4.2   # build 97: WfPrefsGuard wraps the store
   flutter_image_compress: ^2.4.0
   intl: ^0.20.2
   connectivity_plus: ^6.1.2
