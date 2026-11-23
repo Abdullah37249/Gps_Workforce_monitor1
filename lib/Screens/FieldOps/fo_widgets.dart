@@ -386,6 +386,28 @@ Future<void> foResultDialog(BuildContext context, {required bool queued, require
   );
 }
 
+/// Build 97 (A16 23 Nov, with the Production Server, fo-visits.service.js:71): the distance the
+/// server allows a visit from — the shop's radius plus the smaller of the tolerance and this fix's
+/// accuracy; without a fix the best case, radius + tolerance. The shop list said "allowed 130 m"
+/// while the visit form (and the server) used 112 m for the same shop.
+double foAllowedMetres(double radius, double tolerance, double? accuracy) =>
+    radius + (accuracy == null ? tolerance : (accuracy < tolerance ? accuracy : tolerance));
+
+/// Build 97 (pure): a shop-list row's allowed distance — from radius_m and allowed_m (= radius +
+/// tolerance) with this fix's [accuracy]; allowed_m / radius_m as sent when one is missing.
+double? foListAllowed(Map<String, dynamic> s, double? accuracy) {
+  final radius = (s['radius_m'] as num?)?.toDouble();
+  final best = (s['allowed_m'] as num?)?.toDouble();
+  if (radius == null || best == null) return best ?? radius;
+  final tol = best - radius;
+  return foAllowedMetres(radius, tol < 0 ? 0 : tol, accuracy);
+}
+
+/// Build 97 (pure): the words when a visit is outside the allowed distance in refuse mode — the
+/// server's own sentence (409 OUTSIDE_SHOP_RADIUS), from the phone's numbers.
+String foOutsideText(double distance, double allowed) =>
+    'You are ${foDistance(distance)} from the shop; visits are allowed within ${foDistance(allowed)}.';
+
 /// F10: the distance a visit may be logged from — "100 m + GPS 19 m = 119 m" (radius plus the
 /// smaller of the company's tolerance and the GPS accuracy, the server's rule).
 String foAllowedText(double radius, double tolerance, double? accuracy) {
