@@ -29,6 +29,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'wf_location_settings.dart';
+import 'wf_fresh_fix.dart';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -2160,15 +2161,67 @@ class WfApi {
   /// Guide B.8.2 "Close" in the recovery dialog.
   /// v10.5 (audit 5): ONE clock-out for the session the employee chose to close — the server's
   /// own sessionId, and a clientRef from it, so a repeat never makes a second clock-out.
+  /// Build 97 (iPhone 23 Nov: reinstalled mid-shift, "Your shift is still open" → "Clock out now"):
+  /// the employee closes it here and now, so it carries what any clock-out made now carries — the
+  /// place, battery, checks and the signed punch. It went out with the time only (prod stored the
+  /// 19:07 clock-out with no location, battery or checks).
   static Future<http.Response> closeForeignSession(String sessionId) async {
     await WfIds.ensure();
-    return post('/attendance/clock-out', {
-      'clientRef': ref('close|$sessionId'),
-      'sessionId': sessionId,
-      'reason': 'app_data_cleared',
-      ...await stamp(),
-    });
+    final now = DateTime.now();
+    final fix = await _closeFix(now);
+    final body = closeBodyOf(
+      clientRef: ref('close|$sessionId'),
+      sessionId: sessionId,
+      stamp: await stamp(now),
+      fix: fix == null ? null : (lat: fix.lat, lng: fix.lng, acc: fix.accuracy, mock: fix.mock, ageS: fix.ageS),
+      battery: await _battery(),
+      checks: {
+        ...await lastChecks(now),
+        ...WfIntegrity.checksBody(await WfIntegrity.read(), mock: fix?.mock, accuracyM: fix?.accuracy),
+      },
+    );
+    body.addAll(await _signedPunch(body, fix, null));   // Work-Force #5, as every clock-out
+    return post('/attendance/clock-out', body);
   }
+
+  /// Build 97: the place for [closeForeignSession] — a fresh fix if one comes within 6 s (the
+  /// recovery call has 12 s in all), else the device check's (≤ 5 min); none → no location, never 0,0.
+  static Future<_Fix?> _closeFix(DateTime when) async {
+    try {
+      final p = await WfFreshFix.forPunch(wait: const Duration(seconds: 6));
+      if (p == null) return null;
+      return _Fix(p.latitude, p.longitude, p.accuracy > 0 ? p.accuracy : null, p.isMocked, fixAgeAt(p.timestamp, when));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Pure (build 97): the body of [closeForeignSession], shaped as [clockOutFromLegacy]'s.
+  @visibleForTesting
+  static Map<String, dynamic> closeBodyOf({
+    required String clientRef,
+    required String sessionId,
+    required Map<String, dynamic> stamp,
+    required ({double lat, double lng, double? acc, bool? mock, int? ageS})? fix,
+    required int? battery,
+    required Map<String, dynamic> checks,
+  }) =>
+      {
+        'clientRef': clientRef,
+        'sessionId': sessionId,
+        'reason': 'app_data_cleared',
+        ...stamp,
+        // clock-out is always allowed: without a position no location is sent (never 0,0)
+        'location': fix == null
+            ? null
+            : {
+                'lat': fix.lat, 'lng': fix.lng, 'accuracyM': fix.acc, 'mock': fix.mock, 'provider': 'fused',
+                if (punchAgeS(fromFix: fix.ageS) case final age?) 'ageS': age,
+              },
+        'batteryPct': battery,
+        'offline': false,
+        'checks': checks,
+      };
 
   // ═══════════════════════════════════════════════════════════════════════════
   // LOCATIONS  (POST /locations, §8.2)
