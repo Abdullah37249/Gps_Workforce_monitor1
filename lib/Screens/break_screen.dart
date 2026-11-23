@@ -1,5 +1,6 @@
 
 
+import '../Services/wf_day_breaks.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -321,8 +322,11 @@ class _LunchBreakTab extends StatelessWidget {
             // ── Schedule info card ─────────────────────────────────────
             _InfoCard(
               icon: Icons.info_outline_rounded,
-              title: 'Use this when you go for your daily lunch break. '
-                  'The app records break out and return time.',
+              // build 99 (iPhone test 23 Nov): in overtime, the shift's overtime break and its rule
+              title: vm.overtimeBreak.value != null
+                  ? WfDayBreaks.overtimeBreakText(vm.overtimeBreak.value!)
+                  : 'Use this when you go for your daily lunch break. '
+                      'The app records break out and return time.',
               color: AppColors.textSecondary,
             ),
             const SizedBox(height: 16),
@@ -352,7 +356,7 @@ class _LunchBreakTab extends StatelessWidget {
             Row(children: [
               Expanded(
                 child: _DetailTile(
-                  label: 'ALLOWED LUNCH WINDOW',
+                  label: vm.overtimeBreak.value != null ? 'OVERTIME BREAK' : 'ALLOWED LUNCH WINDOW',   // build 99
                   value: scheduleInfo == 'Loading...' ||
                       scheduleInfo.contains('Error') ||
                       scheduleInfo.contains('not found')
@@ -416,7 +420,7 @@ class _LunchBreakTab extends StatelessWidget {
               // Start Lunch Break
               Expanded(
                 child: _ActionButton(
-                  label:   'Start Lunch Break',
+                  label:   vm.overtimeBreak.value != null ? 'Start Overtime Break' : 'Start Lunch Break',   // build 99
                   icon:    Icons.play_arrow_rounded,
                   enabled: !isOnBreak && !isLoading,
                   // Run 1 (B4): looks disabled when it cannot start now; a tap still says why
@@ -429,7 +433,7 @@ class _LunchBreakTab extends StatelessWidget {
               // End Lunch Break
               Expanded(
                 child: _ActionButton(
-                  label:   'End Lunch Break',
+                  label:   vm.overtimeBreak.value != null ? 'End Overtime Break' : 'End Lunch Break',   // build 99
                   icon:    Icons.stop_rounded,
                   enabled: isOnBreak && !isLoading,
                   onTap:   () => vm.endBreak(),

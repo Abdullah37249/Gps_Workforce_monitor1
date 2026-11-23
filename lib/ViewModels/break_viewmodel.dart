@@ -8,6 +8,7 @@ import '../Services/wf_break_limits.dart';
 import '../Repositories/short_break_repository.dart';
 import '../Services/wf_refresh.dart';
 import '../Services/wf_shift_clock.dart';
+import '../Services/wf_overtime_rules.dart';
 import '../Services/wf_today.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -106,6 +107,10 @@ class BreakViewModel extends GetxController {
   /// E2E 21 Nov: today's lunch has no fixed window ("any time") — its minutes, else null.
   final RxnInt anyTimeMinutes = RxnInt();
   String? _anyTimeId;
+  /// Build 99 (iPhone test 23 Nov, owner approved): in an overtime session, the ended shift's overtime
+  /// break `{id, name, minutes, afterMinutes, paid, …}` — it takes the place of today's lunch; else null.
+  final Rxn<Map<String, dynamic>> overtimeBreak = Rxn<Map<String, dynamic>>();
+  DateTime? _otBreakFrom;   // build 99: when the overtime break opens
   /// Build 97 (A16 23 Nov): today's lunch's own minutes from /config (30) — the screen showed the
   /// window's length (15:00–15:40 = 40 minutes) as the allowed duration.
   final RxnInt lunchMinutes = RxnInt();
@@ -569,6 +574,9 @@ class BreakViewModel extends GetxController {
       // Shift schedule ki tarah har din alag break time.
       // Agar aaj ka din schedule mein mila → return (API call skip).
       // Agar nahi mila (7 days mein se bhi nahi) → neeche purani API fallback.
+      // Build 99: in an overtime session the shift's overtime break is the break on offer
+      if (await _applyOvertimeBreak()) return;
+
       final bool foundInSchedule = await _applyTodayBreakFromSchedule();
       if (foundInSchedule) return;
       // ─────────────────────────────────────────────────────────────────────
@@ -728,7 +736,9 @@ class BreakViewModel extends GetxController {
         final shift = WfShiftClock.runningShift(DateTime.now(), (cfg?['shifts'] as List?) ?? const []);
         if (shift != null) dayMax = WfDayBreaks.select(shift, fallback: cfg?['breaks'] as List?).maxBreaksPerDay;
       }
-      return WfBreakLimits.lunchRefusal(lunches: lunches, lunchMax: _lunchMax,
+      // build 99: the overtime break is not a lunch — a lunch taken in the shift does not block it
+      // (the day's break count still does; the server refuses BREAK_LIMIT over it)
+      return WfBreakLimits.lunchRefusal(lunches: overtimeBreak.value != null ? 0 : lunches, lunchMax: _lunchMax,
           shortTaken: WfBreakLimits.shortTaken(counters, today), dayMax: dayMax);
     } catch (_) {
       return null;
@@ -739,7 +749,67 @@ class BreakViewModel extends GetxController {
   bool get lunchTakenToday => todayBreaks.any(
       (b) => b.breakDate == _formatDateISO(DateTime.now()) && (b.endTime ?? '').trim().isNotEmpty);
 
+  /// Build 99 (iPhone test 23 Nov, owner approved): during an overtime session the ended shift's overtime
+  /// break is offered — it never was (Start stayed disabled; only its id went with BREAK_START). It opens
+  /// after its afterMinutes of counted overtime, once per overtime stretch, for its own minutes; the server
+  /// takes an unpaid one off the overtime whether or not it is taken (Work-Force Dev 23 Nov).
+  /// False = not in an overtime session with one (a previous one is cleared).
+  Future<bool> _applyOvertimeBreak() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final clockedIn = prefs.getBool('isClockedIn') ?? false;
+      final cfg = clockedIn ? await WfConfig.cached() : null;
+      final ob = clockedIn ? WfDayBreaks.overtimeBreakOf(DateTime.now(), (cfg?['shifts'] as List?) ?? const []) : null;
+      final shiftEnd = DateTime.tryParse('${ob?['shiftEnd'] ?? ''}')?.toLocal();
+      if (ob == null || shiftEnd == null) {
+        if (overtimeBreak.value != null) {
+          overtimeBreak.value = null;
+          _otBreakFrom = null;
+          if (!isOnBreak.value) {
+            anyTimeMinutes.value = null;
+            _anyTimeId = null;
+          }
+        }
+        return false;
+      }
+      // counting starts at this overtime session's own start (kept at the clock-in), else — a session that
+      // ran on from the shift — at the shift end + waiting time; a kept start from before this shift is stale
+      final kept = DateTime.tryParse(prefs.getString(WfShiftClock.kOtStart) ?? '')?.toLocal();
+      final countsFrom = (kept != null && !kept.isBefore(shiftEnd))
+          ? kept
+          : shiftEnd.add(Duration(minutes: ob['waitingMinutes'] as int));
+      final from = WfDayBreaks.overtimeBreakFrom(
+          countsFrom: countsFrom, usedBeforeMin: await WfOvertimeRules.usedToday(), afterMinutes: ob['afterMinutes'] as int);
+      _otBreakFrom = from;
+      overtimeBreak.value = ob;
+      anyTimeMinutes.value = ob['minutes'] as int;
+      lunchMinutes.value = null;
+      _anyTimeId = ob['id'] as String;
+      scheduledBreakInfo.value = 'From ${DateFormat('h:mm a').format(from)}';
+      if (!isOnBreak.value) await _clearScheduledBreak(keepAnyTime: true);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Build 99: one overtime break per overtime stretch — a break started since it opened.
+  bool _overtimeBreakTaken(DateTime? from) {
+    if (from == null) return false;
+    for (final b in todayBreaks) {
+      final s = DateTime.tryParse('${b.breakDate} ${b.startTime}');
+      if (s != null && !s.isBefore(from)) return true;
+    }
+    return false;
+  }
+
   bool _isBreakAllowedNow() {
+    // build 99: the overtime break opens after its counted overtime minutes, once per overtime stretch
+    if (overtimeBreak.value != null) {
+      final from = _otBreakFrom;
+      if (from != null && DateTime.now().isBefore(from)) return false;
+      return !_overtimeBreakTaken(from);
+    }
     if (scheduledBreak.value == null && anyTimeMinutes.value != null) return true;   // E2E 21 Nov
     if (scheduledBreak.value == null) {
       debugPrint('[BreakCheck] No scheduled break');
@@ -868,7 +938,9 @@ class BreakViewModel extends GetxController {
 
       // v10.5: BREAK_START through the break queue (stable clientRef, sent offline later)
       // v10.10 (audit P17): the screen shows "on break" only when the break really started
-      final started = await WfBreaks.start(type: 'lunch', name: 'Lunch break', plannedEnd: _scheduledEndToday(), at: position,
+      final started = await WfBreaks.start(type: 'lunch',
+          name: (overtimeBreak.value?['name'] as String?) ?? 'Lunch break',   // build 99: the overtime break's own name
+          plannedEnd: _scheduledEndToday(), at: position,
           breakId: await _lunchBreakId(), tappedAt: tappedAt);
       if (!started) {
         if (WfBreaks.lastStartOverLimit) {

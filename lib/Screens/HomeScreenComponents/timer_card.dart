@@ -4531,10 +4531,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         // build 97 (A16 23 Nov): "Allowed · 5 min left" beside "Clock-in not allowed" after the
         // overtime end → "Ended 01:37 PM"
         final ended = isClockedIn ? null : overtimeEndedValue(now, _cardOtDayEnd);
+        // build 99 (iPhone 23 Nov): never more minutes than are left until the overtime window ends
         thirdValue = ended ??
             ((isClockedIn && otAllowed)
                 ? _cardDuration(now.difference(otFrom))
-                : _cardOvertime.isEmpty ? '—' : _cardOvertime);
+                : _cardOvertime.isEmpty ? '—' : WfOvertimeRules.capToWindow(_cardOvertime, now, _cardOtDayEnd));
       }
 
       return Container(

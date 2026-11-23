@@ -416,6 +416,17 @@ class WfOvertimeRules {
     return left > 0 ? 'Allowed · $left min left' : 'Allowed · 0 min left';
   }
 
+  /// Pure (build 99, iPhone test 23 Nov): the off-duty tile "Allowed · N min left" never says more than
+  /// the minutes left until the overtime window ends ([windowEnd] = /config shifts[].overtimeEndAt).
+  /// At 20:31 it said "195 min left" (the day's 240 − 45 used) while overtime ended at 22:00, 89 min
+  /// away. Other texts, an unknown end, or a window already over stay as they are ("Ended …" shows then).
+  static String capToWindow(String text, DateTime now, DateTime? windowEnd) {
+    final m = RegExp(r'^Allowed · (\d+) min left$').firstMatch(text);
+    if (m == null || windowEnd == null || !now.isBefore(windowEnd)) return text;
+    final toEnd = windowEnd.difference(now).inMinutes;
+    return toEnd < int.parse(m.group(1)!) ? 'Allowed · $toEnd min left' : text;
+  }
+
   static const String kUsedToday = 'wf_ot_used_today_min';
   static const String kUsedDay = 'wf_ot_used_today_day';
 

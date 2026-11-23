@@ -78,6 +78,62 @@ class WfDayBreaks {
     return (id == null || id.isEmpty) ? null : id;
   }
 
+  /// Build 99 (iPhone test 23 Nov, owner approved; contract from Work-Force Dev 23 Nov): the overtime
+  /// break of the shift [overtimeBreakId] picks, flat: `{id, name, minutes, afterMinutes, paid}`.
+  /// /config sends `{id, name, durationMinutes, afterMinutes, paid}` (afterMinutes 120 when the break has
+  /// none). Null inside a shift, more than 12 h after it, or when the shift has no overtime break.
+  /// Also `shiftEnd` (that shift's end, UTC ISO) and `waitingMinutes` (its overtime waiting time, 0 if
+  /// none): together the counting start when the session ran on from the shift into overtime.
+  static Map<String, dynamic>? overtimeBreakOf(DateTime now, List<dynamic> shifts) {
+    final n = now.toUtc();
+    Map? shift;
+    DateTime? latest;
+    for (final s in shifts) {
+      if (s is! Map) continue;
+      final start = DateTime.tryParse('${s['start'] ?? ''}')?.toUtc();
+      final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
+      if (start == null || end == null) continue;
+      if (!n.isBefore(start) && n.isBefore(end)) return null;   // inside a shift
+      if (!n.isBefore(end) && n.difference(end) <= const Duration(hours: 12) && (latest == null || end.isAfter(latest))) {
+        latest = end;
+        shift = s;
+      }
+    }
+    final ob = shift?['overtimeBreak'];
+    if (ob is! Map) return null;
+    final id = '${ob['id'] ?? ''}';
+    final minutes = ((ob['durationMinutes'] ?? ob['minutes']) as num?)?.toInt();
+    if (id.isEmpty || minutes == null || minutes <= 0) return null;
+    final name = '${ob['name'] ?? ''}'.trim();
+    final ot = shift!['overtime'];
+    return {
+      'id': id,
+      'name': name.isEmpty ? 'Overtime break' : name,
+      'minutes': minutes,
+      'afterMinutes': ((ob['afterMinutes'] as num?)?.toInt() ?? 120).clamp(0, 24 * 60),
+      'paid': ob['paid'] == true,
+      'shiftEnd': latest!.toIso8601String(),
+      'waitingMinutes': ot is Map ? ((ot['waitingMinutes'] as num?)?.toInt() ?? 0) : 0,
+    };
+  }
+
+  /// Pure (build 99): when the overtime break opens. The server counts COUNTED overtime minutes: from
+  /// [countsFrom] (the later of shift end + waiting time and the overtime clock-in), plus
+  /// [usedBeforeMin] already counted today in earlier overtime sessions; time clocked out in between
+  /// does not count (Work-Force Dev 23 Nov).
+  static DateTime overtimeBreakFrom({required DateTime countsFrom, required int usedBeforeMin, required int afterMinutes}) {
+    final left = afterMinutes - usedBeforeMin;
+    return left <= 0 ? countsFrom : countsFrom.add(Duration(minutes: left));
+  }
+
+  /// Pure (build 99): the line under the Breaks screen's title in overtime (Work-Force Dev's wording).
+  static String overtimeBreakText(Map<String, dynamic> ob) {
+    final head = '${ob['name']}: ${ob['minutes']} min after ${ob['afterMinutes']} min of overtime';
+    return ob['paid'] == true
+        ? '$head (paid).'
+        : '$head (unpaid). It is taken off your overtime whether or not you take it.';
+  }
+
   /// The /config shifts[] entry for [dateKey] (yyyy-MM-dd), or null.
   static Map<dynamic, dynamic>? configDay(Map<dynamic, dynamic>? cfg, String dateKey) {
     for (final d in (cfg?['shifts'] as List? ?? const [])) {
