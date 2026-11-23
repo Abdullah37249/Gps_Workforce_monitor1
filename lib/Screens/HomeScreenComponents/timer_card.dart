@@ -2993,6 +2993,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       await prefs.setString(_kCardLastOut, outAt.toIso8601String());
       _cardLastIn = inAt;
       _cardLastOut = outAt;
+      // Phone test 23 Nov (DCODE): the card's refresh right after a clock-out ran before this session
+      // was kept and showed the previous clock-out's day line ("2 sessions" for the 3rd) until the
+      // next refresh ~15 s later — read again now that it is kept (the 30-s throttle skipped)
+      _refreshCardShiftInfo(force: true);
     } catch (e) {
       debugPrint('⚠️ [CARD] could not keep today\'s session: $e');
     }
