@@ -1,4 +1,5 @@
 import 'package:GPS_Workforce_Monitor/ui/secure_screen.dart';
+import 'package:GPS_Workforce_Monitor/ui/wf_keyboard_dismiss.dart';
 import 'dart:ui' show DartPluginRegistrant;
 import 'Services/wf_consent.dart';
 import 'Services/wf_usage.dart';
@@ -515,7 +516,8 @@ class MyApp extends StatelessWidget {
         builder: (context, scale, _) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
           // owner (28 Oct): a newer version on Google Play blocks every screen until updated
-          child: WfUpdateGate(child: child ?? const SizedBox.shrink()),
+          // build 99 (iPhone test 23 Nov): a tap outside a field closes the keyboard, app-wide
+          child: WfKeyboardDismiss(child: WfUpdateGate(child: child ?? const SizedBox.shrink())),
         ),
       ),
       defaultTransition: Transition.fade,

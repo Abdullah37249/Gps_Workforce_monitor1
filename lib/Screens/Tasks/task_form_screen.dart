@@ -25,6 +25,15 @@ class TaskFormScreen extends StatefulWidget {
   final String? parentLabel;
   const TaskFormScreen({super.key, this.parentId, this.parentLabel});
 
+  /// Pure (build 99, iPhone test 23 Nov, owner approved): a new task's default due time. It was now + 4 h,
+  /// so a task made at 8:14 PM was due at 12:14 AM. Now 6 PM today, or 6 PM the next day from 5 PM on.
+  /// (The server's due-soon reminder uses the company's window, 24 h unless set otherwise — it reaches the
+  /// app with server 1.39; until then a default inside it still gets that reminder soon after creation.)
+  static DateTime defaultDue(DateTime now) {
+    final today6pm = DateTime(now.year, now.month, now.day, 18);
+    return now.hour < 17 ? today6pm : DateTime(now.year, now.month, now.day + 1, 18);
+  }
+
   @override
   State<TaskFormScreen> createState() => _TaskFormScreenState();
 }
@@ -44,7 +53,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
   }
   final _checklist = <String>[];
   String _priority = 'medium';
-  DateTime _due = DateTime.now().add(const Duration(hours: 4));
+  DateTime _due = TaskFormScreen.defaultDue(DateTime.now());   // build 99: 6 PM, never midnight
   final Set<String> _people = {};
   bool _shared = false;
   String? _projectId;

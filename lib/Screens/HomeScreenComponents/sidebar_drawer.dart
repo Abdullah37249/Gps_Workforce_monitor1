@@ -152,6 +152,7 @@ class _AppDrawerState extends State<AppDrawer>
   /// "Face ID Login" or "Fingerprint Login"
   String get _biometricTileTitle {
     if (Platform.isIOS && _modality == BiometricModality.face) return 'Face ID login';   // 22 Oct (iPhone)
+    if (Platform.isIOS && _modality == BiometricModality.fingerprint) return 'Touch ID login';   // build 99
     switch (_modality) {
       case BiometricModality.face:
       case BiometricModality.fingerprint:
@@ -598,8 +599,10 @@ class _AppDrawerState extends State<AppDrawer>
   /// Shows a bottom sheet that lets the user pick Face Scan or Fingerprint.
   /// Returns the chosen [BiometricModality], or null if dismissed.
   Future<BiometricModality?> _showBiometricChoiceSheet() async {
-    // Always show fingerprint option only
-    const hasFingerprint = true;
+    // Build 99 (iPhone test 23 Nov): the phone's own method — it always offered "Fingerprint", on a
+    // Face ID iPhone too. Read now: turning sign-in off resets [_modality] to none.
+    final opt = BiometricService.signInOption(ios: Platform.isIOS, device: await BiometricService.getPrimaryModality());
+    if (!mounted) return null;
 
     return await showModalBottomSheet<BiometricModality>(
       context: context,
@@ -630,14 +633,13 @@ class _AppDrawerState extends State<AppDrawer>
             ),
             const SizedBox(height: 24),
 
-            // Fingerprint option
-            if (hasFingerprint)
-              _buildChoiceOption(
-                icon:     Icons.fingerprint_rounded,
-                title:    'Fingerprint',
-                subtitle: 'Use your fingerprint to sign in',
-                onTap:    () => Navigator.of(context).pop(BiometricModality.fingerprint),
-              ),
+            // The phone's own option: Face ID / Touch ID on an iPhone, fingerprint on Android
+            _buildChoiceOption(
+              icon:     opt.face ? Icons.face_rounded : Icons.fingerprint_rounded,
+              title:    opt.title,
+              subtitle: opt.subtitle,
+              onTap:    () => Navigator.of(context).pop(opt.modality),
+            ),
 
             const SizedBox(height: 16),
 

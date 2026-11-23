@@ -20,6 +20,20 @@ class BiometricService {
 
   static final LocalAuthentication _auth = LocalAuthentication();
 
+  /// Pure (build 99, iPhone test 23 Nov): the one sign-in option the "Choose sign-in method" sheet offers.
+  /// It always offered "Fingerprint", on an iPhone with Face ID too, and choosing it turned the menu into
+  /// "Fingerprint login". iPhone: the phone's own (Face ID, else Touch ID); Android: fingerprint, as before.
+  static ({BiometricModality modality, String title, String subtitle, bool face}) signInOption(
+      {required bool ios, required BiometricModality device}) {
+    if (ios && device == BiometricModality.face) {
+      return (modality: BiometricModality.face, title: 'Face ID', subtitle: 'Use Face ID to sign in', face: true);
+    }
+    if (ios) {
+      return (modality: BiometricModality.fingerprint, title: 'Touch ID', subtitle: 'Use Touch ID to sign in', face: false);
+    }
+    return (modality: BiometricModality.fingerprint, title: 'Fingerprint', subtitle: 'Use your fingerprint to sign in', face: false);
+  }
+
   // ── Device capability check ───────────────────────────────────────────────
 
   /// Returns `true` when the device both supports and has enrolled biometrics.
