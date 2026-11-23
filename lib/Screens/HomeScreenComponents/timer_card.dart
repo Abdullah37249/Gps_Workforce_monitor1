@@ -153,6 +153,11 @@ String cardDurationLabel(Duration d) {
   return (label: 'Overtime left', value: cardDurationLabel(end.difference(now)));
 }
 
+/// Build 97 (A16 23 Nov, 1.36): after the date's overtimeEndAt the overtime tile still said
+/// "Allowed · 5 min left" beside "Clock-in not allowed". It says when the overtime ended.
+String? overtimeEndedValue(DateTime now, DateTime? dayEnd) =>
+    (dayEnd != null && !now.isBefore(dayEnd)) ? 'Ended ${AppDateFmt.time(dayEnd)}' : null;
+
 
 /// E2E 21 Nov (TECNO): a clock-in / clock-out is running (device check, selfie, saving). The
 /// start-up guides (keep running, battery, phone health) wait while it does — the keep-running
@@ -4313,6 +4318,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   String _cardOvertime = '';   // WfOvertimeRules.overtimeTileText, '' = unknown
   DateTime? _cardOtEnd;
   DateTime? _cardOtFrom;   // build 97: when the open overtime session starts counting
+  DateTime? _cardOtDayEnd;   // build 97: the overtime end of the shift that ended last (1.36)
   DateTime? _cardShiftLoadedAt;
 
   static const Color _ccGreen = Color(0xFF3DAF93);  // live green (GPS indicator tone)
@@ -4356,6 +4362,14 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           ? DateTime.fromMillisecondsSinceEpoch(otMs) : null;
       // build 97: when it starts counting (afterShift.overtimeStartsAt for a waiting-time clock-in)
       final otFrom = otEnd == null ? null : DateTime.tryParse(p.getString(WfShiftClock.kOtStart) ?? '');
+      // build 97 (A16 23 Nov): the overtime end of the shift that ended last (1.36), for "Ended 01:37 PM"
+      DateTime? otDayEnd;
+      try {
+        if (WfOvertimeEnd.v136(cfg)) {
+          final entry = WfOvertimeEnd.entryFor(DateTime.now(), (cfg?['shifts'] as List?) ?? const [], otDay);
+          if (WfOvertimeEnd.rulesOf(entry) != null) otDayEnd = DateTime.tryParse('${entry!['overtimeEndAt'] ?? ''}')?.toLocal();
+        }
+      } catch (_) {}
       final geo = (p.getString('geoFencing') ?? 'yes').toLowerCase().trim() != 'no';
       final site = p.getString('selected_location_name') ?? '';
       final db = await DBHelper().latestClockOutSession();
@@ -4381,7 +4395,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           : (dayNow == null || _summaryDay == null) ? null : WfWorkedToday.todayLine(dayNow.minutes * 60, dayNow.count);
       if (!mounted ||
           (s == _cardShiftStart && e == _cardShiftEnd && ot == _cardOvertime && otEnd == _cardOtEnd &&
-              otFrom == _cardOtFrom && geo == _cardGeoFencing && site == _cardSiteName &&
+              otFrom == _cardOtFrom && otDayEnd == _cardOtDayEnd && geo == _cardGeoFencing && site == _cardSiteName &&
               lastIn == _cardLastIn && lastOut == _cardLastOut && dayLine == _cardDayLine)) {
         return;
       }
@@ -4394,6 +4408,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         _cardOvertime = ot;
         _cardOtEnd = otEnd;
         _cardOtFrom = otFrom;
+        _cardOtDayEnd = otDayEnd;
         _cardGeoFencing = geo;
         _cardSiteName = site;
         _cardLastIn = lastIn;
@@ -4472,9 +4487,13 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         // E2E 21 Nov: "3 min" 21 s after an overtime clock-in — it counted from the shift end, not
         // from when this session started (whichever is later)
         final otFrom = (_localClockInTime != null && _localClockInTime!.isAfter(shift.end!)) ? _localClockInTime! : shift.end!;
-        thirdValue = (isClockedIn && otAllowed)
-            ? _cardDuration(now.difference(otFrom))
-            : _cardOvertime.isEmpty ? '—' : _cardOvertime;
+        // build 97 (A16 23 Nov): "Allowed · 5 min left" beside "Clock-in not allowed" after the
+        // overtime end → "Ended 01:37 PM"
+        final ended = isClockedIn ? null : overtimeEndedValue(now, _cardOtDayEnd);
+        thirdValue = ended ??
+            ((isClockedIn && otAllowed)
+                ? _cardDuration(now.difference(otFrom))
+                : _cardOvertime.isEmpty ? '—' : _cardOvertime);
       }
 
       return Container(

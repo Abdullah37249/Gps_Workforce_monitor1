@@ -113,10 +113,12 @@ void main() {
       expect(r.refusal!.message, startsWith('Your overtime starts at ${WfOvertimeEnd.clock(z('2026-11-23T12:30:00Z'))}.'));
       expect(WfOvertimeRules.afterShiftRefusal(worked, z('2026-11-23T12:35:00Z'), entry: today(as: worked))!.allowed, isTrue);
     });
-    test('1.36: at or after the date\'s overtime end → OVERTIME_LIMIT_USED', () {
+    test('1.36: at or after the date\'s overtime end → OVERTIME_LIMIT_USED (the words: the time ended)', () {
       final r = WfOvertimeRules.afterShiftRefusal(worked, z('2026-11-23T14:00:00Z'), entry: today(as: worked), v136: true);
       expect(r!.allowed, isFalse);
-      expect(r.refusal!.message, WfOvertimeEnd.limitUsedText('en'));
+      // A16 23 Nov: minutes were left — "ended at …", not "used your overtime limit"
+      expect(r.refusal!.message, WfOvertimeEnd.endedText(today(as: worked), z('2026-11-23T14:00:00Z'), 'en'));
+      expect(r.refusal!.message, startsWith('Overtime for this shift ended at'));
       // 1.35 has no date end: still allowed
       expect(WfOvertimeRules.afterShiftRefusal(worked, z('2026-11-23T14:30:00Z'), entry: today(as: worked))!.allowed, isTrue);
     });
@@ -149,7 +151,7 @@ void main() {
       expect(WfOvertimeRules.clockInRefusal(z('2026-11-23T12:10:00Z'), [today(as: worked)], '2026-11-23', v136: true), isNull);
       expect(WfOvertimeRules.clockInRefusal(z('2026-11-23T12:10:00Z'), [today(as: worked)], '2026-11-23'), isNotNull);
       expect(WfOvertimeRules.clockInRefusal(z('2026-11-23T14:10:00Z'), [today(as: worked)], '2026-11-23', v136: true)!.message,
-          WfOvertimeEnd.limitUsedText('en'));
+          WfOvertimeEnd.endedText(today(as: worked), z('2026-11-23T14:10:00Z'), 'en'));
       final off = weeklyOff(endAt: '2026-11-23T10:00:00.000Z');
       expect(WfOvertimeRules.clockInRefusal(z('2026-11-23T09:00:00Z'), [off], '2026-11-23', v136: true), isNull);
       expect(WfOvertimeRules.clockInRefusal(z('2026-11-23T10:00:00Z'), [off], '2026-11-23', v136: true), isNotNull);

@@ -135,6 +135,32 @@ class WfOvertimeEnd {
       'آپ اس شفٹ کی اوور ٹائم حد استعمال کر چکے ہیں۔ براہ کرم اپنے ایڈمن سے رابطہ کریں۔',
       'لقد استخدمت حد العمل الإضافي لهذه الوردية. يرجى التواصل مع المسؤول.');
 
+  /// Pure (A16 phone test 23 Nov, agreed with the Production Server): a clock-in at or after the
+  /// date's overtimeEndAt while overtime minutes were left. The code stays OVERTIME_LIMIT_USED /
+  /// after_shift_end, but "You have used your overtime limit" was wrong (5 of 15 min left): the
+  /// overtime TIME ended. "Overtime for this shift ended at 1:37 PM. You can clock in again from
+  /// 8:30 AM tomorrow." (nextClockInOpensAt; that part is left out when it is not known).
+  static String endedText(Map<dynamic, dynamic>? entry, DateTime now, String lang) {
+    final end = _t(entry?['overtimeEndAt']);
+    final next = _t(entry?['nextClockInOpensAt']);
+    final first = end == null
+        ? _pick(lang, 'Overtime for this shift has ended.', 'اس شفٹ کا اوور ٹائم ختم ہو گیا ہے۔',
+            'انتهى العمل الإضافي لهذه الوردية.')
+        : _pick(lang, 'Overtime for this shift ended at ${clock(end)}.', 'اس شفٹ کا اوور ٹائم ${clock(end)} پر ختم ہو گیا۔',
+            'انتهى العمل الإضافي لهذه الوردية الساعة ${clock(end)}.');
+    if (next == null || !next.isAfter(now.toUtc())) return first;
+    final n = next.toLocal(), t = now.toLocal();
+    final day = DateTime(n.year, n.month, n.day).difference(DateTime(t.year, t.month, t.day)).inDays;
+    final at = clock(next);
+    final when = day <= 0
+        ? at
+        : day == 1
+            ? _pick(lang, '$at tomorrow', 'کل $at', '$at غدًا')
+            : '$at, ${DateFormat('EEE d MMM').format(n)}';
+    return '$first ${_pick(lang, 'You can clock in again from $when.', 'آپ $when سے دوبارہ کلاک اِن کر سکتے ہیں۔',
+        'يمكنك تسجيل الحضور مجددًا من $when.')}';
+  }
+
   static String waitingForApproval(String lang) => _pick(lang, 'Waiting for approval', 'منظوری کا انتظار', 'بانتظار الموافقة');
 
   /// Pure: "6:30 PM" in the phone's time.

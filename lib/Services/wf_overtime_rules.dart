@@ -101,7 +101,8 @@ class WfOvertimeRules {
     if (after != null) return after.allowed ? null : after.refusal;
     // Build 97 (1.36): a weekly off / holiday is also refused at or after its overtime end
     if (v136 && s != null && DateTime.tryParse('${s['start'] ?? ''}') == null && WfOvertimeEnd.pastOvertimeEnd(n, s)) {
-      return WfClockInRefusal('after_shift_end', WfOvertimeEnd.limitUsedText(WfOvertimeEnd.lang()));
+      // A16 23 Nov: the overtime time ended (not "used your overtime limit")
+      return WfClockInRefusal('after_shift_end', WfOvertimeEnd.endedText(s, n, WfOvertimeEnd.lang()));
     }
     if (s == null || !_refuses(s)) return null;
     if (DateTime.tryParse('${s['start'] ?? ''}') == null) {
@@ -143,7 +144,12 @@ class WfOvertimeRules {
       return (allowed: false, refusal: WfClockInRefusal('after_shift_end', WfOvertimeEnd.notStartedText(starts)));
     }
     final rem = block['remainingMinutes'];
-    if ((rem is num && rem <= 0) || (v136 && WfOvertimeEnd.pastOvertimeEnd(n, entry))) {
+    if (v136 && WfOvertimeEnd.pastOvertimeEnd(n, entry)) {
+      // A16 23 Nov (with the Production Server): the overtime time ended — it says when, and when the
+      // next clock-in opens, instead of "You have used your overtime limit" (5 of 15 min were left)
+      return (allowed: false, refusal: WfClockInRefusal('after_shift_end', WfOvertimeEnd.endedText(entry, n, WfOvertimeEnd.lang())));
+    }
+    if (rem is num && rem <= 0) {
       return (allowed: false, refusal: WfClockInRefusal('after_shift_end', WfOvertimeEnd.limitUsedText(WfOvertimeEnd.lang())));
     }
     return (allowed: true, refusal: null);
