@@ -544,8 +544,10 @@ object WfDeviceEvents {
         val vc = if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
         val prevVc = if (p.contains("vc")) p.getLong("vc", 0L) else null
         val prevBoot = p.getString("boot", null)
+        // Build 98: written at once (commit) — an asynchronous write lost to a crash right after the
+        // start left the old boot id, and the next start reported the same reboot again
         p.edit().putLong("vc", vc).putString("boot", bootId)
-            .putLong("boot_at_ms", System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()).apply()
+            .putLong("boot_at_ms", System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()).commit()
         record("process_start") {
             put("versionCode", vc); put("versionName", pi.versionName ?: JSONObject.NULL)
             put("prevVersionCode", prevVc ?: JSONObject.NULL)
@@ -560,6 +562,18 @@ object WfDeviceEvents {
                 val seen = p.getLong("exit_seen", 0L)
                 val list = am.getHistoricalProcessExitReasons(app.packageName, 0, 10).filter { it.timestamp > seen }
                 if (list.isNotEmpty()) p.edit().putLong("exit_seen", list.maxOf { it.timestamp }).apply()
+                // Build 98: the newest stop by the employee or the phone (force stop, swipe that ended
+                // the process, a maker / low-memory kill) — the next open shows the keep-running guide
+                // when it was during the shift (Dart: maybeShowKeepRunningAfterStop)
+                if (seen != 0L) list.filter { stopsTracking(it.reason) }.maxByOrNull { it.timestamp }?.let { e ->
+                    try {
+                        val fp = app.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                        fp.edit().putString("flutter.wf_last_app_stop", JSONObject().apply {
+                            put("atMs", e.timestamp); put("reason", e.reason)
+                            put("clockedIn", fp.getBoolean("flutter.isClockedIn", false))
+                        }.toString()).apply()
+                    } catch (_: Exception) {}
+                }
                 if (seen != 0L) for (e in list.sortedBy { it.timestamp }) record("app_exit") {
                     put("reason", e.reason)
                     put("reasonText", ExitReasonPlugin.reasonToText(e.reason))
@@ -570,6 +584,14 @@ object WfDeviceEvents {
             } catch (_: Exception) {}
         }
     }
+
+    /**
+     * Pure (build 98): an ApplicationExitInfo reason that ended the app from outside — the employee
+     * (force stop 10, stop from the task manager 11) or the phone (signal 2, low memory 3, too much
+     * resource use 9, other 13 — most makers' kills, frozen 14). Not crashes, not the app's own exit,
+     * permission changes or updates.
+     */
+    internal fun stopsTracking(reason: Int): Boolean = reason in setOf(2, 3, 9, 10, 11, 13, 14)
 
     // ── storage ──────────────────────────────────────────────────────────────
     private fun file(): File = File(app.filesDir, "wf_dev").apply { mkdirs() }.let { File(it, "facts.jsonl") }

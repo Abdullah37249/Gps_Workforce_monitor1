@@ -270,6 +270,7 @@ class LocationMonitorService : Service() {
                 cancelShiftEndAlarm(context)
                 cancelRestartAlarm(context)
                 WfTrackingGuardWorker.cancel(context)
+                WfShiftGuard.cancel(context)   // Build 98
                 IntervalSelfieAlarmReceiver.cancelAll(context)
 
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -548,6 +549,7 @@ class LocationMonitorService : Service() {
             // ✅ BACKGROUND ALARM FIX: Schedule exact AlarmManager alarm at shift end time
             scheduleShiftEndAlarm()
             WfTrackingGuardWorker.schedule(applicationContext)   // Build 94: restart after a maker kill
+            WfShiftGuard.arm(applicationContext)   // Build 98: and an exact alarm that restarts both services
 //            IntervalSelfieAlarmReceiver.scheduleAll(applicationContext)
         }
 
@@ -1751,6 +1753,9 @@ class LocationMonitorService : Service() {
         val clocked = prefs.getBoolean(KEY_IS_CLOCKED_IN, false)
         // Phase 1 (17 Oct audit): the swipe-away is recorded when it happens (APP_SWIPED_AWAY)
         try { WfDeviceEvents.onTaskRemoved(applicationContext, clocked) } catch (_: Exception) {}
+        // Build 98: makers that end the whole process on a swipe also end the shift service (the old
+        // engine's tracker) — both are checked again in 10 s
+        if (clocked) try { WfShiftGuard.arm(applicationContext, 10_000L) } catch (_: Exception) {}
         // Phase 1 (A32 test): the screen side is gone NOW — the shift service takes over sending at
         // its next look (≤ 30 s) instead of after the 150 s "still here" timeout (APP_SWIPED_AWAY
         // reached the server 2 min 55 s late)

@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
  * whole process; the foreground service is not brought back and tracking stops for the shift.
  * While clocked in, this job runs about every 15 minutes and starts the service again. Starting
  * an already running service is harmless. It never clocks anyone in or out.
+ * Build 98: the shift service (flutter_foreground_task, the old engine's tracker) too — WfShiftGuard.
  */
 class WfTrackingGuardWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
@@ -21,7 +22,8 @@ class WfTrackingGuardWorker(ctx: Context, params: WorkerParameters) : Worker(ctx
             cancel(applicationContext)
             return Result.success()
         }
-        try { LocationMonitorService.start(applicationContext) } catch (_: Exception) {}
+        // Build 98: both services — the shift service records the points on the old engine
+        WfShiftGuard.ensure(applicationContext, "guard")
         return Result.success()
     }
 

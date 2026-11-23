@@ -78,6 +78,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Build 98: the 15-min exact alarm that restarts both tracking services while clocked in -->
+        <receiver
+            android:name=".WfShiftGuardReceiver"
+            android:exported="false" />
+
         <!-- Interval Selfie Alarm Receiver -->
         <receiver
             android:name=".IntervalSelfieAlarmReceiver"
