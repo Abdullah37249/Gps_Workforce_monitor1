@@ -310,6 +310,7 @@ class _LunchBreakTab extends StatelessWidget {
               return _SummaryCard(
                 isOnBreak:    isOnBreak,
                 breakElapsed: breakElapsed,
+                lunchTaken:   vm.lunchTakenToday,   // build 97 (A16 23 Nov)
                 todayCount:   todayBreaks.length + sb.todayShortCount.value,
                 totalMinutes: todayBreaks.fold<int>(0, (s, b) => s + (b.durationMinutes ?? 0)) +
                     sb.todayShortSeconds.value ~/ 60,
@@ -464,12 +465,14 @@ class _SummaryCard extends StatelessWidget {
   final String breakElapsed;
   final int    todayCount;
   final int    totalMinutes;
+  final bool   lunchTaken;
 
   const _SummaryCard({
     required this.isOnBreak,
     required this.breakElapsed,
     required this.todayCount,
     required this.totalMinutes,
+    this.lunchTaken = false,
   });
 
 
@@ -511,7 +514,8 @@ class _SummaryCard extends StatelessWidget {
             Expanded(
               child: _SummaryTile(
                 label: 'LUNCH STATUS',
-                value: isOnBreak ? 'On Break' : 'Not Started',
+                // build 97 (A16 23 Nov): said "Not Started" beside "Lunch taken" after the day's lunch
+                value: isOnBreak ? 'On Break' : lunchTaken ? 'Taken' : 'Not Started',
                 valueColor: isOnBreak
                     ? const Color(0xFFFCD34D)
                     : Colors.white,
