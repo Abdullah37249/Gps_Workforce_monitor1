@@ -106,7 +106,8 @@ class WfRenewal {
 
   // ── state ───────────────────────────────────────────────────────────────
 
-  static Future<String?> renewalToken() => WfAuth.secureRead(kRenewalToken);
+  /// [fresh]: from the secure store itself, not this isolate's 10 s copy (build 97).
+  static Future<String?> renewalToken({bool fresh = false}) => WfAuth.secureRead(kRenewalToken, fresh: fresh);
 
   static Future<DateTime?> accessExpiresAt() async =>
       DateTime.tryParse(await WfAuth.secureRead(kAccessExpiresAt) ?? '');
@@ -163,21 +164,23 @@ class WfRenewal {
   static Future<RenewResult> _renew(String? usedAccessToken, String reason) async {
     final now = DateTime.now();
     if (_notBefore != null && now.isBefore(_notBefore!)) return const RenewResult(RenewOutcome.failed);
-    final rt = await renewalToken();
+    // build 97: every read here is fresh — this isolate keeps a 10 s copy, and the other isolate may
+    // have renewed meanwhile (an old renewal token sent again would be taken as stolen)
+    final rt = await renewalToken(fresh: true);
     if (rt == null) return const RenewResult(RenewOutcome.noToken);
     if (!await _lock()) {
       // another engine is renewing right now: give it a moment, then use what it saved
       await Future.delayed(const Duration(seconds: 3));
-      final t = await WfAuth.token();
+      final t = await WfAuth.token(fresh: true);
       return RenewResult(t != null && t != usedAccessToken ? RenewOutcome.notNeeded : RenewOutcome.failed);
     }
     try {
       // inside the lock: another engine may have renewed between the failed call and now
-      final current = await WfAuth.token();
+      final current = await WfAuth.token(fresh: true);
       if (usedAccessToken != null && current != null && current != usedAccessToken) {
         return const RenewResult(RenewOutcome.notNeeded);
       }
-      final token = await renewalToken();   // read again: it may have rotated
+      final token = await renewalToken(fresh: true);   // read again: it may have rotated
       if (token == null) return const RenewResult(RenewOutcome.noToken);
       http.Response r;
       try {
