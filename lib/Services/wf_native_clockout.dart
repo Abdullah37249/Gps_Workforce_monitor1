@@ -26,6 +26,7 @@ import 'wf_breaks.dart';
 import 'wf_outbox.dart' show WfNet;
 import 'package:connectivity_plus/connectivity_plus.dart' show ConnectivityResult;
 import 'wf_queue_lock.dart';
+import 'wf_worked_today.dart';
 import '../ViewModels/location_tracker_bulk_viewmodel.dart' show LocationBulkTracker;
 
 class WfNativeClockOut {
@@ -219,6 +220,13 @@ class WfNativeClockOut {
       at_utc: at.toUtc().toIso8601String(),
     ));
     debugPrint('🤖 [NativeClockOut] $id saved from the background ($reason at $at)');
+    // Build 97 (A16 23 Nov, offline, app swiped away): the phone's "Total today" ledger held this
+    // session only up to its last save by the open app (2:25:50 for a 2:30 shift-end clock-out), so
+    // the total dropped 4 min when the next session began. Counted here to the clock-out — with the
+    // same clock-in value the card uses as the key (never converted).
+    if (!older && inAt != null && at.isAfter(inAt)) {
+      try { await WfWorkedToday.record(prefs, inAt, at); } catch (_) {}
+    }
   }
 
   /// Pure (build 97): the last good fix (raw {lat, lng, acc, mock, atMs} JSON) to keep with the

@@ -243,11 +243,14 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
   /// Contract (15 Oct): reads today's shift and today's day from the server (start, resume, 5 min).
   Future<void> _refreshServerToday() async {
-    String? localAutoOut;
-    try { localAutoOut = (await SharedPreferences.getInstance()).getString(WfWorkedToday.kLastAutoOut); } catch (_) {}
     final shift = await WfToday.todayShift();
     final d = await WfToday.today();
     final kept = d == null ? await WfToday.cachedToday() : null;
+    // Build 97 (A16 23 Nov, offline): read AFTER the waits above (up to 15 s each). Read before them,
+    // the app opened after a background shift-end clock-out (2:30) kept the older 1:37 automatic
+    // clock-out it had read first and wrote it over the 2:30 line the pending event had just set.
+    String? localAutoOut;
+    try { localAutoOut = (await SharedPreferences.getInstance()).getString(WfWorkedToday.kLastAutoOut); } catch (_) {}
     if (!mounted) return;
     _summaryDay = d?.day ?? kept?.day ?? _summaryDay;
     // 26 Oct (stale-data audit): the server said "no shift today" (fetch heard, no entry) → forget
