@@ -207,7 +207,7 @@ class KeepRunningSection extends StatefulWidget {
   State<KeepRunningSection> createState() => _KeepRunningSectionState();
 }
 
-class _KeepRunningSectionState extends State<KeepRunningSection> {
+class _KeepRunningSectionState extends State<KeepRunningSection> with WidgetsBindingObserver {
   (String, List<KeepRunningStep>)? _guide;
   List<(String, String)> _autoStart = const [];
   int _sdk = 0;
@@ -219,7 +219,21 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Build 98 (phone test 23 Nov): back from the phone's settings → read again ("Allow all the time"
+  // granted there: the step and its button go)
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
   }
 
   Future<void> _load() async {
@@ -465,6 +479,17 @@ bool keepRunningAfterStopDue(Map<String, dynamic>? stop, {DateTime? clockInAt, r
 /// Pure (build 98): what the sheet says happened (English, then Urdu).
 (String, String) keepRunningStopText(int reason, DateTime at) {
   final t = DateFormat('h:mm a').format(at);
+  // phone test 23 Nov: "Allow all the time" turned off → Android closed the app and did not let
+  // it start again until it was opened (REASON_PERMISSION_CHANGE)
+  if (reason == 8) {
+    return (
+      'A permission of the app (such as location "Allow all the time") was changed at $t during your shift, so '
+          'Android closed the app and your location was not recorded until it ran again. Keep location on '
+          '"Allow all the time", and do these steps once:',
+      'ڈیوٹی کے دوران $t پر ایپ کی اجازت (جیسے لوکیشن "ہر وقت اجازت دیں") بدلی گئی، اس لیے اینڈرائیڈ نے ایپ بند کر دی '
+          'اور آپ کی لوکیشن ریکارڈ نہیں ہوئی۔ لوکیشن "ہر وقت اجازت دیں" پر رکھیں اور یہ اقدامات ایک بار کریں:',
+    );
+  }
   final byUser = reason == 10 || reason == 11;
   return (
     '${byUser ? 'The app was force-stopped' : 'Your phone closed the app'} at $t during your shift, so your '
