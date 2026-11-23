@@ -542,7 +542,7 @@ Future<void> maybeShowKeepRunningAfterStop(BuildContext context, {required bool 
                 style: TextStyle(fontSize: 12.5, height: 1.5, color: AppColors.textSecondary)),
             const SizedBox(height: 12),
             KeepRunningSection(onDone: () => Navigator.of(ctx).maybePop()),
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Later')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
           ]),
         ),
       ),

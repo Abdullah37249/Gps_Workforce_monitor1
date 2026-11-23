@@ -24,6 +24,13 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 // not throw out of the receiver before the power-off record below is saved
                 startSafely(context, LocationMonitorService::class.java)
 
+                // Build 99 (A16 test 23 Nov): Android 15+ sends BOOT_COMPLETED again when a
+                // force-stopped app is opened — that is not a restart. Only a real boot (the phone up
+                // less than 15 min) makes the power-off record and POWER_ON; before, every reopen
+                // after a force stop reported a false power-off (stamped with an old last_active_time)
+                // and a false power-on.
+                if (!isRealBoot(android.os.SystemClock.elapsedRealtime())) return
+
                 // an overtime session's end is the same deadline (flutter.wf_auto_clockout_at) that
                 // LocationMonitorService re-arms on start
 
@@ -77,7 +84,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
                         // v10.10: POWER_ON closes the server's POWER_OFF alert (§9.2)
                         try {
                             WfNative.enqueueEvent(context, "POWER_ON", org.json.JSONObject().apply {
-                                put("bootAt", WfNative.utcNow())
+                                // Build 99: the real boot instant, not the moment this receiver ran
+                                put("bootAt", WfNative.utc(java.util.Date(bootMs)))
                             })
                         } catch (_: Exception) {}
                     } else {
@@ -88,6 +96,11 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 }
             }
         }
+    }
+
+    companion object {
+        /** A BOOT_COMPLETED is a real restart only when the phone has been up less than 15 min. */
+        fun isRealBoot(elapsedSinceBootMs: Long): Boolean = elapsedSinceBootMs in 0 until 15L * 60 * 1000
     }
 
     private fun startSafely(context: Context, cls: Class<*>) {
