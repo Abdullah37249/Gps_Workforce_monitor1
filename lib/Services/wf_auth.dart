@@ -163,10 +163,12 @@ class WfAuth {
   // Every call read the access token, the renewal token and its expiry from the secure store, one
   // read at a time on the plugin's single thread. With the tracker's calls at the same moment, a
   // call waited 2–6 s before it was even sent (the Add shop answer missed its 8 s wait). They are
-  // now read at most once per [_hotTtl] in each isolate (one read shared by everyone waiting);
+  // now read at most once per [_hotTtl] (60 s; each read took ~0.8 s on the DCODE) in each isolate
+  // (one read shared by everyone waiting); a call carrying a token another isolate has just
+  // replaced gets ACCESS_EXPIRED, the renewal then finds the new one ("not needed") and sends again;
   // every write or delete through this class drops the copy. The renewal reads them fresh under its
   // lock — the other isolate may have just renewed.
-  static const Duration _hotTtl = Duration(seconds: 10);
+  static const Duration _hotTtl = Duration(seconds: 60);
   static const Set<String> _hotKeys = {_kToken, WfRenewal.kRenewalToken, WfRenewal.kAccessExpiresAt};
   static final Map<String, ({String? value, DateTime at})> _hot = {};
   static final Map<String, Future<String?>> _hotReading = {};

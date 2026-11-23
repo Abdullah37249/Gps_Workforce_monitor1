@@ -155,8 +155,9 @@ class WfRenewal {
   static Future<void> renewIfDue() async {
     try {
       if (_running != null) return;
-      if (await renewalToken() == null) return;
+      // build 97: the expiry first — one secure read on almost every call, not two
       if (!dueEarly(await accessExpiresAt(), DateTime.now().toUtc())) return;
+      if (await renewalToken() == null) return;
       await renew(usedAccessToken: await WfAuth.token(), reason: 'early');
     } catch (_) {}
   }
@@ -172,12 +173,17 @@ class WfRenewal {
       // another engine is renewing right now: give it a moment, then use what it saved
       await Future.delayed(const Duration(seconds: 3));
       final t = await WfAuth.token(fresh: true);
-      return RenewResult(t != null && t != usedAccessToken ? RenewOutcome.notNeeded : RenewOutcome.failed);
+      if (t != null && t != usedAccessToken) {
+        await WfAuth.secureRead(kAccessExpiresAt, fresh: true);   // its new expiry too (no early renewal again)
+        return const RenewResult(RenewOutcome.notNeeded);
+      }
+      return const RenewResult(RenewOutcome.failed);
     }
     try {
       // inside the lock: another engine may have renewed between the failed call and now
       final current = await WfAuth.token(fresh: true);
       if (usedAccessToken != null && current != null && current != usedAccessToken) {
+        await WfAuth.secureRead(kAccessExpiresAt, fresh: true);   // build 97: its new expiry too
         return const RenewResult(RenewOutcome.notNeeded);
       }
       final token = await renewalToken(fresh: true);   // read again: it may have rotated

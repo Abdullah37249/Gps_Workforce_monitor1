@@ -16,6 +16,8 @@ import 'package:GPS_Workforce_Monitor/ui/app_ui.dart';
 import 'dart:async';
 
 import 'package:GPS_Workforce_Monitor/Services/wf_prefs_guard.dart';
+import 'package:GPS_Workforce_Monitor/ui/app_busy.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -279,6 +281,29 @@ void main() {
       await prefs.reload();
       expect(inner.reads, before + 1);
       expect(prefs.getString('a'), 'x');
+    });
+  });
+
+  group('5. a spinner under a dialog waiting for the person is not "UI stuck"', () {
+    testWidgets('Add shop: Save spinning while "This shop may already exist" is open', (tester) async {
+      AppBusy.clear();
+      final nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(MaterialApp(navigatorKey: nav,
+          home: const Scaffold(body: AppBusyMarker(child: SizedBox(width: 10, height: 10)))));
+      final start = AppBusy.longestSince();
+      expect(start, isNotNull);
+      // the dialog opens over the spinning Save button
+      unawaited(showDialog<void>(context: nav.currentContext!, builder: (_) => const AlertDialog(content: Text('may already exist'))));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      expect(AppBusy.longestSince(), isNull);   // covered: not counted
+      // the person answers; the spinner counts again from about now, not from before the dialog
+      nav.currentState!.pop();
+      await tester.pumpAndSettle();
+      final again = AppBusy.longestSince();
+      expect(again, isNotNull);
+      expect(again!.isAfter(start!), isTrue);
+      AppBusy.clear();
     });
   });
 }

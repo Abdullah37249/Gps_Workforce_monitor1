@@ -17,10 +17,24 @@ class AppBusy {
   static void stop(Object key) => _since.remove(key);
 
   /// When the longest-running indicator on screen started (null = none).
+  /// Build 97 (23 Nov phone test, Add shop): a spinner under a dialog that waits for the person
+  /// ("This shop may already exist") is not stuck — it was reported as UI_STUCK with a screenshot
+  /// after 8 s. Only indicators on the screen on top count; a covered one starts again from when
+  /// it is uncovered.
   static DateTime? longestSince() {
     DateTime? oldest;
-    for (final t in _since.values) {
-      if (oldest == null || t.isBefore(oldest)) oldest = t;
+    final now = DateTime.now();
+    final covered = <Object>[];
+    for (final e in _since.entries) {
+      final k = e.key;
+      if (k is _AppBusyMarkerState && k.route != null && !k.route!.isCurrent) {
+        covered.add(k);
+        continue;
+      }
+      if (oldest == null || e.value.isBefore(oldest)) oldest = e.value;
+    }
+    for (final k in covered) {
+      _since[k] = now;
     }
     return oldest;
   }
@@ -42,6 +56,9 @@ class AppBusyMarker extends StatefulWidget {
 }
 
 class _AppBusyMarkerState extends State<AppBusyMarker> {
+  /// The screen this indicator is on (build 97: covered by a dialog = not counted).
+  ModalRoute<Object?>? route;
+
   @override
   void initState() {
     super.initState();
@@ -55,5 +72,8 @@ class _AppBusyMarkerState extends State<AppBusyMarker> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    route = ModalRoute.of(context);
+    return widget.child;
+  }
 }
