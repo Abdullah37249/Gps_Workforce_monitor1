@@ -2,11 +2,13 @@
 // tracking. v10.12 (P1 keep running): every brand family has steps (generic fallback), shown on
 // Settings and Device Health, and once after the first sign-in on aggressive brands. "Mark as
 // done" is stored per device.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -125,6 +127,18 @@ class KeepRunningGuide {
     }
   }
 
+  /// Build 98 (prod 23 Nov): without "Allow all the time" Android stops the tracking when the screen
+  /// is off and refuses to start it again from the background (Android 14) — first on every page.
+  static const KeepRunningStep allowAllTheTime = KeepRunningStep(
+    'Location: tap "Allow location all the time" below (or App info → Permissions → Location) and choose "Allow all the time".',
+    'لوکیشن: نیچے "ہر وقت لوکیشن کی اجازت" دبائیں (یا ایپ کی معلومات ← اجازتیں ← لوکیشن) اور "ہر وقت اجازت دیں" منتخب کریں۔',
+  );
+
+  /// Pure (build 98): the steps to show — "Allow all the time" first when Android 10+ has not got it,
+  /// then the brand's, then "Pause app activity if unused" on Android 12+.
+  static List<KeepRunningStep> stepsToShow(List<KeepRunningStep> brand, {required int sdk, required bool backgroundLocation}) =>
+      [if (sdk >= 29 && !backgroundLocation) allowAllTheTime, ...brand, if (sdk >= 31) pauseIfUnused];
+
   /// v10.10 (run 1, G8): Android 12+ "Pause app activity if unused" also stops the app (every brand).
   static const KeepRunningStep pauseIfUnused = KeepRunningStep(
     'Settings → Apps → this app: turn OFF "Pause app activity if unused" (or "Remove permissions if app is unused").',
@@ -199,6 +213,8 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
   int _sdk = 0;
   bool _confirmed = false;
   String _device = '';
+  /// Build 98: "Allow all the time" location granted (unknown = yes: no extra step).
+  bool _bgLocation = true;
 
   @override
   void initState() {
@@ -211,8 +227,11 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
     try {
       final info = await DeviceInfoPlugin().androidInfo;
       final prefs = await SharedPreferences.getInstance();
+      var bg = true;
+      try { bg = (await Permission.locationAlways.status).isGranted; } catch (_) {}
       if (!mounted) return;
       setState(() {
+        _bgLocation = bg;
         _guide = KeepRunningGuide.stepsFor(info.manufacturer, info.brand);
         _autoStart = KeepRunningGuide.autoStartScreens(info.manufacturer, info.brand);
         _sdk = info.version.sdkInt;
@@ -260,7 +279,16 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
   }
 
   List<KeepRunningStep> _steps((String, List<KeepRunningStep>) g) =>
-      [...g.$2, if (_sdk >= 31) KeepRunningGuide.pauseIfUnused];
+      KeepRunningGuide.stepsToShow(g.$2, sdk: _sdk, backgroundLocation: _bgLocation);
+
+  /// Build 98: Android 11+ opens the app's location page; the step goes once it is granted.
+  Future<void> _allowAllTheTime() async {
+    try {
+      final s = await Permission.locationAlways.request();
+      if (!s.isGranted) await openAppSettings();
+    } catch (_) {}
+    await _load();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -302,6 +330,16 @@ class _KeepRunningSectionState extends State<KeepRunningSection> {
               ]),
             ),
           const SizedBox(height: 14),
+          if (_sdk >= 29 && !_bgLocation) ...[
+            AppButton(
+              label: 'Allow location all the time',
+              icon: Icons.location_on_rounded,
+              kind: AppButtonKind.secondary,
+              height: 46,
+              onPressed: _allowAllTheTime,
+            ),
+            const SizedBox(height: 8),
+          ],
           // v10.10 (run 1, G8): one button per line — side by side "Open settings" was cut to
           // "Open setti…" even at the default text size
           AppButton(
@@ -399,5 +437,90 @@ Future<void> maybeShowKeepRunningAtClockIn(BuildContext? context, bool? backgrou
     await prefs.setBool(prefKeepRunningPrompted, false);
     if (!context.mounted) return;
     await maybeShowKeepRunningOnce(context, busy: () => false);
+  } catch (_) {}
+}
+
+
+// ── Build 98: the guide again after the app was stopped during a shift ─────────────────────────
+// Prod 23 Nov: in 66 of 76 shifts without points the app was stopped soon after the clock-in
+// (swiped away, then force-stopped, mostly vivo). The native side keeps the newest stop from
+// outside (WfDeviceEvents.processStart, from Android's exit reasons); the next open shows the
+// guide with what happened — at most once a day.
+
+/// Native: {atMs, reason, clockedIn} of the newest stop of the app from outside.
+const String prefLastAppStop = 'wf_last_app_stop';
+
+/// The day (yyyy-MM-dd) the guide was last shown after a stop.
+const String prefKeepRunningStopDay = 'wf_keep_running_stop_day';
+
+/// Pure (build 98): show the guide for [stop]? Only a stop while clocked in, not before this
+/// session's clock-in [clockInAt] (unknown = any), and not when it was already shown [today].
+bool keepRunningAfterStopDue(Map<String, dynamic>? stop, {DateTime? clockInAt, required String today, String? shownDay}) {
+  if (stop == null || stop['clockedIn'] != true || shownDay == today) return false;
+  final at = stop['atMs'];
+  if (at is! num) return false;
+  return clockInAt == null || !DateTime.fromMillisecondsSinceEpoch(at.toInt()).isBefore(clockInAt);
+}
+
+/// Pure (build 98): what the sheet says happened (English, then Urdu).
+(String, String) keepRunningStopText(int reason, DateTime at) {
+  final t = DateFormat('h:mm a').format(at);
+  final byUser = reason == 10 || reason == 11;
+  return (
+    '${byUser ? 'The app was force-stopped' : 'Your phone closed the app'} at $t during your shift, so your '
+        'location was not recorded until the app ran again. Please do not swipe away or force-stop the app '
+        'while you are on duty, and do these steps once:',
+    '${byUser ? 'ڈیوٹی کے دوران $t پر ایپ کو زبردستی بند کیا گیا' : 'ڈیوٹی کے دوران $t پر فون نے ایپ بند کر دی'}، '
+        'اس لیے آپ کی لوکیشن ریکارڈ نہیں ہوئی۔ ڈیوٹی کے دوران ایپ کو سوائپ یا فورس اسٹاپ نہ کریں اور یہ اقدامات ایک بار کریں:',
+  );
+}
+
+/// Build 98: after a stop during a shift, the guide with what happened (once a day). [busy] =
+/// another dialog / screen is on top; then it waits, and tries again at the next open.
+Future<void> maybeShowKeepRunningAfterStop(BuildContext context, {required bool Function() busy}) async {
+  if (!Platform.isAndroid) return;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    try { await prefs.reload(); } catch (_) {}
+    Map<String, dynamic>? stop;
+    try { stop = Map<String, dynamic>.from(jsonDecode(prefs.getString(prefLastAppStop) ?? '') as Map); } catch (_) {}
+    if (stop == null) return;
+    final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    if (!keepRunningAfterStopDue(stop,
+        clockInAt: DateTime.tryParse(prefs.getString('clockInTime') ?? ''), today: today,
+        shownDay: prefs.getString(prefKeepRunningStopDay))) {
+      await prefs.remove(prefLastAppStop);   // looked at once: an old stop never shows on a later day
+      return;
+    }
+    for (var i = 0; i < 8 && busy(); i++) {
+      await Future.delayed(const Duration(seconds: 15));
+    }
+    if (!context.mounted || busy()) return;   // the next open tries again
+    await prefs.setString(prefKeepRunningStopDay, today);
+    await prefs.remove(prefLastAppStop);
+    final text = keepRunningStopText((stop['reason'] as num?)?.toInt() ?? 0,
+        DateTime.fromMillisecondsSinceEpoch((stop['atMs'] as num).toInt()));
+    if (!context.mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Tracking stopped during your shift', style: AppUi.title.copyWith(fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            Text(text.$1, style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.textPrimary)),
+            const SizedBox(height: 4),
+            Text(text.$2, textDirection: TextDirection.rtl,
+                style: TextStyle(fontSize: 12.5, height: 1.5, color: AppColors.textSecondary)),
+            const SizedBox(height: 12),
+            KeepRunningSection(onDone: () => Navigator.of(ctx).maybePop()),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Later')),
+          ]),
+        ),
+      ),
+    );
   } catch (_) {}
 }

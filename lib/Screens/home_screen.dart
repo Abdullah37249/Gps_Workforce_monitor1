@@ -43,7 +43,7 @@ import 'HomeScreenComponents/quick_action_rules.dart';
 import 'SelfService/change_password_screen.dart';
 import 'HomeScreenComponents/DeviceHealthWidget.dart';
 import 'device_health_screen.dart' show maybeAutoShowHealth;
-import '../ui/keep_running_guide.dart' show maybeShowKeepRunningOnce; // v10.12 (P1 keep running)
+import '../ui/keep_running_guide.dart' show maybeShowKeepRunningOnce, maybeShowKeepRunningAfterStop; // v10.12 (P1 keep running); build 98
 import '../ui/battery_guide.dart' show BatteryGuide; // owner (20 Oct)
 import 'HomeScreenComponents/app_bottom_navbar.dart';
 import 'actions_screen.dart';
@@ -455,6 +455,13 @@ class _HomeScreenState extends State<HomeScreen>
       Future.delayed(const Duration(seconds: 12), () {
         if (!mounted) return;
         unawaited(maybeAutoShowHealth(context,
+            busy: () => !mounted || _isDialogShowing || clockActionRunning || attendanceViewModel.isLoading.value || !(ModalRoute.of(context)?.isCurrent ?? false)));
+      });
+      // Build 98: the app was stopped during the shift (force stop / the phone closed it) → the
+      // guide with what happened, at most once a day
+      Future.delayed(const Duration(seconds: 30), () {
+        if (!mounted) return;
+        unawaited(maybeShowKeepRunningAfterStop(context,
             busy: () => !mounted || _isDialogShowing || clockActionRunning || attendanceViewModel.isLoading.value || !(ModalRoute.of(context)?.isCurrent ?? false)));
       });
       // v10.12 (P1 keep running): once, after the first sign-in, on aggressive brands
