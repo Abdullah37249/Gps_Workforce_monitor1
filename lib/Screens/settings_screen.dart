@@ -35,11 +35,29 @@ import '../ui/app_date_fmt.dart';
 import '../ui/sync_streams.dart';
 
 class SettingsScreen extends StatefulWidget {
+  /// Pure (build 98): the Location row from the location and "all the time" permissions.
+  static LocationRow locationRow(PermissionStatus? location, PermissionStatus? always) {
+    if (location == null) return (status: 'Needed for clock-in and route tracking', good: null, pill: null, whileUsingOnly: false);
+    if (!location.isGranted && !location.isLimited) {
+      return (status: 'Needed for clock-in and route tracking', good: false, pill: 'Fix', whileUsingOnly: false);
+    }
+    if (always != null && !always.isGranted) {
+      return (status: 'Only while using the app — choose "Allow all the time" so your route is recorded with the screen off',
+          good: false, pill: 'Fix', whileUsingOnly: true);
+    }
+    return (status: 'Needed for clock-in and route tracking', good: true, pill: 'Allowed', whileUsingOnly: false);
+  }
+
   const SettingsScreen({super.key});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
+
+/// Build 98 (phone test 23 Nov): the Location row said "Allowed" with only "while using the app" —
+/// tracking needs "Allow all the time" to record with the screen off (Android 10+; older phones
+/// report "always" with the location permission itself).
+typedef LocationRow = ({String status, bool? good, String? pill, bool whileUsingOnly});
 
 class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver {
   String _version = '';
@@ -47,6 +65,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   String _name = '';
   String _role = '';
   PermissionStatus? _location;
+  PermissionStatus? _locationAlways;   // build 98: "Allow all the time" (what tracking needs)
   PermissionStatus? _notifications;
   PermissionStatus? _battery;
   bool _syncing = false;
@@ -136,11 +155,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   Future<void> _loadPermissions() async {
     try {
       final l = await Permission.location.status;
+      PermissionStatus? a;
+      try { a = await Permission.locationAlways.status; } catch (_) {}
       final n = await Permission.notification.status;
       final b = await Permission.ignoreBatteryOptimizations.status;
       if (!mounted) return;
       setState(() {
         _location = l;
+        _locationAlways = a;
         _notifications = n;
         _battery = b;
       });
@@ -230,14 +252,26 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
         // ── Permissions & device ───────────────────────────────────────────
         _section('Permissions & device', Icons.verified_user_rounded, [
-          _tile(
-            icon: Icons.location_on_rounded,
-            title: 'Location',
-            status: 'Needed for clock-in and route tracking',
-            good: _location?.isGranted,
-            pill: _pillText(_location),
-            onTap: () => Geolocator.openLocationSettings(),
-          ),
+          Builder(builder: (_) {
+            final row = SettingsScreen.locationRow(_location, _locationAlways);
+            return _tile(
+              icon: Icons.location_on_rounded,
+              title: 'Location',
+              status: row.status,
+              good: row.good,
+              pill: row.pill,
+              onTap: row.whileUsingOnly
+                  ? () async {
+                      // build 98: straight to "Allow all the time" (Android 11+ opens the app's page)
+                      try {
+                        final r = await Permission.locationAlways.request();
+                        if (!r.isGranted) await openAppSettings();
+                      } catch (_) {}
+                      await _loadPermissions();
+                    }
+                  : () => Geolocator.openLocationSettings(),
+            );
+          }),
           _divider(),
           _tile(
             icon: Icons.notifications_active_rounded,

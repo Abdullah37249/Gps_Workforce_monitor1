@@ -587,11 +587,12 @@ object WfDeviceEvents {
 
     /**
      * Pure (build 98): an ApplicationExitInfo reason that ended the app from outside — the employee
-     * (force stop 10, stop from the task manager 11) or the phone (signal 2, low memory 3, too much
-     * resource use 9, other 13 — most makers' kills, frozen 14). Not crashes, not the app's own exit,
-     * permission changes or updates.
+     * (force stop 10, stop from the task manager 11, a permission changed 8 — Android does not restart
+     * the app's services after it, phone test 23 Nov) or the phone (signal 2, low memory 3, too much
+     * resource use 9, other 13 — most makers' kills, frozen 14). Not crashes, not the app's own exit
+     * or updates.
      */
-    internal fun stopsTracking(reason: Int): Boolean = reason in setOf(2, 3, 9, 10, 11, 13, 14)
+    internal fun stopsTracking(reason: Int): Boolean = reason in setOf(2, 3, 8, 9, 10, 11, 13, 14)
 
     // ── storage ──────────────────────────────────────────────────────────────
     private fun file(): File = File(app.filesDir, "wf_dev").apply { mkdirs() }.let { File(it, "facts.jsonl") }
