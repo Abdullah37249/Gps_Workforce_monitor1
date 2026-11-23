@@ -16,6 +16,7 @@ import 'package:GPS_Workforce_Monitor/ui/app_ui.dart';
 import 'dart:async';
 
 import 'package:GPS_Workforce_Monitor/Services/wf_prefs_guard.dart';
+import 'package:GPS_Workforce_Monitor/ViewModels/attendance_view_model.dart' show clockInStampFor;
 import 'package:GPS_Workforce_Monitor/ui/app_busy.dart';
 
 import 'package:flutter/material.dart';
@@ -304,6 +305,19 @@ void main() {
       expect(again, isNotNull);
       expect(again!.isAfter(start!), isTrue);
       AppBusy.clear();
+    });
+  });
+
+  group('7. the clock-in time is the employee\'s confirm (owner 23 Nov)', () {
+    final confirm = DateTime(2026, 11, 23, 10, 1, 25, 600);
+    test('the checks and a slow online call before the save do not move it', () {
+      expect(clockInStampFor(confirm, confirm.add(const Duration(seconds: 3, milliseconds: 400))), confirm);
+      expect(clockInStampFor(confirm, confirm.add(const Duration(seconds: 60))), confirm);
+    });
+    test('never in the future of the save, never a confirm from more than 10 min before', () {
+      final now = DateTime(2026, 11, 23, 10, 1);
+      expect(clockInStampFor(now.add(const Duration(seconds: 5)), now), now);
+      expect(clockInStampFor(now.subtract(const Duration(minutes: 11)), now), now);
     });
   });
 }
