@@ -73,6 +73,14 @@ class WfMyViews {
     return MonthView(cached, cachedAt, true, problem);
   }
 
+  /// Pure (D-182, §38): the day's overtime decision in plain words (" · waiting for approval").
+  static String overtimeWords(Object? status, Object? approvedMinutes) => switch ('${status ?? ''}') {
+        'pending' => ' · waiting for approval',
+        'approved' => (approvedMinutes is num && approvedMinutes > 0) ? ' · approved ${hm(approvedMinutes)}' : ' · approved',
+        'rejected' => ' · not approved',
+        _ => '',
+      };
+
   /// Pure (audit selfservice): plain words for an HTTP refusal that carried no usable message.
   static String plainHttpReason(int status) {
     if (status == 401) return 'Your sign-in has expired. Please sign in again.';

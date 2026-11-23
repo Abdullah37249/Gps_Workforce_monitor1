@@ -122,10 +122,10 @@ class _FoShopPickerScreenState extends State<FoShopPickerScreen> with WfRefreshO
           // v10.1 (D-99): planned today, not done yet, in route order (matching the search)
           if (_plannedShown(rows).isNotEmpty) ...[
             Text('PLANNED TODAY', style: AppUi.overline),
-            for (final s in _plannedShown(rows)) _ShopTile(s: s, planned: true, onTap: () => _visit(s)),
+            for (final s in _plannedShown(rows)) _ShopTile(s: s, planned: true, accuracy: _fix?.accuracy, onTap: () => _visit(s)),
             Text('OTHER SHOPS · NEAREST FIRST', style: AppUi.overline),
           ],
-          for (final s in rows.where((r) => !_plannedIds.contains('${r['id']}'))) _ShopTile(s: s, onTap: () => _visit(s)),
+          for (final s in rows.where((r) => !_plannedIds.contains('${r['id']}'))) _ShopTile(s: s, accuracy: _fix?.accuracy, onTap: () => _visit(s)),
         ],
       ],
     );
@@ -136,11 +136,12 @@ class _ShopTile extends StatelessWidget {
   final Map<String, dynamic> s;
   final VoidCallback onTap;
   final bool planned;
-  const _ShopTile({required this.s, required this.onTap, this.planned = false});
+  final double? accuracy;   // build 97: this fix's accuracy (the allowed distance as the server judges it)
+  const _ShopTile({required this.s, required this.onTap, this.planned = false, this.accuracy});
   @override
   Widget build(BuildContext context) {
     final d = (s['distance_m'] as num?)?.toDouble();
-    final allowed = (s['allowed_m'] as num?)?.toDouble() ?? (s['radius_m'] as num?)?.toDouble();
+    final allowed = foListAllowed(s, accuracy);
     final inside = d != null && allowed != null && d <= allowed;
     return AppCard(
       onTap: onTap,

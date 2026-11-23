@@ -760,7 +760,7 @@ class _AppDrawerState extends State<AppDrawer>
     required String message,
     required bool isError,
   }) {
-    if (Get.isSnackbarOpen) Get.closeCurrentSnackbar();
+    AppToast.closeCurrent();
     AppToast.getSnackbar(
       title,
       message,
@@ -856,6 +856,10 @@ class _AppDrawerState extends State<AppDrawer>
       buttonColor:      AppColors.error,
       radius: 28,
       onConfirm: () async {
+        // Phone test 23 Nov: this question stayed open behind the sign-out's own dialogs ("Not
+        // everything is sent", progress) and was on screen again after "Sign out anyway" — it closes
+        // first now (a second tap was already ignored, WfWipe runs once).
+        popTop();
         // v9.3 (§19.8): end the session on the server, then delete everything of the
         // employee on this phone (WfWipe — the same as a forced sign-out).
         await WfWipe.signOutAndWipe(tellServer: true);

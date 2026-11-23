@@ -9,6 +9,7 @@
 //   coalesced. Sent by WfReliability.drain() only while WfPolicy.reliabilityV1 is on (v10.12 P1 send).
 // • currentSnapshot() is for the heartbeat.
 // ═════════════════════════════════════════════════════════════════════════════
+import 'wf_http.dart';
 import 'wf_queue_lock.dart';
 import 'wf_server_switch.dart';
 import 'dart:async';
@@ -79,29 +80,75 @@ class WfNetMonitor {
     }
   }
 
+  /// Build 97 (23 Nov phone test, DCODE): a poke that came while a drain was running.
+  static bool _drainAgain = false;
+
   /// False only when this engine has no native handler (a background engine).
+  /// Build 97: a poke while a drain runs was dropped — Wi-Fi and data switched off right after
+  /// Wi-Fi came up left the home banner on "Wi-Fi sign-in needed" (the last facts line, "no
+  /// network", stayed in the native file with no poke after it). Now the drain runs once more.
   static Future<bool> _drain() async {
-    if (_draining) return true;
+    if (_draining) {
+      _drainAgain = true;
+      return true;
+    }
     _draining = true;
     try {
-      final lines = await _ch.invokeListMethod<String>('drain') ?? const [];
-      for (final l in lines) {
-        try {
-          final m = jsonDecode(l) as Map;
-          if (m['bootId'] != null) {
-            unawaited(SharedPreferences.getInstance().then((p) => p.setString('wf_last_boot_id', '${m['bootId']}')));   // run 2 (F65)
-          }
-          _onFacts(NetFacts.fromMap(m), source: 'os_callback');
-          unawaited(WfDeviceEvents.onNetFacts(m));   // v10.12 (P1 device events): signal intervals
-        } catch (_) {}
-      }
+      do {
+        _drainAgain = false;
+        final lines = await (debugDrain ?? () async => await _ch.invokeListMethod<String>('drain') ?? const <String>[])();
+        for (final l in lines) {
+          try {
+            final m = jsonDecode(l) as Map;
+            if (m['bootId'] != null) {
+              unawaited(SharedPreferences.getInstance().then((p) => p.setString('wf_last_boot_id', '${m['bootId']}')));   // run 2 (F65)
+            }
+            _onFacts(NetFacts.fromMap(m), source: 'os_callback');
+            unawaited(WfDeviceEvents.onNetFacts(m));   // v10.12 (P1 device events): signal intervals
+          } catch (_) {}
+        }
+      } while (_drainAgain);
     } on MissingPluginException {
       return false;
     } catch (_) {
     } finally {
       _draining = false;
+      _drainAgain = false;
     }
     return true;
+  }
+
+  /// Tests: stands in for the native 'drain' call.
+  @visibleForTesting
+  static Future<List<String>> Function()? debugDrain;
+
+  /// Tests: a poke from the native side.
+  @visibleForTesting
+  static Future<bool> pokeForTest() => _drain();
+
+  /// Tests: the facts the monitor holds now.
+  @visibleForTesting
+  static NetFacts get factsForTest => _facts;
+
+  // ── build 96 (LABLI1): back online = send what waits, at once ─────────────
+  // Prod 20–21 Nov: queued visits and shops went only with the next heartbeat or when a hub was
+  // opened — up to hours late. Now a new usable network, or the first Work-Force answer after
+  // failures, runs [onBackOnline] (WfOutbox.syncAll, set by main / the background engines);
+  // at most once every [backOnlineEvery].
+
+  /// What to run when the phone can reach Work-Force again (null = nothing).
+  static void Function()? onBackOnline;
+  static const backOnlineEvery = Duration(seconds: 30);
+  static DateTime? _lastBackOnline;
+
+  /// Pure: run the "back online" sends now? [last] = when they last ran.
+  static bool backOnlineDue(DateTime? last, DateTime now) => last == null || now.difference(last) >= backOnlineEvery;
+
+  static void _backOnline() {
+    final now = DateTime.now();
+    if (onBackOnline == null || !backOnlineDue(_lastBackOnline, now)) return;
+    _lastBackOnline = now;
+    try { onBackOnline!(); } catch (_) {}
   }
 
   static void _onFacts(NetFacts f, {required String source}) {
@@ -110,6 +157,8 @@ class WfNetMonitor {
     if (changedTransport) {
       _serverFailures = 0;   // a new network deserves a fresh look at the server
       _noteFlap(f.elapsedMs ?? DateTime.now().millisecondsSinceEpoch);
+      WfHttp.reset();        // build 96: the kept connection belonged to the old network
+      if (f.effectiveTransport != 'none' && f.validated == true) _backOnline();
     }
     _reclassify(source: source);
   }
@@ -127,6 +176,7 @@ class WfNetMonitor {
       // §16 (no status route): "server reachable" comes from the last real reply — a 2xx (the
       // /heartbeat or any call) marks it; a 4xx proves nothing either way and changes nothing.
       if (!answeredOk(status)) return;
+      if (_serverFailures > 0) _backOnline();   // build 96: Work-Force answers again
       _serverFailures = 0; _serverReason = null;
       lastServerOkAt.value = DateTime.now();
     } else {
@@ -243,7 +293,7 @@ class WfNetMonitor {
   static void resetForTest() {
     _facts = const NetFacts(); _serverFailures = 0; _serverReason = null; _lastServerError = null;
     _flaps.clear(); _committed = null; _pending = null; _pendingTimer?.cancel();
-    _firstSinceStart = true; _lastBootId = null; lastServerOkAt.value = null;
+    _firstSinceStart = true; _lastBootId = null; lastServerOkAt.value = null; _lastBackOnline = null;
     view.value = const WfNetView(NetState(NetKind.unknown), NetFacts());
   }
 

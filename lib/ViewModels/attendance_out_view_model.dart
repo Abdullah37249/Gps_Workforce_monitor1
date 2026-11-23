@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../Services/wf_evidence.dart';
 import '../Services/wf_usage.dart';
 import 'dart:convert';
 
@@ -541,6 +542,8 @@ class AttendanceOutViewModel extends GetxController {
         if (pos == null) throw TimeoutException('no fresh GPS fix');
         latOut = pos.latitude;
         lngOut = pos.longitude;
+        // E2E 21 Nov: the age / accuracy kept in Phase 1 were the check fix's (277 s old) — now this fix's
+        unawaited(WfEvidence.rememberFixNow('out|$attendanceOutId', latOut, lngOut));
         _locVM.globalLatitude1.value = latOut;
         _locVM.globalLongitude1.value = lngOut;
         humanAddress = await _getAddressFromLatLng(latOut, lngOut)

@@ -27,6 +27,7 @@ import 'package:permission_handler/permission_handler.dart' as ph;
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import '../../Services/wf_outbox.dart' show WfNet;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 import '../../AppColors.dart';
@@ -42,6 +43,7 @@ import '../../Services/wf_login_email_notice.dart';
 import '../../Services/wf_session_end.dart';
 import '../../Services/wf_wipe.dart';
 import '../../Services/wf_overtime_rules.dart';
+import '../../Services/wf_overtime_end.dart';
 import '../../Services/wf_geo_fence.dart';
 import '../../Services/wf_setup.dart';
 import '../setup_screen.dart';
@@ -140,6 +142,28 @@ String cardDurationLabel(Duration d) {
   return r == 0 ? '$h h' : '$h h $r m';
 }
 
+/// Build 97 (A16 23 Nov, 1.36): the third tile in an overtime session. A clock-in in the waiting
+/// time showed "Overtime left 14 min" — the time to the automatic clock-out at overtimeEndAt —
+/// while only 10 min would count (from afterShift.overtimeStartsAt, 1:27, to 1:37). Until the
+/// overtime starts counting the tile says when it starts, as the note at the clock-in does.
+({String label, String value}) overtimeTileFor(DateTime now, DateTime end, DateTime? countsFrom) {
+  if (countsFrom != null && now.isBefore(countsFrom)) {
+    return (label: 'Overtime from', value: AppDateFmt.time(countsFrom));
+  }
+  return (label: 'Overtime left', value: cardDurationLabel(end.difference(now)));
+}
+
+/// Build 97 (A16 23 Nov, 1.36): after the date's overtimeEndAt the overtime tile still said
+/// "Allowed · 5 min left" beside "Clock-in not allowed". It says when the overtime ended.
+String? overtimeEndedValue(DateTime now, DateTime? dayEnd) =>
+    (dayEnd != null && !now.isBefore(dayEnd)) ? 'Ended ${AppDateFmt.time(dayEnd)}' : null;
+
+
+/// E2E 21 Nov (TECNO): a clock-in / clock-out is running (device check, selfie, saving). The
+/// start-up guides (keep running, battery, phone health) wait while it does — the keep-running
+/// sheet opened on top of a clock-in and its "Later" left the clock-in cancelled.
+bool clockActionRunning = false;
+
 class TimerCard extends StatefulWidget {
   const TimerCard({super.key});
 
@@ -219,11 +243,14 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
 
   /// Contract (15 Oct): reads today's shift and today's day from the server (start, resume, 5 min).
   Future<void> _refreshServerToday() async {
-    String? localAutoOut;
-    try { localAutoOut = (await SharedPreferences.getInstance()).getString(WfWorkedToday.kLastAutoOut); } catch (_) {}
     final shift = await WfToday.todayShift();
     final d = await WfToday.today();
     final kept = d == null ? await WfToday.cachedToday() : null;
+    // Build 97 (A16 23 Nov, offline): read AFTER the waits above (up to 15 s each). Read before them,
+    // the app opened after a background shift-end clock-out (2:30) kept the older 1:37 automatic
+    // clock-out it had read first and wrote it over the 2:30 line the pending event had just set.
+    String? localAutoOut;
+    try { localAutoOut = (await SharedPreferences.getInstance()).getString(WfWorkedToday.kLastAutoOut); } catch (_) {}
     if (!mounted) return;
     _summaryDay = d?.day ?? kept?.day ?? _summaryDay;
     // 26 Oct (stale-data audit): the server said "no shift today" (fetch heard, no entry) → forget
@@ -392,6 +419,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     _refreshLiveDistance();   // v10.12 (P2 distance)
     _refreshServerToday();    // Contract (15 Oct)
     WfApi.alreadyClosedSeen.addListener(_onAlreadyClosed);   // build 92
+    WfOvertimeRules.afterShiftNote.addListener(_onAfterShiftNote);   // D-182
     // Owner (17 Oct): a site or shift changed by HR shows at once (push / heartbeat / refresh)
     _wfRefreshSub = WfRefresh.changes.listen((t) {
       if (mounted && WfRefresh.matches(t, const {'sites', 'shift', 'config'})) {
@@ -409,7 +437,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (!attendanceViewModel.isClockedIn.value) { setState(() {}); return; }
       final p = await SharedPreferences.getInstance();
       final b = p.getBool('isOnBreak') ?? false;
-      if (mounted && b != _onBreak) setState(() => _onBreak = b);
+      if (mounted && b != _onBreak) {
+        setState(() => _onBreak = b);
+      } else if (mounted && _cardOtEnd != null) {
+        setState(() {});   // build 97: an overtime session's tile turns to "Overtime left" at its start and counts down
+      }
     });
 
     _initializeUrgentNotifications();
@@ -452,6 +484,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     WfOvertimeRules.serverClosed.removeListener(_onServerClosed);
     WfRecovery.stateMismatch.removeListener(_onStateMismatch);
     WfApi.alreadyClosedSeen.removeListener(_onAlreadyClosed);
+    WfOvertimeRules.afterShiftNote.removeListener(_onAfterShiftNote);
     _wallClockTimer?.cancel();
     _serverDayTimer?.cancel();
     _localBackupTimer?.cancel();
@@ -728,6 +761,22 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   /// Build 92 (prod 12 Nov, INDUG1 EMP-0004): a late clock-out came back ALREADY_CLOCKED_OUT —
   /// the server's day is read again, and a session still open there (e.g. a newer clock-in the
   /// phone lost) is offered at once ("Continue").
+  /// D-182 (§38): a clock-in after the shift end was accepted as overtime — say it needs approval.
+  void _onAfterShiftNote() {
+    final note = WfOvertimeRules.afterShiftNote.value;
+    if (!mounted || note == null) return;
+    WfOvertimeRules.afterShiftNote.value = null;
+    // Build 94 (Pixel 14 Nov): the clock-in success toast came right after and replaced this note.
+    // It waits until that toast is over.
+    debugPrint('🕒 [D-182] overtime note: $note');
+    Future.delayed(const Duration(seconds: 4), () {
+      if (!mounted) return;
+      AppToast.getSnackbar('Overtime', note,
+          snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 8),
+          icon: const Icon(Icons.more_time_rounded, color: Colors.white));
+    });
+  }
+
   void _onAlreadyClosed() {
     if (!mounted) return;
     unawaited(_refreshServerToday());
@@ -2076,9 +2125,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           // Contract (15 Oct): the server's day totals + the open session since they were fetched;
           // the phone's ledger only offline, marked "(estimated)"
           final sd = _serverDay, sdAt = _serverDayAt;
-          if (sd != null && sdAt != null) {
+          // E2E 21 Nov (Pixel): "2 sessions" for four sessions while online — the server's copy of the
+          // day was from before this clock-in. Only a copy fetched after it is used; the count is
+          // never below the phone's own (this session included).
+          if (sd != null && sdAt != null && !sdAt.isBefore(_localClockInTime!)) {
             final w = WfToday.workedFromDay(sd, sdAt, DateTime.now());
-            _todayRx.value = WfWorkedToday.todayLine(w.seconds, w.sessions);
+            _todayRx.value = WfWorkedToday.todayLine(w.seconds, w.sessions < _sessionsToday ? _sessionsToday : w.sessions);
           } else {
             _todayRx.value = WfWorkedToday.estimated(WfWorkedToday.todayLine(todaySec < 0 ? 0 : todaySec, _sessionsToday));
           }
@@ -2537,8 +2589,23 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         shifts0 = (cfg0?['shifts'] as List?) ?? const [];
       }
       if (shifts0.any((s) => s is Map && s.containsKey('hasShiftRule'))) {
+        // Build 97 (§38): own clock-ins (scenario 1) and the 1.36 rules (waiting time accepted,
+        // refused at the date's overtime end)
+        // A16 23 Nov (offline): the minutes left by the phone's own count, as the tile and the
+        // session's end use them (the ended shift's date, like WfShiftClock.arm)
+        final nowCo = await WfToday.companyNow();
+        final todayKey = WfToday.dayKey(await WfToday.companyToday());
+        int? phoneLeft;
+        try {
+          final otDay = WfShiftClock.endedShiftDate(nowCo, shifts0) ?? todayKey;
+          phoneLeft = WfOvertimeRules.leftInTile(WfOvertimeRules.tileWithUsed(
+              WfOvertimeRules.overtimeTileText(cfg0, otDay, keptRemaining: await WfOvertimeRules.keptRemaining(),
+                      ownClockIns: await WfOvertimeRules.ownClockIns()) ?? '',
+              cfg0, await WfOvertimeRules.usedToday()));
+        } catch (_) {}
         final refusal = WfOvertimeRules.clockInRefusal(
-            await WfToday.companyNow(), shifts0, WfToday.dayKey(await WfToday.companyToday()));
+            nowCo, shifts0, todayKey,
+            ownClockIns: await WfOvertimeRules.ownClockIns(), v136: WfOvertimeEnd.v136(cfg0), phoneLeft: phoneLeft);
         if (refusal == null) return false;
         debugPrint('🚫 [SHIFT BLOCK] ${refusal.why}');
         if (mounted && toast) {
@@ -2964,6 +3031,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       await prefs.setString(_kCardLastOut, outAt.toIso8601String());
       _cardLastIn = inAt;
       _cardLastOut = outAt;
+      // Phone test 23 Nov (DCODE): the card's refresh right after a clock-out ran before this session
+      // was kept and showed the previous clock-out's day line ("2 sessions" for the 3rd) until the
+      // next refresh ~15 s later — read again now that it is kept (the 30-s throttle skipped)
+      _refreshCardShiftInfo(force: true);
     } catch (e) {
       debugPrint('⚠️ [CARD] could not keep today\'s session: $e');
     }
@@ -3128,13 +3199,20 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         debugPrint('🚫 [CLOCK-IN] stopped: Home left before the set-up screen opened');
         return;
       }
-      if (!await SetupScreen.open(context)) {
+      // E2E 21 Nov (TECNO, DS): the screen closed by itself because the server said "ready", yet
+      // the clock-in stopped with "Connect to the internet" while online — the answer had already
+      // cleared the gate. Only a gate that is still closed stops the clock-in.
+      if (!await SetupScreen.open(context) && await WfSetup.required()) {
         final why = await WfSetup.firstFailedText();
         debugPrint('🚫 [CLOCK-IN] stopped: set-up not finished ($why)');
+        bool online = false;
+        try { online = (await WfNet.check()).any((c) => c != ConnectivityResult.none); } catch (_) {}
         AppToast.getSnackbar(
           'Finish set-up to clock in',
           why == null || why == 'not checked yet'
-              ? 'The phone is not ready yet. Connect to the internet and tap Clock in again.'
+              ? (online
+                  ? 'The server has not confirmed this phone yet. Tap Clock in again in a moment.'
+                  : 'The phone is not ready yet. Connect to the internet and tap Clock in again.')
               : why,
           snackPosition: SnackPosition.TOP,
           backgroundColor: Colors.orange.shade800,
@@ -3493,12 +3571,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
             snackPosition: SnackPosition.BOTTOM, duration: const Duration(seconds: 6));
       }
 
-      // Show the compatibility warning only after a successful clock-in. Android only: iOS has no
-      // such channel (24 Oct prod CRASH, MissingPluginException on the iPhone).
+      // Show the compatibility warning only after a successful clock-in.
+      // 27 Oct (prod ERR-2UQ228): the channel exists only on Android
       if (Platform.isAndroid) {
         unawaited(const MethodChannel(
           'com.metaxperts.GPS_Workforce_Monitor/compatibility_warning',
-        ).invokeMethod('showLegacyAndroidWarning').catchError((_) => null));
+        ).invokeMethod('showLegacyAndroidWarning').then((_) {}, onError: (_) {}));
       }
 
       // ── 9. START GPS TRACKING ──────────────────────────────────────────────
@@ -3552,6 +3630,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         colorText: Colors.white,
         duration: const Duration(seconds: 2),
       );
+      // Build 97 (D-186 full, 1.36): an overtime clock-in the server has not answered in 30 s
+      // (offline / slow) gets its note from the day's rules
+      unawaited(WfOvertimeRules.localNoteLater(DateTime.now()));
 
       // v10.5 (audit 12): no on-phone geofence-exit poll — the server judges exits from the points
 
@@ -3776,10 +3857,12 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   Future<void> _guardClockAction(Future<void> Function() action) async {
     if (_clockBusy.value) return;
     _clockBusy.value = true;
+    clockActionRunning = true;   // E2E 21 Nov
     try {
       await action();
     } finally {
       _clockBusy.value = false;
+      clockActionRunning = false;
     }
   }
 
@@ -3816,7 +3899,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
     final ciAt = DateTime.tryParse((await SharedPreferences.getInstance()).getString('clockInTime') ?? '') ?? _localClockInTime;
     final DateTime? endTime = (ciAt == null ? null : WfShiftClock.shiftEndFor(ciAt, (cfg?['shifts'] as List?) ?? const []))?.toLocal() ??
         await _fetchEmployeeEndTime();
-    final int minutesEarly = WfEarlyOut.minutesEarly(endTime, DateTime.now());
+    // Owner (21 Nov): before the shift starts a clock-out asks no early-leave reason
+    final DateTime? startTime = ciAt == null ? null : WfShiftClock.shiftStartFor(ciAt, (cfg?['shifts'] as List?) ?? const [])?.toLocal();
+    final int minutesEarly = WfEarlyOut.minutesEarly(endTime, DateTime.now(), shiftStart: startTime);
     final earlyReasons = WfEarlyOut.reasons(cfg);
     if (minutesEarly > 0 && earlyReasons.isNotEmpty) {
       if (!context.mounted) return;
@@ -4273,6 +4358,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   String _cardShiftEnd = '';
   String _cardOvertime = '';   // WfOvertimeRules.overtimeTileText, '' = unknown
   DateTime? _cardOtEnd;
+  DateTime? _cardOtFrom;   // build 97: when the open overtime session starts counting
+  DateTime? _cardOtDayEnd;   // build 97: the overtime end of the shift that ended last (1.36)
   DateTime? _cardShiftLoadedAt;
 
   static const Color _ccGreen = Color(0xFF3DAF93);  // live green (GPS indicator tone)
@@ -4302,14 +4389,28 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // 26 Oct (stale-data audit): the company day; the kept heartbeat minutes win unless /config
       // was fetched today and after them
       final otDay = WfToday.dayKey(await WfToday.companyToday());
-      final ot = WfOvertimeRules.overtimeTileText(cfg, otDay,
+      final otRaw = WfOvertimeRules.overtimeTileText(cfg, otDay,
               keptRemaining: await WfOvertimeRules.keptRemaining(),   // Audit 23 Oct (F9-01): not yesterday's
               cfgNowFresh: WfOvertimeRules.cfgOvertimeNowFresh(
-                  await WfConfig.fetchedAt(), await WfOvertimeRules.keptRemainingAt(), otDay)) ?? '';
+                  await WfConfig.fetchedAt(), await WfOvertimeRules.keptRemainingAt(), otDay),
+              ownClockIns: await WfOvertimeRules.ownClockIns()) ?? '';   // build 97: scenario 1
+      // E2E 21 Nov (Pixel): "9 min left" while the server already refused for the limit — the
+      // minutes left never more than the cap minus the overtime worked today on this phone
+      final ot = WfOvertimeRules.tileWithUsed(otRaw, cfg, await WfOvertimeRules.usedToday());
       // the overtime session's end = the stored deadline when its reason is the overtime end
       final otMs = p.getInt(WfShiftClock.kAt);
       final otEnd = (otMs != null && otMs > 0 && p.getString(WfShiftClock.kReason) == WfOvertimeRules.overtimeReason)
           ? DateTime.fromMillisecondsSinceEpoch(otMs) : null;
+      // build 97: when it starts counting (afterShift.overtimeStartsAt for a waiting-time clock-in)
+      final otFrom = otEnd == null ? null : DateTime.tryParse(p.getString(WfShiftClock.kOtStart) ?? '');
+      // build 97 (A16 23 Nov): the overtime end of the shift that ended last (1.36), for "Ended 01:37 PM"
+      DateTime? otDayEnd;
+      try {
+        if (WfOvertimeEnd.v136(cfg)) {
+          final entry = WfOvertimeEnd.entryFor(DateTime.now(), (cfg?['shifts'] as List?) ?? const [], otDay);
+          if (WfOvertimeEnd.rulesOf(entry) != null) otDayEnd = DateTime.tryParse('${entry!['overtimeEndAt'] ?? ''}')?.toLocal();
+        }
+      } catch (_) {}
       final geo = (p.getString('geoFencing') ?? 'yes').toLowerCase().trim() != 'no';
       final site = p.getString('selected_location_name') ?? '';
       final db = await DBHelper().latestClockOutSession();
@@ -4335,15 +4436,20 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           : (dayNow == null || _summaryDay == null) ? null : WfWorkedToday.todayLine(dayNow.minutes * 60, dayNow.count);
       if (!mounted ||
           (s == _cardShiftStart && e == _cardShiftEnd && ot == _cardOvertime && otEnd == _cardOtEnd &&
-              geo == _cardGeoFencing && site == _cardSiteName &&
+              otFrom == _cardOtFrom && otDayEnd == _cardOtDayEnd && geo == _cardGeoFencing && site == _cardSiteName &&
               lastIn == _cardLastIn && lastOut == _cardLastOut && dayLine == _cardDayLine)) {
         return;
       }
+      // Owner (21 Nov): overtime stopped during an overtime session → WfShiftClock.arm() clocks out
+      // at once (re-armed on every /config reload); the notification says why
+      if (ot != _cardOvertime && (p.getBool('isClockedIn') ?? false)) unawaited(WfShiftClock.arm());
       setState(() {
         _cardShiftStart = s;
         _cardShiftEnd = e;
         _cardOvertime = ot;
         _cardOtEnd = otEnd;
+        _cardOtFrom = otFrom;
+        _cardOtDayEnd = otDayEnd;
         _cardGeoFencing = geo;
         _cardSiteName = site;
         _cardLastIn = lastIn;
@@ -4406,19 +4512,29 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       String thirdValue = '—';
       IconData thirdIcon = Icons.more_time_rounded;
       if (isClockedIn && _cardOtEnd != null && now.isBefore(_cardOtEnd!)) {
-        thirdLabel = 'Overtime left';
-        thirdValue = _cardDuration(_cardOtEnd!.difference(now));
+        // build 97: in the waiting time "Overtime from 01:27 PM", then the minutes left
+        final t = overtimeTileFor(now, _cardOtEnd!, _cardOtFrom);
+        thirdLabel = t.label;
+        thirdValue = t.value;
       } else if (shift.start != null && now.isBefore(shift.start!)) {
         // v10.10: before the shift starts, "Shift left 20 h 40" read as if it were running
         thirdLabel = 'Starts in';
-        thirdValue = _cardDuration(shift.start!.difference(now));
+        // E2E 21 Nov: "Starts in 0 min" at 5:05 — a countdown rounds UP (never 0 before it starts)
+        thirdValue = _cardDuration(shift.start!.difference(now) + const Duration(seconds: 59));
       } else if (shift.end != null && now.isBefore(shift.end!)) {
-        thirdValue = _cardDuration(shift.end!.difference(now));
+        thirdValue = _cardDuration(shift.end!.difference(now) + const Duration(seconds: 59));
       } else if (shift.end != null) {
         thirdLabel = 'Overtime';
-        thirdValue = (isClockedIn && otAllowed)
-            ? _cardDuration(now.difference(shift.end!))
-            : _cardOvertime.isEmpty ? '—' : _cardOvertime;
+        // E2E 21 Nov: "3 min" 21 s after an overtime clock-in — it counted from the shift end, not
+        // from when this session started (whichever is later)
+        final otFrom = (_localClockInTime != null && _localClockInTime!.isAfter(shift.end!)) ? _localClockInTime! : shift.end!;
+        // build 97 (A16 23 Nov): "Allowed · 5 min left" beside "Clock-in not allowed" after the
+        // overtime end → "Ended 01:37 PM"
+        final ended = isClockedIn ? null : overtimeEndedValue(now, _cardOtDayEnd);
+        thirdValue = ended ??
+            ((isClockedIn && otAllowed)
+                ? _cardDuration(now.difference(otFrom))
+                : _cardOvertime.isEmpty ? '—' : _cardOvertime);
       }
 
       return Container(
@@ -4657,7 +4773,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
                                     ),
                                   ),
                                   Text(
-                                    (shiftGone ?? 0) >= 1 ? 'shift over' : 'shift gone',   // v10.10: was "100% shift gone" in overtime
+                                    // E2E 21 Nov: "shift over" read as finished while still working overtime
+                                    (shiftGone ?? 0) >= 1 ? (isClockedIn ? 'in overtime' : 'shift over') : 'shift gone',   // v10.10: was "100% shift gone" in overtime
                                     style: TextStyle(
                                       fontSize: 9.5,
                                       color: Colors.white.withOpacity(0.75),

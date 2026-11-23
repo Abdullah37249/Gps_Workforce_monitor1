@@ -75,8 +75,10 @@ class WfEarlyOut {
   }
 
   /// Pure: whole minutes before [shiftEnd] at [now], rounded up (0 = not early).
-  static int minutesEarly(DateTime? shiftEnd, DateTime now) {
+  /// Owner (21 Nov): a clock-out before the shift has started ([shiftStart]) is never an early exit.
+  static int minutesEarly(DateTime? shiftEnd, DateTime now, {DateTime? shiftStart}) {
     if (shiftEnd == null || !now.isBefore(shiftEnd)) return 0;
+    if (shiftStart != null && now.isBefore(shiftStart)) return 0;
     final s = shiftEnd.difference(now).inSeconds;
     return (s + 59) ~/ 60;
   }

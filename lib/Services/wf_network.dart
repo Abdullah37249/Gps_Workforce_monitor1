@@ -15,6 +15,8 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_auth.dart';
+import 'wf_outbox.dart';
+import 'wf_queue_lock.dart';
 import 'wf_net_monitor.dart';
 import 'wf_pacing.dart';
 
@@ -38,10 +40,25 @@ class WfNetwork {
   /// Listeners (the live feed) when the network block changes.
   static final ValueNotifier<int> changed = ValueNotifier<int>(0);
 
+  static Future<void>? _backOnlineRun;
+
+  /// Build 97: the phone-wide lease of the "back online" send (one of the two isolates sends).
+  static const String kBackOnlineLease = 'back-online';
+
   static Future<void> load() async {
     if (_loaded) return;
     _loaded = true;
     unawaited(WfNetMonitor.start());   // v10.12 (P1 network): honest connectivity state
+    // build 96 (LABLI1): what waits on the phone goes as soon as Work-Force can be reached again
+    WfNetMonitor.onBackOnline ??= () {
+      if (_backOnlineRun != null || WfOutbox.capturing) return;   // a sign-out is sending everything itself
+      // build 97 (prod 23 Nov, the same clock-out sent twice): the screen and the shift service heard
+      // "back online" at the same moment and both sent everything — one send for the whole phone now:
+      // when the other side is already sending, this side leaves it to it
+      _backOnlineRun = WfQueueLock.withLease<void>(kBackOnlineLease, WfOutbox.syncAll)
+          .catchError((_) {})
+          .whenComplete(() => _backOnlineRun = null);
+    };
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_kNetwork);

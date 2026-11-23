@@ -142,7 +142,12 @@ class SessionRecoveryDialog {
           ),
         ),
       );
-      if (choice == 'RESUME') {
+      // Build 94 (Pixel 14 Nov): a clock-in finished while the dialog was open — "Continue" must
+      // never replace that live session with the offered one.
+      final nowIn = (await SharedPreferences.getInstance()..reload()).getBool('isClockedIn') ?? false;
+      if (choice == 'RESUME' && nowIn) {
+        debugPrint('🛡️ [Recovery] phone clocked in meanwhile — offered session not adopted');
+      } else if (choice == 'RESUME') {
         await _resume(s);
       } else if (choice == 'CLOSE') {
         final ok = await SessionBeaconService.instance.resolve(s: s, action: 'CLOSE');

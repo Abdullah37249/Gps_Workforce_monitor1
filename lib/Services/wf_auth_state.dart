@@ -35,7 +35,9 @@ class WfAuthState {
 
   // Work-Force 17 Oct: PASSWORD_RESET (HR reset the password), TOKEN_EXPIRED (phone unused 30 days)
   static const sessionEnded = {'TOKEN_INVALID', 'TOKEN_REVOKED', 'SIGNED_IN_ELSEWHERE', 'DEVICE_REVOKED', 'PASSWORD_RESET', 'TOKEN_EXPIRED',
-    'LEGACY_WINDOW_ENDED'};   // v1.14.0 (§4.2b): the old-ID window ended (sent after clock-out)
+    'LEGACY_WINDOW_ENDED',   // v1.14.0 (§4.2b)
+    // engine step 2 (§37.5): the renewal token was refused — sign in again
+    'RENEWAL_INVALID', 'RENEWAL_EXPIRED', 'RENEWAL_REUSED', 'TRIAL_ENDED'};   // v1.14.0 (§4.2b): the old-ID window ended (sent after clock-out)
   static const String kUpdateRequiredBuild = 'wf_update_required_build';
 
   /// Set by Home: shows the blocking update dialog.
@@ -120,7 +122,9 @@ class WfAuthState {
         // no screen here: recording stops now; the sign-out runs when the app is opened
         final prefs = await SharedPreferences.getInstance();
         await WfApi.markPendingSignOut(prefs, '${r.statusCode} $code on $path');
-        await WfBackgroundSync.stopRecording('session_ended');
+        // engine step 2 (§37.5): after a refused RENEWAL recording and queuing go on (nothing can be
+        // sent until the employee signs in again when the app is opened); never a clock-out
+        if (path != '/auth/renew') await WfBackgroundSync.stopRecording('session_ended');
         return;
       }
       _signingOut = true;

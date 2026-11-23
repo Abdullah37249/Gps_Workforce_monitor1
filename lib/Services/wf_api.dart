@@ -20,6 +20,8 @@
 // offline queue keeps working exactly as before.
 // ═════════════════════════════════════════════════════════════════════════════
 
+import 'package:GPS_Workforce_Monitor/ui/secure_screen.dart';
+import 'wf_http.dart';
 import 'wf_queue_lock.dart';
 import 'wf_session_end.dart';
 import 'dart:async';
@@ -36,7 +38,6 @@ import 'package:http/http.dart' as http;
 import 'wf_diagnostics.dart';
 import 'wf_early_out.dart';
 import 'wf_company_demo.dart';
-import '../ui/secure_screen.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -49,6 +50,7 @@ import '../ViewModels/location_tracker_bulk_viewmodel.dart';
 import 'fcm_service.dart';
 import 'wf_refresh.dart';
 import 'wf_today.dart';
+import 'wf_renewal.dart';
 import 'wf_auth.dart';
 import 'wf_evidence.dart';
 import 'wf_late_selfie.dart';
@@ -74,6 +76,7 @@ import 'wf_modules.dart';
 import 'wf_outbox.dart';
 import 'wf_saved_login.dart';
 import 'wf_policy.dart';
+import 'wf_engine.dart';
 import 'wf_timekeeper.dart';
 import 'wf_net_monitor.dart';
 import 'wf_health.dart';
@@ -125,6 +128,23 @@ class WfApi {
   }
 
   /// The server ended the session while no screen was up: the screen signs out when opened.
+  /// Pure (build 96, LABLI1 — prod: 96 × 401 on /perf and /usage from a signed-out install):
+  /// the app's own reports (speed, usage) go only while this phone is signed in. They are not
+  /// send-only routes, so after a sign-out they wait (and are dropped with the phone's data).
+  static bool reportsAllowed({required bool hasToken, required bool authExpired, required bool pendingSignOut}) =>
+      hasToken && !authExpired && !pendingSignOut;
+
+  static Future<bool> mayReport() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final t = await WfAuth.token();
+      return reportsAllowed(hasToken: t != null && t.isNotEmpty, authExpired: prefs.getBool(kAuthExpired) ?? false,
+          pendingSignOut: prefs.getBool(kPendingSignOut) ?? false);
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> markPendingSignOut(SharedPreferences prefs, String why) async {
     debugPrint('🚪 [SIGN-OUT] pending (no screen): $why');
     await prefs.setBool(kPendingSignOut, true);
@@ -212,10 +232,11 @@ class WfApi {
   }
 
   static Future<http.Response> _send(
-      String method, String path, {Object? body, Map<String, String>? extra}) async {
+      String method, String path, {Object? body, Map<String, String>? extra, bool afterRenew = false}) async {
     // v9.4 (D-94): at a sign-out the queues' requests are kept for the send-only sender
     final captured = WfOutbox.captureJson(method, path, body);
     if (captured != null) return captured;
+    final tDiag0 = DateTime.now();   // build 97 (23 Nov, DCODE): where a slow call waits (debug log only)
     final screen = WfReadCache.routeNow();   // 30 Oct: a saved copy's age goes to the screen that asked
     // Work-Force finding #2 (D-86): while the consent notice is not accepted the server answers
     // every call except consent / password / sign-out with 409 CONSENT_REQUIRED. Those calls are
@@ -227,7 +248,14 @@ class WfApi {
     // prod test (20 Oct, A32): while the admin-set password must still be changed the server answers
     // 409 to everything else — hold on the phone (no request, no refusal) until it is changed
     if (!consentFreePath(path) && await passwordChangePending()) return passwordHoldResponse();
+    // engine step 2 (§37): renew before the 12 h access token runs out (cheap when not due)
+    if (!afterRenew && !path.startsWith('/auth/')) await WfRenewal.renewIfDue();
+    final tDiagR = DateTime.now();
     final h = await WfAuth.headers();
+    final tDiagH = DateTime.now();
+    if (tDiagH.difference(tDiag0).inMilliseconds > 1500) {
+      debugPrint('⏱️ [WfApi] $method $path waited before sending: checks+renew ${tDiagR.difference(tDiag0).inMilliseconds} ms, headers ${tDiagH.difference(tDiagR).inMilliseconds} ms');
+    }
     if (extra != null) h.addAll(extra);
     final uri = Uri.parse('$base$path');
     // v10.3 (§22.1): history uploads are sent compressed when the server asks for it
@@ -236,30 +264,42 @@ class WfApi {
     http.Response r;
     var sw = Stopwatch()..start();   // 17 Oct (owner): NET_WEAK — round trips of the app's own requests
     var retried = false;
-    Future<bool> retry() async {
-      if (retried || !_takeRetry(path)) return false;
+    // build 96 (LABLI1): a call broken on the network is sent once more at once on a NEW
+    // connection when it is safe to repeat (GET, or a body with a clientRef) — no minute cap
+    final repeatable = WfHttp.repeatable(method, body);
+    Future<bool> retry({bool network = false}) async {
+      if (retried) return false;
+      final fresh = network && repeatable;
+      if (!fresh && !_takeRetry(path)) return false;
       retried = true;
-      await Future.delayed(retryDelay);
+      if (network) WfHttp.reset();
+      await Future.delayed(fresh ? const Duration(milliseconds: 300) : retryDelay);
       sw = Stopwatch()..start();
       return true;
     }
+    void diag(Object e) => WfPerf.failedCall(path, sw.elapsedMilliseconds, stage: WfHttp.stageOf(e), family: WfHttp.familyOf(e));
     while (true) {
     try {
+      // build 96: the shared keep-alive client (10 s connect, 25 s for the whole reply)
+      final c = WfHttp.client;
       if (method == 'GET') {
-        r = await http.get(uri, headers: h).timeout(const Duration(seconds: 30));
+        r = await c.get(uri, headers: h).timeout(WfHttp.replyTimeout);
       } else if (method == 'PUT') {
         // v8: Task Manager timesheet entries (PUT /timesheet/entries/:id)
-        r = await http
+        r = await c
             .put(uri, headers: h, body: body == null ? null : jsonEncode(body))
-            .timeout(const Duration(seconds: 30));
+            .timeout(WfHttp.replyTimeout);
       } else {
-        r = await http
+        r = await c
             .post(uri, headers: h, body: body == null ? null : (zip ? gzip.encode(utf8.encode(jsonEncode(body))) : jsonEncode(body)))
-            .timeout(const Duration(seconds: 30));
+            .timeout(WfHttp.replyTimeout);
       }
+      if (sw.elapsedMilliseconds > 3000) debugPrint('⏱️ [WfApi] $method $path network ${sw.elapsedMilliseconds} ms (status ${r.statusCode})');
       if (retryStatus(r.statusCode, path) && await retry()) continue;
       break;
-    } on TimeoutException {
+    } on TimeoutException catch (e) {
+      diag(e);
+      if (repeatable && await retry(network: true)) continue;
       WfPerf.call(path, sw.elapsedMilliseconds);   // build 83 (§36): no answer at all is the slowest call
       WfNetwork.noteNetworkError('timeout');   // v10.12 (P1 net): the reason feeds the honest state
       unawaited(WfDeviceEvents.noteRequestTime(path, timedOut: true));
@@ -267,7 +307,8 @@ class WfApi {
       if (kept != null) return kept;
       throw const SocketException('timeout');
     } on HandshakeException catch (e) {
-      if (await retry()) continue;
+      diag(e);
+      if (await retry(network: true)) continue;
       WfNetwork.noteNetworkError(e);
       // owner (19 Oct, errors): a failed secure connection is not "no internet" — reported (no text)
       WfErrorReporter.apiFailure(path: path, error: e);
@@ -275,18 +316,37 @@ class WfApi {
       if (kept != null) return kept;
       throw SocketException('ssl: $e');
     } on http.ClientException catch (e) {
-      if (await retry()) continue;
+      diag(e);
+      if (await retry(network: true)) continue;
       WfNetwork.noteNetworkError(e);
       final kept = method == 'GET' ? await WfReadCache.serve(path, route: screen) : null;
       if (kept != null) return kept;
       throw SocketException(e.message);
     } on SocketException catch (e) {
-      if (await retry()) continue;
+      diag(e);
+      if (await retry(network: true)) continue;
       WfNetwork.noteNetworkError(e);
       final kept = method == 'GET' ? await WfReadCache.serve(path, route: screen) : null;
       if (kept != null) return kept;
       rethrow;
     }
+    }
+    // engine step 2 (§37.3): 401 ACCESS_EXPIRED = renew in the background and send this call again —
+    // never a sign-out, never a clock-out. A failed renewal (no network, 5xx, 429) returns the 401
+    // as it is: queues keep the record and try later. A refused renewal is handed to the session-end
+    // handling with the renewal's own answer.
+    if (r.statusCode == 401 && !afterRenew && errorCode(r) == 'ACCESS_EXPIRED') {
+      final used = (h['Authorization'] ?? '').replaceFirst('Bearer ', '');
+      final rr = await WfRenewal.renew(usedAccessToken: used.isEmpty ? null : used, reason: path);
+      if (rr.outcome == RenewOutcome.renewed || rr.outcome == RenewOutcome.notNeeded) {
+        return _send(method, path, body: body, extra: extra, afterRenew: true);
+      }
+      if (rr.outcome == RenewOutcome.refused) {
+        final refusal = http.Response(rr.body, rr.status, headers: {'content-type': 'application/json'});
+        await _afterResponse(refusal, '/auth/renew');
+        return r;
+      }
+      return r;
     }
     WfPerf.call(path, sw.elapsedMilliseconds, status: r.statusCode);   // build 83 (§36): slow_call
     WfNetwork.noteOk(r.statusCode);   // v10.12 (P1 net): a 5xx means Work-Force, not the internet
@@ -385,7 +445,9 @@ class WfApi {
       final prefs = await SharedPreferences.getInstance();
       // Work-Force (21 Oct): a wrong current password on /auth/password is 401 INVALID_CREDENTIALS —
       // a refusal for the form, not a session end.
-      if (r.statusCode == 401 && errorCode(r) != 'INVALID_CREDENTIALS') {
+      // engine step 2 (§37.3): ACCESS_EXPIRED is the 12 h access token — renewed in the background,
+      // never "signed out" (it reaches here only when the renewal could not run, e.g. offline)
+      if (r.statusCode == 401 && !const {'INVALID_CREDENTIALS', 'ACCESS_EXPIRED'}.contains(errorCode(r))) {
         await prefs.setBool(kAuthExpired, true);
         final code = errorCode(r);
         // v9.6 (D-96): a revoked phone or "Reset device" removes the remembered password at once
@@ -864,8 +926,14 @@ class WfApi {
         m['lat'] = lat;
         m['lng'] = lng;
         // Work-Force Dev (30 Oct): how old that fix was (breaks; ignored before server 1.24.5)
+        // Build 97 (Work-Force Dev, 23 Nov): a fresh fix goes as 0 (1.37 stores 0; absent = unknown)
         final age = _i(e['locationAgeS']);
-        if (age != null && age > 0) m['locationAgeS'] = age;
+        if (age != null && age >= 0) m['locationAgeS'] = age;
+        // Build 97 (Work-Force Dev contract note, 23 Nov, MOBILE_API §9.2): the fix's accuracy as its
+        // own field on break events, as on clock-in and points (1.37.0 drops unknown keys; the next
+        // release reads it first, else the signed evidence's "accuracy")
+        final acc = _d(e['accuracy']);
+        if (WfEvidence.punchTypes.contains(m['type']) && acc != null && acc > 0) m['accuracyM'] = acc;
       }
       // Work-Force #5: a break start / end is a punch — `evidence` is the signed punch text,
       // `evidenceHash` its SHA-256, the trusted time is in `timeEvidence` (liftToItem)
@@ -1466,6 +1534,24 @@ class WfApi {
   /// Contract (15 Oct): pref key prefix → the clientRef of the clock-out with that attendance id.
   static const String kOutRefPrefix = 'wf_out_ref_';
 
+  /// Build 97: an automatic clock-out's last good fix, frozen when its record was made (raw
+  /// wf_last_fix JSON, per clock-in id) — WfNativeClockOut keeps it, the sender reads it first.
+  static const String kOutFixPrefix = 'wf_out_fix_';
+
+  /// Build 97 (A16 23 Nov): the last known place sent with an automatic clock-out that had no fix of
+  /// its own — the sync list showed "No location" for it while the server had the place.
+  static const String kOutSentFix = 'wf_out_sent_fix';
+
+  /// Pure (build 97): [m] with [id] → "lat,lng", keeping the [max] newest.
+  static Map<String, String> withSentFix(Map<String, String> m, String id, double lat, double lng, {int max = 60}) {
+    final out = Map<String, String>.of(m)..remove(id);
+    out[id] = '${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}';
+    while (out.length > max) {
+      out.remove(out.keys.first);
+    }
+    return out;
+  }
+
   /// Selfie after automatic clock-out (old selfiepost/post multipart fields).
   /// Contract (15 Oct): POST /files kind selfie_post_shift, then POST /attendance/selfie with the
   /// auto clock-out's clientRef. Only when that clientRef is not known (an old queued record) the
@@ -1560,6 +1646,22 @@ class WfApi {
   }
 
   /// 28 Oct (§9, parity audit): charging now — null when the phone cannot tell.
+  static Future<bool?> _powerSave() async {
+    try {
+      return await Battery().isInBatterySaveMode;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Build 94: true only when neither battery optimisation nor background restriction holds the app
+  /// back; false when either does; null when neither could be read (iPhone, old builds).
+  static bool? backgroundAllowedOf(bool? batteryOptimised, bool? backgroundRestricted) {
+    if (batteryOptimised == true || backgroundRestricted == true) return false;
+    if (batteryOptimised == null && backgroundRestricted == null) return null;
+    return true;
+  }
+
   static Future<bool?> _charging() async {
     try {
       final s = await Battery().batteryState;
@@ -1586,6 +1688,7 @@ class WfApi {
   /// classifier reads it as success; the sessionId is saved in prefs.
   static Future<http.Response> clockInFromLegacy(Map<String, dynamic> p) async {
     await WfIds.ensure();
+    await _freshPrefs();   // build 97: as the clock-out
     final id = (p['attendance_in_id'] ?? '').toString();
     // v10.6 (audit 2): the stored instant first; older rows: their local date / time text
     final when = atUtcOf(p) ?? parseLocal(p['attendance_in_date']?.toString(), p['attendance_in_time']?.toString()) ??
@@ -1621,6 +1724,8 @@ class WfApi {
     final body = <String, dynamic>{
       'clientRef': ref(seed),
       ...await stamp(when),
+      ...WfEngine.fields,   // engine step 1
+      ...await WfEngine.consentFields(),   // §39: only when asked at this clock-in
       'location': fix == null
           ? null
           : {
@@ -1631,7 +1736,7 @@ class WfApi {
               'provider': 'fused',
               'satellites': null,
               // Work-Force Dev (30 Oct): seconds from the fix's own time to the punch (ignored before 1.24.5)
-              if (await WfEvidence.recallFixAge('in|$id') case final age? when age > 0) 'ageS': age,
+              if (punchAgeS(kept: await WfEvidence.recallFixAge('in|$id'), fromFix: fix.ageS) case final age?) 'ageS': age,
             },
       'locationId': loc?['id'],
       'visitId': null,
@@ -1669,13 +1774,20 @@ class WfApi {
         var refusedMsg = WfOvertimeRules.refusedMessage(r.body);
         final rc = WfSync.clockReceipt(r.body);   // §30.1
         if (refusedMsg == null && rc.status == 'refused') {
-          refusedMsg = WfOvertimeRules.refusedText(rc.code);
+          refusedMsg = WfOvertimeRules.refusedText(
+              j is Map && WfOvertimeRules.weakGpsRefusal(j) ? 'WEAK_GPS' : rc.code);   // E2E 21 Nov
         }
         if (refusedMsg != null) await WfOvertimeRules.noteRefused(id, refusedMsg);
+        // D-182 (§38): accepted as after-shift overtime → "paid only after approval", once
+        final note = fresh ? WfOvertimeRules.afterShiftNoteOf(j) : null;
+        if (note != null) WfOvertimeRules.showServerNote(note);   // build 97: not twice (local note)
         if (j is Map && j['overtime'] is Map) {
-          await WfOvertimeRules.noteServer(j['overtime']);
+          // build 97 (1.36): a fresh reply's autoClockOutAt is the open session's end
+          await WfOvertimeRules.noteServer(j['overtime'], openSession: fresh);
           unawaited(WfShiftClock.arm());
         }
+        // Engine Stage 1 (§37): the reply's engine is the truth for this session
+        if (j is Map && fresh) await WfEngine.fromClockInReply(j);
         if (j is Map && j['sessionId'] != null) {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString(kSessionId, j['sessionId'].toString());
@@ -1773,7 +1885,8 @@ class WfApi {
       if (last != null &&
           Geolocator.distanceBetween(lat, lng, last.latitude, last.longitude) <= 150 &&
           last.timestamp.difference(when).inMinutes.abs() <= 10) {
-        return _Fix(lat, lng, last.accuracy > 0 ? last.accuracy : null, last.isMocked);
+        // E2E 21 Nov: the shift-end / overtime clock-out sent no age — the matched fix's own age
+        return _Fix(lat, lng, last.accuracy > 0 ? last.accuracy : null, last.isMocked, fixAgeAt(last.timestamp, when));
       }
       return _Fix(lat, lng, null, null);   // D-173: not checked → null, never false
     }
@@ -1782,21 +1895,38 @@ class WfApi {
       final p = await Geolocator.getCurrentPosition(
         locationSettings: await WfLocationSettings.get(accuracy: LocationAccuracy.high, timeLimit: const Duration(seconds: 10)),
       );
-      return _Fix(p.latitude, p.longitude, p.accuracy > 0 ? p.accuracy : null, p.isMocked);
+      return _Fix(p.latitude, p.longitude, p.accuracy > 0 ? p.accuracy : null, p.isMocked, fixAgeAt(p.timestamp, when));
     } catch (_) {
       return null;
     }
   }
 
-  /// Work-Force #6: [fix] without an accuracy gets the one kept when the record was saved.
+  /// Pure (E2E 21 Nov): seconds from a fix taken at [fixAt] to a punch at [when]; 0 when the fix
+  /// is from the same second or (clock skew) a little after it; null when it is after by > 10 s.
+  @visibleForTesting
+  static int? fixAgeAt(DateTime fixAt, DateTime when) {
+    final d = when.toUtc().difference(fixAt.toUtc()).inSeconds;
+    if (d < -10) return null;
+    return d < 0 ? 0 : d;
+  }
+
+  /// Pure (E2E 21 Nov): the `ageS` to send — a reused last-good fix's, else the one kept when the
+  /// record was saved (0 = fresh, sent too: it was dropped and the server stored null), else the fix's own.
+  @visibleForTesting
+  static int? punchAgeS({int? lastKnown, int? kept, int? fromFix}) =>
+      lastKnown ?? ((kept != null && kept >= 0) ? kept : fromFix);
+
+  /// Work-Force #6: [fix] gets the accuracy kept when the record was saved. E2E 21 Nov: that one
+  /// wins over the phone's last-known position at send time (a coarse ±222 m network fix was sent
+  /// for a clock-in the device check had judged at ±14 m, and the server refused it WEAK_GPS).
   static Future<_Fix?> _withKeptFix(_Fix? fix, String key) async {
-    if (fix == null || fix.accuracy != null) return fix;
+    if (fix == null) return fix;
     final kept = await WfEvidence.recallFix(key);
     final acc = kept?['accuracy'];
     if (acc is! num) return fix;
     final km = kept?['mock'];
     return _Fix(fix.lat, fix.lng, acc.toDouble(),
-        fix.mock == true || km == true ? true : (fix.mock ?? (km is bool ? km : null)));
+        fix.mock == true || km == true ? true : (fix.mock ?? (km is bool ? km : null)), fix.ageS);
   }
 
   /// Work-Force #5: {evidence: signed punch text, evidenceHash} for a clock-in / clock-out body.
@@ -1866,9 +1996,27 @@ class WfApi {
     }
   }
 
+  /// Build 97 (prod 23 Nov: one queued clock-out sent twice, once with a location and once
+  /// without): the screen and the shift service each keep their own copy of the preferences, so
+  /// the body was built from whichever copy that side had — a session ack or a kept fix saved by
+  /// the other side was missing. Read them as they are now before a clock body is built.
+  static Future<void> _freshPrefs() async {
+    try {
+      await (await SharedPreferences.getInstance()).reload();
+    } catch (_) {}
+  }
+
+  /// Pure (build 97): [lastKnownForOut] of the fix frozen with the record ([frozen]) first, else
+  /// of the phone's last fix now ([current]).
+  @visibleForTesting
+  static ({double lat, double lng, double? acc, bool? mock, int ageS})? lastKnownForOutOf(
+          String? frozen, String? current, DateTime when, DateTime? clockIn) =>
+      lastKnownForOut(frozen, when, clockIn) ?? lastKnownForOut(current, when, clockIn);
+
   /// Old clock-out payload → POST /files (selfie) + POST /attendance/clock-out.
   static Future<http.Response> clockOutFromLegacy(Map<String, dynamic> p) async {
     await WfIds.ensure();
+    await _freshPrefs();   // build 97: the other isolate's session ack / kept fix count too
     final id = (p['attendance_out_id'] ?? '').toString();
     final when = atUtcOf(p) ?? parseLocal(p['attendance_out_date']?.toString(), p['attendance_out_time']?.toString()) ??
         DateTime.now();
@@ -1905,7 +2053,10 @@ class WfApi {
     // can't be checked) and the server answered WEAK_GPS — such a point is replaced by the last good fix too.
     int? lastKnownAgeS;
     if ((fix == null || fix.accuracy == null) && mapReason(p['reason']?.toString()) != 'user') {
-      final lk = lastKnownForOut(prefs.getString('wf_last_fix'), when,
+      // build 97 (prod 23 Nov: 42% of offline shift-end clock-outs had no location): the fix frozen
+      // with the record when it was made first — by the time it is sent, the phone's last fix is
+      // often newer than the clock-out and the 30-min rule dropped it
+      final lk = lastKnownForOutOf(prefs.getString('$kOutFixPrefix$id'), prefs.getString('wf_last_fix'), when,
           DateTime.tryParse(prefs.getString('wf_last_clock_in_at') ?? ''));
       if (lk != null) {
         fix = _Fix(lk.lat, lk.lng, lk.acc, lk.mock);
@@ -1920,8 +2071,8 @@ class WfApi {
       // clock-out is always allowed: without a position no location is sent (never 0,0)
       'location': fix == null ? null : {'lat': fix.lat, 'lng': fix.lng, 'accuracyM': fix.accuracy, 'mock': fix.mock, 'provider': 'fused',
         // Work-Force Dev (30 Oct): a reused check fix says how old it was (ignored before 1.24.5)
-        if (lastKnownAgeS != null) 'ageS': lastKnownAgeS
-        else if (await WfEvidence.recallFixAge('out|$id') case final age? when age > 0) 'ageS': age},
+        if (punchAgeS(lastKnown: lastKnownAgeS, kept: await WfEvidence.recallFixAge('out|$id'), fromFix: fix.ageS)
+            case final age?) 'ageS': age},
       'locationId': loc?['id'],
       'selfieFileId': fileId,
       if (b64.isNotEmpty && fileId == null) 'selfieTaken': true,   // v10.10 (§7.6)
@@ -1979,6 +2130,15 @@ class WfApi {
     if (r.statusCode == 200 || const {'NOT_CLOCKED_IN', 'ALREADY_CLOCKED_OUT'}.contains(errorCode(r))) {
       if (sessionId != null) await prefs.setString(kLastSessionId, sessionId);   // v10.5: for POST_SHIFT_SELFIE
       await prefs.remove('wf_session_in_$id');   // v10.5: no longer needed (was never removed)
+      await prefs.remove('$kOutFixPrefix$id');   // build 97: the frozen fix went with it
+      // build 97 (A16 23 Nov): the last known place it went with, for the sync list
+      final sent = fix;
+      if (lastKnownAgeS != null && sent != null) {
+        try {
+          final m = Map<String, String>.from(jsonDecode(prefs.getString(kOutSentFix) ?? '{}') as Map);
+          await prefs.setString(kOutSentFix, jsonEncode(withSentFix(m, id, sent.lat, sent.lng)));
+        } catch (_) {}
+      }
       if (prefs.getString(kSessionId) == sessionId) await prefs.remove(kSessionId);
     }
     return r;
@@ -2017,6 +2177,9 @@ class WfApi {
   /// [rows]: the old SQLite rows (db_id, locationtracking_date/time, lat_in, lng_in).
   /// The SQLite row id is the never-resetting per-install seq.
   static Future<http.Response> postLocations(List<Map<String, dynamic>> rows) async {
+    // engine step 1 (dev check 13 Nov): points go out from the background engine's isolate, where
+    // the /config copy was never loaded — engine / bootId / elapsedMs were left off every point.
+    await WfPolicy.ensureLoaded();
     final prefs = await SharedPreferences.getInstance();
     int? battery = await _battery();
     final spAcc = WfPolicy.reliabilityV1;
@@ -2044,6 +2207,11 @@ class WfApi {
         'charging': null,
         'mock': _i(r['is_mock']) == 1,
         'provider': 'fused',
+        // engine step 1: the engine that recorded this point (only once the server knows the field)
+        ...WfEngine.fieldsFor(WfPolicy.snapshot, engine: r['engine']?.toString(), version: r['engine_version']?.toString()),
+        // engine step 1: the boot clock at the fix (server plan: stored per point)
+        if (WfEngine.supportedBy(WfPolicy.snapshot) && r['boot_id'] != null && _i(r['elapsed_ms']) != null) ...{
+          'bootId': '${r['boot_id']}', 'elapsedMs': _i(r['elapsed_ms'])},
         'screenOn': r['screen_on'] == null ? null : _i(r['screen_on']) == 1,   // run 2 (F62)
         // Work-Force (30 Oct, §8.2): recorded with no connection — sent only when the phone knew it
         if (_i(r['offline']) == 1) 'offline': true,
@@ -2104,7 +2272,9 @@ class WfApi {
   static String? heartbeatConfigVersion(dynamic fromConfig, String? etag) {
     final v = fromConfig?.toString().trim();
     if (v != null && v.isNotEmpty) return v;
-    final e = etag?.replaceAll('"', '').replaceFirst(RegExp(r'^W/'), '').trim();
+    // 14 Nov (server c427149, MOBILE_API §6): the ETag is "<configVersion>-<8-char session hash>";
+    // only the configVersion part is a version.
+    final e = etag?.replaceAll('"', '').replaceFirst(RegExp(r'^W/'), '').trim().replaceFirst(RegExp(r'-[0-9a-fA-F]{8}$'), '');
     return e == null || e.isEmpty ? null : e;
   }
 
@@ -2135,11 +2305,17 @@ class WfApi {
       'location': loc,
       'battery': await _battery(),
       'charging': await _charging(),
+      // Build 94 (phone health, Command Center): power saver on, and whether the phone lets the
+      // app run in the background (battery optimisation off and not background-restricted)
+      'powerSave': await _powerSave(),
+      'backgroundAllowed': backgroundAllowedOf(await WfDiagnostics.batteryOptimised(), await WfDiagnostics.backgroundRestricted()),
       // v10.12 (P1 send): the current network state (§9.5) only with reliabilityV1 on
       'network': WfPolicy.reliabilityV1 ? WfNetMonitor.heartbeatNetwork() : null,
       // F79: never null — right after an app start the stored /config may not be read yet; the
       // saved ETag is the same version (Work-Force: plain string equality, without the quotes)
       'configVersion': cfgVersion,
+      // engine step 1: the engine running now ("applied on N of M" in Mobile App Control)
+      ...WfEngine.fields,
       // v9.4 (D-94): real counts of records on this phone not yet accepted by the server
       // §30.2: the five agreed kinds (0 when empty) + refused records the employee has seen
       'pending': WfSync.pendingBody(await WfOutbox.pendingCounts()),
@@ -2181,7 +2357,7 @@ class WfApi {
     if (!sendOnly) unawaited(WfSync.notePhone(''));
     unawaited(WfRecovery.applyStateMismatch(beat['stateMismatch'], phoneClockedIn: clockedIn));
     if (beat['overtime'] is Map) {
-      await WfOvertimeRules.noteServer(beat['overtime'], remaining: !clockedIn);
+      await WfOvertimeRules.noteServer(beat['overtime'], remaining: !clockedIn, openSession: clockedIn);
       if (clockedIn) unawaited(WfShiftClock.arm());
     }
     for (final c in (beat['commands'] as List? ?? const [])) {
@@ -3067,6 +3243,9 @@ class WfConfig {
     }).toList();
   }
 
+  /// E2E 21 Nov: whether a clock-out selfie is asked (read by LocationMonitorService).
+  static const String kSelfieOutRequired = 'wf_selfie_out_required';
+
   static Future<void> applyToLegacyPrefs(Map<String, dynamic> cfg, {DateTime? today}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -3074,6 +3253,9 @@ class WfConfig {
       final day = today ?? await companyToday();
       final e = legacyItems('employee', cfg, today: day).first;
 
+      // E2E 21 Nov: the native shift-end clock-out asked for a selfie although the company asks
+      // none at clock-out — it reads this now (the running shift's rule, else the company's)
+      await prefs.setBool(kSelfieOutRequired, selfieRuleAt(cfg, DateTime.now(), clockIn: false));
       if ((e['ENTRY_TIME'] as String).isNotEmpty) await prefs.setString('cached_entry_time', e['ENTRY_TIME'] as String);
       if ((e['END_TIME'] as String).isNotEmpty) await prefs.setString('cached_end_time', e['END_TIME'] as String);
       await prefs.setString('cached_overtime', e['OVER_TIME'] as String);
@@ -3082,7 +3264,7 @@ class WfConfig {
       await prefs.setString('cached_allow_check_in_before_shift', e['ALLOW_CHECK_IN_BEFORE_SHIFT'] as String);
       await prefs.setString('geoFencing', e['geo_fencing'] as String);
       await WfCompanyDemo.note(cfg['company']);   // §33: /config.company.demo
-      await SecureScreen.applyConfig(prefs, cfg);   // build 97 (owner 23 Nov): allow screenshots, every screen
+      await SecureScreen.applyConfig(prefs, cfg);   // owner 18 / 23 Nov (build 97): allow screenshots, every screen
 
       final interval = legacyItems('gps_interval', cfg).first['post_interval_seconds'];
       // v10.2 (D-100): never below 10 s
@@ -3166,7 +3348,9 @@ class _Fix {
   final double lng;
   final double? accuracy;
   final bool? mock;   // null = the phone could not tell (D-173)
-  const _Fix(this.lat, this.lng, this.accuracy, this.mock);
+  /// E2E 21 Nov: seconds from the fix's own time to the punch, when known (0 = fresh).
+  final int? ageS;
+  const _Fix(this.lat, this.lng, this.accuracy, this.mock, [this.ageS]);
 }
 
 

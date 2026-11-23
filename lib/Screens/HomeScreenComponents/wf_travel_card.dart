@@ -31,6 +31,15 @@ import '../../ui/app_toast.dart';
 import '../../Services/wf_errors.dart';
 class WfTravelCard extends StatefulWidget {
   const WfTravelCard({super.key});
+
+  /// Pure: show a geofence-exit message as a pop-up only while clocked in and only when it is
+  /// recent (≤ 30 min, or its time unknown). Older ones stay in the inbox.
+  static bool exitIsCurrent(DateTime? at, DateTime now, {required bool clockedIn}) {
+    if (!clockedIn) return false;
+    if (at == null) return true;
+    return now.difference(at.toLocal()) <= const Duration(minutes: 30);
+  }
+
   @override
   State<WfTravelCard> createState() => _WfTravelCardState();
 }
@@ -97,18 +106,23 @@ class _WfTravelCardState extends State<WfTravelCard> {
       final items = (j['items'] as List? ?? const []).whereType<Map>().toList();
       final exit = items.firstWhereOrNull((e) => e['event'] == 'geofence_exit');
       if (exit == null) return;
+      // 13 Nov (Pixel, dev): "You left … at 06:41 PM" popped up the next day while clocked out.
+      // Only a fresh exit during the current shift is shown; an old one stays in the inbox.
+      final clockedIn = Get.isRegistered<AttendanceViewModel>() && Get.find<AttendanceViewModel>().isClockedIn.value;
+      if (!WfTravelCard.exitIsCurrent(DateTime.tryParse('${exit['at'] ?? ''}'), DateTime.now(), clockedIn: clockedIn)) return;
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getString('wf_travel_exit_seen') == '${exit['id']}') return;
       await prefs.setString('wf_travel_exit_seen', '${exit['id']}');
       if (!mounted) return;
-      final start = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+      // Build 94 (prod SM-S916B): buttons pop with the dialog's own context; the card may be gone.
+      final start = await showDialog<bool>(context: context, builder: (dc) => AlertDialog(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [_popIcon(Icons.wrong_location_rounded, AppColors.warning), Text(WfErrors.safeText('${exit['title'] ?? ''}') ? '${exit['title']}' : trT('You left your work location', 'غادرت موقع عملك'))]),
         // owner (19 Oct, errors): server free text only when plain
         content: Text(WfErrors.safeText('${exit['body'] ?? ''}') ? '${exit['body']}' : trT('You are outside your work location.', 'أنت خارج موقع عملك.')),
         actions: [
-          TextButton(style: _popCancel, onPressed: () => Navigator.pop(context, false), child: Text(trT('OK', 'حسناً'))),
+          TextButton(style: _popCancel, onPressed: () => Navigator.pop(dc, false), child: Text(trT('OK', 'حسناً'))),
           if (WfTravel.current.value == null)
-            FilledButton(style: _popPrimary, onPressed: () => Navigator.pop(context, true), child: Text(trT('Start Travel', 'بدء السفر'))),
+            FilledButton(style: _popPrimary, onPressed: () => Navigator.pop(dc, true), child: Text(trT('Start Travel', 'بدء السفر'))),
         ],
       ));
       unawaited(WfSelf.markRead(['${exit['id']}']).catchError((_) {}));   // 27 Oct (prod ERR-DQ5SQ2): offline stays unread

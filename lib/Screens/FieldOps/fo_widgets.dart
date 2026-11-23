@@ -97,6 +97,24 @@ class FoNoData extends StatelessWidget {
   }
 }
 
+/// Build 96 (LABLI1, owner 22 Nov): a list still loading after [foSlowAfter] — prod 20 Nov: My shops
+/// sat on its loading boxes ("0 / 0 / 0") on a dead 4.5G link. Loading goes on in the background.
+const foSlowAfter = Duration(seconds: 10);
+
+class FoCantReach extends StatelessWidget {
+  final VoidCallback onRetry;
+  const FoCantReach({super.key, required this.onRetry});
+  @override
+  Widget build(BuildContext context) => AppEmptyState(
+        icon: Icons.cloud_off_rounded,
+        title: 'Can’t reach Work-Force',
+        message: 'Still trying. What you saved on this phone is sent automatically.',
+        actionLabel: 'Try again',
+        actionIcon: Icons.refresh_rounded,
+        onAction: onRetry,
+      );
+}
+
 /// Coloured chips for the server's flagLabels (outside radius, mock GPS, photo used before, …).
 class FoFlagChips extends StatelessWidget {
   final List flags;
@@ -194,6 +212,30 @@ class FoDateRange extends StatelessWidget {
         );
     return Row(children: [box('FROM', from, true), const SizedBox(width: 10), box('TO', to, false)]);
   }
+}
+
+/// Build 96 (LABLI1): quick ranges above the date boxes — prod 21 Nov: "nothing from 19 Nov shows"
+/// while the list sat on today and earlier days were only behind the date boxes.
+const foQuickLabels = ['Today', 'Yesterday', 'Last 7 days'];
+
+/// Pure: the range of quick chip [i] (0 today, 1 yesterday, 2 the last 7 days) for [today].
+(DateTime, DateTime) foQuickRange(int i, DateTime today) {
+  final t = DateTime(today.year, today.month, today.day);
+  return switch (i) {
+    1 => (t.subtract(const Duration(days: 1)), t.subtract(const Duration(days: 1))),
+    2 => (t.subtract(const Duration(days: 6)), t),
+    _ => (t, t),
+  };
+}
+
+/// Pure: which quick chip [from]–[to] is (-1 = a range picked in the boxes).
+int foQuickIndex(DateTime from, DateTime to, DateTime today) {
+  bool same(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+  for (var i = 0; i < foQuickLabels.length; i++) {
+    final (f, t) = foQuickRange(i, today);
+    if (same(f, from) && same(t, to)) return i;
+  }
+  return -1;
 }
 
 // v10.5 (audit MEDIUM): the company's date from the hub (not the phone's);
@@ -336,13 +378,35 @@ Future<void> foResultDialog(BuildContext context, {required bool queued, require
       tone: queued ? ChipTone.info : ChipTone.success,
       title: queued ? 'Saved on this phone' : title,
       message: [
-        if (queued) 'It will be sent when you are online.' else if (code.isNotEmpty) code,
+        if (queued) 'It is saved and will be sent automatically.' else if (code.isNotEmpty) code,
         if (detail != null && detail.isNotEmpty) detail,
       ].join('\n'),
       actions: [AppButton(label: 'Done', onPressed: () => Navigator.pop(c))],
     ),
   );
 }
+
+/// Build 97 (A16 23 Nov, with the Production Server, fo-visits.service.js:71): the distance the
+/// server allows a visit from — the shop's radius plus the smaller of the tolerance and this fix's
+/// accuracy; without a fix the best case, radius + tolerance. The shop list said "allowed 130 m"
+/// while the visit form (and the server) used 112 m for the same shop.
+double foAllowedMetres(double radius, double tolerance, double? accuracy) =>
+    radius + (accuracy == null ? tolerance : (accuracy < tolerance ? accuracy : tolerance));
+
+/// Build 97 (pure): a shop-list row's allowed distance — from radius_m and allowed_m (= radius +
+/// tolerance) with this fix's [accuracy]; allowed_m / radius_m as sent when one is missing.
+double? foListAllowed(Map<String, dynamic> s, double? accuracy) {
+  final radius = (s['radius_m'] as num?)?.toDouble();
+  final best = (s['allowed_m'] as num?)?.toDouble();
+  if (radius == null || best == null) return best ?? radius;
+  final tol = best - radius;
+  return foAllowedMetres(radius, tol < 0 ? 0 : tol, accuracy);
+}
+
+/// Build 97 (pure): the words when a visit is outside the allowed distance in refuse mode — the
+/// server's own sentence (409 OUTSIDE_SHOP_RADIUS), from the phone's numbers.
+String foOutsideText(double distance, double allowed) =>
+    'You are ${foDistance(distance)} from the shop; visits are allowed within ${foDistance(allowed)}.';
 
 /// F10: the distance a visit may be logged from — "100 m + GPS 19 m = 119 m" (radius plus the
 /// smaller of the company's tolerance and the GPS accuracy, the server's rule).

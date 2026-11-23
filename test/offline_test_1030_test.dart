@@ -114,7 +114,9 @@ void main() {
     Position p(DateTime t) => Position(latitude: 32.5, longitude: 74.4, timestamp: t, accuracy: 10, altitude: 0,
         altitudeAccuracy: 0, heading: 0, headingAccuracy: 0, speed: 0, speedAccuracy: 0);
     expect(fixAgeOf(p(at.subtract(const Duration(seconds: 90))), at), {'locationAgeS': 90});
-    expect(fixAgeOf(p(at), at), isEmpty);
+    // Build 97 (Work-Force Dev, 23 Nov): a fresh fix sends 0 (server 1.37 stores 0; absent = unknown)
+    expect(fixAgeOf(p(at), at), {'locationAgeS': 0});
+    expect(fixAgeOf(p(at.add(const Duration(seconds: 3))), at), {'locationAgeS': 0});
     expect(fixAgeOf(null, at), isEmpty);
   });
 }

@@ -40,6 +40,7 @@ import 'dart:math';
 import 'wf_refresh.dart';   // push audit (20 Oct)
 
 import 'wf_location_settings.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -65,6 +66,16 @@ const String _kNotifsFired   = 'interval_selfie_notifs_fired';
 const String _kPending       = 'interval_selfie_notif_pending';
 const String _kGraceExpiry   = 'interval_selfie_grace_expiry';
 const String _kScheduledAt   = 'interval_selfie_scheduled_at';   // v10.5: when the open check was asked
+// Build 97 (A16 23 Nov): the presenceCheck schedule this app uses, for the native alarms too
+// ("index:epochMs,…"; empty = no checks) — see IntervalSelfieAlarmReceiver.scheduleAll
+const String _kFireTimes     = 'interval_selfie_fire_times';
+
+/// Pure (build 97): the plan text for the native alarms — check i+1 at [times][i].
+String presencePlanText(List<DateTime> times) =>
+    [for (var i = 0; i < times.length; i++) '${i + 1}:${times[i].millisecondsSinceEpoch}'].join(',');
+
+/// Pure (build 97): the notification ids the native alarms post (9300 + n, n = 1…), at least 24.
+List<int> nativeCheckIds(int base, int count) => [for (var n = 1; n <= (count > 24 ? count : 24); n++) base + n];
 const String _kMissedQueue   = 'wf_presence_missed_queue';        // v10.5: [scheduledAt] not answered
 const String _kSelfieDone    = 'interval_selfie_done_flag';
 
@@ -413,6 +424,7 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
 
           final bool policyChanged =
               newCount != _notifCount || newTimeMin != _notifTimeMinutes;
+          final int oldCount = _notifCount;
 
           _notifCount       = newCount;
           _notifTimeMinutes = newTimeMin;
@@ -426,6 +438,12 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
           await prefs.setInt(_kNotifTimeMin, _notifTimeMinutes);
 
           debugPrint('💾 [INTERVAL SELFIE] Policy saved to SharedPrefs');
+          // E2E 21 Nov: checks switched on (or changed) while clocked in were never scheduled —
+          // only a clock-in did that. Not on the first read after app start (that is not a change).
+          if (_policyLoaded && policyChanged && _wasClockedIn) {
+            unawaited(_rescheduleForPolicyChange(newlyOn: oldCount <= 0 && _notifCount > 0));
+          }
+          _policyLoaded = true;
         } else {
           debugPrint('⚠️ [INTERVAL SELFIE] API: item is null — no policy data found');
         }
@@ -441,6 +459,43 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
     }
   }
 
+  bool _policyLoaded = false;
+
+  /// E2E 21 Nov: the presence-check policy changed during the shift. Newly switched on → the checks
+  /// count from now (from the clock-in they could all be in the past already); changed → from the
+  /// clock-in as before, past ones skipped. The native alarms follow.
+  Future<void> _rescheduleForPolicyChange({required bool newlyOn}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      // E2E 21 Nov (Pixel): checks switched off → a reminder already showing goes too
+      if (_notifCount <= 0) {
+        _cancelNotifTimers();
+        _hideButton();
+        await prefs.remove(_kPending);
+        await prefs.remove(_kGraceExpiry);
+        // Build 97 (A16 23 Nov): the native alarms go too, and every prompt still in the shade
+        await _savePlan(const []);
+        await _scheduleNative();
+        await _cancelActiveNotification();
+        return;
+      }
+      if (newlyOn) {
+        _clockInTime = DateTime.now();
+        _notifsFired = 0;
+        await prefs.setString(_kClockInTime, _clockInTime!.toIso8601String().substring(0, 19));
+        await prefs.setInt(_kNotifsFired, 0);
+      } else {
+        _clockInTime ??= DateTime.tryParse(prefs.getString(_kClockInTime) ?? '') ??
+            DateTime.tryParse(prefs.getString(_kClockInAt) ?? '');
+      }
+      debugPrint('📸 [INTERVAL SELFIE] policy changed while clocked in (newlyOn=$newlyOn) — rescheduling');
+      await _scheduleNotifications();
+      try { await _platform.invokeMethod('scheduleIntervalSelfieAlarms'); } catch (_) {}
+    } catch (e) {
+      debugPrint('⚠️ [INTERVAL SELFIE] reschedule after policy change: $e');
+    }
+  }
+
   /// Audit 23 Oct (SA-10): after an app restart while clocked in there is no "just clocked in"
   /// transition, so the remaining checks of this shift are scheduled here. Idempotent: nothing
   /// happens when timers already exist (the generation counter drops overlapping runs).
@@ -453,6 +508,9 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
       if (at == null) return;
       _clockInTime ??= at;
       _notifsFired = prefs.getInt(_kNotifsFired) ?? _notifsFired;
+      // Build 97: this shift's plan is already saved — the native alarms re-arm that same plan (a
+      // random plan is not drawn again at every app start); without a plan, plan it now
+      if ((prefs.getString(_kFireTimes) ?? '').isNotEmpty && await _scheduleNative()) return;
       await _scheduleNotifications();   // past check times are skipped there
     } catch (_) {}
   }
@@ -502,15 +560,9 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
       await _fetchPolicyFromApi();
       debugPrint('📸 [INTERVAL SELFIE]   → After fetch: notifCount=$_notifCount  notifTimeMin=$_notifTimeMinutes');
 
-      _scheduleNotifications();
-
-      try {
-        await _platform.invokeMethod('scheduleIntervalSelfieAlarms');
-        debugPrint('📸 [INTERVAL SELFIE]   → ✅ Kotlin scheduleAll() triggered via MethodChannel');
-      } catch (e) {
-        debugPrint('⚠️ [INTERVAL SELFIE]   → MethodChannel scheduleIntervalSelfieAlarms failed: $e');
-        debugPrint('⚠️ [INTERVAL SELFIE]      (Flutter timers still active — foreground will work)');
-      }
+      // Build 97 (A16 23 Nov): the plan is saved and the native alarms follow it inside (the native
+      // side started before the plan existed and spread its own checks every 2 min)
+      await _scheduleNotifications();
 
       debugPrint('══════════════════════════════════════════════════════');
       debugPrint('');
@@ -534,6 +586,10 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
       await prefs2.remove(_kGraceExpiry);
       await prefs2.remove(_kClockInTime);
       await prefs2.setInt(_kNotifsFired, 0);
+      // Build 97 (A16 23 Nov): the native alarms and every prompt in the shade go with the shift
+      await _savePlan(const []);
+      await _scheduleNative();
+      await _cancelActiveNotification();
     }
 
     _wasClockedIn = nowClocked;
@@ -552,17 +608,18 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
     // so two overlapping calls can no longer both add timers (duplicate prompts).
     final gen = ++_scheduleGen;
     _cancelNotifTimers();
-    if (_notifCount <= 0 || _clockInTime == null) return;
+    if (_notifCount <= 0 || _clockInTime == null) return _clearPlan();
     final cfg = await WfConfig.cached();
     if (gen != _scheduleGen) return;
     _cancelNotifTimers();
-    if (_clockInTime == null) return;
+    if (_clockInTime == null) return _clearPlan();
     final pc = cfg?['presenceCheck'] is Map ? cfg!['presenceCheck'] as Map : const {};
-    if (pc['enabled'] == false) return;
+    if (pc['enabled'] == false) return _clearPlan();
     final trigger = '${pc['trigger'] ?? 'random'}';
     final now = DateTime.now();
 
     if (trigger == 'no_movement') {
+      await _clearPlan();   // build 97: no native alarms — the app's own timer watches movement
       final still = Duration(minutes: (pc['noMovementMinutes'] as num?)?.toInt() ?? 30);
       _notifTimers.add(Timer.periodic(const Duration(minutes: 1), (_) async {
         if (_notifsFired >= _notifCount || isButtonVisible.value) return;
@@ -605,6 +662,16 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
       for (var i = 0; i < _notifCount; i++) {
         times.add(_clockInTime!.add(Duration(minutes: part * i + (part > 1 ? rng.nextInt(part) : 0))));
       }
+    }
+    // Build 97 (A16 23 Nov): the native alarms run this same plan and are the one source of
+    // prompts (they fire with the app closed; the app shows its button when one is open). Before,
+    // they spread the checks evenly by themselves (every 2 min in a 35-min shift) while these
+    // timers fired at other times too. The timers below stay only when the native side is missing.
+    await _savePlan(times);
+    if (gen != _scheduleGen) return;
+    if (await _scheduleNative()) {
+      debugPrint('📸 [INTERVAL SELFIE] $trigger: ${times.where((t) => t.isAfter(now)).length} / $_notifCount check(s) — native alarms');
+      return;
     }
     var scheduled = 0;
     for (var i = 0; i < times.length; i++) {
@@ -703,6 +770,11 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
   Future<void> _cancelActiveNotification() async {
     try {
       await _notifPlugin.cancel(_notifIdBase);
+      // Build 97 (A16 23 Nov): the native alarm posts check n as id 9300 + n — an answered
+      // "(1 of 12)" and an unanswered "(2 of 12)" stayed in the shade after the policy went off
+      for (final id in nativeCheckIds(_notifIdBase, _notifCount)) {
+        await _notifPlugin.cancel(id);
+      }
       debugPrint('🔔 [INTERVAL SELFIE] Notification cancelled (id=$_notifIdBase)');
     } catch (e) {
       debugPrint('⚠️ [INTERVAL SELFIE] Failed to cancel notification: $e');
@@ -1019,6 +1091,33 @@ class IntervalSelfieService extends GetxController with WidgetsBindingObserver {
       }
     } catch (_) {
       // offline: stays queued
+    }
+  }
+
+  /// Build 97: no checks — an empty plan, and the native alarms already set are cancelled.
+  Future<void> _clearPlan() async {
+    await _savePlan(const []);
+    await _scheduleNative();
+  }
+
+  /// Build 97: the plan the native alarms follow (empty = no checks; see [presencePlanText]).
+  Future<void> _savePlan(List<DateTime> times) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kFireTimes, presencePlanText(times));
+    } catch (_) {}
+  }
+
+  /// Build 97: the native alarms follow the saved plan; false = no native side (tests, failure).
+  /// iPhone (merge of build 97): there are no native alarms — the iOS channel only acknowledges
+  /// this call — so the Dart timers keep running the plan, as they did before build 97.
+  Future<bool> _scheduleNative() async {
+    if (defaultTargetPlatform == TargetPlatform.iOS) return false;
+    try {
+      await _platform.invokeMethod('scheduleIntervalSelfieAlarms');
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

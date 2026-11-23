@@ -75,15 +75,21 @@ class AppToast {
     return ToastTone.info;
   }
 
+  /// Pure (E2E 21 Nov): how long a toast of tone [t] stays when the caller gives no time.
+  static Duration defaultDuration(ToastTone t) =>
+      (t == ToastTone.error || t == ToastTone.warning) ? const Duration(seconds: 5) : const Duration(seconds: 3);
+
   /// Show a message in the app style.
   static void show(
     String message, {
     String? title,
     ToastTone? tone,
-    Duration duration = const Duration(seconds: 3),
+    Duration? duration,
     bool showProgress = false,
   }) {
     final t = tone ?? toneFrom(text: '${title ?? ''} $message');
+    // E2E 21 Nov: a 3-s error / warning was gone before it could be read — those stay 5 s by default
+    final shown = duration ?? defaultDuration(t);
     final accent = _accent(t);
     // v10.10 (feel): the matching vibration / soft sound (Settings → Vibration, Sounds)
     switch (t) {
@@ -94,8 +100,12 @@ class AppToast {
     }
     final hasTitle = title != null && title.trim().isNotEmpty;
 
-    if (Get.isSnackbarOpen) Get.closeCurrentSnackbar();
-    Get.showSnackbar(GetSnackBar(
+    // Build 94 (prod 31 Oct–14 Nov: 226 crashes, 196 on Android 8–11): closing a snackbar that is
+    // still animating in throws "Null check operator" inside GetX during clock-in. A toast must
+    // never break its caller (clock-in); a failed close just lets the new one queue behind it.
+    closeCurrent();
+    guard(() => _quiet(Get.showSnackbar(GetSnackBar(
+      snackbarStatus: (st) => status = st,
       snackPosition: SnackPosition.BOTTOM,
       snackStyle: SnackStyle.FLOATING,
       margin: const EdgeInsets.fromLTRB(14, 0, 14, 96), // floats above the bottom bar
@@ -108,7 +118,7 @@ class AppToast {
       boxShadows: [
         BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 24, spreadRadius: -6, offset: const Offset(0, 12)),
       ],
-      duration: duration,
+      duration: shown,
       isDismissible: true,
       dismissDirection: DismissDirection.horizontal,
       animationDuration: const Duration(milliseconds: 420),
@@ -152,7 +162,41 @@ class AppToast {
               fontWeight: hasTitle ? FontWeight.w500 : FontWeight.w600,
             )),
       ),
-    ));
+    ))));
+  }
+
+  /// Build 94b (prod 17 Nov: all 6 build-94 clock-ins still crashed). GetX closes a snackbar
+  /// ASYNCHRONOUSLY: the "Null check operator" (AnimationController.stop on a disposed controller)
+  /// comes back through the returned Future, so a try/catch around the call never saw it. A snackbar
+  /// is closed only while its animation is alive (opening / open), and every GetX snackbar Future
+  /// has its error swallowed.
+  static SnackbarStatus? status;
+
+  static bool closable(SnackbarStatus? s) => s == SnackbarStatus.OPENING || s == SnackbarStatus.OPEN;
+
+  static void closeCurrent({Future<void> Function()? closer, bool? open}) {
+    guard(() {
+      if (!(open ?? Get.isSnackbarOpen) || !closable(status)) return;
+      _quiet((closer ?? Get.closeCurrentSnackbar)());
+    });
+  }
+
+  /// Closes every snackbar (replaces Get.closeAllSnackbars) without letting its error escape.
+  static void closeAll() => closeCurrent();
+
+  static void _quiet(Object? f) {
+    if (f is Future) f.catchError((Object _) {});
+    if (f is SnackbarController) f.future.catchError((Object _) {});
+  }
+
+  /// Runs [f]; any error is dropped (toasts are decoration, never a reason to fail).
+  static bool guard(void Function() f) {
+    try {
+      f();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Drop-in replacement for `Get.snackbar(title, message, ...)`.
@@ -176,7 +220,7 @@ class AppToast {
       tone: backgroundColor != null && backgroundColor.a > 0
           ? toneFrom(color: backgroundColor, text: '$title $message')
           : null,
-      duration: duration ?? const Duration(seconds: 3),
+      duration: duration,
       showProgress: showProgressIndicator ?? false,
     );
   }

@@ -15,6 +15,7 @@ import '../Models/short_break_model.dart';
 import '../Repositories/short_break_repository.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
+import '../Services/wf_break_limits.dart';
 import '../Services/wf_geo_fence.dart';
 
 import '../ui/app_toast.dart';
@@ -48,6 +49,9 @@ class ShortBreakViewModel extends GetxController {
   final RxBool   isLoading                       = false.obs;
   final RxBool   isOnShortBreak                  = false.obs;
   final RxBool   isEndingBreak                   = false.obs;
+  /// E2E 21 Nov: the break being started (location check + fix take ~4 s; the card said "Start"
+  /// all that time) — its card shows "Starting…". Null when none.
+  final RxnString startingType = RxnString();
 
   /// Countdown remaining (formatted "MM:SS")
   final RxString timerDisplay                    = ''.obs;
@@ -282,19 +286,23 @@ class ShortBreakViewModel extends GetxController {
 
   Future<void> startBreak(ShortBreakModel breakModel) async {
     if (_actionBusy) return;
+    final tappedAt = DateTime.now();   // build 97 (owner 23 Nov): the break starts at the tap
     _actionBusy = true;
+    startingType.value = breakModel.breakType;
     try {
-      await _startBreak(breakModel);
+      await _startBreak(breakModel, tappedAt: tappedAt);
     } finally {
       _actionBusy = false;
+      startingType.value = null;
     }
   }
 
   Future<void> endBreak({bool captureSelfiee = true}) async {
     if (_actionBusy) return;
+    final tappedAt = DateTime.now();   // build 97 (owner 23 Nov): the break ends at the tap, not after the selfie
     _actionBusy = true;
     try {
-      await _endBreak(captureSelfiee: captureSelfiee);
+      await _endBreak(captureSelfiee: captureSelfiee, tappedAt: tappedAt);
     } finally {
       _actionBusy = false;
     }
@@ -336,7 +344,10 @@ class ShortBreakViewModel extends GetxController {
     final int? dayMax = ShortBreakRepository.maxBreaksPerDay;
     if (dayMax != null) {
       final used = breakPolicies.fold<int>(0, (n, p) => n + p.usedCount);
-      if (used >= dayMax) {
+      // Build 97 (A16 23 Nov, C1): today's lunches count too (all breaks together)
+      final lunches = WfBreakLimits.lunchesTaken(
+          (await SharedPreferences.getInstance()).getStringList(WfBreakLimits.kLunchList), _today());
+      if (WfBreakLimits.dayLimitReached(lunches: lunches, shortTaken: used, dayMax: dayMax)) {
         AppToast.getSnackbar('Limit Reached', 'You have taken all $dayMax break(s) allowed today.', snackPosition: SnackPosition.BOTTOM);
         return false;
       }
@@ -365,7 +376,7 @@ class ShortBreakViewModel extends GetxController {
     return true;
   }
 
-  Future<void> _startBreak(ShortBreakModel breakModel) async {
+  Future<void> _startBreak(ShortBreakModel breakModel, {DateTime? tappedAt}) async {
     if (!await canStart(breakModel)) return;
     // ──────────────────────────────────────────────────────────────────────────
 
@@ -393,12 +404,12 @@ class ShortBreakViewModel extends GetxController {
     _startLat = pos?.latitude  ?? 0;
     _startLng = pos?.longitude ?? 0;
 
-    final startedAt = DateTime.now();
+    final startedAt = WfBreaks.stampFor(tappedAt, DateTime.now());   // build 97: the Start tap
     // v10.5 (§7.3, audit 13): BREAK_START through the break queue (stable clientRef, offline-safe);
     // attendance stays open, the tracker pauses during the break
     // v10.10 (audit P17): the screen shows the break only when it really started
     final started = await WfBreaks.start(type: 'short', name: breakModel.breakType,
-        plannedEnd: startedAt.add(breakModel.maxDuration), at: pos, breakId: breakModel.breakId);
+        plannedEnd: startedAt.add(breakModel.maxDuration), at: pos, breakId: breakModel.breakId, tappedAt: tappedAt);
     if (!started) {
       statusMessage.value = WfBreaks.lastStartOverLimit ? 'Daily break limit reached — no more breaks today.'
           : 'A break is already running — end it first.';
@@ -431,7 +442,7 @@ class ShortBreakViewModel extends GetxController {
   // ═══════════════════════════════════════════════════════════════════════════
   // END BREAK  (manual or auto)
   // ═══════════════════════════════════════════════════════════════════════════
-  Future<void> _endBreak({bool captureSelfiee = true}) async {
+  Future<void> _endBreak({bool captureSelfiee = true, DateTime? tappedAt}) async {
     if (!isOnShortBreak.value || _activeBreak == null) return;
 
     // Run 1 (#18): already ended elsewhere (expired, clock-out) — no selfie for a break that is over
@@ -541,7 +552,7 @@ class ShortBreakViewModel extends GetxController {
     debugPrint('⏱️  [SB-VM] totalBreakTime="$totalBreakTime" (_elapsedSeconds=$_elapsedSeconds)');
 
     // v10.5 (audit 13): BREAK_END (+ the JPEG selfie) through the break queue
-    await WfBreaks.end(selfie: selfieBase64.isEmpty ? null : base64Decode(selfieBase64), at: endPos);
+    await WfBreaks.end(selfie: selfieBase64.isEmpty ? null : base64Decode(selfieBase64), at: endPos, tappedAt: tappedAt);
     endQueued = true;
 
     // ── Update used count & persist ────────────────────────────────────────

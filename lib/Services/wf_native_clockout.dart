@@ -26,6 +26,7 @@ import 'wf_breaks.dart';
 import 'wf_outbox.dart' show WfNet;
 import 'package:connectivity_plus/connectivity_plus.dart' show ConnectivityResult;
 import 'wf_queue_lock.dart';
+import 'wf_worked_today.dart';
 import '../ViewModels/location_tracker_bulk_viewmodel.dart' show LocationBulkTracker;
 
 class WfNativeClockOut {
@@ -186,6 +187,15 @@ class WfNativeClockOut {
     }
     final lat = prefs.getDouble('critical_event_latitude');
     final lng = prefs.getDouble('critical_event_longitude');
+    // Build 97 (prod 23 Nov: 42% of offline shift-end clock-outs reached the server without a
+    // location): the last good fix is frozen with the record now. The native service copies the
+    // tracker's last fix into fastClockOutData at the clock-out (fast_lastFix); without one, the
+    // phone's last fix now. Before, it was looked up only when sending — by then often newer than
+    // the clock-out, so the 30-min rule dropped it. Kept only when that same rule takes it for
+    // this clock-out; the sender reads it first (WfApi.kOutFixPrefix). Kept before the row exists,
+    // so whichever isolate sends the row has it.
+    final frozen = frozenFixFor(fd['fast_lastFix'], prefs.getString(LocationBulkTracker.prefLastFix), at, inAt);
+    if (frozen != null) await prefs.setString('${WfApi.kOutFixPrefix}$id', frozen);
     await repo.add(AttendanceOutModel(
       attendance_out_id: id,
       emp_id: '${prefs.get('emp_id') ?? fd['fast_empId'] ?? ''}',
@@ -210,6 +220,30 @@ class WfNativeClockOut {
       at_utc: at.toUtc().toIso8601String(),
     ));
     debugPrint('🤖 [NativeClockOut] $id saved from the background ($reason at $at)');
+    // Build 97 (A16 23 Nov, offline, app swiped away): the phone's "Total today" ledger held this
+    // session only up to its last save by the open app (2:25:50 for a 2:30 shift-end clock-out), so
+    // the total dropped 4 min when the next session began. Counted here to the clock-out — with the
+    // same clock-in value the card uses as the key (never converted).
+    if (!older && inAt != null && at.isAfter(inAt)) {
+      try { await WfWorkedToday.record(prefs, inAt, at); } catch (_) {}
+    }
+  }
+
+  /// Pure (build 97): the last good fix (raw {lat, lng, acc, mock, atMs} JSON) to keep with the
+  /// automatic clock-out at [at] of the session clocked in at [clockIn]: the one the native service
+  /// froze at the clock-out ([native], a map or JSON text) when the 30-min rule takes it, else the
+  /// phone's last fix now ([current]) under the same rule; null when neither fits.
+  @visibleForTesting
+  static String? frozenFixFor(Object? native, String? current, DateTime at, DateTime? clockIn) {
+    String? raw(Object? v) {
+      if (v is Map) return jsonEncode(v);
+      if (v is String && v.trim().isNotEmpty) return v;
+      return null;
+    }
+    for (final r in [raw(native), current]) {
+      if (r != null && WfApi.lastKnownForOut(r, at, clockIn) != null) return r;
+    }
+    return null;
   }
 
   /// v10.10: the native service reported LOCATION_OFF and (after its automatic clock-out) is no

@@ -20,6 +20,7 @@ import 'wf_errors.dart';
 import 'wf_api.dart' show WfIds;
 import 'wf_setup.dart';
 import 'wf_server.dart';
+import 'wf_renewal.dart';
 
 /// Result of POST /auth/sign-in (Mobile API v1 §4.2).
 class WfSignInResult {
@@ -158,11 +159,63 @@ class WfAuth {
     return t;
   }
 
-  static Future<String?> token() async {
+  // ── Build 97 (23 Nov phone test, DCODE): the sign-in values every call needs ──────────────
+  // Every call read the access token, the renewal token and its expiry from the secure store, one
+  // read at a time on the plugin's single thread. With the tracker's calls at the same moment, a
+  // call waited 2–6 s before it was even sent (the Add shop answer missed its 8 s wait). They are
+  // now read at most once per [_hotTtl] (60 s; each read took ~0.8 s on the DCODE) in each isolate
+  // (one read shared by everyone waiting); a call carrying a token another isolate has just
+  // replaced gets ACCESS_EXPIRED, the renewal then finds the new one ("not needed") and sends again;
+  // every write or delete through this class drops the copy. The renewal reads them fresh under its
+  // lock — the other isolate may have just renewed.
+  static const Duration _hotTtl = Duration(seconds: 60);
+  static const Set<String> _hotKeys = {_kToken, WfRenewal.kRenewalToken, WfRenewal.kAccessExpiresAt};
+  static final Map<String, ({String? value, DateTime at})> _hot = {};
+  static final Map<String, Future<String?>> _hotReading = {};
+
+  static Future<String?> _read(String k, {bool fresh = false}) {
+    if (!_hotKeys.contains(k)) return _storage.read(key: k);
+    final now = DateTime.now();
+    final c = _hot[k];
+    if (!fresh && c != null && !now.isBefore(c.at) && now.difference(c.at) < _hotTtl) return Future.value(c.value);
+    if (!fresh) {
+      final running = _hotReading[k];
+      if (running != null) return running;
+    }
+    final gen = _hotGen;
+    final f = _storage.read(key: k).then((v) {
+      if (gen == _hotGen) _hot[k] = (value: v, at: DateTime.now());   // not when written meanwhile
+      return v;
+    });
+    if (!fresh) {
+      _hotReading[k] = f;
+      f.whenComplete(() { if (identical(_hotReading[k], f)) _hotReading.remove(k); }).ignore();
+    }
+    return f;
+  }
+
+  static int _hotGen = 0;
+
+  /// A secure value was written or deleted here: the kept copies go (all of them when [k] is null).
+  static void _dropHot([String? k]) {
+    _hotGen++;
+    if (k == null) {
+      _hot.clear();
+      _hotReading.clear();
+    } else {
+      _hot.remove(k);
+      _hotReading.remove(k);
+    }
+  }
+
+  @visibleForTesting
+  static void dropHotForTest() => _dropHot();
+
+  static Future<String?> token({bool fresh = false}) async {
     // owner (17 Oct, dev / prod split): data of another server → no token, nothing is sent
     if (await WfServerSwitch.blocked()) return null;
     try {
-      final t = await _storage.read(key: _kToken);
+      final t = await _read(_kToken, fresh: fresh);
       return (t == null || t.isEmpty) ? null : t;
     } catch (e) {
       debugPrint('⚠️ [WF AUTH] token read failed: $e');
@@ -171,9 +224,12 @@ class WfAuth {
   }
 
   static Future<void> saveToken(String t) async {
+    _dropHot(_kToken);
     try {
       await _storage.write(key: _kToken, value: t);
+      _dropHot(_kToken);
     } catch (e) {
+      _dropHot();
       // Keystore data from an older install can be unreadable (BAD_DECRYPT):
       // wipe the secure store once and write again.
       debugPrint('⚠️ [WF AUTH] token write failed, resetting secure storage: $e');
@@ -202,6 +258,7 @@ class WfAuth {
   /// unsent-records keys, DB and media keys — when the phone moves to another server.
   /// Owner (20 Oct): everything except [keys] (the DB / photo keys of records kept for sending).
   static Future<void> wipeExcept(Set<String> keys) async {
+    _dropHot();
     try {
       final all = await _storage.readAll();
       for (final k in all.keys) {
@@ -211,10 +268,13 @@ class WfAuth {
   }
 
   static Future<void> wipeEverything() async {
+    _dropHot();
     try { await _storage.deleteAll(); } catch (_) {}
+    _dropHot();
   }
 
   static Future<void> clearAll() async {
+    _dropHot();
     try {
       final all = await _storage.readAll();
       for (final k in all.keys) {
@@ -225,13 +285,24 @@ class WfAuth {
   }
 
   // v9.4: small helpers for the unsent-records store (WfOutbox)
-  static Future<String?> secureRead(String k) async { try { return await _storage.read(key: k); } catch (_) { return null; } }
-  static Future<void> secureWrite(String k, String v) async { try { await _storage.write(key: k, value: v); } catch (_) {} }
-  static Future<void> secureDelete(String k) async { try { await _storage.delete(key: k); } catch (_) {} }
+  static Future<String?> secureRead(String k, {bool fresh = false}) async { try { return await _read(k, fresh: fresh); } catch (_) { return null; } }
+  static Future<void> secureWrite(String k, String v) async {
+    _dropHot(k);
+    try { await _storage.write(key: k, value: v); } catch (_) {}
+    _dropHot(k);
+  }
+  static Future<void> secureDelete(String k) async {
+    _dropHot(k);
+    try { await _storage.delete(key: k); } catch (_) {}
+    _dropHot(k);
+  }
 
   static Future<void> clearToken() async {
+    _dropHot();
     try {
       await _storage.delete(key: _kToken);
+      _dropHot(_kToken);
+      await WfRenewal.forget();   // engine step 2: the renewal token goes with the sign-in
     } catch (e) {
       debugPrint('⚠️ [WF AUTH] token delete failed: $e');
     }
@@ -281,6 +352,7 @@ class WfAuth {
       final body = {
         ...WfSignInReply.body(email: email, companyCode: companyCode, employeeCode: employeeCode, password: password),
         'device': await _deviceBlock(),
+        'renewal': true,   // engine step 2 (MOBILE_API §37): 12 h access token + 60-day renewal token
       };
       // Sign-in carries no token (§3.1).
       final h = await WfCompanyCheck.headers();
@@ -317,6 +389,7 @@ class WfAuth {
     if (r.statusCode == 200 && data is Map && data['token'] is String) {
       try {
         await saveToken(data['token'] as String);
+        await WfRenewal.saveFromSignIn(data);   // engine step 2: renewal token + expiries
       } catch (e) {
         debugPrint('❌ [SIGN-IN] Could not store token: $e');
         return WfSignInResult(-1, 'APP_ERROR',
@@ -392,11 +465,13 @@ class WfAuth {
   /// Returns the HTTP status (0 = network failure).
   /// v9.4 (D-94): `pending` = records this phone still has to send for this employee
   /// (the server keeps a send-only pass for 7 days); `{}` = everything was sent.
-  static Future<int> signOut({String? withToken, Map<String, int>? pending}) async {
+  static Future<int> signOut({String? withToken, Map<String, int>? pending, bool afterRenew = false}) async {
     final t = withToken ?? await token();
     if (t == null) return 401; // nothing to revoke
-    WfUsage.note('sign_out');   // Phase D (28 Oct): counted before the wipe
-    await WfUsage.save();
+    if (!afterRenew) {
+      WfUsage.note('sign_out');   // Phase D (28 Oct): counted before the wipe
+      await WfUsage.save();
+    }
     try {
       final h = await WfCompanyCheck.headers();
       h['Authorization'] = 'Bearer $t';
@@ -405,6 +480,17 @@ class WfAuth {
           .post(Uri.parse('$baseUrl/auth/sign-out'), headers: h, body: jsonEncode({'pending': pending ?? const <String, int>{}}))
           .timeout(const Duration(seconds: 10));
       debugPrint('🚪 [SIGN-OUT] → ${r.statusCode}');
+      // engine step 2 (§37.3): the 12 h access token ran out — renew once and sign out with the new
+      // one, so the server really ends the session (and its 60-day renewal token)
+      // only for the phone's live sign-in — a kept / queued token (send-only pass, after a wipe)
+      // never renews, or the new pair would be written back into a wiped phone
+      if (r.statusCode == 401 && !afterRenew && r.body.contains('ACCESS_EXPIRED') && t == await token()) {
+        final rr = await WfRenewal.renew(usedAccessToken: t, reason: 'sign-out');
+        if (rr.outcome == RenewOutcome.renewed || rr.outcome == RenewOutcome.notNeeded) {
+          final nt = await token();
+          if (nt != null && nt != t) return signOut(withToken: nt, pending: pending, afterRenew: true);
+        }
+      }
       return r.statusCode;
     } on SocketException {
       return 0;

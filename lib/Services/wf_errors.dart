@@ -107,6 +107,10 @@ class WfErrors {
     'NO_SHIFT': 'You have no shift right now.',
     'NOT_EMPLOYED': 'Before your joining date.',   // prod 31 Oct
     'OVERTIME_NOT_ALLOWED': 'Overtime is not allowed.',
+    // D-182 (§38): fallbacks only — the server's message is shown when it sends one
+    'AFTER_SHIFT_NOT_ALLOWED': 'Clock-in after shift end is not allowed for you. Please contact your admin.',
+    'OVERTIME_NOT_STARTED': 'Your overtime has not started yet. Please try again later.',
+    'OVERTIME_LIMIT_USED': 'You have used your overtime limit for this shift. Please contact your admin.',
     'GEOFENCE_REFUSED': 'You are outside your work area.',
     'OUTSIDE': 'You are outside your work area.',
     'TIMEZONE_NOT_ALLOWED': 'Set the phone to the company’s time zone and try again.',

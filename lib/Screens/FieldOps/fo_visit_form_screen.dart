@@ -27,6 +27,8 @@ import 'fo_stock_widgets.dart';
 import 'fo_shop_detail_screen.dart';
 import 'fo_widgets.dart';
 import '../../Services/wf_errors.dart';
+import '../../Services/wf_outbox.dart' show WfNet;
+import 'package:connectivity_plus/connectivity_plus.dart' show ConnectivityResult;
 
 class FoVisitFormScreen extends StatefulWidget {
   final Map<String, dynamic> shop;
@@ -167,6 +169,16 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
     // time sent the visit twice. Cleared in the finally below.
     setState(() { _saving = true; _error = null; });
     try {
+      // Build 97 (A16 23 Nov, with the Production Server): refuse mode and this fix outside the
+      // allowed distance — online the server refuses it (409 OUTSIDE_SHOP_RADIUS) after the photos
+      // went up, and they stayed there with no visit. Stopped here; offline it is kept as before
+      // and the server decides when it is sent.
+      final dist = _distance;
+      if (_rules['outsideAction'] == 'refuse' && dist != null && dist > _allowed && await _onlineNow()) {
+        if (mounted) setState(() => _saving = false);
+        await _outside(foOutsideText(dist, _allowed));
+        return;
+      }
       if (_delivery) {
         await _recheck();
         if (!mounted) return;
@@ -231,7 +243,9 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
       } else if (e.status == 400 && e.field?.endsWith('overBalanceReason') == true) {
         if (mounted) _fail('You are delivering more than the stock on record. Write the reason.', at: _reasonKey);
       } else if (e.code == 'OUTSIDE_SHOP_RADIUS') {
-        await _outside(WfErrors.fieldText(e));
+        // Build 97 (A16 23 Nov): the distance words, not the generic "it may have changed" of a 409
+        final dist = _distance;
+        await _outside(dist != null ? foOutsideText(dist, _allowed) : WfErrors.fieldText(e));
       } else {
         if (!mounted) return;   // v10.5: the screen may be closed by now
         _fail(WfErrors.fieldText(e));
@@ -263,7 +277,7 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(r.queued ? 'Saved on this phone' : 'Visit saved', style: AppUi.title.copyWith(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
-              Text(r.queued ? 'It will be sent when you are online.' : '${a['code'] ?? ''} · ${foName(widget.shop)}', style: AppUi.caption),
+              Text(r.queued ? 'It is saved and will be sent automatically.' : '${a['code'] ?? ''} · ${foName(widget.shop)}', style: AppUi.caption),
             ])),
           ]),
           if (!r.queued) ...[
@@ -294,6 +308,16 @@ class _FoVisitFormScreenState extends State<FoVisitFormScreen> with FoSheetGuard
       )),
     );
     return book == true;
+  }
+
+  /// Build 97: the phone has any network now (a failed check = unknown → the server decides).
+  Future<bool> _onlineNow() async {
+    try {
+      final r = await WfNet.check().timeout(const Duration(seconds: 2));
+      return r.isNotEmpty && r.any((x) => x != ConnectivityResult.none);
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _outside(String message) async {

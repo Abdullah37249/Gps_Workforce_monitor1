@@ -1,8 +1,9 @@
 
 ///gps interval
 ///23-06-2026
+import '../Services/wf_engine.dart';
+import '../Services/wf_engine_fixes.dart';
 import '../Services/gps_jump.dart';
-import '../Services/gps_skip_ledger.dart';
 import '../Services/live_distance.dart';   // v10.12 (P2 distance)
 import '../Services/wf_background_sync.dart';
 import '../Services/wf_api.dart';
@@ -35,6 +36,7 @@ import '../Services/wf_point_rules.dart';
 import '../Services/wf_refused.dart';
 import '../Services/wf_shift_trail.dart';
 import '../Services/wf_sync.dart';
+import '../Services/gps_skip_ledger.dart';
 
 /// Standalone bulk location tracker — v10.2 (D-100, MOBILE_API.md §21).
 ///
@@ -54,7 +56,9 @@ import '../Services/wf_sync.dart';
 ///     closed): a lease in SharedPreferences lets only one of them record at a time.
 /// Pure (F82): the background service leaves the tick to the app only while the app holds a
 /// live lease AND its last point is recent (within the larger of interval / heartbeat + 20 s).
-/// 21 Oct (owner, EMP-0006 drive; iOS 28 Oct): while MOVING the window is the interval + 20 s only.
+/// 21 Oct (owner, EMP-0006 drive): while MOVING the window is the interval + 20 s only — the
+/// heartbeat (60 s) is for standing still; with it a stalled app loop left 60–80 s between
+/// driving points before the service took over.
 bool serviceYieldsToApp({String? leaseOwner, int? leaseUntil, int? lastPointMs, required int nowMs,
     required int intervalS, required int heartbeatS, bool lastMoving = false}) {
   if (leaseOwner != 'app' || leaseUntil == null || leaseUntil <= nowMs) return false;
@@ -155,8 +159,8 @@ class LocationBulkTracker {
       try {
         await _tick();
         if (generation != _loopGeneration || !_isRunning) return;
-        // 21 Oct (owner; iOS 28 Oct): a steady interval from the START of the tick — the GPS wait
-        // (up to 12 s) used to be added on top of every interval
+        // 21 Oct (owner): a steady interval from the START of the tick — the GPS wait (up to
+        // 12 s) used to be added on top of every interval
         next = nextTickDelay(intervalS: await _currentIntervalSeconds(),
             tickTookMs: DateTime.now().millisecondsSinceEpoch - started);
       } catch (e) {
@@ -268,26 +272,36 @@ class LocationBulkTracker {
       // this isolate records; the other one leaves it alone until the lease runs out
       await prefs.setString(_prefLease, jsonEncode({'owner': _owner, 'until': DateTime.now().millisecondsSinceEpoch + interval * 2500}));
 
+      final double maxAccuracy = prefs.getDouble(_prefMaxAccuracyKey) ?? _defaultMaxAccuracyMeters;
       Position position;
       var lastKnown = false;   // Work-Force (30 Oct, §8.2): the phone's cached position, not a new fix
+      // Engine Stage 1: with the new engine the native Fused loop already has the fix — no second
+      // GPS request. No fresh one (engine just starting, GPS lost) → the old request stands in.
+      EngineFix? engineFix;
+      await WfEngine.load();
+      if (WfEngine.isNew) {
+        final usedUpTo = _readLast(prefs)?.fixMs;
+        engineFix = await WfEngineFixes.latest(Duration(seconds: interval + 15), usedUpToMs: usedUpTo);
+        // gap backfill: the tracker was stopped (Android) while the native engine kept recording
+        if (engineFix != null) await _backfillEngineGap(prefs, engineFix, interval, maxAccuracy);
+      }
       try {
-        position = await _getCurrentPosition();
+        position = engineFix?.position ?? await _getCurrentPosition();
       } catch (e) {
-        // 21 Oct (owner; iOS 28 Oct): a timed-out request uses a fresh fix the phone already has,
-        // with its own time; otherwise a weak point and a logged skip
-        final maxAccuracy = prefs.getDouble(_prefMaxAccuracyKey) ?? _defaultMaxAccuracyMeters;
+        // 21 Oct (owner, EMP-0006): after Wi-Fi went off every other request timed out (12 s) and
+        // the tick was dropped in silence. A fresh fix the phone already has (the native service
+        // keeps GPS running every 15 s) stands in, with its own time; otherwise a skip is logged.
         final fallback = e is LocationServiceDisabledException ? null : await _freshLastKnown(prefs, interval, maxAccuracy);
         if (fallback == null) {
           debugPrint('❌ [BULK] GPS error: $e — weak point');
-          unawaited(WfDeviceEvents.noteGpsSkip(e is LocationServiceDisabledException ? GpsSkip.locationOff : GpsSkip.noFix));
-          await _saveWeak(prefs, null);
+          await _saveWeak(prefs, null, reason: e is LocationServiceDisabledException ? GpsSkip.locationOff : GpsSkip.noFix);
           return;
         }
         debugPrint('🛰️ [BULK] GPS request failed ($e) — using the phone\'s fix from ${fallback.timestamp.toIso8601String()}');
         position = fallback;
         lastKnown = true;
       }
-      await _recordPosition(prefs, position, lastKnown: lastKnown);
+      await _recordPosition(prefs, position, lastKnown: lastKnown, engineFix: engineFix);
     } catch (e) {
       debugPrint('❌ [BULK] Tick error: $e');
     } finally {
@@ -297,25 +311,35 @@ class LocationBulkTracker {
   }
 
   /// One fix → the points queue (same rules for the loop's own fix and, on iOS, the native
-  /// tracker's drained fixes). [weak]: a bad fix saves a "weak" point (only for the loop's own).
-  Future<void> _recordPosition(SharedPreferences prefs, Position position, {bool weak = true, bool lastKnown = false}) async {
+  /// tracker's drained fixes). [weak]: a bad fix saves a "weak" point (only for the loop's own;
+  /// a drained fix only logs the skip). [engineFix]: the Android engine's fix (Stage 1).
+  Future<void> _recordPosition(SharedPreferences prefs, Position position,
+      {bool weak = true, bool lastKnown = false, EngineFix? engineFix}) async {
     if (position.latitude.abs() < 0.001 && position.longitude.abs() < 0.001) {   // no fix
-      if (weak) await _saveWeak(prefs, null);
-      unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.zeroFix));
+      if (weak) {
+        await _saveWeak(prefs, null, reason: GpsSkip.zeroFix);   // logs the skip too
+      } else {
+        unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.zeroFix));
+      }
       return;
     }
     final double maxAccuracy = prefs.getDouble(_prefMaxAccuracyKey) ?? _defaultMaxAccuracyMeters;
     if (position.accuracy == 0.0 || position.accuracy > maxAccuracy) {
       debugPrint('⚠️ [BULK] weak GPS ${position.accuracy.toStringAsFixed(1)} m (limit $maxAccuracy m) — weak point');
-      if (weak) await _saveWeak(prefs, position.accuracy > 0 ? position.accuracy : null);
-      unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.weakAccuracy));
+      if (weak) {
+        await _saveWeak(prefs, position.accuracy > 0 ? position.accuracy : null, reason: GpsSkip.weakAccuracy);
+      } else {
+        unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.weakAccuracy));
+      }
       return;
     }
     // v10.5 (audit 12): the last good fix for the screens and the live feed (no second GPS stream)
     await prefs.setString(prefLastFix, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
       'acc': position.accuracy, 'mock': position.isMocked, 'atMs': position.timestamp.millisecondsSinceEpoch}));
     // Run 1 S6: the distance bookkeeping can never cost the point
-    if (!position.isMocked) {
+    // Engine Stage 1: inside the stationary anchor the phone is still — GPS drift adds no km
+    // (the point itself is still stored exactly as recorded)
+    if (!position.isMocked && engineFix?.still != true) {
       try {
         await _addDistance(prefs, position);
       } catch (e) {
@@ -333,6 +357,8 @@ class LocationBulkTracker {
     String kind = position.isMocked ? 'mock' : 'move';
     if (last != null && !position.isMocked) {
       final moved = Geolocator.distanceBetween(last.lat, last.lng, position.latitude, position.longitude);
+      // 22 Oct (trip test): a coarse jump away from a precise point waits for the next fix;
+      // the next fix back at the last point drops it (ghost), anywhere else it is real movement
       // 23 Oct (prod data): a coarse jump is saved only when the next fix confirms it (agrees with
       // it, at a possible speed); a coordinate already found to be a ghost is refused at once
       final ghosts = prefs.getStringList(_prefGhosts) ?? const <String>[];
@@ -378,23 +404,41 @@ class LocationBulkTracker {
     }
 
     final Map<String, dynamic>? record = await _buildRecord(prefs, position);
-    if (record == null) return;
+    if (record == null) {
+      unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.missingIdentity));
+      return;
+    }
     record['at_utc'] = at.toIso8601String();
     record['kind'] = kind;
+    if (lastKnown) record['last_known'] = 1;
+    // Engine Stage 1: the engine that recorded this fix, and the boot clock AT the fix
+    if (engineFix != null) {
+      record['engine'] = engineFix.engine ?? WfEngine.fused;
+      record['engine_version'] = engineFix.engineVersion ?? WfEngine.fusedVersion;
+      if (engineFix.bootId != null && engineFix.elapsedMs != null) {
+        record['boot_id'] = engineFix.bootId;
+        record['elapsed_ms'] = engineFix.elapsedMs;
+      }
+    }
     // v10.12 (P1 send): the fix's speed accuracy (m/s) when the phone reports one; stored only
     // if the column exists (DBHelper.insertPoint), sent only with reliabilityV1 on
     if (position.speedAccuracy > 0) record['speed_accuracy'] = position.speedAccuracy;
 
     // §21.2: saved on the phone BEFORE any sending
-    if (lastKnown) record['last_known'] = 1;   // Work-Force (30 Oct, §8.2): the phone's cached position
-    final int seq = await _dbHelper.insertPoint(record);
+    final int seq;
+    try {
+      seq = await _dbHelper.insertPoint(record);
+    } catch (e) {
+      unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.saveFailed));
+      rethrow;
+    }
     if (seq == 0) {   // prod (30 Oct): the other recorder saved this same fix already
       debugPrint('⏭️ [BULK] fix ${record['at_utc']} already saved — not saved twice');
       return;
     }
     await prefs.setString(_prefLastPoint, jsonEncode({'lat': position.latitude, 'lng': position.longitude,
-      'bearing': knownBearing(position.heading, position.headingAccuracy), 'atMs': DateTime.now().millisecondsSinceEpoch, 'acc': position.accuracy,
-      'fixMs': position.timestamp.millisecondsSinceEpoch, 'moving': kind == 'move'}));
+      'bearing': knownBearing(position.heading, position.headingAccuracy), 'atMs': DateTime.now().millisecondsSinceEpoch,
+      'fixMs': position.timestamp.millisecondsSinceEpoch, 'moving': kind == 'move', 'acc': position.accuracy}));
     // 24 Oct (owner): the Live location screen's copy of this shift's path
     await WfShiftTrail.record(prefs, position.latitude, position.longitude, position.timestamp.millisecondsSinceEpoch);
     debugPrint('💾 [BULK] point seq=$seq $kind acc=${position.accuracy.toStringAsFixed(1)}m at=${record['at_utc']}');
@@ -436,7 +480,9 @@ class LocationBulkTracker {
   /// a 'weak' point (no position; the upload sends kind "weak" with lat/lng null) at most once per
   /// heartbeat, so the server sees "phone alive, no GPS" instead of an unexplained gap.
   int? _lastWeakMs;   // when there is no real last point yet
-  Future<void> _saveWeak(SharedPreferences prefs, double? accuracy) async {
+  Future<void> _saveWeak(SharedPreferences prefs, double? accuracy, {required String reason}) async {
+    // 21 Oct (owner): every tick without a point is logged with its reason (GPS_FIX_SKIPPED)
+    unawaited(WfDeviceEvents.noteGpsSkip(reason, accuracyM: accuracy));
     try {
       final heartbeat = WfNetwork.stationarySeconds ?? prefs.getInt(_prefHeartbeatKey) ?? _defaultHeartbeatSeconds;
       final last = _readLast(prefs);
@@ -444,10 +490,16 @@ class LocationBulkTracker {
       // Work-Force: never when a usable fix came within the same heartbeat (only a real failure)
       try {
         final fixMs = ((jsonDecode(prefs.getString(prefLastFix) ?? '{}') as Map)['atMs'] as num?)?.toInt();
-        if (fixMs != null && nowMs - fixMs < (heartbeat - 2) * 1000) return;
+        if (fixMs != null && nowMs - fixMs < (heartbeat - 2) * 1000) {
+          unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.weakSuppressed));
+          return;
+        }
       } catch (_) {}
       final since = last?.atMs ?? _lastWeakMs;
-      if (since != null && nowMs - since < (heartbeat - 2) * 1000) return;
+      if (since != null && nowMs - since < (heartbeat - 2) * 1000) {
+        unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.weakSuppressed));
+        return;
+      }
       _lastWeakMs = nowMs;
       final now = DateTime.now();
       final p = Position(latitude: 0, longitude: 0, timestamp: now, accuracy: accuracy ?? 0, altitude: 0,
@@ -467,6 +519,7 @@ class LocationBulkTracker {
       debugPrint('💾 [BULK] point seq=$seq weak (no usable fix${accuracy == null ? '' : ', ±${accuracy.toStringAsFixed(0)} m'})');
     } catch (e) {
       debugPrint('⚠️ [BULK] weak point not saved: $e');
+      unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.saveFailed));
     }
   }
 
@@ -527,10 +580,11 @@ class LocationBulkTracker {
     return d > 180 ? 360 - d : d;
   }
 
-  /// 21 Oct (iOS 28 Oct): the phone's own newest fix when a request failed — only when usable.
+  /// 21 Oct: the phone's own newest fix when a request failed — only when usable (lastKnownUsable).
   Future<Position?> _freshLastKnown(SharedPreferences prefs, int intervalS, double maxAccuracy) async {
     try {
-      final p = await Geolocator.getLastKnownPosition().timeout(const Duration(seconds: 3));
+      final p = await Geolocator.getLastKnownPosition(forceAndroidLocationManager: Platform.isAndroid)
+          .timeout(const Duration(seconds: 3));
       if (p == null) return null;
       final ok = lastKnownUsable(fixMs: p.timestamp.millisecondsSinceEpoch, nowMs: DateTime.now().millisecondsSinceEpoch,
           lastSavedFixMs: _readLast(prefs)?.fixMs, intervalS: intervalS, accuracyM: p.accuracy, maxAccuracyM: maxAccuracy);
@@ -541,13 +595,59 @@ class LocationBulkTracker {
     }
   }
 
-  ({double lat, double lng, double? bearing, int atMs, double? acc, int? fixMs, bool moving})? _readLast(SharedPreferences prefs) {
+  /// Engine Stage 1 (owner "start 7", 14 Nov): when the last point is older than two ticks, the
+  /// native engine's fixes in between become points (same spacing as live tracking), oldest first,
+  /// each with its own GPS time, boot clock and engine label. Never more than 500 at once.
+  Future<void> _backfillEngineGap(SharedPreferences prefs, EngineFix newest, int interval, double maxAccuracy) async {
+    try {
+      final last = _readLast(prefs);
+      final newestMs = newest.position.timestamp.millisecondsSinceEpoch;
+      final lastMs = last?.fixMs;
+      if (lastMs == null || newestMs - lastMs <= interval * 2000) return;
+      final minDist = prefs.getDouble(_prefMinDistanceKey) ?? _defaultMinDistanceM;
+      final heartbeat = WfNetwork.stationarySeconds ?? prefs.getInt(_prefHeartbeatKey) ?? _defaultHeartbeatSeconds;
+      final picked = EngineFix.backfill(await WfEngineFixes.all(usedUpToMs: lastMs),
+          afterMs: lastMs, upToMs: newestMs, lastLat: last?.lat, lastLng: last?.lng,
+          minDistM: minDist, heartbeatS: heartbeat, maxAccM: maxAccuracy);
+      if (picked.isEmpty) return;
+      var saved = 0;
+      double? pLat = last?.lat, pLng = last?.lng;
+      for (final f in picked) {
+        final p = f.position;
+        final record = await _buildRecord(prefs, p);
+        if (record == null) return;
+        final moved = (pLat == null || pLng == null) ? double.infinity : Geolocator.distanceBetween(pLat, pLng, p.latitude, p.longitude);
+        record['at_utc'] = p.timestamp.toUtc().toIso8601String();
+        record['kind'] = (!f.still && moved >= minDist) ? 'move' : 'heartbeat';
+        record['engine'] = f.engine ?? WfEngine.fused;
+        record['engine_version'] = f.engineVersion ?? WfEngine.fusedVersion;
+        if (f.bootId != null && f.elapsedMs != null) { record['boot_id'] = f.bootId; record['elapsed_ms'] = f.elapsedMs; }
+        if (p.speedAccuracy > 0) record['speed_accuracy'] = p.speedAccuracy;
+        final seq = await _dbHelper.insertPoint(record);
+        if (seq == 0) continue;   // already saved
+        if (!f.still) {
+          try { await _addDistance(prefs, p); } catch (_) {}
+        }
+        await prefs.setString(_prefLastPoint, jsonEncode({'lat': p.latitude, 'lng': p.longitude,
+          'bearing': knownBearing(p.heading, p.headingAccuracy), 'atMs': DateTime.now().millisecondsSinceEpoch,
+          'fixMs': p.timestamp.millisecondsSinceEpoch, 'moving': record['kind'] == 'move', 'acc': p.accuracy}));
+        pLat = p.latitude; pLng = p.longitude;
+        saved++;
+      }
+      if (saved > 0) debugPrint('🧩 [BULK] gap filled: $saved point(s) from the engine (${((newestMs - lastMs) / 60000).toStringAsFixed(1)} min)');
+    } catch (e) {
+      debugPrint('⚠️ [BULK] gap backfill: $e');
+    }
+  }
+
+  ({double lat, double lng, double? bearing, int atMs, int? fixMs, bool moving, double? acc})? _readLast(SharedPreferences prefs) {
     try {
       final raw = prefs.getString(_prefLastPoint);
       if (raw == null) return null;
       final j = jsonDecode(raw) as Map;
-      return (lat: (j['lat'] as num).toDouble(), lng: (j['lng'] as num).toDouble(), bearing: (j['bearing'] as num?)?.toDouble(), atMs: (j['atMs'] as num).toInt(),
-          acc: (j['acc'] as num?)?.toDouble(), fixMs: (j['fixMs'] as num?)?.toInt(), moving: j['moving'] == true);
+      return (lat: (j['lat'] as num).toDouble(), lng: (j['lng'] as num).toDouble(), bearing: (j['bearing'] as num?)?.toDouble(),
+          atMs: (j['atMs'] as num).toInt(), fixMs: (j['fixMs'] as num?)?.toInt(), moving: j['moving'] == true,
+          acc: (j['acc'] as num?)?.toDouble());
     } catch (_) {
       return null;
     }
@@ -633,6 +733,7 @@ class LocationBulkTracker {
           final why = WfPointRules.rejectReason(WfPointRules.pointTime(r), now);
           if (why == null) continue;
           await _dbHelper.quarantinePoint(r['id'] as int, why);
+          unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.setAside, seq: (r['seq'] as num?)?.toInt()));
           await WfRefused.add(stream: 'Location', what: 'point ${r['seq'] ?? r['id']}', message: why,
               at: WfPointRules.pointTime(r), report: false);
           setAside++;
@@ -647,6 +748,7 @@ class LocationBulkTracker {
           await _dbHelper.deletePoints([for (final r in rc.done) r['id'] as int]);
           for (final x in rc.refused) {
             await _dbHelper.quarantinePoint(x.row['id'] as int, x.code);
+            unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.refusedByServer, seq: (x.row['seq'] as num?)?.toInt()));
             await WfRefused.add(stream: 'Location', what: 'point ${x.row['seq'] ?? x.row['id']}', status: 200,
                 code: x.code, message: 'not accepted by the server', at: WfPointRules.pointTime(x.row));
           }
@@ -683,6 +785,7 @@ class LocationBulkTracker {
               await _dbHelper.deletePoints([for (final x in rc.done) x['id'] as int]);
               for (final x in rc.refused) {
                 await _dbHelper.quarantinePoint(x.row['id'] as int, x.code);
+            unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.refusedByServer, seq: (x.row['seq'] as num?)?.toInt()));
                 await WfRefused.add(stream: 'Location', what: 'point ${x.row['seq'] ?? x.row['id']}', status: 200,
                     code: x.code, message: 'not accepted by the server', at: WfPointRules.pointTime(x.row));
               }
@@ -698,6 +801,7 @@ class LocationBulkTracker {
           }
           for (final r in bad) {
             await _dbHelper.quarantinePoint(r['id'] as int, 'refused by the server');
+            unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.refusedByServer, seq: (r['seq'] as num?)?.toInt()));
             await WfRefused.add(stream: 'Location', what: 'point ${r['seq'] ?? r['id']}', status: 400,
                 code: 'VALIDATION_FAILED', message: 'refused by the server', at: WfPointRules.pointTime(r));
           }
@@ -705,6 +809,7 @@ class LocationBulkTracker {
           if (kept) { failed = true; break; }
         } else if (response.statusCode == 400) {
           await _dbHelper.quarantinePoint(rows.first['id'] as int, response.body);
+          unawaited(WfDeviceEvents.noteGpsSkip(GpsSkip.refusedByServer, seq: (rows.first['seq'] as num?)?.toInt()));
           await WfRefused.add(stream: 'Location', what: 'point ${rows.first['seq'] ?? rows.first['id']}', status: 400,
               code: WfApi.codeOf(response.body), message: 'refused by the server', at: WfPointRules.pointTime(rows.first));
           debugPrint('⚠️ [BULK] point refused (400) — set aside');

@@ -158,7 +158,13 @@ class WfToday {
       final local = out['local']?.toString();
       if (local != null && local.trim().isNotEmpty) {
         final p = DateTime.tryParse(local);
-        when = p != null ? hm(p.isUtc ? p.toLocal() : p) : local.trim();
+        // E2E 21 Nov: a bare "16:10" was shown as is, next to "04:10 PM" everywhere else
+        final hhmm = RegExp(r'^(\d{1,2}):(\d{2})(:\d{2})?$').firstMatch(local.trim());
+        when = p != null
+            ? hm(p.isUtc ? p.toLocal() : p)
+            : hhmm != null
+                ? hm(DateTime(2000, 1, 1, int.parse(hhmm.group(1)!), int.parse(hhmm.group(2)!)))
+                : local.trim();
       } else {
         final at = DateTime.tryParse('${out['at'] ?? ''}');
         if (at != null) when = hm(at.toLocal());

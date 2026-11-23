@@ -639,6 +639,7 @@ class _SessionTile extends StatelessWidget {
                   localDate: s.outDate ?? s.inDate, localTime: s.outTime,
                   status: s.outStatus,
                   lat: s.latOut, lng: s.lngOut,
+                  lastKnown: s.outLastKnown,   // build 97
                   selfie: s.hasSelfieOut,
                   serverTime: s.outServerTime,
                 ),
@@ -687,6 +688,7 @@ class _SessionTile extends StatelessWidget {
     String? lat, String? lng,
     required bool selfie,
     String? serverTime,
+    bool lastKnown = false,
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -715,7 +717,7 @@ class _SessionTile extends StatelessWidget {
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text(c, maxLines: 1, style: TextStyle(fontSize: 11.5, color: _textSec)),
+              child: Text(lastKnown ? 'Last known: $c' : c, maxLines: 1, style: TextStyle(fontSize: 11.5, color: _textSec)),
             ),
           Row(
             children: [

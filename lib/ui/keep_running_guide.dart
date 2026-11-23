@@ -92,35 +92,35 @@ class KeepRunningGuide {
         return ('Tecno / Infinix / itel', const [
           KeepRunningStep('Tap "Open settings" (Phone Master → Auto-start management) → allow this app.', 'فون ماسٹر ← آٹو اسٹارٹ مینجمنٹ ← اس ایپ کی اجازت دیں۔'),
           KeepRunningStep('App info → Battery → choose "Unrestricted" (turn OFF power saving for this app).', 'سیٹنگز کھولیں ← بیٹری ← اس ایپ کے لیے پاور سیونگ بند کریں۔'),
-          KeepRunningStep('Phone Master → turn OFF any "auto clean" / "background app cleaning" for this app.'),
+          KeepRunningStep('Phone Master → turn OFF any "auto clean" / "background app cleaning" for this app.', 'فون ماسٹر میں اس ایپ کے لیے "آٹو کلین" / "بیک گراؤنڈ ایپ کلیننگ" بند کریں۔'),
           KeepRunningStep('In Recent apps, pull this app down (or tap its menu) to lock it.', 'حالیہ ایپس میں ایپ کو لاک کریں۔'),
         ]);
       case BrandFamily.samsung:
         return ('Samsung', const [
           KeepRunningStep('App info → Battery → choose "Unrestricted".', 'سیٹنگز کھولیں ← بیٹری ← "غیر محدود" منتخب کریں۔'),
           KeepRunningStep('Settings → Battery (Device care) → Background usage limits → add this app to "Never sleeping apps".', 'ڈیوائس کیئر ← بیٹری ← بیک گراؤنڈ حدود: یہ ایپ "کبھی نہ سونے والی ایپس" میں شامل کریں۔'),
-          KeepRunningStep('On the same page, make sure it is not in "Sleeping" or "Deep sleeping apps".'),
+          KeepRunningStep('On the same page, make sure it is not in "Sleeping" or "Deep sleeping apps".', 'اسی صفحے پر دیکھیں کہ یہ ایپ "سونے والی" یا "گہری نیند والی ایپس" میں نہ ہو۔'),
         ]);
       case BrandFamily.huawei:
         return ('Huawei / Honor', const [
-          KeepRunningStep('Tap "Open settings" → App launch → find this app and turn OFF "Manage automatically".'),
-          KeepRunningStep('In the window that opens, turn ON Auto-launch, Secondary launch and Run in background.'),
-          KeepRunningStep('In Recent apps, pull this app down to lock it.'),
+          KeepRunningStep('Tap "Open settings" → App launch → find this app and turn OFF "Manage automatically".', 'سیٹنگز کھولیں ← ایپ لانچ ← یہ ایپ تلاش کر کے "خودکار انتظام" بند کریں۔'),
+          KeepRunningStep('In the window that opens, turn ON Auto-launch, Secondary launch and Run in background.', 'کھلنے والی ونڈو میں آٹو لانچ، سیکنڈری لانچ اور بیک گراؤنڈ میں چلنا آن کریں۔'),
+          KeepRunningStep('In Recent apps, pull this app down to lock it.', 'حالیہ ایپس میں ایپ کو نیچے کھینچ کر لاک کریں۔'),
         ]);
       case BrandFamily.pixel:
         return ('Pixel', const [
-          KeepRunningStep('App info → App battery usage → choose "Unrestricted".'),
+          KeepRunningStep('App info → App battery usage → choose "Unrestricted".', 'ایپ کی معلومات ← ایپ بیٹری استعمال ← "غیر محدود" منتخب کریں۔'),
         ]);
       case BrandFamily.motorola:
         return ('Motorola', const [
-          KeepRunningStep('App info → Battery → choose "Unrestricted".'),
-          KeepRunningStep('Turn ON "Allow background usage" if your phone shows it.'),
+          KeepRunningStep('App info → Battery → choose "Unrestricted".', 'ایپ کی معلومات ← بیٹری ← "غیر محدود" منتخب کریں۔'),
+          KeepRunningStep('Turn ON "Allow background usage" if your phone shows it.', 'اگر فون میں دکھائی دے تو "بیک گراؤنڈ استعمال کی اجازت" آن کریں۔'),
         ]);
       case BrandFamily.generic:
         return ('Android', const [
-          KeepRunningStep('App info → Battery → choose "Unrestricted" (or "Don\'t optimise" / "No restrictions").'),
-          KeepRunningStep('If your phone has an "Auto-start" or "Phone manager" app, allow this app there.'),
-          KeepRunningStep('If Recent apps lets you lock an app, lock this one.'),
+          KeepRunningStep('App info → Battery → choose "Unrestricted" (or "Don\'t optimise" / "No restrictions").', 'ایپ کی معلومات ← بیٹری ← "غیر محدود" (یا "آپٹیمائز نہ کریں") منتخب کریں۔'),
+          KeepRunningStep('If your phone has an "Auto-start" or "Phone manager" app, allow this app there.', 'اگر فون میں "آٹو اسٹارٹ" یا "فون مینیجر" ایپ ہو تو وہاں اس ایپ کی اجازت دیں۔'),
+          KeepRunningStep('If Recent apps lets you lock an app, lock this one.', 'اگر حالیہ ایپس میں ایپ لاک ہو سکتی ہو تو اس ایپ کو لاک کریں۔'),
         ]);
     }
   }
@@ -369,5 +369,35 @@ Future<void> maybeShowKeepRunningOnce(BuildContext context, {required bool Funct
         ),
       ),
     );
+  } catch (_) {}
+}
+
+
+/// Build 94 (prod vivo: the phone kills the app minutes after clock-in). Asked at most once per
+/// phone at clock-in: an aggressive brand, guide not marked done, and the phone still holds the
+/// app back (battery optimisation on / background restricted). Never blocks the clock-in.
+const String prefKeepRunningClockInAsked = 'wf_keep_running_clockin_asked';
+
+bool keepRunningAtClockIn({required bool aggressive, required bool done, required bool? backgroundAllowed, required bool asked}) =>
+    aggressive && !done && backgroundAllowed == false && !asked;
+
+Future<void> maybeShowKeepRunningAtClockIn(BuildContext? context, bool? backgroundAllowed) async {
+  if (!Platform.isAndroid || context == null) return;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final info = await DeviceInfoPlugin().androidInfo;
+    final show = keepRunningAtClockIn(
+      aggressive: isAggressiveBrand(brandFamily(info.manufacturer, info.brand)),
+      done: keepRunningDoneOn(_deviceKey(info),
+          storedDevice: prefs.getString(prefKeepRunningDevice),
+          legacyDone: prefs.getBool(prefKeepRunningConfirmed) ?? false),
+      backgroundAllowed: backgroundAllowed,
+      asked: prefs.getBool(prefKeepRunningClockInAsked) ?? false,
+    );
+    if (!show) return;
+    await prefs.setBool(prefKeepRunningClockInAsked, true);
+    await prefs.setBool(prefKeepRunningPrompted, false);
+    if (!context.mounted) return;
+    await maybeShowKeepRunningOnce(context, busy: () => false);
   } catch (_) {}
 }

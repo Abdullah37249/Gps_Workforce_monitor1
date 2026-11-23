@@ -156,6 +156,12 @@ class LocationMonitorService : Service() {
     private var lastSpeed    = 0f
     private var lastHeartbeatTime: Long = 0
     private var locationManager: LocationManager? = null
+    private var fusedEngine: WfFusedEngine? = null   // Engine Stage 1
+
+    /// Engine Stage 1: the engine the app fixed for this shift at clock-in ("old" when unset).
+    private fun engineIsNew(): Boolean = try {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("flutter.wf_engine_active", "old") == WfFusedEngine.NAME
+    } catch (_: Exception) { false }
     private var locationListener: LocationListener? = null
 
     // Owner (22 Oct, trip test): GPS stays on (1 s) while moving so it keeps its lock — at 15 s it
@@ -263,6 +269,7 @@ class LocationMonitorService : Service() {
             try {
                 cancelShiftEndAlarm(context)
                 cancelRestartAlarm(context)
+                WfTrackingGuardWorker.cancel(context)
                 IntervalSelfieAlarmReceiver.cancelAll(context)
 
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -540,6 +547,7 @@ class LocationMonitorService : Service() {
             startLocationUpdates()
             // ✅ BACKGROUND ALARM FIX: Schedule exact AlarmManager alarm at shift end time
             scheduleShiftEndAlarm()
+            WfTrackingGuardWorker.schedule(applicationContext)   // Build 94: restart after a maker kill
 //            IntervalSelfieAlarmReceiver.scheduleAll(applicationContext)
         }
 
@@ -784,6 +792,19 @@ class LocationMonitorService : Service() {
     private val KEY_LOC_OFF_SINCE = "flutter.wf_loc_off_since"   // ms: when Android reported location off
     private val LOC_OFF_REASON = "System Clockout - Location Off"
 
+    /**
+     * Pure (build 97, prod 23 Nov: 42% of offline shift-end clock-outs reached the server without a
+     * location): [fastJson] with the Dart tracker's last good fix at the clock-out (flutter.wf_last_fix,
+     * {lat, lng, acc, mock, atMs}) as "fast_lastFix". The app looked it up only when sending — by then
+     * often newer than the clock-out, so its 30-min rule dropped it. The app applies the same rule to
+     * this copy. Unchanged when there is no usable fix or anything fails.
+     */
+    internal fun withLastFix(fastJson: String, lastFixRaw: String?): String = try {
+        val fix = if (lastFixRaw.isNullOrBlank()) null else JSONObject(lastFixRaw)
+        if (fix == null || !fix.has("lat") || !fix.has("lng") || fix.optLong("atMs", 0L) <= 0L) fastJson
+        else JSONObject(fastJson).put("fast_lastFix", fix).toString()
+    } catch (_: Exception) { fastJson }
+
     /** Pure: the clock-out time — when location went off, never before the clock-in. */
     internal fun locOffAt(sinceMs: Long, clockInMs: Long, nowMs: Long): Long =
         maxOf(if (sinceMs > 0L) sinceMs else nowMs, clockInMs)
@@ -891,7 +912,10 @@ class LocationMonitorService : Service() {
 
         // fast_userId bhi rakha hai (back-compat) — Flutter dono parhta hai.
         val fastJson = """{"fast_attendanceId":"$attendanceIdNative","fast_empId":"$empIdNative","fast_userId":"$empIdNative","fast_clockOutTime":"$timestamp","fast_totalTime":"00:00:00","fast_totalDistance":0.0,"fast_reason":"$reason","fast_clockInTime":"$clockInTime"}"""
-        editor.putString("flutter.fastClockOutData", fastJson)
+        // Build 97: the tracker's last good fix at this moment goes with it (fast_lastFix)
+        editor.putString("flutter.fastClockOutData", withLastFix(fastJson, try {
+            prefs.getString("flutter.wf_last_fix", null)
+        } catch (_: Exception) { null }))
         // v10.10 (audit P1): a native clock-out ends the break flags too — left set, this service's
         // "not clocked in and not on break → stop" never passed and GPS kept running after the shift.
         // The break itself (BREAK_END at this instant) is sent by the app on its next start.
@@ -935,10 +959,11 @@ class LocationMonitorService : Service() {
         try { editor.commit() } catch (e: Exception) { editor.apply() }
 
         showCriticalNotification(reason, timestamp)
-        updateNotification("⚠️ AUTO CLOCKOUT: $reason", true)
+        updateNotification("You were clocked out automatically. Open the app for details.", true)   // E2E 21 Nov: was "AUTO CLOCKOUT: <reason>"
 
         // ✅ NEW: Shift end pe selfie notification — foreground, background, aur app-killed teeno cases
-        if (isShiftEndReason(reason)) {   // v10.12 (Pixel shift-end): both reason texts
+        // E2E 21 Nov: only when the company asks for a clock-out selfie (it asked even when not)
+        if (isShiftEndReason(reason) && prefs.getBoolean("flutter.wf_selfie_out_required", true)) {   // v10.12 (Pixel shift-end): both reason texts
             android.util.Log.d("LocationMonitor", "📸 [SELFIE NOTIF] Shift ended — sending selfie reminder notification")
             showSelfieReminderNotification()
             // Grace time ke baad bhi remind karo — SharedPrefs se policy padhte hain
@@ -1163,7 +1188,15 @@ class LocationMonitorService : Service() {
             }
 
             gpsFastUntil = System.currentTimeMillis() + GPS_START_FAST_MS
-            requestProviders(GPS_FAST_MS)
+            // Engine Stage 1: the company's engine is "new" (fixed at clock-in by the app) → ONE
+            // Fused loop feeds this listener and the Dart tracker; no LocationManager loop
+            if (engineIsNew()) {
+                val l = locationListener
+                fusedEngine = WfFusedEngine(this) { loc -> try { l?.onLocationChanged(loc) } catch (_: Exception) {} }
+                fusedEngine?.start()
+            } else {
+                requestProviders(GPS_FAST_MS)
+            }
 
             // ── GPS Fraud Detection: register GnssStatus.Callback (API 24+) ──
             // Counts satellites used in the latest fix and stores in lastSatelliteCount.
@@ -1223,6 +1256,7 @@ class LocationMonitorService : Service() {
 
     /// Moving = a GPS speed of 1 m/s or more, or a fix well away from the last still spot.
     private fun adaptGps(loc: Location) {
+        if (fusedEngine != null) return   // Engine Stage 1: the Fused engine paces itself
         val now = System.currentTimeMillis()
         val acc = if (loc.accuracy > 0f) loc.accuracy else 100f
         val moved = if (moveAnchorLat == 0.0 && moveAnchorLng == 0.0) 0f else FloatArray(1).also {
@@ -1239,6 +1273,8 @@ class LocationMonitorService : Service() {
     }
 
     private fun stopLocationUpdates() {
+        try { fusedEngine?.stop() } catch (_: Exception) {}
+        fusedEngine = null
         try { locationListener?.let { locationManager?.removeUpdates(it) } } catch (_: Exception) {}
         locationListener = null
         gpsIntervalMs = 0
@@ -1583,6 +1619,17 @@ class LocationMonitorService : Service() {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
     }
 
+    /** E2E 21 Nov: "2026-11-21T16:10:00" → "04:10 PM" (the app's time style); the text itself when unreadable. */
+    private fun friendlyClockTime(ts: String): String {
+        for (p in arrayOf("yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss")) {
+            try {
+                val d = SimpleDateFormat(p, Locale.US).parse(ts.take(p.replace("'", "").length))
+                if (d != null) return SimpleDateFormat("hh:mm a", Locale.US).format(d)
+            } catch (_: Exception) {}
+        }
+        return ts
+    }
+
     private fun showCriticalNotification(reason: String, time: String) {
         // ✅ NEW: Shift End uses dedicated alarm channel; all others use urgent channel
         // v10.12 (Pixel shift-end): the app writes "System Clock out - On Shift end"
@@ -1591,18 +1638,34 @@ class LocationMonitorService : Service() {
         val isShiftEnd = isShiftEndReason(reason)
         val channelId  = if (isShiftEnd) SHIFT_END_CHANNEL_ID else URGENT_CHANNEL_ID
 
+        // E2E 21 Nov: plain words and a readable time — it showed "⏰ SHIFT END AUTO CLOCKOUT /
+        // Time: 2026-11-21T16:10:00"
+        val at = friendlyClockTime(time)
         val title = when {
-            reason == "System Clockout - Location Off"       -> "⚠️ Clocked out: location turned off"
-            reason == "System Clockout - Permission Revoked" -> "⚠️ PERMISSION REVOKED"
-            reason == "System Clockout - Midnight Time"      -> "⚠️ MIDNIGHT AUTO CLOCKOUT"
-            isShiftEnd                                       -> "⏰ SHIFT END AUTO CLOCKOUT"
-            reason == "System Clockout - Auto Time Off"      -> "⚠️ AUTOMATIC TIME DISABLED"  // ✅ NEW
-            else                                             -> "⚠️ AUTO CLOCKOUT"
+            reason == "System Clockout - Location Off"       -> "Clocked out: location turned off"
+            reason == "System Clockout - Permission Revoked" -> "Clocked out: location permission removed"
+            reason == "System Clockout - Midnight Time"      -> "Clocked out at the end of the day"
+            isShiftEnd                                       -> "Clocked out: your shift ended"
+            reason.startsWith("Overtime End")                -> "Clocked out: overtime limit reached"
+            reason.startsWith("Overtime Rules Changed")      -> "Clocked out: overtime rules changed"
+            reason == "System Clockout - Auto Time Off"      -> "Clocked out: automatic time turned off"
+            else                                             -> "Clocked out automatically"
         }
         // owner 5 Nov: say what happened and what to do
-        val message = if (reason == LOC_OFF_REASON)
-            "You were clocked out because location was turned off. Clock in again. (Time: $time)"
-        else "Time: $time\nApp was closed - Event captured. Open app to sync."
+        val message = when {
+            reason == LOC_OFF_REASON ->
+                "You were clocked out at $at because location was turned off. Turn it on and clock in again."
+            reason == "System Clockout - Permission Revoked" ->
+                "You were clocked out at $at because the app lost location permission. Allow it and clock in again."
+            reason == "System Clockout - Auto Time Off" ->
+                "You were clocked out at $at because automatic date & time was turned off. Turn it on and clock in again."
+            isShiftEnd -> "Your shift ended at $at, so you were clocked out automatically."
+            reason.startsWith("Overtime End") ->
+                "Your overtime allowed for today was used up at $at, so you were clocked out automatically."
+            reason.startsWith("Overtime Rules Changed") ->
+                "Your company changed its overtime rules, so you were clocked out at $at."
+            else -> "You were clocked out automatically at $at."
+        }
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }

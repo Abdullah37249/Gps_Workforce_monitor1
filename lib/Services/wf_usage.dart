@@ -245,6 +245,7 @@ class WfUsage {
       if (outbox.isEmpty) return;
       final now = clock();
       if (_lastSend != null && now.difference(_lastSend!) < const Duration(minutes: 1)) return;
+      if (!await WfApi.mayReport()) return;   // build 96: never from a signed-out phone
       _lastSend = now;
       final batch = Map<String, dynamic>.from(jsonDecode(outbox.first) as Map);
       int status;

@@ -17,6 +17,10 @@ class DistanceFix {
 class LiveDistanceRules {
   static const double maxAccuracyM = 50;     // worse fixes are not counted
   static const double minStepM = 10;         // a step must beat max(acc A, acc B, 10 m)
+  // Build 94 (prod Samsung indoor shifts: phone 13.7 km vs server 1.1 km): accuracy is a ~68%
+  // radius, so indoor fixes often stray past it. A step must beat 2 × the larger accuracy. Distance
+  // is measured from the last counted point, so real travel is only counted a little later, never lost.
+  static const double accuracyFactor = 2;
   static const double maxSpeedMps = 70;      // faster = a jump
   static const double speedFactor = 3;       // or faster than 3 × reported speed + 15 m/s
   static const double speedSlackMps = 15;
@@ -137,7 +141,7 @@ LiveDistanceState addFix(LiveDistanceState s, DistanceFix p) {
     s.pending = null;
     return s;
   }
-  if (d <= math.max(math.max(a.accuracyM, p.accuracyM), LiveDistanceRules.minStepM)) {
+  if (d <= math.max(LiveDistanceRules.accuracyFactor * math.max(a.accuracyM, p.accuracyM), LiveDistanceRules.minStepM)) {
     s.driftSkipped++;
     s.lastSeen = p;
     return s;
@@ -159,10 +163,33 @@ LiveDistanceState addFix(LiveDistanceState s, DistanceFix p) {
     return s;
   }
   s.pending = null;
+  // Build 94: a move counts only when the fix before it was also outside the drift circle in about
+  // the same direction (the server's same-direction rule). One stray indoor fix waits and is dropped.
+  final thr = math.max(LiveDistanceRules.accuracyFactor * math.max(a.accuracyM, p.accuracyM), LiveDistanceRules.minStepM);
+  final dSeen = identical(seen, a) ? 0.0 : haversineM(a.lat, a.lng, seen.lat, seen.lng);
+  final maxAcc = math.max(a.accuracyM, p.accuracyM);
+  final needsConfirm = maxAcc > 15 && d < 4 * maxAcc && p.speedMps < 1;   // poor fix, small step, no real speed
+  if (needsConfirm && (dSeen <= thr || _turnDeg(bearingDeg(a, seen), bearingDeg(a, p)) > 60)) {
+    s.lastSeen = p;
+    return s;
+  }
   s.countedM += d;
   s.anchor = p;
   s.lastSeen = p;
   return s;
+}
+
+/// Initial bearing from [a] to [b], degrees 0–360.
+double bearingDeg(DistanceFix a, DistanceFix b) {
+  final f1 = a.lat * math.pi / 180, f2 = b.lat * math.pi / 180, dl = (b.lng - a.lng) * math.pi / 180;
+  final y = math.sin(dl) * math.cos(f2);
+  final x = math.cos(f1) * math.sin(f2) - math.sin(f1) * math.cos(f2) * math.cos(dl);
+  return (math.atan2(y, x) * 180 / math.pi + 360) % 360;
+}
+
+double _turnDeg(double b1, double b2) {
+  final d = (b1 - b2).abs() % 360;
+  return d > 180 ? 360 - d : d;
 }
 
 /// D-127 (17 Oct, live): Work-Force's OFFICIAL distance of a session (clock-out reply) or a day

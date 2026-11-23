@@ -310,6 +310,7 @@ class _LunchBreakTab extends StatelessWidget {
               return _SummaryCard(
                 isOnBreak:    isOnBreak,
                 breakElapsed: breakElapsed,
+                lunchTaken:   vm.lunchTakenToday,   // build 97 (A16 23 Nov)
                 todayCount:   todayBreaks.length + sb.todayShortCount.value,
                 totalMinutes: todayBreaks.fold<int>(0, (s, b) => s + (b.durationMinutes ?? 0)) +
                     sb.todayShortSeconds.value ~/ 60,
@@ -363,7 +364,11 @@ class _LunchBreakTab extends StatelessWidget {
               Expanded(
                 child: _DetailTile(
                   label: 'ALLOWED DURATION',
-                  value: _calculateAllowedDuration(scheduleInfo),
+                  // E2E 21 Nov: an any-time lunch has no window to measure — its own minutes
+                  // Build 97 (A16 23 Nov): a lunch with a window too — its 30 minutes, not the window's 40
+                  value: (vm.lunchMinutes.value ?? vm.anyTimeMinutes.value) != null
+                      ? '${vm.lunchMinutes.value ?? vm.anyTimeMinutes.value} minutes'
+                      : _calculateAllowedDuration(scheduleInfo),
                   valueColor: AppColors.cyan,
                 ),
               ),
@@ -375,6 +380,7 @@ class _LunchBreakTab extends StatelessWidget {
               isOnBreak:    isOnBreak,
               breakElapsed: breakElapsed,
               activeBreak:  vm.activeBreak.value,
+              taken:        vm.lunchTakenToday,   // build 97: "Lunch taken", not "Not started"
             ),
             const SizedBox(height: 16),
 
@@ -459,12 +465,14 @@ class _SummaryCard extends StatelessWidget {
   final String breakElapsed;
   final int    todayCount;
   final int    totalMinutes;
+  final bool   lunchTaken;
 
   const _SummaryCard({
     required this.isOnBreak,
     required this.breakElapsed,
     required this.todayCount,
     required this.totalMinutes,
+    this.lunchTaken = false,
   });
 
 
@@ -506,7 +514,8 @@ class _SummaryCard extends StatelessWidget {
             Expanded(
               child: _SummaryTile(
                 label: 'LUNCH STATUS',
-                value: isOnBreak ? 'On Break' : 'Not Started',
+                // build 97 (A16 23 Nov): said "Not Started" beside "Lunch taken" after the day's lunch
+                value: isOnBreak ? 'On Break' : lunchTaken ? 'Taken' : 'Not Started',
                 valueColor: isOnBreak
                     ? const Color(0xFFFCD34D)
                     : Colors.white,
@@ -593,11 +602,13 @@ class _LunchTimerCard extends StatelessWidget {
   final bool        isOnBreak;
   final String      breakElapsed;
   final dynamic     activeBreak;
+  final bool        taken;
 
   const _LunchTimerCard({
     required this.isOnBreak,
     required this.breakElapsed,
     required this.activeBreak,
+    this.taken = false,
   });
 
   @override
@@ -648,7 +659,7 @@ class _LunchTimerCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 7),
                   Text(
-                    isOnBreak ? 'On lunch break' : 'Not started',
+                    isOnBreak ? 'On lunch break' : taken ? 'Lunch taken' : 'Not started',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -1109,7 +1120,8 @@ class _ShortBreakCard extends StatelessWidget {
                     border: startDim ? Border.all(color: AppColors.divider) : null,
                   ),
                   child: Text(
-                    exhausted ? 'Limit\nReached' : 'Start',
+                    exhausted ? 'Limit\nReached'
+                        : vm.startingType.value == breakModel.breakType ? 'Starting…' : 'Start',   // E2E 21 Nov
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,

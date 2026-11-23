@@ -36,6 +36,7 @@ import '../ui/app_busy.dart';
 import 'wf_action.dart';
 import 'wf_api.dart';
 import 'wf_errors.dart';
+import 'wf_net_monitor.dart';
 import 'wf_usage.dart';
 
 /// The /config.perf block. A threshold the server leaves out turns that kind of event off.
@@ -45,7 +46,11 @@ class PerfRules {
   final int? frozenMs;
   final int? slowCallMs;
   final int maxEventsPerHour;
-  const PerfRules({this.enabled = false, this.slowScreenMs, this.frozenMs, this.slowCallMs, this.maxEventsPerHour = 0});
+  /// Build 96 (LABLI1): the server takes `failed_call` events and the network detail of a call
+  /// (failStage, ipFamily, carrier, ipv6) — /config perf.callDetail: true. Off until it says so.
+  final bool callDetail;
+  const PerfRules({this.enabled = false, this.slowScreenMs, this.frozenMs, this.slowCallMs, this.maxEventsPerHour = 0,
+      this.callDetail = false});
 
   factory PerfRules.of(Map<String, dynamic>? cfg) {
     final p = cfg?['perf'];
@@ -60,6 +65,7 @@ class PerfRules {
       frozenMs: n(p['frozenMs']),
       slowCallMs: n(p['slowCallMs']),
       maxEventsPerHour: n(p['maxEventsPerHour']) ?? 0,
+      callDetail: p['callDetail'] == true,
     );
   }
 }
@@ -125,7 +131,7 @@ class WfPerf {
   };
 
   static const String appStartKey = 'app_start';
-  static const Set<String> kinds = {'slow_screen', 'frozen', 'slow_call', 'cold_start'};
+  static const Set<String> kinds = {'slow_screen', 'frozen', 'slow_call', 'cold_start', 'failed_call'};
 
   static const String kSums = 'wf_perf_sums';
   static const String kEvents = 'wf_perf_events';
@@ -242,12 +248,35 @@ class WfPerf {
     _scheduleSave();
   }
 
+  /// Build 96 (LABLI1): a call that failed on the network — where it broke (dns / connect / tls /
+  /// response), v4 or v6, and the carrier. Only while the server takes it (perf.callDetail); also
+  /// from the background (a queue send is what fails on a dead link).
+  static void failedCall(String path, int ms, {required String stage, String? family}) {
+    final r = rules;
+    if (!r.enabled || !r.callDetail) return;
+    final p = WfErrors.apiPath(path);
+    if (p == '/perf') return;
+    final f = WfNetMonitor.view.value.facts;
+    _event('failed_call', screen: _screenNow, durationMs: ms, apiPath: p,
+        detail: callDetail(stage: stage, family: family, carrier: f.carrier, ipv6: f.ipv6));
+    _scheduleSave();
+  }
+
+  /// Pure: the network detail of a failed call (nulls left out). [facts] = WfNetMonitor's last facts.
+  static Map<String, dynamic> callDetail({required String stage, String? family, String? carrier, bool? ipv6}) => {
+        'failStage': stage,
+        if (family != null) 'ipFamily': family,
+        if (carrier != null && carrier.trim().isNotEmpty)
+          'carrier': carrier.trim().length > 60 ? carrier.trim().substring(0, 60) : carrier.trim(),   // server: ≤60
+        if (ipv6 != null) 'ipv6': ipv6,
+      };
+
   static PerfSum _sum(String screen) {
     final k = sumKey(version: _version, build: _build, hour: WfUsage.hourOf(clock()), screen: screen);
     return _sums.putIfAbsent(k, () => PerfSum());
   }
 
-  static void _event(String kind, {String? screen, required int durationMs, String? apiPath, int? httpStatus}) {
+  static void _event(String kind, {String? screen, required int durationMs, String? apiPath, int? httpStatus, Map<String, dynamic>? detail}) {
     final e = <String, dynamic>{
       'clientRef': const Uuid().v4(),
       'kind': kind,
@@ -256,6 +285,7 @@ class WfPerf {
       'durationMs': durationMs,
       if (apiPath != null) 'apiPath': apiPath,
       if (httpStatus != null) 'httpStatus': httpStatus,
+      if (detail != null) ...detail,
       'v': _version,
       'b': _build,
     };
@@ -489,6 +519,7 @@ class WfPerf {
       if (outbox.isEmpty) return;
       final now = clock();
       if (_lastSend != null && now.difference(_lastSend!) < const Duration(minutes: 1)) return;
+      if (!await WfApi.mayReport()) return;   // build 96: never from a signed-out phone
       _lastSend = now;
       final batch = Map<String, dynamic>.from(jsonDecode(outbox.first) as Map);
       int status;

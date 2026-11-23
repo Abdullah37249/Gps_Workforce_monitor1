@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -29,6 +30,8 @@ class AttendanceSession {
   final String? outDate, outTime, latOut, lngOut, addressOut, totalTime,
       totalDistance, reason;
   final bool hasSelfieIn, hasSelfieOut;
+  /// Build 97: the clock-out had no fix of its own; latOut/lngOut are the last known place it was sent with.
+  final bool outLastKnown;
   RecordSync inStatus;
   RecordSync outStatus;
   String? inError, outError;
@@ -43,6 +46,7 @@ class AttendanceSession {
     this.totalTime, this.totalDistance, this.reason,
     this.hasSelfieIn = false,
     this.hasSelfieOut = false,
+    this.outLastKnown = false,
     this.inStatus = RecordSync.missing,
     this.outStatus = RecordSync.missing,
     this.inError, this.outError,
@@ -223,6 +227,11 @@ class AttendanceSyncService {
       );
     }
 
+    // Build 97 (A16 23 Nov): last known places sent with automatic clock-outs (WfApi.kOutSentFix)
+    Map<String, dynamic> sentFix = const {};
+    try {
+      sentFix = Map<String, dynamic>.from(jsonDecode((await SharedPreferences.getInstance()).getString(WfApi.kOutSentFix) ?? '{}') as Map);
+    } catch (_) {}
     for (final r in allOuts) {
       final id = r['attendance_out_id']?.toString() ?? '';
       if (id.isEmpty) continue;
@@ -239,8 +248,9 @@ class AttendanceSyncService {
         verifiedAt: existing?.verifiedAt ?? r['verified_at']?.toString(),
         outDate: r['attendance_out_date']?.toString(),
         outTime: r['attendance_out_time']?.toString(),
-        latOut: r['lat_out']?.toString(),
-        lngOut: r['lng_out']?.toString(),
+        latOut: outPlace(r['lat_out']?.toString(), r['lng_out']?.toString(), sentFix[id]?.toString()).lat,
+        lngOut: outPlace(r['lat_out']?.toString(), r['lng_out']?.toString(), sentFix[id]?.toString()).lng,
+        outLastKnown: outPlace(r['lat_out']?.toString(), r['lng_out']?.toString(), sentFix[id]?.toString()).lastKnown,
         addressOut: r['address']?.toString(),
         totalTime: r['total_time']?.toString(),
         totalDistance: r['total_distance']?.toString(),
@@ -524,4 +534,16 @@ class AttendanceSyncService {
     final pct = ((synced * 100) / total).round();
     return 'Your attendance data is $pct% synced — $synced of $total records successfully posted.';
   }
+}
+/// Pure (build 97, A16 23 Nov): a clock-out's own place, else (0,0 / none) the last known place it
+/// was sent with ("lat,lng"), marked lastKnown — the list said "No location" while the server had it.
+({String? lat, String? lng, bool lastKnown}) outPlace(String? lat, String? lng, String? sent) {
+  final a = double.tryParse((lat ?? '').trim()), b = double.tryParse((lng ?? '').trim());
+  final own = a != null && b != null && !(a.abs() < 0.001 && b.abs() < 0.001);
+  if (own || sent == null) return (lat: lat, lng: lng, lastKnown: false);
+  final parts = sent.split(',');
+  if (parts.length != 2 || double.tryParse(parts[0]) == null || double.tryParse(parts[1]) == null) {
+    return (lat: lat, lng: lng, lastKnown: false);
+  }
+  return (lat: parts[0], lng: parts[1], lastKnown: true);
 }

@@ -38,6 +38,9 @@ class WfEvidence {
   /// The phone's monotonic clock now: {bootId, elapsedMs, phoneTime}, or null where the native
   /// side is not reachable (a headless background engine, a test). phoneTime (§28.1) is the wall
   /// clock read on the same reply as elapsedMs (the channel call's return).
+  /// Engine step 1: the same clock for a location point (db_helper.insertPoint).
+  static Future<Map<String, dynamic>?> clockNow() => _clock();
+
   static Future<Map<String, dynamic>?> _clock() async {
     try {
       final m = await _ch.invokeMapMethod<String, dynamic>('clockEvidence');
@@ -363,9 +366,12 @@ class WfEvidence {
   }
 
   static Future<void> _rememberFixAge(String key, double lat, double lng) async {
+    final f = WfFreshFix.checkFix();
+    await _keepFixAge(key, fixAgeFor(lat, lng, f == null ? null : (lat: f.latitude, lng: f.longitude, at: f.timestamp), DateTime.now()));
+  }
+
+  static Future<void> _keepFixAge(String key, int? age) async {
     try {
-      final f = WfFreshFix.checkFix();
-      final age = fixAgeFor(lat, lng, f == null ? null : (lat: f.latitude, lng: f.longitude, at: f.timestamp), DateTime.now());
       if (age == null) return;
       final prefs = await SharedPreferences.getInstance();
       Map<String, dynamic> m;
@@ -386,8 +392,21 @@ class WfEvidence {
       final ln = lng is num ? lng.toDouble() : double.tryParse('${lng ?? ''}');
       if (la == null || ln == null) return;
       await _rememberFixAge(key, la, ln);
+      // E2E 21 Nov (TECNO, offline clock-in refused WEAK_GPS): the record carried ±222 m — the
+      // phone's last-known (network) position — although the device check had judged ±14 m. The
+      // fix the check took is the record's own when it is the same place (≤ 2 m): keep that one.
+      final c = WfFreshFix.checkFix();
+      if (c != null && fixAgeFor(la, ln, (lat: c.latitude, lng: c.longitude, at: c.timestamp), DateTime.now()) != null) {
+        await rememberFix(key, la, ln,
+            {'lat': c.latitude, 'lng': c.longitude, 'accuracy': c.accuracy, 'mock': c.isMocked, 'at': c.timestamp});
+        return;
+      }
       final p = await Geolocator.getLastKnownPosition().timeout(const Duration(seconds: 2));
       if (p == null) return;
+      // Build 97 (23 Nov phone test, offline clock-in #13): the record's own fix (taken at the punch,
+      // not the device check's) kept its accuracy but no age — the server stored location_age_s
+      // NULL. Its age is kept too when it is the record's position (≤ 2 m).
+      await _keepFixAge(key, fixAgeFor(la, ln, (lat: p.latitude, lng: p.longitude, at: p.timestamp), DateTime.now()));
       await rememberFix(key, la, ln,
           {'lat': p.latitude, 'lng': p.longitude, 'accuracy': p.accuracy, 'mock': p.isMocked, 'at': p.timestamp});
     } catch (_) {}

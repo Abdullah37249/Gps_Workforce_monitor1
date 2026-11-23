@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- Engine Stage 1 (owner 14 Nov 2026): optional walking / driving / still detection for the new
+         engine; asked only at clock-in when the company's engine is "new"; refused = never blocks -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="com.google.android.gms.permission.ACTIVITY_RECOGNITION" />
 
     <!-- v10.10 (audit L2): no storage, contacts, phone-number or phone-state permissions — nothing
          in the app uses them, and Play review asks why they are requested -->

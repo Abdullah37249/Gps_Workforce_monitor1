@@ -4,6 +4,8 @@ import '../ui/app_feedback.dart';
 import '../Services/wf_api.dart';
 import '../Services/wf_breaks.dart';
 import '../Services/wf_day_breaks.dart';
+import '../Services/wf_break_limits.dart';
+import '../Repositories/short_break_repository.dart';
 import '../Services/wf_refresh.dart';
 import '../Services/wf_shift_clock.dart';
 import '../Services/wf_today.dart';
@@ -101,6 +103,13 @@ class BreakViewModel extends GetxController {
   /// Run 1 (B4): Start Lunch Break looked fully enabled outside the window / when not clocked
   /// in. True only when a tap would start the break (the button still explains why on tap).
   final RxBool canStartNow = false.obs;
+  /// E2E 21 Nov: today's lunch has no fixed window ("any time") — its minutes, else null.
+  final RxnInt anyTimeMinutes = RxnInt();
+  String? _anyTimeId;
+  /// Build 97 (A16 23 Nov): today's lunch's own minutes from /config (30) — the screen showed the
+  /// window's length (15:00–15:40 = 40 minutes) as the allowed duration.
+  final RxnInt lunchMinutes = RxnInt();
+  int? _lunchMax;   // build 97: the lunch's maxPerDay (null = once a day)
   Timer? _availabilityTimer;
 
   DateTime? _breakStartTime;
@@ -164,7 +173,7 @@ class BreakViewModel extends GetxController {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       final clockedIn = prefs.getBool('isClockedIn') ?? false;
-      canStartNow.value = clockedIn && !isOnBreak.value && _isBreakAllowedNow();
+      canStartNow.value = clockedIn && !isOnBreak.value && _isBreakAllowedNow() && await _lunchLimit() == null;
     } catch (_) {}
   }
 
@@ -224,15 +233,11 @@ class BreakViewModel extends GetxController {
   // ══════════════════════════════════════════════════════════════════════════
   Future<void> _scheduleBreakEndNotification() async {
     try {
-      if (scheduledBreak.value == null) return;
-      final end = _parseTime(scheduledBreak.value!.breakEnd);
-      if (end == null) return;
-
+      // E2E 21 Nov: the window's end, or an any-time lunch's start + its minutes
+      final scheduledDateTime = _scheduledEndToday();
+      if (scheduledDateTime == null) return;
       final now = DateTime.now();
-      final scheduledDateTime = _winEnd ?? DateTime(
-        now.year, now.month, now.day,
-        end.hour, end.minute, 0,
-      );
+      final end = TimeOfDay.fromDateTime(scheduledDateTime);
 
       // Skip if break end time has already passed
       if (!scheduledDateTime.isAfter(now)) {
@@ -400,6 +405,8 @@ class BreakViewModel extends GetxController {
       if (breaks.isEmpty) return false;
       final w = WfShiftClock.breakWindow(shift, breaks.first);
       if (w == null) return false;
+      lunchMinutes.value = (breaks.first['minutes'] as num?)?.toInt();   // build 97
+      _lunchMax = (breaks.first['maxPerDay'] as num?)?.toInt();
       final startTime = DateFormat('HH:mm').format(w.start);
       final endTime = DateFormat('HH:mm').format(w.end);
       _winStart = w.start;
@@ -436,6 +443,8 @@ class BreakViewModel extends GetxController {
       if (brk.isEmpty) return false;
       final w = WfShiftClock.breakWindow({'start': times.start.toIso8601String()}, brk.first);
       if (w == null) return false;
+      lunchMinutes.value = (brk.first['minutes'] as num?)?.toInt();   // build 97
+      _lunchMax = (brk.first['maxPerDay'] as num?)?.toInt();
       final startTime = DateFormat('HH:mm').format(w.start);
       final endTime = DateFormat('HH:mm').format(w.end);
       _winStart = w.start;
@@ -462,6 +471,10 @@ class BreakViewModel extends GetxController {
       final prefs = await SharedPreferences.getInstance();
       _winStart = null;
       _winEnd = null;
+      anyTimeMinutes.value = null;
+      _anyTimeId = null;
+      lunchMinutes.value = null;   // build 97
+      _lunchMax = null;
       await prefs.remove(_keyBreakWinStart);
       await prefs.remove(_keyBreakWinEnd);
       if (await _applyRunningShiftBreak(prefs)) return true;
@@ -601,6 +614,9 @@ class BreakViewModel extends GetxController {
         } else {
           scheduledBreakInfo.value = 'Invalid time format';
         }
+      } else if (_applyAnyTimeLunch(WfDayBreaks.anyTimeLunch(dayBreaks.breaks))) {
+        // E2E 21 Nov: a 60-min lunch "any time" showed "No break today" and could not start
+        if (!isOnBreak.value) await _clearScheduledBreak(keepAnyTime: true);
       } else {
         scheduledBreakInfo.value = dayBreaks.noBreak ? 'No break today' : 'Break time not found';
         // 26 Oct (stale-data audit): no break today → yesterday's / the removed window goes too
@@ -621,6 +637,7 @@ class BreakViewModel extends GetxController {
   /// when it cannot be read.
   Future<String?> _lunchBreakId() async {
     try {
+      if (scheduledBreak.value == null && _anyTimeId != null) return _anyTimeId;   // E2E 21 Nov
       final cfg = await WfConfig.cached();
       final ot = WfDayBreaks.overtimeBreakId(DateTime.now(), (cfg?['shifts'] as List?) ?? const []);
       if (ot != null) return ot;
@@ -633,8 +650,22 @@ class BreakViewModel extends GetxController {
     return null;
   }
 
+  /// E2E 21 Nov: today's lunch with no window → offered any time in the shift for its minutes.
+  bool _applyAnyTimeLunch(Map<String, dynamic>? b) {
+    final m = (b?['minutes'] as num?)?.toInt();
+    if (b == null || m == null || m <= 0) return false;
+    anyTimeMinutes.value = m;
+    _anyTimeId = b['id']?.toString();
+    scheduledBreakInfo.value = AppStrings.lunchAnyTime;
+    return true;
+  }
+
   /// 26 Oct (stale-data audit): forgets the saved break window (no break today).
-  Future<void> _clearScheduledBreak() async {
+  Future<void> _clearScheduledBreak({bool keepAnyTime = false}) async {
+    if (!keepAnyTime) {
+      anyTimeMinutes.value = null;
+      _anyTimeId = null;
+    }
     scheduledBreak.value = null;
     _winStart = null;
     _winEnd = null;
@@ -682,7 +713,34 @@ class BreakViewModel extends GetxController {
     return '';
   }
 
+  /// Build 97 (A16 23 Nov, C1): why a lunch may not start now (title, words), or null — today's
+  /// lunches against the lunch's maxPerDay (once by default), and all of today's breaks against
+  /// the day's maxBreaksPerDay (the short ones count too).
+  Future<(String, String)?> _lunchLimit() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final today = _formatDateISO(DateTime.now());
+      final lunches = WfBreakLimits.lunchesTaken(prefs.getStringList(WfBreakLimits.kLunchList), today);
+      final counters = {for (final k in prefs.getKeys().where((k) => k.startsWith('sb_cnt_'))) k: prefs.get(k)};
+      int? dayMax = ShortBreakRepository.maxBreaksPerDay;
+      if (dayMax == null) {
+        final cfg = await WfConfig.cached();
+        final shift = WfShiftClock.runningShift(DateTime.now(), (cfg?['shifts'] as List?) ?? const []);
+        if (shift != null) dayMax = WfDayBreaks.select(shift, fallback: cfg?['breaks'] as List?).maxBreaksPerDay;
+      }
+      return WfBreakLimits.lunchRefusal(lunches: lunches, lunchMax: _lunchMax,
+          shortTaken: WfBreakLimits.shortTaken(counters, today), dayMax: dayMax);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Build 97: a lunch finished today — the card says "Lunch taken" instead of "Not started".
+  bool get lunchTakenToday => todayBreaks.any(
+      (b) => b.breakDate == _formatDateISO(DateTime.now()) && (b.endTime ?? '').trim().isNotEmpty);
+
   bool _isBreakAllowedNow() {
+    if (scheduledBreak.value == null && anyTimeMinutes.value != null) return true;   // E2E 21 Nov
     if (scheduledBreak.value == null) {
       debugPrint('[BreakCheck] No scheduled break');
       return false;
@@ -728,9 +786,11 @@ class BreakViewModel extends GetxController {
 
   Future<void> startBreak({bool autoTriggered = false}) async {
     if (_actionBusy) return;
+    // build 97 (owner 23 Nov): a lunch starts at the employee's tap (an automatic start: now)
+    final tappedAt = autoTriggered ? null : DateTime.now();
     _actionBusy = true;
     try {
-      await _startBreak(autoTriggered: autoTriggered);
+      await _startBreak(autoTriggered: autoTriggered, tappedAt: tappedAt);
     } finally {
       _actionBusy = false;
     }
@@ -738,15 +798,16 @@ class BreakViewModel extends GetxController {
 
   Future<void> endBreak() async {
     if (_actionBusy) return;
+    final tappedAt = DateTime.now();   // build 97 (owner 23 Nov): the lunch ends at the tap
     _actionBusy = true;
     try {
-      await _endBreak();
+      await _endBreak(tappedAt: tappedAt);
     } finally {
       _actionBusy = false;
     }
   }
 
-  Future<void> _startBreak({bool autoTriggered = false}) async {
+  Future<void> _startBreak({bool autoTriggered = false, DateTime? tappedAt}) async {
     if (isOnBreak.value) return;
     // v10.5: a short break that is running is ended first (lunch and short breaks never overlap)
     if (await WfBreaks.onBreak()) {
@@ -779,6 +840,15 @@ class BreakViewModel extends GetxController {
       _showBreakNotAllowedMessage();
       return;
     }
+    // Build 97 (A16 23 Nov, C1): a second lunch started offline after the first one ended — lunch is
+    // once a day, and all breaks together count against the day's maxBreaksPerDay
+    if (!autoTriggered) {
+      final limit = await _lunchLimit();
+      if (limit != null) {
+        AppToast.getSnackbar(limit.$1, limit.$2, snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 4));
+        return;
+      }
+    }
 
     // v10.5 (§7.3, audit 1): a break is an event — the old 'break_clockout' path that clocked the
     // employee out at break time is removed; attendance stays open during the break.
@@ -786,7 +856,7 @@ class BreakViewModel extends GetxController {
     isLoading.value = true;
     try {
       final position = await _getCurrentLocation();
-      final now = DateTime.now();
+      final now = WfBreaks.stampFor(tappedAt, DateTime.now());   // build 97: the Start tap
 
       final record = BreakRecord(
         userId: _userId,
@@ -799,7 +869,7 @@ class BreakViewModel extends GetxController {
       // v10.5: BREAK_START through the break queue (stable clientRef, sent offline later)
       // v10.10 (audit P17): the screen shows "on break" only when the break really started
       final started = await WfBreaks.start(type: 'lunch', name: 'Lunch break', plannedEnd: _scheduledEndToday(), at: position,
-          breakId: await _lunchBreakId());
+          breakId: await _lunchBreakId(), tappedAt: tappedAt);
       if (!started) {
         if (WfBreaks.lastStartOverLimit) {
           AppToast.getSnackbar('Daily break limit reached', 'No more breaks today.', snackPosition: SnackPosition.TOP);
@@ -851,7 +921,8 @@ class BreakViewModel extends GetxController {
 
     if (sb == null) {
       title = AppStrings.breakNotAllowedTitle;
-      message = AppStrings.breakNoSchedule;
+      // E2E 21 Nov: "wait for your scheduled break" was shown when there is no break today
+      message = scheduledBreakInfo.value == 'No break today' ? AppStrings.breakNoneToday : AppStrings.breakNoSchedule;
     } else {
       final start = _parseTime(sb.breakStart);
       final end = _parseTime(sb.breakEnd);
@@ -881,13 +952,13 @@ class BreakViewModel extends GetxController {
     );
   }
 
-  Future<void> _endBreak() async {
+  Future<void> _endBreak({DateTime? tappedAt}) async {
     if (!isOnBreak.value || activeBreak.value == null) return;
     isLoading.value = true;
 
     try {
       final position = await _getCurrentLocation();
-      final now = DateTime.now();
+      final now = WfBreaks.stampFor(tappedAt, DateTime.now());   // build 97: the End tap
       final record = activeBreak.value!;
 
       record.endTime = _formatTime(now);
@@ -898,7 +969,7 @@ class BreakViewModel extends GetxController {
       }
 
       // v10.5: BREAK_END through the break queue
-      await WfBreaks.end(at: position);
+      await WfBreaks.end(at: position, tappedAt: tappedAt);
 
       // 🔔 NEW: cancel alarm — user ended break manually before scheduled end time
       await _cancelBreakEndNotification();
@@ -1018,6 +1089,8 @@ class BreakViewModel extends GetxController {
   /// Today's scheduled break end (the break is ended there if the app is closed, v10.5).
   DateTime? _scheduledEndToday() {
     final sb = scheduledBreak.value;
+    final any = anyTimeMinutes.value;   // E2E 21 Nov: an any-time lunch ends its minutes after it starts
+    if (sb == null && any != null) return (_breakStartTime ?? DateTime.now()).add(Duration(minutes: any));
     if (sb != null && _winEnd != null) return _winEnd;
     final t = sb == null ? null : _parseTime(sb.breakEnd);
     if (t == null) return null;

@@ -39,10 +39,14 @@ class NavGuard {
   }
 
   /// GetX push of [page]; null (and nothing opened) when it's a double tap.
+  /// Build 97 (23 Nov phone test): the route is named after the screen ("/FoAddShopScreen"). GetX
+  /// named it after the builder's type, and a builder returning a `Widget` variable (the hubs'
+  /// `_open(screen)`) gave every such screen the route "/Widget" — UI_STUCK reports, error reports
+  /// and each screen's "Last updated" ages could not tell them apart.
   static Future<T?>? to<T>(Widget Function() page, {String? key}) {
     final k = key ?? page().runtimeType.toString();
     if (!_take(k)) return null;
-    return Get.to<T>(page, preventDuplicates: false);
+    return Get.to<T>(page, preventDuplicates: false, routeName: '/$k');
   }
 
   /// Navigator push with the same guard.

@@ -24,6 +24,10 @@ class AppStrings {
   static const clockInRequiredBody = 'You need to be clocked in to take a break.';
   static const breakNotAllowedTitle = 'Break not available';
   static const breakNoSchedule = 'It is not break time yet. Please wait for your scheduled break.';
+  /// E2E 21 Nov: no lunch on today's shift (was "wait for your scheduled break").
+  static const breakNoneToday = 'There is no lunch break on your shift today.';
+  /// E2E 21 Nov: a lunch with no fixed window.
+  static const lunchAnyTime = 'Any time';
   static const breakStartFailed = 'The break could not be started.';
   static const breakEndFailed = 'The break could not be ended.';
   static const breakEndedTitle = 'Break ended';

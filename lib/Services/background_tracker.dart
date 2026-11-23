@@ -1,3 +1,9 @@
+import '../ui/keep_running_guide.dart' show maybeShowKeepRunningAtClockIn;
+import 'wf_diagnostics.dart';
+import 'wf_api.dart';
+import 'package:get/get.dart';
+import 'dart:async';
+import 'dart:io';
 // v7 (owner 2026-09-30): replaces Screens/mqtt_work.dart.
 //
 // The old MqttTracker published every position to the old MQTT broker
@@ -89,6 +95,14 @@ class BackgroundTracker {
 
   Future<void> dispose() async {}
 
+  /// E2E 21 Nov: when the system battery question was last asked at clock-in.
+  static const String kBatteryAskedAt = 'wf_battery_asked_at';
+
+  /// Pure (E2E 21 Nov): ask the battery question at this clock-in? At most once a week.
+  @visibleForTesting
+  static bool shouldAskBattery(DateTime? last, DateTime now) =>
+      last == null || now.difference(last) >= const Duration(days: 7);
+
   /// Clock-in: flags, battery exemption, native service with the employee's identity.
   Future<bool> clockIn({
     required String deviceId,
@@ -102,7 +116,13 @@ class BackgroundTracker {
     await prefs.setBool('flutter.isClockedIn', true);
     await prefs.setInt('flutter.clockInTimeMs', DateTime.now().millisecondsSinceEpoch);
     try {
-      await _serviceChannel.invokeMethod('requestBatteryOptimization');
+      // E2E 21 Nov: the system "Stop optimising battery?" question came at EVERY clock-in after the
+      // employee said Deny — now at most once a week (the battery guide follows the same rule)
+      final last = DateTime.tryParse(prefs.getString(kBatteryAskedAt) ?? '');
+      if (shouldAskBattery(last, DateTime.now())) {
+        await prefs.setString(kBatteryAskedAt, DateTime.now().toIso8601String());
+        await _serviceChannel.invokeMethod('requestBatteryOptimization');
+      }
     } catch (e) {
       debugPrint('⚠️ [BackgroundTracker] battery exemption request failed: $e');
     }
@@ -112,9 +132,34 @@ class BackgroundTracker {
         if (defaultTargetPlatform == TargetPlatform.iOS) 'distanceFilter': prefs.getDouble('wf_tracking_min_distance_m') ?? 10.0});
       // iOS: "always" | "asking" | "whenInUse" | "denied" (Android returns nothing)
       if (defaultTargetPlatform == TargetPlatform.iOS) iosLocationAccess = r is String ? r : null;
+      // Build 94: the keep-running guide once per phone at clock-in when the phone still holds the
+      // app back — after the clock-in toast, never in its way
+      unawaited(Future.delayed(const Duration(seconds: 4), () async {
+        final allowed = WfApi.backgroundAllowedOf(await WfDiagnostics.batteryOptimised(), await WfDiagnostics.backgroundRestricted());
+        await maybeShowKeepRunningAtClockIn(Get.context, allowed);
+      }));
       return true;
     } catch (e) {
       debugPrint('⚠️ [BackgroundTracker] could not start the background service: $e');
+      return false;
+    }
+  }
+
+  /// Build 94: restart the native tracker for a session that is already clocked in (app reopened
+  /// after the phone killed it). Never asks anything; does nothing off Android or when clocked out.
+  Future<bool> ensureRunning() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('flutter.isClockedIn') != true && prefs.getBool('isClockedIn') != true) return false;
+      await _serviceChannel.invokeMethod('startService', {
+        'deviceId': prefs.getString('user_name') ?? '',
+        'companyCode': prefs.getString('company_code') ?? '',
+        'empName': prefs.getString('emp_name') ?? '',
+      });
+      return true;
+    } catch (e) {
+      debugPrint('⚠️ [BackgroundTracker] restart failed: $e');
       return false;
     }
   }

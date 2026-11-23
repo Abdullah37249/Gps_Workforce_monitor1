@@ -1,9 +1,12 @@
+import 'package:GPS_Workforce_Monitor/ui/secure_screen.dart';
 import 'dart:ui' show DartPluginRegistrant;
-import 'ui/secure_screen.dart';
 import 'Services/wf_consent.dart';
 import 'Services/wf_usage.dart';
-import 'Services/wf_store_update.dart';
+// owner (28 Oct) forced update: the App Store on the iPhone, Google Play on Android. Both files
+// have a WfUpdateGate, so each is used through its own prefix.
+import 'Services/wf_store_update.dart' as store_update;
 import 'Services/wf_read_cache.dart';
+import 'Services/wf_play_update.dart' as play_update;
 import 'Services/wf_wipe.dart';
 import 'Services/wf_server_switch.dart';
 import 'Services/wf_app_session.dart';
@@ -105,7 +108,7 @@ void main() {
     debugPrint("Initializing SharedPreferences main...");
     final prefs = await SharedPreferences.getInstance();
     await _bootStep('prefs reload', prefs.reload);
-    SecureScreen.load(prefs);   // build 97 (owner 23 Nov): company "Allow screenshots in app"
+    SecureScreen.load(prefs);   // owner 18 Nov: company "Allow screenshots in app"
 
     // ✅ FRESH INSTALL DETECTION - MOVED BEFORE PowerOffService
     // Fresh install = flag missing AND nothing else in prefs. If the flag is
@@ -275,7 +278,9 @@ void main() {
     unawaited(PowerOffService.checkAndPostPowerOffEvent());
     unawaited(FakeGpsLog.syncPending());
     unawaited(WfErrorReporter.flush());   // owner (19 Oct, errors): reports kept while offline
-    WfStoreUpdate.start();   // owner (28 Oct): ask the App Store on every open / return
+    // owner (28 Oct): ask the store on every open / return — each check runs only on its own platform
+    store_update.WfStoreUpdate.start();   // iPhone: the App Store
+    play_update.WfPlayUpdate.start();   // Android: Google Play
     WfPerf.start();   // build 83 (§36): the perf switch and the freeze watch
     WfAction.screenNow = () => WfPerf.currentScreen;   // monitoring rebuild APP-3a: the last action
     WfAction.start();
@@ -514,8 +519,11 @@ class MyApp extends StatelessWidget {
         valueListenable: ThemeController.instance.textScale,
         builder: (context, scale, _) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
-          // owner (28 Oct): a newer version in the App Store blocks every screen until updated
-          child: WfUpdateGate(child: child ?? const SizedBox.shrink()),
+          // owner (28 Oct): a newer version in the store blocks every screen until updated —
+          // the App Store on the iPhone, Google Play on Android
+          child: defaultTargetPlatform == TargetPlatform.iOS
+              ? store_update.WfUpdateGate(child: child ?? const SizedBox.shrink())
+              : play_update.WfUpdateGate(child: child ?? const SizedBox.shrink()),
         ),
       ),
       defaultTransition: Transition.fade,

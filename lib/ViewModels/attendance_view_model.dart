@@ -1,4 +1,8 @@
 
+import '../Services/wf_engine.dart';
+import '../Services/wf_engine_fixes.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'dart:io';
 import 'dart:async';
 import '../Services/wf_usage.dart';
 import 'dart:convert';
@@ -35,6 +39,16 @@ import '../Services/wf_today.dart';
 import '../Services/wf_clock_in_window.dart';
 import '../Services/wf_clock_state.dart';
 import '../Services/wf_loc_off_grace.dart';
+
+/// Pure (owner 23 Nov): the clock-in time to save — the moment the employee confirmed. Never in the
+/// future of [now] (a clock changed meanwhile), and never more than 10 min before it (a confirm
+/// that old is not this clock-in's — the save time is used then).
+DateTime clockInStampFor(DateTime confirmedAt, DateTime now) {
+  if (confirmedAt.isAfter(now)) return now;
+  if (now.difference(confirmedAt) > const Duration(minutes: 10)) return now;
+  return confirmedAt;
+}
+
 class AttendanceViewModel extends GetxController {
   final AttendanceRepository _repo = AttendanceRepository();
   final LocationViewModel _locationVM = Get.put(LocationViewModel());
@@ -368,6 +382,10 @@ class AttendanceViewModel extends GetxController {
   }) async {
     debugPrint('🎯 [VM] ===== CLOCK-IN STARTED =====');
     debugPrint('📸 [VM] photoBytes received: ${photoBytes != null ? "${photoBytes.length} bytes" : "NULL"}');
+    // Owner 23 Nov (phone test: the punch was stamped 3.4 s after the tap, after the pre-checks and
+    // an online GET; on a weak network that call alone can take 25 s or more): the clock-in time is
+    // the moment the employee confirmed — not when the checks and calls before the save finished.
+    final confirmedAt = DateTime.now();
 
     // Guards FIRST (before any network call) — no double clock-in.
     if (isClockedIn.value) {
@@ -384,9 +402,22 @@ class AttendanceViewModel extends GetxController {
     lastClockInWarnings = const [];
     // Phase 0: a new session — an earlier "recording stopped by the server" no longer applies
     try { await WfBackgroundSync.clearStop(await SharedPreferences.getInstance()); } catch (_) {}
+    // Engine Stage 1: the engine for this shift is fixed now (cached /config; the reply confirms).
+    // With the new engine the optional walking / driving / still permission is asked once —
+    // refused never blocks the clock-in (the engine then uses its anchor rule only).
+    try {
+      await WfEngine.decideAtClockIn();
+      if (WfEngine.isNew && Platform.isAndroid) {
+        final st = await Permission.activityRecognition.status;
+        if (st.isDenied) {
+          final r = await Permission.activityRecognition.request().timeout(const Duration(seconds: 60));
+          await WfEngine.rememberConsent(r.isGranted, DateTime.now());   // §39 engineConsent
+        }
+      }
+    } catch (_) {}
     try {
       return await _clockInInner(
-        empId: empId, empName: empName, job: job, city: city, photoBytes: photoBytes,
+        empId: empId, empName: empName, job: job, city: city, photoBytes: photoBytes, confirmedAt: confirmedAt,
       );
     } finally {
       _clockInBusy = false;
@@ -399,6 +430,7 @@ class AttendanceViewModel extends GetxController {
     required String job,
     required String city,
     Uint8List? photoBytes,
+    required DateTime confirmedAt,
   }) async {
     await _checkAndResetSerialCounter();
 
@@ -436,12 +468,12 @@ class AttendanceViewModel extends GetxController {
     // v10.5 (audit 3): online → the server decides first ('' accepted, message refused).
     if (await _internetStatus() != 'none' && (await WfAuth.token()) != null) {
       final online = await _clockInOnline(attendanceId: attendanceId, empId: empId, empName: empName,
-          job: job, city: city, photoBytes: photoBytes);
+          job: job, city: city, photoBytes: photoBytes, at: confirmedAt);
       if (online != null) return online.isEmpty ? null : online;
       return null;   // not reached: _clockInOnline kept the same record as an offline clock-in
     }
 
-    _clockInTime = DateTime.now();
+    _clockInTime = clockInStampFor(confirmedAt, DateTime.now());   // owner 23 Nov: the confirm, not now
 
     // ✅ FIX #6: Success UI dikhane se PEHLE record ko SQLite + prefs mein
     // persist karo. Pehle order yeh tha: snackbar → (10-25s GPS/geocode) →
@@ -606,9 +638,9 @@ class AttendanceViewModel extends GetxController {
   /// again), null = the server could not be reached (the caller continues offline: the record is
   /// marked offline, so the server can never refuse it later).
   Future<String?> _clockInOnline({required String attendanceId, required String empId, required String empName,
-      required String job, required String city, Uint8List? photoBytes}) async {
+      required String job, required String city, Uint8List? photoBytes, required DateTime at}) async {
     final prefs = await SharedPreferences.getInstance();
-    final when = DateTime.now();
+    final when = clockInStampFor(at, DateTime.now());   // owner 23 Nov: the confirm, not after the checks
     final gps = await _getValidGPS();
     final lat = gps['lat']!, lng = gps['lng']!;
     if (lat == 0 && lng == 0) return 'No GPS position yet. Move to an open place and try again.';
@@ -804,6 +836,9 @@ class AttendanceViewModel extends GetxController {
 
   Future<void> clearClockInState() async {
     _stopTimer();
+    // Engine Stage 1: the next clock-in decides the engine again; no fix stays in a hand-over file
+    unawaited(WfEngine.clearAtClockOut());
+    unawaited(WfEngineFixes.clear());
     isClockedIn.value = false;
     _clockInTime = null;
     elapsedTime.value = '00:00:00';
@@ -1092,6 +1127,10 @@ class AttendanceViewModel extends GetxController {
       isClockedIn.value = true;
       _startTimer();
       debugPrint('🔄 [VM] Restored clock-in state from: $_clockInTime');
+      // Build 94 (prod vivo: 73 of 133 shifts under 60 points): the phone killed the app and the
+      // tracker never came back when the app was opened again. A restored session restarts it
+      // (safe when it is already running).
+      unawaited(BackgroundTracker().ensureRunning());
     }
   }
 

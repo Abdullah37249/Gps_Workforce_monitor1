@@ -23,6 +23,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_queue_lock.dart';
+import 'wf_outbox.dart' show WfNet;
+import 'package:connectivity_plus/connectivity_plus.dart' show ConnectivityResult;
 import 'wf_api.dart';
 import 'wf_status.dart';
 import 'wf_device_events.dart';
@@ -32,11 +34,13 @@ import 'wf_short_break_reminders.dart';
 import 'wf_vault.dart';
 
 /// Work-Force Dev (30 Oct): seconds from the fix's own time to the break event (item-level
-/// locationAgeS, read from server 1.24.5); nothing for a fresh fix or no fix.
+/// locationAgeS, read from server 1.24.5); nothing when there is no fix.
+/// Build 97 (Work-Force Dev contract note, 23 Nov): a fresh fix (taken at or after the event)
+/// sends 0 — since server 1.37.0 a 0 is stored as 0, while a missing value means "unknown".
 Map<String, dynamic> fixAgeOf(Position? pos, DateTime at) {
   if (pos == null) return const {};
   final s = at.difference(pos.timestamp).inSeconds;
-  return s > 0 ? {'locationAgeS': s} : const {};
+  return {'locationAgeS': s > 0 ? s : 0};
 }
 
 class WfBreaks {
@@ -77,8 +81,19 @@ class WfBreaks {
   /// v10.10 (audit P17): returns false when a break is already running. Reads the shared prefs
   /// fresh and runs one start at a time, so two quick taps (or both break screens) cannot start
   /// two breaks — and callers show "on break" only when this returned true.
-  static Future<bool> start({required String type, required String name, DateTime? plannedEnd, Position? at, String? breakId}) {
-    final run = _startLock.then((_) => _start(type: type, name: name, plannedEnd: plannedEnd, at: at, breakId: breakId));
+  /// Pure (build 97, owner 23 Nov): a break is stamped at the employee's tap (Start / End), as the
+  /// clock-in is at the confirm — the location check (9 s) and the end selfie (36 s on the A16) came
+  /// after it, and with deductExcess a slow selfie cost paid break time. A tap in the future or more
+  /// than 10 minutes back (a stuck screen) is not used: now.
+  static DateTime stampFor(DateTime? tappedAt, DateTime now) {
+    if (tappedAt == null || tappedAt.isAfter(now)) return now;
+    if (now.difference(tappedAt) > const Duration(minutes: 10)) return now;
+    return tappedAt;
+  }
+
+  static Future<bool> start({required String type, required String name, DateTime? plannedEnd, Position? at, String? breakId,
+      DateTime? tappedAt}) {
+    final run = _startLock.then((_) => _start(type: type, name: name, plannedEnd: plannedEnd, at: at, breakId: breakId, tappedAt: tappedAt));
     _startLock = run.then((_) {}, onError: (_) {});
     return run;
   }
@@ -92,12 +107,13 @@ class WfBreaks {
   static Map<String, dynamic> startData(String type, String name, String? breakId) =>
       {'breakType': type, 'name': name, if (breakId != null && breakId.isNotEmpty) 'breakId': breakId};
 
-  static Future<bool> _start({required String type, required String name, DateTime? plannedEnd, Position? at, String? breakId}) async {
+  static Future<bool> _start({required String type, required String name, DateTime? plannedEnd, Position? at, String? breakId,
+      DateTime? tappedAt}) async {
     final prefs = await SharedPreferences.getInstance();
     try { await prefs.reload(); } catch (_) {}
     lastStartOverLimit = false;
     if (prefs.getBool(kOnBreak) ?? false) return false;
-    final now = DateTime.now();
+    final now = stampFor(tappedAt, DateTime.now());   // build 97: the Start tap
     final pos = at ?? await _fix();
     final seed = WfApi.newRef();
     await prefs.setString(_kCurrent, jsonEncode({'seed': seed, 'type': type, 'name': name, 'startedAt': now.toUtc().toIso8601String(),
@@ -115,14 +131,14 @@ class WfBreaks {
 
   /// Ends the running break (no-op when none). [selfie] JPEG for short breaks that need one.
   /// [autoEnded] run 2 (F26): the app ended a short break 5 min past its limit (no selfie).
-  static Future<void> end({Uint8List? selfie, DateTime? when, Position? at, bool autoEnded = false}) async {
+  static Future<void> end({Uint8List? selfie, DateTime? when, Position? at, bool autoEnded = false, DateTime? tappedAt}) async {
     final prefs = await SharedPreferences.getInstance();
     final cur = await current();
     await prefs.setBool(kOnBreak, false);
     await prefs.remove(_kCurrent);
     unawaited(WfShortBreakReminders.cancel());
     if (cur == null) return;
-    final t = when ?? DateTime.now();
+    final t = when ?? stampFor(tappedAt, DateTime.now());   // build 97: the End tap (before the selfie)
     unawaited(WfDeviceEvents.noteFact('break', {'on': false}, at: t));   // v10.12 (P1 device events)
     final pos = at ?? (when == null ? await _fix() : null);   // an expired break has no "current" position
     String? selfiePath;
@@ -208,8 +224,28 @@ class WfBreaks {
       : {if (pos.accuracy > 0) 'accuracy': pos.accuracy, 'mock': pos.isMocked};
 
   static Future<void> _enqueue(Map<String, dynamic> e) async {
-    await WfQueueLock.append(kQueue, jsonEncode(e));   // sync audit (20 Oct, risk 1): shared lock
+    // Build 97 (A16 23 Nov, with the Production Server): a break event made with no network is sent
+    // as offline. The queue stops at its first unsent item, so a BREAK_END queued behind an unsent
+    // BREAK_START was never tried offline and went as online 22 s after the phone reconnected.
+    final made = await _offlineNow() ? {...e, 'madeOffline': true} : e;
+    await WfQueueLock.append(kQueue, jsonEncode(made));   // sync audit (20 Oct, risk 1): shared lock
   }
+
+  /// No network at all right now (the phone's own connectivity facts; a failed check = unknown).
+  static Future<bool> _offlineNow() async {
+    try {
+      final r = await WfNet.check().timeout(const Duration(seconds: 2));
+      return r.isEmpty || r.every((x) => x == ConnectivityResult.none);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Pure (build 97): the queued break event [e] goes as offline — made with no network, a first live
+  /// attempt already failed, or sent more than 2 minutes after it happened.
+  @visibleForTesting
+  static bool sendsOffline(Map<String, dynamic> e, DateTime at, DateTime now) =>
+      isOfflineSend(tried: e['tried'] == true || e['madeOffline'] == true, at: at, now: now);
 
   static bool _syncing = false;
 
@@ -259,15 +295,15 @@ class WfBreaks {
           await WfQueueLock.edit(kQueue, (now) => replaced(now, first, l[0]));
         }
         // Work-Force (23 Oct, §9.1): a BREAK_START sent again after a first live attempt is marked
-        // offline — stored and flagged, never refused for the limit after the phone went on break
-        if (e['type'] == 'BREAK_START') {
-          if (e['tried'] == true) {
-            data['offline'] = true;
-          } else {
-            final first = l.first;
-            l[0] = jsonEncode({...e, 'data': data, 'tried': true});
-            await WfQueueLock.edit(kQueue, (now) => replaced(now, first, l[0]));
-          }
+        // offline — stored and flagged, never refused for the limit after the phone went on break.
+        // E2E 21 Nov: the same for BREAK_END (a break ended with no network reached the server as
+        // offline=false), and any break event sent well after it happened.
+        if (sendsOffline(e, at, DateTime.now())) {
+          data['offline'] = true;
+        } else {
+          final first = l.first;
+          l[0] = jsonEncode({...e, 'data': data, 'tried': true});
+          await WfQueueLock.edit(kQueue, (now) => replaced(now, first, l[0]));
         }
         final r = await WfApi.sendEvents([{'type': e['type'], 'at': at, 'lat': e['lat'], 'lng': e['lng'], 'seed': e['seed'], 'data': data,
           'accuracy': e['accuracy'], 'mock': e['mock'], 'locationAgeS': e['locationAgeS']}]);
@@ -289,6 +325,12 @@ class WfBreaks {
       _syncing = false;
     }
   }
+
+  /// Pure (E2E 21 Nov): a break event goes as offline when a first live attempt already failed or
+  /// it is sent more than 2 minutes after it happened.
+  @visibleForTesting
+  static bool isOfflineSend({required bool tried, required DateTime at, required DateTime now}) =>
+      tried || now.difference(at) > const Duration(minutes: 2);
 
   /// Pure: the server refused this BREAK_START for the daily limit (server v1.13.2, §9.1).
   static bool breakLimitRefused(String body) {

@@ -17,10 +17,14 @@
 // three 23:58 rules (TimerCard, AttendanceOutViewModel, LocationMonitorService), the
 // cached_end_time wall-clock polls and the "previous day = stale" restart rule.
 // ═════════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'wf_api.dart';
+import 'wf_overtime_end.dart';
 import 'wf_overtime_rules.dart';
+import 'wf_today.dart';
 
 class WfAutoClockOut {
   final DateTime at;
@@ -48,6 +52,7 @@ class WfShiftClock {
     Map<dynamic, dynamic>? autoClockOut,
     bool haveConfig = true,
     int? overtimeMinutes,
+    DateTime? overtimeEndAt,
   }) {
     final atShiftEnd = autoClockOut == null ? haveConfig : autoClockOut['atShiftEnd'] != false;
     final num? maxH = autoClockOut != null
@@ -74,7 +79,16 @@ class WfShiftClock {
     // Owner rule (16 Oct): EVERY session is clocked out at its shift end. Overtime is a NEW
     // clock-in after the shift end; its timer starts at that clock-in and it is clocked out when
     // the allowed overtime minutes are used up.
-    if (shiftEnd == null && overtimeMinutes != null && overtimeMinutes > 0) {
+    // Build 97 (D-186 full, 1.36): the overtime session's own end (WfOvertimeEnd.sessionEnd / the
+    // server's autoClockOutAt) replaces clock-in + minutes — it counts from overtimeStartsAt and stops
+    // at the date's overtime end
+    if (shiftEnd == null && overtimeEndAt != null) {
+      final o = overtimeEndAt.toUtc();
+      if (at == null || o.isBefore(at)) {
+        at = o;
+        reason = WfOvertimeRules.overtimeReason;
+      }
+    } else if (shiftEnd == null && overtimeMinutes != null && overtimeMinutes > 0) {
       final o = ci.add(Duration(minutes: overtimeMinutes));
       if (at == null || o.isBefore(at)) {
         at = o;
@@ -100,17 +114,55 @@ class WfShiftClock {
     return shiftEnd;
   }
 
+  /// Pure (E2E 21 Nov): the start (UTC) of the same shift [shiftEndFor] picks; null when none.
+  static DateTime? shiftStartFor(DateTime clockIn, List<dynamic> shifts) {
+    final end = shiftEndFor(clockIn, shifts);
+    if (end == null) return null;
+    for (final s in shifts) {
+      if (s is! Map) continue;
+      final e = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
+      if (e != null && e.isAtSameMomentAs(end)) return DateTime.tryParse('${s['start'] ?? ''}')?.toUtc();
+    }
+    return null;
+  }
+
   /// The deadline for [clockIn] from the cached /config.
   static Future<WfAutoClockOut?> forClockIn(DateTime clockIn) async {
     final cfg = await WfConfig.cached();
+    final shifts = (cfg?['shifts'] as List?) ?? const [];
     return deadline(
       clockIn: clockIn,
-      shifts: (cfg?['shifts'] as List?) ?? const [],
+      shifts: shifts,
       autoClockOut: cfg?['autoClockOut'] is Map ? cfg!['autoClockOut'] as Map : null,
       haveConfig: cfg != null,
       overtimeMinutes: await WfOvertimeRules.minutesFor(clockIn, cfg),
+      overtimeEndAt: await overtimeEnd136(clockIn, cfg),
     );
   }
+
+  /// Build 97 (D-186 full, §38): on a 1.36 /config, the end of an overtime session clocked in at
+  /// [clockIn] — the server's autoClockOutAt for it when heard, else computed from the day's rules
+  /// (also offline); never past the date's overtimeEndAt. Null on a 1.35 /config, inside a shift, or
+  /// on a day without overtime.
+  static Future<DateTime?> overtimeEnd136(DateTime clockIn, Map<String, dynamic>? cfg) async {
+    if (!WfOvertimeEnd.v136(cfg)) return null;
+    final date = WfOvertimeRules.dayKey(clockIn.toLocal());
+    final entry = WfOvertimeEnd.entryFor(clockIn, (cfg?['shifts'] as List?) ?? const [], date);
+    if (entry == null || WfOvertimeEnd.rulesOf(entry) == null) return null;
+    var end = await WfOvertimeRules.serverEndFor(clockIn) ??
+        WfOvertimeEnd.sessionEnd(
+          clockIn: clockIn,
+          entry: entry,
+          minutesLeft: await WfOvertimeRules.minutesLeft136(cfg, entry),
+          firstClockIn: await WfOvertimeRules.firstOwnClockIn(date),
+        );
+    final dateEnd = DateTime.tryParse('${entry['overtimeEndAt'] ?? ''}')?.toUtc();
+    if (end != null && dateEnd != null && end.isAfter(dateEnd)) end = dateEnd;
+    return end;
+  }
+
+  /// Build 97 (1.36): the minimum overtime minutes of the session's day (below them nothing counts).
+  static const String kOtMinimum = 'wf_ot_session_minimum';
 
   /// Computes and stores the deadline of the open session (clock-in, app start, /config reload).
   static Future<WfAutoClockOut?> arm([DateTime? clockIn]) async {
@@ -120,19 +172,91 @@ class WfShiftClock {
       await disarm();
       return null;
     }
-    final d = await forClockIn(ci);
+    unawaited(WfOvertimeRules.noteOwnClockIn(ci));   // build 97: scenario 1 offline, first clock-in of a day off
+    var d = await forClockIn(ci);
+    // Owner (21 Nov): overtime stopped for an overtime session already running (switched off, no
+    // longer allowed, limit used) → clocked out now, when the phone learns it — never backdated
+    try {
+      final cfg = await WfConfig.cached();
+      final shifts = (cfg?['shifts'] as List?) ?? const [];
+      if (cfg != null && afterShiftEnd(ci, shifts)) {
+        final day = endedShiftDate(ci, shifts) ?? WfOvertimeRules.dayKey(await WfToday.companyToday());
+        final tile = WfOvertimeRules.tileWithUsed(
+            WfOvertimeRules.overtimeTileText(cfg, day, keptRemaining: await WfOvertimeRules.keptRemaining(),
+                    ownClockIns: await WfOvertimeRules.ownClockIns()) ?? '',
+            cfg, await WfOvertimeRules.usedToday());
+        final stop = overtimeStopReason(tile, cfg, day);
+        if (stop != null) d = WfAutoClockOut(DateTime.now(), stop);
+      }
+    } catch (_) {}
+    if (d != null && d.at.isBefore(DateTime.now())) d = WfAutoClockOut(DateTime.now(), d.reason);
     if (d == null) {
       await disarm();
     } else {
       await prefs.setInt(kAt, d.at.millisecondsSinceEpoch);
       await prefs.setString(kReason, d.reason);
       // an overtime session: its start, so the minutes it used come off the day's allowance
-      if (d.reason == WfOvertimeRules.overtimeReason) await prefs.setString(kOtStart, ci.toIso8601String());
+      if (d.reason == WfOvertimeRules.overtimeReason) {
+        // Build 97 (1.36): a clock-in in the waiting time counts from overtimeStartsAt
+        var from = ci;
+        int? minimum;
+        try {
+          final cfg = await WfConfig.cached();
+          if (WfOvertimeEnd.v136(cfg)) {
+            final entry = WfOvertimeEnd.entryFor(ci, (cfg?['shifts'] as List?) ?? const [], WfOvertimeRules.dayKey(ci.toLocal()));
+            if (entry != null) {
+              from = WfOvertimeEnd.countsFrom(ci, entry).toLocal();
+              final m = WfOvertimeEnd.rulesOf(entry)?['minimumMinutes'];
+              if (m is num && m > 0) minimum = m.toInt();
+            }
+          }
+        } catch (_) {}
+        await prefs.setString(kOtStart, from.toIso8601String());
+        if (minimum != null) {
+          await prefs.setInt(kOtMinimum, minimum);
+        } else {
+          await prefs.remove(kOtMinimum);
+        }
+      }
     }
     return d;
   }
 
+  /// Pure (owner 21 Nov): why a running overtime session must end now, from the day's tile text
+  /// ([WfOvertimeRules.overtimeTileText] + used minutes); null = it goes on. Limit used → the overtime
+  /// end; anything else "Not allowed" → the rules changed.
+  static String? overtimeStopReason(String tile, Map<dynamic, dynamic>? cfg, String day) {
+    if (tile == 'Allowed · 0 min left') return WfOvertimeRules.overtimeReason;
+    if (tile != 'Not allowed') return null;
+    for (final s in (cfg?['shifts'] as List? ?? const [])) {
+      if (s is Map && '${s['date'] ?? ''}' == day) {
+        final as = s['afterShift'];
+        if (as is Map && as['code'] == 'OVERTIME_LIMIT_USED') return WfOvertimeRules.overtimeReason;
+      }
+    }
+    return WfOvertimeRules.rulesChangedReason;
+  }
+
+  /// Pure: the /config date (yyyy-MM-dd) of the shift that ended in the 12 h before [clockIn] — an
+  /// overtime session belongs to that day (also past midnight); null when none.
+  static String? endedShiftDate(DateTime clockIn, List<dynamic> shifts) {
+    final ci = clockIn.toUtc();
+    DateTime? latest;
+    String? date;
+    for (final s in shifts) {
+      if (s is! Map) continue;
+      final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
+      if (end == null || ci.isBefore(end) || ci.difference(end) > const Duration(hours: 12)) continue;
+      if (latest == null || end.isAfter(latest)) { latest = end; date = s['date']?.toString(); }
+    }
+    return date;
+  }
+
   static const String kOtStart = 'wf_ot_session_start';
+
+  /// Pure (build 97): an overtime session counted from [start] to [end] stayed under [minimum] minutes.
+  static bool belowMinimum(DateTime start, DateTime end, int? minimum) =>
+      minimum != null && minimum > 0 && end.difference(start).inSeconds < minimum * 60;
 
   static Future<void> disarm() async {
     final prefs = await SharedPreferences.getInstance();
@@ -148,7 +272,18 @@ class WfShiftClock {
       final used = end.difference(start).inMinutes;
       final left = prefs.getInt(WfOvertimeRules.kRemaining);
       if (left != null) await prefs.setInt(WfOvertimeRules.kRemaining, (left - used).clamp(0, left));
+      // E2E 21 Nov (Pixel): every overtime session got the full 10 min again (the server's
+      // remainingTodayMinutes only drops when the day is recomputed, and rounds to 15) — the raw
+      // minutes used today are kept on the phone and come off the cap
+      final usedUp = (end.difference(start).inSeconds + 59) ~/ 60;   // part minutes count (cap side)
+      await WfOvertimeRules.addUsedToday(usedUp < 0 ? 0 : usedUp, start);
+      // Build 97 (D-186 full): below the day's minimum the overtime is not counted — tell the employee
+      final minimum = prefs.getInt(kOtMinimum);
+      if (belowMinimum(start, end, minimum)) {
+        WfOvertimeRules.afterShiftNote.value = WfOvertimeEnd.minimumLine(minimum!, WfOvertimeEnd.lang());
+      }
       await prefs.remove(kOtStart);
+      await prefs.remove(kOtMinimum);
     }
     await prefs.remove(kAt);
     await prefs.remove(kReason);

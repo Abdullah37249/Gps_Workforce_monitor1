@@ -18,11 +18,15 @@ class NetFacts {
   final int? wifiRssi, wifiLevel, cellLevel;
   final int? elapsedMs;
   final String? bootId, at;
+  /// Build 96 (LABLI1): the mobile carrier's name and whether the network gave the phone a global
+  /// IPv6 address — only for the failed-call detail (not in the NET_STATE envelope).
+  final String? carrier;
+  final bool? ipv6;
 
   const NetFacts({
     this.transport = 'none', this.underlying, this.validated, this.captive, this.airplane, this.mobileDataEnabled,
     this.wifiEnabled, this.cellOutOfService, this.hasSim, this.wifiRssi, this.wifiLevel, this.cellLevel,
-    this.elapsedMs, this.bootId, this.at,
+    this.elapsedMs, this.bootId, this.at, this.carrier, this.ipv6,
   });
 
   static bool? _b(dynamic v) => v is bool ? v : null;
@@ -35,6 +39,7 @@ class NetFacts {
         cellOutOfService: _b(m['cellOutOfService']), hasSim: _b(m['hasSim']),
         wifiRssi: _i(m['wifiRssi']), wifiLevel: _i(m['wifiLevel']), cellLevel: _i(m['cellLevel']),
         elapsedMs: _i(m['elapsedMs']), bootId: m['bootId']?.toString(), at: m['at']?.toString(),
+        carrier: m['carrier']?.toString(), ipv6: _b(m['ipv6']),
       );
 
   /// The facts as observed (nulls dropped) — goes into the envelope's `observed`.
@@ -121,7 +126,11 @@ NetStrength? strengthOf(int? level0to4) {
 /// The pure decision. [serverFailures] = Work-Force request failures in a row (last [serverReason]);
 /// [flapsLastMinute] = state changes counted by the caller.
 NetState classify(NetFacts f, {int serverFailures = 0, NetReason? serverReason, int flapsLastMinute = 0, int flapLimit = 4}) {
-  final t = f.effectiveTransport;
+  var t = f.effectiveTransport;
+  // Build 97 (A16 23 Nov): Wi-Fi and mobile data switched off, but the facts still named a
+  // validated Wi-Fi (the lost network's details) → "Work-Force not reachable" instead of
+  // "Mobile data off". With Wi-Fi switched off there is no Wi-Fi network: decide as with none.
+  if (t == 'wifi' && f.wifiEnabled == false) t = 'none';
   if (t == 'none') {
     if (f.airplane == true) return const NetState(NetKind.internetOff, reason: NetReason.airplane);
     if (f.cellOutOfService == true) return const NetState(NetKind.noSignal);

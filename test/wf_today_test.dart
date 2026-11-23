@@ -76,7 +76,11 @@ void main() {
         {'out': {'reason': 'user', 'local': '09:45'}},
         {'out': {'reason': 'location_off', 'local': '11:19'}},
         {'open': true, 'out': null},
-      ]}, (d) => 'x'), 'Clocked out automatically at 11:19 (user turned location off)');
+      ]}, (d) => 'x'), 'Clocked out automatically at x (user turned location off)');   // E2E 21 Nov: a bare 24-h time is formatted like the rest
+      // E2E 21 Nov: "16:10" from the server → the app's 12-hour style
+      expect(WfToday.autoOutFromDay({'clockSessions': [
+        {'out': {'reason': 'shift_end', 'local': '16:10'}},
+      ]}, (d) => '${d.hour}:${d.minute}'), startsWith('Clocked out automatically at 16:10'));
       expect(WfToday.autoOutFromDay({'clockSessions': []}, (d) => 'T'), isNull);
     });
     test('estimated mark', () {

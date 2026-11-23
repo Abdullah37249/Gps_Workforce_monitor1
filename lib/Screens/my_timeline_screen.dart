@@ -276,7 +276,7 @@ class _MyTimelineScreenState extends State<MyTimelineScreen>
               if (r.note!.decisionNote != null && r.note!.decisionNote!.isNotEmpty)
                 Text(r.note!.decisionNote!, style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
             ],
-            if (r.canExplain)
+            if (r.canExplainOn(_date))
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
