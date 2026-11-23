@@ -74,6 +74,15 @@ void main() {
           endsWith('You can clock in again from ${WfOvertimeEnd.clock(z('2026-11-23T12:00:00Z'))}.'));
     });
 
+    test('a day without shift hours says "today" (as the server 1.38)', () {
+      final off = {'date': '2026-11-23', 'kind': 'weekly_off', 'start': null, 'end': null,
+        'overtime': {'waitingMinutes': 0, 'minimumMinutes': 15, 'maxMinutesPerDay': 240, 'needsApproval': true},
+        'overtimeEndAt': '2026-11-23T10:00:00.000Z', 'nextClockInOpensAt': '2026-11-24T03:30:00.000Z'};
+      final e = WfOvertimeEnd.clock(z('2026-11-23T10:00:00Z'));
+      expect(WfOvertimeEnd.endedText(off, z('2026-11-23T10:05:00Z'), 'en'), startsWith('Overtime for today ended at $e.'));
+      expect(WfOvertimeEnd.endedText(a3(), z('2026-11-23T08:45:57Z'), 'en'), startsWith('Overtime for this shift ended at'));
+    });
+
     test('refused with the end words while minutes were left; limit words only before the end', () {
       final after = WfOvertimeRules.afterShiftRefusal(a3()['afterShift'], z('2026-11-23T08:45:57Z'), entry: a3(), v136: true);
       expect(after!.allowed, isFalse);

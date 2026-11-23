@@ -23,6 +23,8 @@ import 'wf_api.dart';
 import 'wf_overtime_end.dart';
 import 'wf_shift_clock.dart';
 import 'wf_today.dart';
+import 'wf_outbox.dart' show WfNet;
+import 'package:connectivity_plus/connectivity_plus.dart' show ConnectivityResult;
 
 class WfClockInRefusal {
   final String why;       // after_shift_end | no_shift_day
@@ -527,6 +529,16 @@ class WfOvertimeRules {
 
   static DateTime? _serverNoteAt, _localNoteAt;
 
+  /// Build 97: the phone has no network at all right now (a failed check = it may have one).
+  static Future<bool> _noNetwork() async {
+    try {
+      final r = await WfNet.check().timeout(const Duration(seconds: 2));
+      return r.isEmpty || r.every((x) => x == ConnectivityResult.none);
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// A fresh clock-in reply's note — not when the phone already said it for this clock-in.
   static void showServerNote(String note) {
     final now = DateTime.now();
@@ -546,7 +558,9 @@ class WfOvertimeRules {
       if (entry == null || DateTime.tryParse('${entry['start'] ?? ''}') == null) return;   // after a shift only
       final text = WfOvertimeEnd.localNote(clockIn, entry, WfOvertimeEnd.lang());
       if (text == null) return;
-      await Future.delayed(wait);
+      // Build 97 (A16 23 Nov): with no network at all no reply can come — the note showed 31 s
+      // after an offline clock-in; now at once
+      await Future.delayed(await _noNetwork() ? Duration.zero : wait);
       final s = _serverNoteAt;
       if (s != null && !s.isBefore(clockIn.subtract(const Duration(seconds: 5)))) return;
       _localNoteAt = DateTime.now();

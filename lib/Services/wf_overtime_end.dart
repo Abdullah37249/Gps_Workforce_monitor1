@@ -143,7 +143,15 @@ class WfOvertimeEnd {
   static String endedText(Map<dynamic, dynamic>? entry, DateTime now, String lang) {
     final end = _t(entry?['overtimeEndAt']);
     final next = _t(entry?['nextClockInOpensAt']);
-    final first = end == null
+    // Build 97 (Work-Force Dev, server 1.38 §38): a day without shift hours (weekly off / holiday)
+    // says "today", as the server's own words do ("Overtime for today ended at …")
+    final noShift = entry != null && _t(entry['start']) == null;
+    final first = noShift
+        ? (end == null
+            ? _pick(lang, 'Overtime for today has ended.', 'آج کا اوور ٹائم ختم ہو گیا ہے۔', 'انتهى العمل الإضافي لهذا اليوم.')
+            : _pick(lang, 'Overtime for today ended at ${clock(end)}.', 'آج کا اوور ٹائم ${clock(end)} پر ختم ہو گیا۔',
+                'انتهى العمل الإضافي لهذا اليوم الساعة ${clock(end)}.'))
+        : end == null
         ? _pick(lang, 'Overtime for this shift has ended.', 'اس شفٹ کا اوور ٹائم ختم ہو گیا ہے۔',
             'انتهى العمل الإضافي لهذه الوردية.')
         : _pick(lang, 'Overtime for this shift ended at ${clock(end)}.', 'اس شفٹ کا اوور ٹائم ${clock(end)} پر ختم ہو گیا۔',

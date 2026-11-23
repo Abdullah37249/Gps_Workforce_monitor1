@@ -18,6 +18,10 @@ import 'app_feedback.dart';
 import 'app_busy.dart';
 import 'offline_banner.dart';
 import '../Services/wf_read_cache.dart';
+import '../Services/wf_outbox.dart' show WfNet;
+import 'package:connectivity_plus/connectivity_plus.dart' show ConnectivityResult;
+import 'package:get/get.dart' show SnackPosition;
+import 'app_toast.dart';
 
 // ── Tokens ──────────────────────────────────────────────────────────────────
 class AppUi {
@@ -1370,8 +1374,21 @@ class AppNoDataYet extends StatelessWidget {
         message: 'We’ll show $what here as soon as the phone is connected.',
         actionLabel: onRefresh == null ? null : 'Refresh',
         actionIcon: onRefresh == null ? null : Icons.refresh_rounded,
-        onAction: onRefresh,
+        onAction: onRefresh == null ? null : () => _refresh(onRefresh!),
       );
+
+  /// Build 97 (A16 23 Nov, offline): Refresh with no network gave no sign at all (people tap again
+  /// and again). A quiet note says it is still offline; the refresh runs anyway.
+  static Future<void> _refresh(VoidCallback refresh) async {
+    refresh();
+    try {
+      final r = await WfNet.check().timeout(const Duration(seconds: 2));
+      if (r.isEmpty || r.every((x) => x == ConnectivityResult.none)) {
+        AppToast.getSnackbar('Still offline', 'This will load by itself once the phone is connected.',
+            snackPosition: SnackPosition.BOTTOM, duration: const Duration(seconds: 3));
+      }
+    } catch (_) {}
+  }
 }
 
 /// Owner (17 Oct): "UI should auto fit in all types of phones". A grid whose rows are as tall as

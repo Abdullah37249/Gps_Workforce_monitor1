@@ -1538,6 +1538,20 @@ class WfApi {
   /// wf_last_fix JSON, per clock-in id) — WfNativeClockOut keeps it, the sender reads it first.
   static const String kOutFixPrefix = 'wf_out_fix_';
 
+  /// Build 97 (A16 23 Nov): the last known place sent with an automatic clock-out that had no fix of
+  /// its own — the sync list showed "No location" for it while the server had the place.
+  static const String kOutSentFix = 'wf_out_sent_fix';
+
+  /// Pure (build 97): [m] with [id] → "lat,lng", keeping the [max] newest.
+  static Map<String, String> withSentFix(Map<String, String> m, String id, double lat, double lng, {int max = 60}) {
+    final out = Map<String, String>.of(m)..remove(id);
+    out[id] = '${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}';
+    while (out.length > max) {
+      out.remove(out.keys.first);
+    }
+    return out;
+  }
+
   /// Selfie after automatic clock-out (old selfiepost/post multipart fields).
   /// Contract (15 Oct): POST /files kind selfie_post_shift, then POST /attendance/selfie with the
   /// auto clock-out's clientRef. Only when that clientRef is not known (an old queued record) the
@@ -2117,6 +2131,14 @@ class WfApi {
       if (sessionId != null) await prefs.setString(kLastSessionId, sessionId);   // v10.5: for POST_SHIFT_SELFIE
       await prefs.remove('wf_session_in_$id');   // v10.5: no longer needed (was never removed)
       await prefs.remove('$kOutFixPrefix$id');   // build 97: the frozen fix went with it
+      // build 97 (A16 23 Nov): the last known place it went with, for the sync list
+      final sent = fix;
+      if (lastKnownAgeS != null && sent != null) {
+        try {
+          final m = Map<String, String>.from(jsonDecode(prefs.getString(kOutSentFix) ?? '{}') as Map);
+          await prefs.setString(kOutSentFix, jsonEncode(withSentFix(m, id, sent.lat, sent.lng)));
+        } catch (_) {}
+      }
       if (prefs.getString(kSessionId) == sessionId) await prefs.remove(kSessionId);
     }
     return r;
