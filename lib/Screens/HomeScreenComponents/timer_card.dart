@@ -142,6 +142,17 @@ String cardDurationLabel(Duration d) {
   return r == 0 ? '$h h' : '$h h $r m';
 }
 
+/// Build 97 (A16 23 Nov, 1.36): the third tile in an overtime session. A clock-in in the waiting
+/// time showed "Overtime left 14 min" — the time to the automatic clock-out at overtimeEndAt —
+/// while only 10 min would count (from afterShift.overtimeStartsAt, 1:27, to 1:37). Until the
+/// overtime starts counting the tile says when it starts, as the note at the clock-in does.
+({String label, String value}) overtimeTileFor(DateTime now, DateTime end, DateTime? countsFrom) {
+  if (countsFrom != null && now.isBefore(countsFrom)) {
+    return (label: 'Overtime from', value: AppDateFmt.time(countsFrom));
+  }
+  return (label: 'Overtime left', value: cardDurationLabel(end.difference(now)));
+}
+
 
 /// E2E 21 Nov (TECNO): a clock-in / clock-out is running (device check, selfie, saving). The
 /// start-up guides (keep running, battery, phone health) wait while it does — the keep-running
@@ -418,7 +429,11 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       if (!attendanceViewModel.isClockedIn.value) { setState(() {}); return; }
       final p = await SharedPreferences.getInstance();
       final b = p.getBool('isOnBreak') ?? false;
-      if (mounted && b != _onBreak) setState(() => _onBreak = b);
+      if (mounted && b != _onBreak) {
+        setState(() => _onBreak = b);
+      } else if (mounted && _cardOtEnd != null) {
+        setState(() {});   // build 97: an overtime session's tile turns to "Overtime left" at its start and counts down
+      }
     });
 
     _initializeUrgentNotifications();
@@ -4297,6 +4312,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
   String _cardShiftEnd = '';
   String _cardOvertime = '';   // WfOvertimeRules.overtimeTileText, '' = unknown
   DateTime? _cardOtEnd;
+  DateTime? _cardOtFrom;   // build 97: when the open overtime session starts counting
   DateTime? _cardShiftLoadedAt;
 
   static const Color _ccGreen = Color(0xFF3DAF93);  // live green (GPS indicator tone)
@@ -4338,6 +4354,8 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       final otMs = p.getInt(WfShiftClock.kAt);
       final otEnd = (otMs != null && otMs > 0 && p.getString(WfShiftClock.kReason) == WfOvertimeRules.overtimeReason)
           ? DateTime.fromMillisecondsSinceEpoch(otMs) : null;
+      // build 97: when it starts counting (afterShift.overtimeStartsAt for a waiting-time clock-in)
+      final otFrom = otEnd == null ? null : DateTime.tryParse(p.getString(WfShiftClock.kOtStart) ?? '');
       final geo = (p.getString('geoFencing') ?? 'yes').toLowerCase().trim() != 'no';
       final site = p.getString('selected_location_name') ?? '';
       final db = await DBHelper().latestClockOutSession();
@@ -4363,7 +4381,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
           : (dayNow == null || _summaryDay == null) ? null : WfWorkedToday.todayLine(dayNow.minutes * 60, dayNow.count);
       if (!mounted ||
           (s == _cardShiftStart && e == _cardShiftEnd && ot == _cardOvertime && otEnd == _cardOtEnd &&
-              geo == _cardGeoFencing && site == _cardSiteName &&
+              otFrom == _cardOtFrom && geo == _cardGeoFencing && site == _cardSiteName &&
               lastIn == _cardLastIn && lastOut == _cardLastOut && dayLine == _cardDayLine)) {
         return;
       }
@@ -4375,6 +4393,7 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
         _cardShiftEnd = e;
         _cardOvertime = ot;
         _cardOtEnd = otEnd;
+        _cardOtFrom = otFrom;
         _cardGeoFencing = geo;
         _cardSiteName = site;
         _cardLastIn = lastIn;
@@ -4437,8 +4456,10 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       String thirdValue = '—';
       IconData thirdIcon = Icons.more_time_rounded;
       if (isClockedIn && _cardOtEnd != null && now.isBefore(_cardOtEnd!)) {
-        thirdLabel = 'Overtime left';
-        thirdValue = _cardDuration(_cardOtEnd!.difference(now));
+        // build 97: in the waiting time "Overtime from 01:27 PM", then the minutes left
+        final t = overtimeTileFor(now, _cardOtEnd!, _cardOtFrom);
+        thirdLabel = t.label;
+        thirdValue = t.value;
       } else if (shift.start != null && now.isBefore(shift.start!)) {
         // v10.10: before the shift starts, "Shift left 20 h 40" read as if it were running
         thirdLabel = 'Starts in';
