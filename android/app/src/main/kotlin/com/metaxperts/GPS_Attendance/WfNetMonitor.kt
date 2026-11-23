@@ -45,6 +45,12 @@ object WfNetMonitor {
     private lateinit var app: Context
     private var caps: NetworkCapabilities? = null
     private var hasNetwork = false
+    // Build 97 (A16 23 Nov): the default network the callback last named, and whether the callback
+    // has reported yet (before its first report the activeNetwork fallback still decides). Wi-Fi and mobile data switched off → onLost → the snapshot fell back to
+    // activeNetwork, which still named the lost Wi-Fi: "validated Wi-Fi" was recorded beside
+    // wifiEnabled=false, and the app said "Work-Force not reachable" instead of "Mobile data off".
+    private var current: Network? = null
+    @Volatile private var heard = false
     private var cellLevel: Int? = null
     private var lastJson: String? = null
 
@@ -57,10 +63,24 @@ object WfNetMonitor {
         try {
             val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) { hasNetwork = true; changed() }
-                override fun onCapabilitiesChanged(network: Network, nc: NetworkCapabilities) { hasNetwork = true; caps = nc; changed() }
-                override fun onLost(network: Network) { hasNetwork = false; caps = null; changed() }
-                override fun onUnavailable() { hasNetwork = false; caps = null; changed() }
+                override fun onAvailable(network: Network) {
+                    heard = true; hasNetwork = true
+                    current = network
+                    // this network's own capabilities (activeNetwork can still name the old one)
+                    caps = try { cm.getNetworkCapabilities(network) } catch (_: Exception) { null }
+                    changed()
+                }
+                override fun onCapabilitiesChanged(network: Network, nc: NetworkCapabilities) {
+                    heard = true; hasNetwork = true; current = network; caps = nc; changed()
+                }
+                override fun onLost(network: Network) {
+                    // a late loss of a network that is no longer the default changes nothing
+                    if (current != null && network != current) return
+                    heard = true; hasNetwork = false; current = null; caps = null; changed()
+                    // look again once Android has finished switching (the same facts are not re-sent)
+                    main.postDelayed({ changed() }, 2_000)
+                }
+                override fun onUnavailable() { heard = true; hasNetwork = false; current = null; caps = null; changed() }
                 // Phase 1 (17 Oct audit): Android blocks this app's network (Data Saver, background
                 // data off, "restricted" battery, app standby) — reported to the honest record
                 override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
@@ -124,7 +144,10 @@ object WfNetMonitor {
     fun snapshot(ctx: Context? = null): Map<String, Any?> {
         if (!::app.isInitialized) { if (ctx == null) return emptyMap(); app = ctx.applicationContext }
         val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val nc = caps ?: try { cm.getNetworkCapabilities(cm.activeNetwork) } catch (_: Exception) { null }
+        // Build 97 (A16 23 Nov): once the callback has reported, "no default network" means none —
+        // never the activeNetwork fallback, which right after a loss can still name the lost network
+        val nc = caps ?: if (heard && !hasNetwork) null
+            else try { cm.getNetworkCapabilities(cm.activeNetwork) } catch (_: Exception) { null }
         val transport = when {
             nc == null -> "none"
             nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "vpn"

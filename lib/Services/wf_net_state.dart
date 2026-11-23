@@ -126,7 +126,11 @@ NetStrength? strengthOf(int? level0to4) {
 /// The pure decision. [serverFailures] = Work-Force request failures in a row (last [serverReason]);
 /// [flapsLastMinute] = state changes counted by the caller.
 NetState classify(NetFacts f, {int serverFailures = 0, NetReason? serverReason, int flapsLastMinute = 0, int flapLimit = 4}) {
-  final t = f.effectiveTransport;
+  var t = f.effectiveTransport;
+  // Build 97 (A16 23 Nov): Wi-Fi and mobile data switched off, but the facts still named a
+  // validated Wi-Fi (the lost network's details) → "Work-Force not reachable" instead of
+  // "Mobile data off". With Wi-Fi switched off there is no Wi-Fi network: decide as with none.
+  if (t == 'wifi' && f.wifiEnabled == false) t = 'none';
   if (t == 'none') {
     if (f.airplane == true) return const NetState(NetKind.internetOff, reason: NetReason.airplane);
     if (f.cellOutOfService == true) return const NetState(NetKind.noSignal);
