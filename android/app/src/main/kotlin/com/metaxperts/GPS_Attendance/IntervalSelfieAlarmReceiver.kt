@@ -59,6 +59,10 @@ private const val KEY_NOTIFS_FIRED    = "flutter.interval_selfie_notifs_fired"
 private const val KEY_SELFIE_DONE     = "flutter.interval_selfie_done_flag"
 private const val KEY_FROZEN          = "flutter.is_timer_frozen"
 private const val KEY_CACHED_END_TIME = "flutter.cached_end_time"   // ✅ shift end wall-clock (e.g. "05:00 PM")
+// Build 97 (A16 23 Nov): the app's own presenceCheck plan ("index:epochMs,…"; empty = no checks) and
+// the time the open check was asked (UTC ISO, sent as scheduledAt with the selfie or as missed)
+private const val KEY_FIRE_TIMES      = "flutter.interval_selfie_fire_times"
+private const val KEY_SCHEDULED_AT    = "flutter.interval_selfie_scheduled_at"
 
 // ─── Notification channel ─────────────────────────────────────────────────────
 private const val CHANNEL_ID   = "interval_selfie_channel"
@@ -187,6 +191,10 @@ class IntervalSelfieAlarmReceiver : BroadcastReceiver() {
         editor.putString(KEY_GRACE_EXPIRY,   expiryStr)
         editor.putInt(KEY_NOTIFS_FIRED,      firedCount)
         editor.remove(KEY_SELFIE_DONE)   // reset for this new notification window
+        // Build 97 (A16 23 Nov): when this check was asked — the app sends it as scheduledAt (with the
+        // selfie, or as missed). Without it a check asked here went with the answer time (15:12:44
+        // for a check asked at 15:11:07), so the reply delay was lost.
+        editor.putString(KEY_SCHEDULED_AT, java.time.Instant.ofEpochMilli(now).toString())
         try { editor.commit() } catch (e: Exception) { editor.apply() }
 
         android.util.Log.d("IntervalSelfie",
@@ -359,6 +367,31 @@ class IntervalSelfieAlarmReceiver : BroadcastReceiver() {
                     }
                 }
                 // ─────────────────────────────────────────────────────────────
+
+                // Build 97 (A16 23 Nov): the app writes the schedule it uses itself from /config
+                // presenceCheck (interval: every intervalMinutes from clock-in; random: one in each equal
+                // part; no_movement / off: none). When that plan is there it decides — the even spread
+                // below ignored the policy (12 checks in a 35-min shift = one every 2 min, where the
+                // policy said every 15 min) and stays only for an app that wrote no plan.
+                val planned = prefs.getString(KEY_FIRE_TIMES, null)
+                if (planned != null) {
+                    cancelAlarms(context)   // the alarms only: a check that is open now stays open
+                    val am  = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                    val now = System.currentTimeMillis()
+                    var n   = 0
+                    for (part in planned.split(',')) {
+                        val bits = part.split(':')
+                        if (bits.size != 2) continue
+                        val idx = bits[0].trim().toIntOrNull() ?: continue
+                        val at  = bits[1].trim().toLongOrNull() ?: continue
+                        if (at <= now) continue
+                        setOne(context, am, idx, notifCount, notifTimeMin, at)
+                        n++
+                    }
+                    android.util.Log.d("IntervalSelfie",
+                        "📸 [INTERVAL SELFIE] Scheduled $n alarm(s) from the app's presenceCheck plan")
+                    return
+                }
 
                 if (notifCount <= 0) {
                     android.util.Log.w("IntervalSelfie",
@@ -558,6 +591,46 @@ class IntervalSelfieAlarmReceiver : BroadcastReceiver() {
             } catch (e: Exception) {
                 android.util.Log.e("IntervalSelfie",
                     "❌ [INTERVAL SELFIE] cancelAll error: ${e.message}")
+            }
+        }
+
+        /** Build 97: cancels the scheduled alarms 1..[upTo] only (no flags touched). */
+        private fun cancelAlarms(context: Context, upTo: Int = 48): Int {
+            var cancelled = 0
+            try {
+                val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                for (i in 1..upTo) {
+                    val pi = PendingIntent.getBroadcast(
+                        context, ALARM_REQ_BASE + i,
+                        Intent(context, IntervalSelfieAlarmReceiver::class.java),
+                        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                    ) ?: continue
+                    am.cancel(pi)
+                    pi.cancel()
+                    cancelled++
+                }
+            } catch (_: Exception) {}
+            return cancelled
+        }
+
+        /** Build 97: one check's alarm at [fireAtMs] (exact when the phone allows it). */
+        private fun setOne(context: Context, am: AlarmManager, index: Int, notifCount: Int,
+                           notifTimeMin: Int, fireAtMs: Long) {
+            val intent = Intent(context, IntervalSelfieAlarmReceiver::class.java).apply {
+                putExtra(EXTRA_NOTIF_INDEX,    index)
+                putExtra(EXTRA_NOTIF_COUNT,    notifCount)
+                putExtra(EXTRA_NOTIF_TIME_MIN, notifTimeMin)
+            }
+            val pi = PendingIntent.getBroadcast(
+                context, ALARM_REQ_BASE + index, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms() ->
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAtMs, pi)
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ->
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAtMs, pi)
+                else -> am.set(AlarmManager.RTC_WAKEUP, fireAtMs, pi)
             }
         }
 
