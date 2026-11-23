@@ -2422,6 +2422,9 @@ class _TimerCardState extends State<TimerCard> with WidgetsBindingObserver {
       // (too early, and too late for the shift's first clock-in); the old fields only without it
       final cfg = await WfConfig.cached();
       final now0 = DateTime.now();
+      // build 99 (iPhone 23 Nov): inside the ended shift's overtime window a clock-in is that shift's
+      // overtime (the after-shift rules above already decided) — never "too early" for the next shift
+      if (WfShiftClock.inOvertimeWindow(now0, (cfg?['shifts'] as List?) ?? const [])) return false;
       final shift0 = WfShiftClock.runningShift(now0, (cfg?['shifts'] as List?) ?? const []);
       if (shift0 != null && WfClockInWindow.rulesFor(cfg, shift0) != null) {
         final r = WfClockInWindow.check(now0, cfg, lastClockIn: await WfClockInWindow.lastClockIn());

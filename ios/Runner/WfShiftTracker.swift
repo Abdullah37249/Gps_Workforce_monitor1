@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import UIKit
+import UserNotifications
 
 /// iOS shift tracking (Android twin: the native LocationMonitorService + the "Shift Active"
 /// foreground service). Runs ONLY between clock-in and clock-out.
@@ -136,7 +137,102 @@ final class WfShiftTracker: NSObject, CLLocationManagerDelegate {
 
   func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
     WfIosStateFacts.checkLocation(m)   // 24 Oct: reported clocked in or not (Android does the same)
-    if isOn { begin() }
+    guard isOn else { return }
+    // Build 99 (iPhone test 23 Nov, owner's 5 Nov rule): location access removed ("Never") or Location
+    // Services off while clocked in = clocked out at once, as Android's native service does. On the
+    // 23 Nov test the app stayed "Clocked in" for 2 min 22 s with no location. (.denied also means
+    // Location Services are off for the whole phone; that check must not run on the main thread.)
+    let status = m.authorizationStatus
+    if status == .denied || status == .restricted {
+      DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        let servicesOn = CLLocationManager.locationServicesEnabled()
+        DispatchQueue.main.async {
+          self?.autoClockOut(reason: servicesOn ? WfShiftTracker.permissionRevoked : WfShiftTracker.locationOff)
+        }
+      }
+      return
+    }
+    begin()
+  }
+
+  // ── Build 99: the automatic clock-out (Android twin: LocationMonitorService.handleCriticalEvent) ──
+  static let permissionRevoked = "System Clockout - Permission Revoked"
+  static let locationOff = "System Clockout - Location Off"
+  /// Set by WfChannels: tells Dart, which makes the clock-out row and sends it now (WfNativeClockOut).
+  var onAutoClockOut: (() -> Void)?
+
+  /// Writes the pending automatic clock-out exactly as Android's native service does (the same
+  /// flutter.* keys and reasons; the app maps the reason to location_off / permission_revoked), then
+  /// stops tracking, says so in a notification and wakes Dart. When Dart is not running, the app sends
+  /// it at its next start (WfNativeClockOut.flushInBackground runs then too).
+  private func autoClockOut(reason: String) {
+    guard isOn else { return }   // a clock-out by hand meanwhile
+    let d = UserDefaults.standard
+    let now = Date()
+    let local = DateFormatter()
+    local.locale = Locale(identifier: "en_US_POSIX")
+    local.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+    let utc = ISO8601DateFormatter()
+    utc.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let ts = local.string(from: now)
+    func pref(_ k: String) -> String {
+      guard let v = d.object(forKey: "flutter." + k) else { return "" }
+      return "\(v)"
+    }
+    // the live clock-in id first, as the app does (attendanceId can still hold an older session's)
+    var id = pref("currentAttendanceId")
+    if id.isEmpty { id = pref("clockInAttendanceId") }
+    if id.isEmpty { id = pref("attendanceId") }
+    let emp = pref("emp_id")
+    var fast: [String: Any] = [
+      "fast_attendanceId": id, "fast_empId": emp, "fast_userId": emp, "fast_clockOutTime": ts,
+      "fast_totalTime": "00:00:00", "fast_totalDistance": 0.0, "fast_reason": reason,
+      "fast_clockInTime": pref("clockInTime"),
+    ]
+    // the tracker's last good fix goes with it (fast_lastFix), as on Android (build 97)
+    if let raw = d.string(forKey: "flutter.wf_last_fix"), let data = raw.data(using: .utf8),
+       let fix = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+       fix["lat"] != nil, fix["lng"] != nil, ((fix["atMs"] as? NSNumber)?.int64Value ?? 0) > 0 {
+      fast["fast_lastFix"] = fix
+    }
+    let json = (try? JSONSerialization.data(withJSONObject: fast)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    d.set(true, forKey: "flutter.has_critical_event_pending")
+    d.set(true, forKey: "flutter.is_timer_frozen")
+    d.set(ts, forKey: "flutter.critical_event_timestamp")
+    d.set(utc.string(from: now), forKey: "flutter.event_at_utc")
+    d.set(reason, forKey: "flutter.critical_event_reason")
+    d.set(false, forKey: "flutter.isClockedIn")
+    d.set(true, forKey: "flutter.pending_gpx_close")
+    d.set(ts, forKey: "flutter.fastClockOutTime")
+    d.set(0.0, forKey: "flutter.fastClockOutDistance")
+    d.set(reason, forKey: "flutter.fastClockOutReason")
+    d.set(true, forKey: "flutter.hasFastClockOutData")
+    d.set(true, forKey: "flutter.clockOutPending")
+    d.set(json, forKey: "flutter.fastClockOutData")
+    d.set(false, forKey: "flutter.break_is_on_break")   // a running break ends with the clock-out
+    if reason == WfShiftTracker.locationOff { d.set(true, forKey: "flutter.wf_loc_off_open") }
+    stop()
+    extendIfBackground()   // time for Dart to send it now
+    notify(reason, at: now)
+    onAutoClockOut?()
+  }
+
+  /// The words Android uses (owner 5 Nov: say what happened and what to do).
+  private func notify(_ reason: String, at: Date) {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "h:mm a"
+    let t = f.string(from: at)
+    let c = UNMutableNotificationContent()
+    if reason == WfShiftTracker.locationOff {
+      c.title = "Clocked out: location turned off"
+      c.body = "You were clocked out at \(t) because location was turned off. Turn it on and clock in again."
+    } else {
+      c.title = "Clocked out: location permission removed"
+      c.body = "You were clocked out at \(t) because the app lost location permission. Allow it and clock in again."
+    }
+    c.sound = .default
+    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "wf_auto_clock_out", content: c, trigger: nil))
   }
 
   func locationManager(_ m: CLLocationManager, didUpdateLocations locations: [CLLocation]) {

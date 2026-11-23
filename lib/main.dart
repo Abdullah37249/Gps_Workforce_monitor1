@@ -269,6 +269,7 @@ void main() {
     debugPrint("Running the app...");
     runApp(const MyApp());
     _bootMark('runApp(MyApp)');
+    WfNativeClockOut.listenIos();   // build 99 (iPhone): location access removed → clock-out sent at once
     WfBackgroundSync.startUiMark();   // Phase 0: the shift service takes over sending when this goes
     unawaited(WfAppSession.init());   // v10.10 (§9.2): APP_SESSION — "Time on app"
 

@@ -16,6 +16,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -33,6 +34,22 @@ class WfNativeClockOut {
   WfNativeClockOut._();
 
   static bool _busy = false;
+
+  /// Build 99 (iPhone test 23 Nov, owner's 5 Nov rule): the iOS tracker (WfShiftTracker.swift) clocks out
+  /// at once when location access is removed or Location Services go off. It writes the same pending
+  /// clock-out as Android's native service and calls 'autoClockOut' here — the row is made and sent now,
+  /// not at the next open. Registered once by the screen's engine at start (iPhone only).
+  static void listenIos() {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return;
+    const MethodChannel('com.metaxperts.gps_workforce/service').setMethodCallHandler((call) async {
+      if (call.method != 'autoClockOut') return null;
+      debugPrint('🤖 [NativeClockOut] iOS tracker clocked out (location access) — sending now');
+      final done = await flushInBackground();
+      // the card picks up the clock-out and its notice from the same keys (as after an Android one)
+      unawaited(LocationBulkTracker.instance.stopAndFlush().catchError((_) {}));   // as at a clock-out
+      return done;
+    });
+  }
 
   /// v10.12 (Pixel shift-end): true when nothing of a native clock-out is left to send.
   static Future<bool> flushInBackground() async {

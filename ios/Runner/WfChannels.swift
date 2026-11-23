@@ -81,7 +81,8 @@ enum WfChannels {
       call.method == "getExitReasons" ? r([Any]()) : r(FlutterMethodNotImplemented)
     }
     // Shift tracking (WfShiftTracker): started at clock-in, stopped at every clock-out
-    channel("com.metaxperts.gps_workforce/service", m) { call, r in
+    let service = FlutterMethodChannel(name: "com.metaxperts.gps_workforce/service", binaryMessenger: m)
+    service.setMethodCallHandler { call, r in
       switch call.method {
       case "getBatteryMode": r("UNRESTRICTED")
       case "requestBatteryOptimization": r(nil)
@@ -94,6 +95,9 @@ enum WfChannels {
       default: r(FlutterMethodNotImplemented)
       }
     }
+    // Build 99: the tracker clocked the phone out (location access removed / Location Services off) —
+    // Dart makes the clock-out row and sends it now (WfNativeClockOut.listenIos)
+    WfShiftTracker.shared.onAutoClockOut = { service.invokeMethod("autoClockOut", arguments: nil) }
   }
 
   private static func channel(_ name: String, _ m: FlutterBinaryMessenger, _ h: @escaping FlutterMethodCallHandler) {
