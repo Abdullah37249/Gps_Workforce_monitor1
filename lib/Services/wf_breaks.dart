@@ -81,8 +81,19 @@ class WfBreaks {
   /// v10.10 (audit P17): returns false when a break is already running. Reads the shared prefs
   /// fresh and runs one start at a time, so two quick taps (or both break screens) cannot start
   /// two breaks — and callers show "on break" only when this returned true.
-  static Future<bool> start({required String type, required String name, DateTime? plannedEnd, Position? at, String? breakId}) {
-    final run = _startLock.then((_) => _start(type: type, name: name, plannedEnd: plannedEnd, at: at, breakId: breakId));
+  /// Pure (build 97, owner 23 Nov): a break is stamped at the employee's tap (Start / End), as the
+  /// clock-in is at the confirm — the location check (9 s) and the end selfie (36 s on the A16) came
+  /// after it, and with deductExcess a slow selfie cost paid break time. A tap in the future or more
+  /// than 10 minutes back (a stuck screen) is not used: now.
+  static DateTime stampFor(DateTime? tappedAt, DateTime now) {
+    if (tappedAt == null || tappedAt.isAfter(now)) return now;
+    if (now.difference(tappedAt) > const Duration(minutes: 10)) return now;
+    return tappedAt;
+  }
+
+  static Future<bool> start({required String type, required String name, DateTime? plannedEnd, Position? at, String? breakId,
+      DateTime? tappedAt}) {
+    final run = _startLock.then((_) => _start(type: type, name: name, plannedEnd: plannedEnd, at: at, breakId: breakId, tappedAt: tappedAt));
     _startLock = run.then((_) {}, onError: (_) {});
     return run;
   }
@@ -96,12 +107,13 @@ class WfBreaks {
   static Map<String, dynamic> startData(String type, String name, String? breakId) =>
       {'breakType': type, 'name': name, if (breakId != null && breakId.isNotEmpty) 'breakId': breakId};
 
-  static Future<bool> _start({required String type, required String name, DateTime? plannedEnd, Position? at, String? breakId}) async {
+  static Future<bool> _start({required String type, required String name, DateTime? plannedEnd, Position? at, String? breakId,
+      DateTime? tappedAt}) async {
     final prefs = await SharedPreferences.getInstance();
     try { await prefs.reload(); } catch (_) {}
     lastStartOverLimit = false;
     if (prefs.getBool(kOnBreak) ?? false) return false;
-    final now = DateTime.now();
+    final now = stampFor(tappedAt, DateTime.now());   // build 97: the Start tap
     final pos = at ?? await _fix();
     final seed = WfApi.newRef();
     await prefs.setString(_kCurrent, jsonEncode({'seed': seed, 'type': type, 'name': name, 'startedAt': now.toUtc().toIso8601String(),
@@ -119,14 +131,14 @@ class WfBreaks {
 
   /// Ends the running break (no-op when none). [selfie] JPEG for short breaks that need one.
   /// [autoEnded] run 2 (F26): the app ended a short break 5 min past its limit (no selfie).
-  static Future<void> end({Uint8List? selfie, DateTime? when, Position? at, bool autoEnded = false}) async {
+  static Future<void> end({Uint8List? selfie, DateTime? when, Position? at, bool autoEnded = false, DateTime? tappedAt}) async {
     final prefs = await SharedPreferences.getInstance();
     final cur = await current();
     await prefs.setBool(kOnBreak, false);
     await prefs.remove(_kCurrent);
     unawaited(WfShortBreakReminders.cancel());
     if (cur == null) return;
-    final t = when ?? DateTime.now();
+    final t = when ?? stampFor(tappedAt, DateTime.now());   // build 97: the End tap (before the selfie)
     unawaited(WfDeviceEvents.noteFact('break', {'on': false}, at: t));   // v10.12 (P1 device events)
     final pos = at ?? (when == null ? await _fix() : null);   // an expired break has no "current" position
     String? selfiePath;

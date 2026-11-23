@@ -21,4 +21,22 @@ void main() {
     expect(WfBreaks.sendsOffline({'type': 'BREAK_START', 'tried': true}, at, now), isTrue);
     expect(WfBreaks.sendsOffline({'type': 'BREAK_END'}, at, at.add(const Duration(minutes: 3))), isTrue);
   });
+
+  // Owner 23 Nov: a break is stamped at the employee's tap. The A16's Smoking break ended by tap at
+  // 14:47:23 but was stored 14:47:59 (after the selfie); a start came 9 s after the tap (location check).
+  group('the break stamp is the tap', () {
+    final saved = DateTime(2026, 11, 23, 14, 47, 59);
+    final tap = DateTime(2026, 11, 23, 14, 47, 23);
+
+    test('the End tap, not the time after the selfie', () {
+      expect(WfBreaks.stampFor(tap, saved), tap);
+    });
+
+    test('no tap, a tap in the future, or one more than 10 minutes back: now', () {
+      expect(WfBreaks.stampFor(null, saved), saved);
+      expect(WfBreaks.stampFor(saved.add(const Duration(seconds: 5)), saved), saved);
+      expect(WfBreaks.stampFor(saved.subtract(const Duration(minutes: 11)), saved), saved);
+      expect(WfBreaks.stampFor(saved.subtract(const Duration(minutes: 9)), saved), saved.subtract(const Duration(minutes: 9)));
+    });
+  });
 }

@@ -786,9 +786,11 @@ class BreakViewModel extends GetxController {
 
   Future<void> startBreak({bool autoTriggered = false}) async {
     if (_actionBusy) return;
+    // build 97 (owner 23 Nov): a lunch starts at the employee's tap (an automatic start: now)
+    final tappedAt = autoTriggered ? null : DateTime.now();
     _actionBusy = true;
     try {
-      await _startBreak(autoTriggered: autoTriggered);
+      await _startBreak(autoTriggered: autoTriggered, tappedAt: tappedAt);
     } finally {
       _actionBusy = false;
     }
@@ -796,15 +798,16 @@ class BreakViewModel extends GetxController {
 
   Future<void> endBreak() async {
     if (_actionBusy) return;
+    final tappedAt = DateTime.now();   // build 97 (owner 23 Nov): the lunch ends at the tap
     _actionBusy = true;
     try {
-      await _endBreak();
+      await _endBreak(tappedAt: tappedAt);
     } finally {
       _actionBusy = false;
     }
   }
 
-  Future<void> _startBreak({bool autoTriggered = false}) async {
+  Future<void> _startBreak({bool autoTriggered = false, DateTime? tappedAt}) async {
     if (isOnBreak.value) return;
     // v10.5: a short break that is running is ended first (lunch and short breaks never overlap)
     if (await WfBreaks.onBreak()) {
@@ -853,7 +856,7 @@ class BreakViewModel extends GetxController {
     isLoading.value = true;
     try {
       final position = await _getCurrentLocation();
-      final now = DateTime.now();
+      final now = WfBreaks.stampFor(tappedAt, DateTime.now());   // build 97: the Start tap
 
       final record = BreakRecord(
         userId: _userId,
@@ -866,7 +869,7 @@ class BreakViewModel extends GetxController {
       // v10.5: BREAK_START through the break queue (stable clientRef, sent offline later)
       // v10.10 (audit P17): the screen shows "on break" only when the break really started
       final started = await WfBreaks.start(type: 'lunch', name: 'Lunch break', plannedEnd: _scheduledEndToday(), at: position,
-          breakId: await _lunchBreakId());
+          breakId: await _lunchBreakId(), tappedAt: tappedAt);
       if (!started) {
         if (WfBreaks.lastStartOverLimit) {
           AppToast.getSnackbar('Daily break limit reached', 'No more breaks today.', snackPosition: SnackPosition.TOP);
@@ -949,13 +952,13 @@ class BreakViewModel extends GetxController {
     );
   }
 
-  Future<void> _endBreak() async {
+  Future<void> _endBreak({DateTime? tappedAt}) async {
     if (!isOnBreak.value || activeBreak.value == null) return;
     isLoading.value = true;
 
     try {
       final position = await _getCurrentLocation();
-      final now = DateTime.now();
+      final now = WfBreaks.stampFor(tappedAt, DateTime.now());   // build 97: the End tap
       final record = activeBreak.value!;
 
       record.endTime = _formatTime(now);
@@ -966,7 +969,7 @@ class BreakViewModel extends GetxController {
       }
 
       // v10.5: BREAK_END through the break queue
-      await WfBreaks.end(at: position);
+      await WfBreaks.end(at: position, tappedAt: tappedAt);
 
       // 🔔 NEW: cancel alarm — user ended break manually before scheduled end time
       await _cancelBreakEndNotification();
