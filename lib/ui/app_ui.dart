@@ -1330,7 +1330,13 @@ class _LastUpdatedNoteState extends State<LastUpdatedNote> {
   @override
   void initState() {
     super.initState();
-    WfReadCache.resetRoute(_route);   // a screen opened again starts without its old ages
+    // A screen opened again starts without its old ages. Build 97 (METAX1, debug builds:
+    // "setState() or markNeedsBuild() called during build", reported as critical): initState runs
+    // inside a build, and the screen underneath has its own note listening to staleChanged. The
+    // ages go now (this note builds without them); the other notes hear it after the frame.
+    if (WfReadCache.resetRoute(_route, notify: false)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => WfReadCache.notifyChanged());
+    }
   }
 
   @override

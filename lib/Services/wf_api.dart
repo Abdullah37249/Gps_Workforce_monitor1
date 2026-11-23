@@ -1521,6 +1521,10 @@ class WfApi {
   /// Contract (15 Oct): pref key prefix → the clientRef of the clock-out with that attendance id.
   static const String kOutRefPrefix = 'wf_out_ref_';
 
+  /// Build 97: an automatic clock-out's last good fix, frozen when its record was made (raw
+  /// wf_last_fix JSON, per clock-in id) — WfNativeClockOut keeps it, the sender reads it first.
+  static const String kOutFixPrefix = 'wf_out_fix_';
+
   /// Selfie after automatic clock-out (old selfiepost/post multipart fields).
   /// Contract (15 Oct): POST /files kind selfie_post_shift, then POST /attendance/selfie with the
   /// auto clock-out's clientRef. Only when that clientRef is not known (an old queued record) the
@@ -1657,6 +1661,7 @@ class WfApi {
   /// classifier reads it as success; the sessionId is saved in prefs.
   static Future<http.Response> clockInFromLegacy(Map<String, dynamic> p) async {
     await WfIds.ensure();
+    await _freshPrefs();   // build 97: as the clock-out
     final id = (p['attendance_in_id'] ?? '').toString();
     // v10.6 (audit 2): the stored instant first; older rows: their local date / time text
     final when = atUtcOf(p) ?? parseLocal(p['attendance_in_date']?.toString(), p['attendance_in_time']?.toString()) ??
@@ -1964,9 +1969,27 @@ class WfApi {
     }
   }
 
+  /// Build 97 (prod 23 Nov: one queued clock-out sent twice, once with a location and once
+  /// without): the screen and the shift service each keep their own copy of the preferences, so
+  /// the body was built from whichever copy that side had — a session ack or a kept fix saved by
+  /// the other side was missing. Read them as they are now before a clock body is built.
+  static Future<void> _freshPrefs() async {
+    try {
+      await (await SharedPreferences.getInstance()).reload();
+    } catch (_) {}
+  }
+
+  /// Pure (build 97): [lastKnownForOut] of the fix frozen with the record ([frozen]) first, else
+  /// of the phone's last fix now ([current]).
+  @visibleForTesting
+  static ({double lat, double lng, double? acc, bool? mock, int ageS})? lastKnownForOutOf(
+          String? frozen, String? current, DateTime when, DateTime? clockIn) =>
+      lastKnownForOut(frozen, when, clockIn) ?? lastKnownForOut(current, when, clockIn);
+
   /// Old clock-out payload → POST /files (selfie) + POST /attendance/clock-out.
   static Future<http.Response> clockOutFromLegacy(Map<String, dynamic> p) async {
     await WfIds.ensure();
+    await _freshPrefs();   // build 97: the other isolate's session ack / kept fix count too
     final id = (p['attendance_out_id'] ?? '').toString();
     final when = atUtcOf(p) ?? parseLocal(p['attendance_out_date']?.toString(), p['attendance_out_time']?.toString()) ??
         DateTime.now();
@@ -2003,7 +2026,10 @@ class WfApi {
     // can't be checked) and the server answered WEAK_GPS — such a point is replaced by the last good fix too.
     int? lastKnownAgeS;
     if ((fix == null || fix.accuracy == null) && mapReason(p['reason']?.toString()) != 'user') {
-      final lk = lastKnownForOut(prefs.getString('wf_last_fix'), when,
+      // build 97 (prod 23 Nov: 42% of offline shift-end clock-outs had no location): the fix frozen
+      // with the record when it was made first — by the time it is sent, the phone's last fix is
+      // often newer than the clock-out and the 30-min rule dropped it
+      final lk = lastKnownForOutOf(prefs.getString('$kOutFixPrefix$id'), prefs.getString('wf_last_fix'), when,
           DateTime.tryParse(prefs.getString('wf_last_clock_in_at') ?? ''));
       if (lk != null) {
         fix = _Fix(lk.lat, lk.lng, lk.acc, lk.mock);
@@ -2077,6 +2103,7 @@ class WfApi {
     if (r.statusCode == 200 || const {'NOT_CLOCKED_IN', 'ALREADY_CLOCKED_OUT'}.contains(errorCode(r))) {
       if (sessionId != null) await prefs.setString(kLastSessionId, sessionId);   // v10.5: for POST_SHIFT_SELFIE
       await prefs.remove('wf_session_in_$id');   // v10.5: no longer needed (was never removed)
+      await prefs.remove('$kOutFixPrefix$id');   // build 97: the frozen fix went with it
       if (prefs.getString(kSessionId) == sessionId) await prefs.remove(kSessionId);
     }
     return r;

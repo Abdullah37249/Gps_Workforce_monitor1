@@ -792,6 +792,19 @@ class LocationMonitorService : Service() {
     private val KEY_LOC_OFF_SINCE = "flutter.wf_loc_off_since"   // ms: when Android reported location off
     private val LOC_OFF_REASON = "System Clockout - Location Off"
 
+    /**
+     * Pure (build 97, prod 23 Nov: 42% of offline shift-end clock-outs reached the server without a
+     * location): [fastJson] with the Dart tracker's last good fix at the clock-out (flutter.wf_last_fix,
+     * {lat, lng, acc, mock, atMs}) as "fast_lastFix". The app looked it up only when sending — by then
+     * often newer than the clock-out, so its 30-min rule dropped it. The app applies the same rule to
+     * this copy. Unchanged when there is no usable fix or anything fails.
+     */
+    internal fun withLastFix(fastJson: String, lastFixRaw: String?): String = try {
+        val fix = if (lastFixRaw.isNullOrBlank()) null else JSONObject(lastFixRaw)
+        if (fix == null || !fix.has("lat") || !fix.has("lng") || fix.optLong("atMs", 0L) <= 0L) fastJson
+        else JSONObject(fastJson).put("fast_lastFix", fix).toString()
+    } catch (_: Exception) { fastJson }
+
     /** Pure: the clock-out time — when location went off, never before the clock-in. */
     internal fun locOffAt(sinceMs: Long, clockInMs: Long, nowMs: Long): Long =
         maxOf(if (sinceMs > 0L) sinceMs else nowMs, clockInMs)
@@ -899,7 +912,10 @@ class LocationMonitorService : Service() {
 
         // fast_userId bhi rakha hai (back-compat) — Flutter dono parhta hai.
         val fastJson = """{"fast_attendanceId":"$attendanceIdNative","fast_empId":"$empIdNative","fast_userId":"$empIdNative","fast_clockOutTime":"$timestamp","fast_totalTime":"00:00:00","fast_totalDistance":0.0,"fast_reason":"$reason","fast_clockInTime":"$clockInTime"}"""
-        editor.putString("flutter.fastClockOutData", fastJson)
+        // Build 97: the tracker's last good fix at this moment goes with it (fast_lastFix)
+        editor.putString("flutter.fastClockOutData", withLastFix(fastJson, try {
+            prefs.getString("flutter.wf_last_fix", null)
+        } catch (_: Exception) { null }))
         // v10.10 (audit P1): a native clock-out ends the break flags too — left set, this service's
         // "not clocked in and not on break → stop" never passed and GPS kept running after the shift.
         // The break itself (BREAK_END at this instant) is sent by the app on its next start.

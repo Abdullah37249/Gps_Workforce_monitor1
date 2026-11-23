@@ -52,10 +52,16 @@ class WfReadCache {
     return m.values.reduce((a, b) => a.isBefore(b) ? a : b);
   }
 
-  /// A screen opened: its ages start empty.
-  static void resetRoute(String route) {
-    if (_staleByRoute.remove(route) != null) staleChanged.value++;
+  /// A screen opened: its ages start empty. True when it had some. [notify] false: the caller
+  /// tells the notes itself (LastUpdatedNote: after the frame — it runs inside a build).
+  static bool resetRoute(String route, {bool notify = true}) {
+    final had = _staleByRoute.remove(route) != null;
+    if (had && notify) staleChanged.value++;
+    return had;
   }
+
+  /// Tells every note that a screen's ages changed.
+  static void notifyChanged() => staleChanged.value++;
 
   @visibleForTesting
   static void markForTest(String route, String path, DateTime? at) => _mark(route, path, at);
