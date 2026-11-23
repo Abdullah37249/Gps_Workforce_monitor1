@@ -317,6 +317,23 @@ class WfShiftClock {
     return ended;
   }
 
+  /// Pure (build 99, iPhone test 23 Nov): [now] is after a shift's end and before its overtime end
+  /// (/config shifts[].overtimeEndAt), and overtime is not switched off for that day — a clock-in now is
+  /// overtime for that shift, never one "too early" for the next shift. [runningShift] counts the next
+  /// shift from 12 h before its start, so after 21:00 a Monday 09:00–18:00 overtime clock-in was
+  /// refused "Too early to clock in" (Tuesday 09:00 is 11.5 h away) while overtime ran until 22:00.
+  static bool inOvertimeWindow(DateTime now, List<dynamic> shifts) {
+    final n = now.toUtc();
+    for (final s in shifts) {
+      if (s is! Map || s['overtimeAllowed'] == false) continue;
+      final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
+      final otEnd = DateTime.tryParse('${s['overtimeEndAt'] ?? ''}')?.toUtc();
+      if (end == null || otEnd == null) continue;
+      if (!n.isBefore(end) && n.isBefore(otEnd)) return true;
+    }
+    return false;
+  }
+
   /// v10.10 (night shifts): the shift running at [now] from /config shifts[] (yesterday … +6 days,
   /// full instants) — the one with start − 12 h ≤ now < end and the earliest end; otherwise the
   /// latest one already started. Used instead of the phone's weekday, which is the next day after
