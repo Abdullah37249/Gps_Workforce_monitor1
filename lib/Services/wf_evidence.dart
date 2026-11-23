@@ -366,9 +366,12 @@ class WfEvidence {
   }
 
   static Future<void> _rememberFixAge(String key, double lat, double lng) async {
+    final f = WfFreshFix.checkFix();
+    await _keepFixAge(key, fixAgeFor(lat, lng, f == null ? null : (lat: f.latitude, lng: f.longitude, at: f.timestamp), DateTime.now()));
+  }
+
+  static Future<void> _keepFixAge(String key, int? age) async {
     try {
-      final f = WfFreshFix.checkFix();
-      final age = fixAgeFor(lat, lng, f == null ? null : (lat: f.latitude, lng: f.longitude, at: f.timestamp), DateTime.now());
       if (age == null) return;
       final prefs = await SharedPreferences.getInstance();
       Map<String, dynamic> m;
@@ -400,6 +403,10 @@ class WfEvidence {
       }
       final p = await Geolocator.getLastKnownPosition().timeout(const Duration(seconds: 2));
       if (p == null) return;
+      // Build 97 (23 Nov phone test, offline clock-in #13): the record's own fix (taken at the punch,
+      // not the device check's) kept its accuracy but no age — the server stored location_age_s
+      // NULL. Its age is kept too when it is the record's position (≤ 2 m).
+      await _keepFixAge(key, fixAgeFor(la, ln, (lat: p.latitude, lng: p.longitude, at: p.timestamp), DateTime.now()));
       await rememberFix(key, la, ln,
           {'lat': p.latitude, 'lng': p.longitude, 'accuracy': p.accuracy, 'mock': p.isMocked, 'at': p.timestamp});
     } catch (_) {}

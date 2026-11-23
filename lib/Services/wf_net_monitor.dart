@@ -80,30 +80,55 @@ class WfNetMonitor {
     }
   }
 
+  /// Build 97 (23 Nov phone test, DCODE): a poke that came while a drain was running.
+  static bool _drainAgain = false;
+
   /// False only when this engine has no native handler (a background engine).
+  /// Build 97: a poke while a drain runs was dropped — Wi-Fi and data switched off right after
+  /// Wi-Fi came up left the home banner on "Wi-Fi sign-in needed" (the last facts line, "no
+  /// network", stayed in the native file with no poke after it). Now the drain runs once more.
   static Future<bool> _drain() async {
-    if (_draining) return true;
+    if (_draining) {
+      _drainAgain = true;
+      return true;
+    }
     _draining = true;
     try {
-      final lines = await _ch.invokeListMethod<String>('drain') ?? const [];
-      for (final l in lines) {
-        try {
-          final m = jsonDecode(l) as Map;
-          if (m['bootId'] != null) {
-            unawaited(SharedPreferences.getInstance().then((p) => p.setString('wf_last_boot_id', '${m['bootId']}')));   // run 2 (F65)
-          }
-          _onFacts(NetFacts.fromMap(m), source: 'os_callback');
-          unawaited(WfDeviceEvents.onNetFacts(m));   // v10.12 (P1 device events): signal intervals
-        } catch (_) {}
-      }
+      do {
+        _drainAgain = false;
+        final lines = await (debugDrain ?? () async => await _ch.invokeListMethod<String>('drain') ?? const <String>[])();
+        for (final l in lines) {
+          try {
+            final m = jsonDecode(l) as Map;
+            if (m['bootId'] != null) {
+              unawaited(SharedPreferences.getInstance().then((p) => p.setString('wf_last_boot_id', '${m['bootId']}')));   // run 2 (F65)
+            }
+            _onFacts(NetFacts.fromMap(m), source: 'os_callback');
+            unawaited(WfDeviceEvents.onNetFacts(m));   // v10.12 (P1 device events): signal intervals
+          } catch (_) {}
+        }
+      } while (_drainAgain);
     } on MissingPluginException {
       return false;
     } catch (_) {
     } finally {
       _draining = false;
+      _drainAgain = false;
     }
     return true;
   }
+
+  /// Tests: stands in for the native 'drain' call.
+  @visibleForTesting
+  static Future<List<String>> Function()? debugDrain;
+
+  /// Tests: a poke from the native side.
+  @visibleForTesting
+  static Future<bool> pokeForTest() => _drain();
+
+  /// Tests: the facts the monitor holds now.
+  @visibleForTesting
+  static NetFacts get factsForTest => _facts;
 
   // ── build 96 (LABLI1): back online = send what waits, at once ─────────────
   // Prod 20–21 Nov: queued visits and shops went only with the next heartbeat or when a hub was
