@@ -102,6 +102,10 @@ class WfShiftClock {
   /// and not earlier than 12 h before its start; null when none (also used by §7 earlyOut).
   static DateTime? shiftEndFor(DateTime clockIn, List<dynamic> shifts) {
     final ci = clockIn.toUtc();
+    // A16 24 Nov: an overtime clock-in (after a shift's end, before its overtimeEndAt) belongs to
+    // that overtime, not to the next shift starting within 12 h — it was armed for the next shift's
+    // end (03:00) and ran past the 14:45 overtime end.
+    final inOvertime = inOvertimeWindow(ci, shifts);
     DateTime? shiftEnd;
     for (final s in shifts) {
       if (s is! Map) continue;
@@ -109,6 +113,7 @@ class WfShiftClock {
       final end = DateTime.tryParse('${s['end'] ?? ''}')?.toUtc();
       if (start == null || end == null || !end.isAfter(start)) continue;
       if (!ci.isBefore(end) || ci.isBefore(start.subtract(const Duration(hours: 12)))) continue;
+      if (inOvertime && ci.isBefore(start)) continue;
       if (shiftEnd == null || end.isBefore(shiftEnd)) shiftEnd = end;
     }
     return shiftEnd;
