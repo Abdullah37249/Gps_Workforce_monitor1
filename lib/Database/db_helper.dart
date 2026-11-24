@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import '../Services/wf_usage.dart';
 import 'dart:io';
@@ -15,6 +16,7 @@ import '../Services/wf_auth.dart' show WfAuth;
 import '../Services/wf_evidence.dart' show WfEvidence;
 import '../Services/wf_engine.dart' show WfEngine;
 import '../Services/app_usage_service.dart';
+import 'wf_timed_database.dart';
 class DBHelper {
 
   static Database? _database;
@@ -85,6 +87,23 @@ class DBHelper {
   /// 28 Oct (prod ERR-843N9Z, "database is locked (code 5): retrycount exceeded"): the UI and the
   /// background engine share the file; one held the write lock too long. A locked read is skipped
   /// and retried on the next sync run — never a crash.
+  /// Build 99 (prod 23 Nov stall): true after a call on the shared connection ran past its time limit —
+  /// from then on this engine opens its own connection (singleInstance: false), never the stuck one.
+  static bool _ownConnection = false;
+  static int stuckCount = 0;
+  static Duration openLimit = const Duration(seconds: 60);   // includes the one-time encryption step
+
+  /// Build 99: a call ran past its time limit — drop this connection (not closed: closing would wait
+  /// behind the stuck call too); the next [database] call opens a separate one.
+  static void markStuck(String what) {
+    stuckCount++;
+    _ownConnection = true;
+    _database = null;
+    _opening = null;
+    debugPrint('⚠️ [DB] $what ran past its time limit — opening a separate connection (stuck #$stuckCount)');
+    WfUsage.note('db_stuck', outcome: what);
+  }
+
   static bool isLocked(Object? error) {
     final s = '$error';
     return s.contains('database is locked') || s.contains('SQLITE_BUSY');
@@ -254,13 +273,18 @@ class DBHelper {
     if (_database != null) return _database!;
     final f = _opening ??= _initDB();
     try {
-      _database = await f;
+      // build 99: opening has a time limit too (it waits behind a stuck call on the shared connection)
+      final db = await f.timeout(openLimit, onTimeout: () {
+        if (identical(_opening, f)) markStuck('open');
+        throw TimeoutException('database open took longer than ${openLimit.inSeconds} s');
+      });
+      _database = db;
       WfUsage.note('db_open');   // Phase D (28 Oct)
     } catch (e) {
       WfUsage.note('db_open', outcome: 'fail');
       rethrow;
     } finally {
-      _opening = null;
+      if (identical(_opening, f)) _opening = null;
     }
     return _database!;
   }
@@ -298,9 +322,11 @@ class DBHelper {
       password = await _key(create: true);   // new install / after wipe
     }
     _openedPlain = password == null;
-    return await openDatabase(
+    final raw = await openDatabase(
       path,
       password: password,
+      // build 99: after a stuck call this engine stops sharing the native connection
+      singleInstance: !_ownConnection,
       version: 34, // v34: engine / engine_version on points (Stage 1); v33: boot_id / elapsed_ms on points (engine step 1, server plan 10 Nov); v32: last_known on points (Work-Force, 30 Oct, §8.2); v31: one row per fix (unique at_utc + place, prod 30 Oct); v30: offline on points (Work-Force, 30 Oct, §8.2); v29: early_out on clock-outs (§7, D-107 C); v28: screen_on on points (run 2, F62); v27: speed_accuracy on points (v10.12 P1); v26: session_id on points (v10.10, audit P8); v25: at_utc on queued records + sealed selfies (v10.6); v24: point seq / GPS time / kind (D-100, MOBILE_API §21.2); v23: retry clock-ins refused for missing consent (409 CONSENT_REQUIRED); v22: GPS accuracy/speed/… on location_tracking
       // 28 Oct (prod ERR-843N9Z): wait up to 5 s for the other engine's lock instead of failing
       onConfigure: (db) async {
@@ -309,6 +335,7 @@ class DBHelper {
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
     );
+    return WfTimedDatabase(raw, markStuck);   // build 99: every call has a time limit
   }
 
   // ── MIGRATIONS ─────────────────────────────────────────────────────────────
