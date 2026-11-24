@@ -385,6 +385,7 @@ class _LunchBreakTab extends StatelessWidget {
               breakElapsed: breakElapsed,
               activeBreak:  vm.activeBreak.value,
               taken:        vm.lunchTakenToday,   // build 97: "Lunch taken", not "Not started"
+              overtime:     vm.overtimeBreak.value != null,   // build 99: "On overtime break", not "On lunch break"
             ),
             const SizedBox(height: 16),
 
@@ -607,12 +608,14 @@ class _LunchTimerCard extends StatelessWidget {
   final String      breakElapsed;
   final dynamic     activeBreak;
   final bool        taken;
+  final bool        overtime;   // build 99: the overtime break uses this card
 
   const _LunchTimerCard({
     required this.isOnBreak,
     required this.breakElapsed,
     required this.activeBreak,
     this.taken = false,
+    this.overtime = false,
   });
 
   @override
@@ -663,7 +666,9 @@ class _LunchTimerCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 7),
                   Text(
-                    isOnBreak ? 'On lunch break' : taken ? 'Lunch taken' : 'Not started',
+                    overtime
+                        ? (isOnBreak ? 'On overtime break' : taken ? 'Overtime break taken' : 'Not started')
+                        : (isOnBreak ? 'On lunch break' : taken ? 'Lunch taken' : 'Not started'),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -676,7 +681,7 @@ class _LunchTimerCard extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Text(
-            isOnBreak ? 'Time on break' : 'Lunch timer',
+            isOnBreak ? 'Time on break' : overtime ? 'Break timer' : 'Lunch timer',
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
           ),
           Text(
